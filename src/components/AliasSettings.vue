@@ -53,7 +53,7 @@
 
 		<div v-if="!account.provisioningId" class="mail-button-row">
 			<NcButton
-				v-if="!showForm"
+				v-if="!showForm && allowNewAliases"
 				variant="primary"
 				:aria-label="t('mail', 'Add alias')"
 				@click="showForm = true">
@@ -126,6 +126,10 @@ export default {
 		...mapStores(useMainStore),
 		aliases() {
 			return this.account.aliases
+		},
+
+		allowNewAliases() {
+			return this.mainStore.getPreference('allow-new-aliases', true)
 		},
 
 		accountAlias() {
