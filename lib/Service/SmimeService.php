@@ -34,6 +34,7 @@ use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\ICertificateManager;
 use OCP\ITempManager;
 use OCP\Security\ICrypto;
+use Psr\Log\LoggerInterface;
 
 class SmimeService {
 	private ITempManager $tempManager;
@@ -45,6 +46,7 @@ class SmimeService {
 		ICertificateManager $certificateManager,
 		ICrypto $crypto,
 		private SmimeCertificateMapper $certificateMapper,
+		private LoggerInterface $logger,
 	) {
 		$this->tempManager = $tempManager;
 		$this->certificateManager = $certificateManager;
@@ -247,6 +249,25 @@ class SmimeService {
 			$certificate,
 			$this->parseCertificate($decryptedCertificate),
 		);
+	}
+
+	/**
+	 * Enrich a stored certificate for display, surfacing unreadable certificates
+	 * as an error state instead of throwing.
+	 *
+	 * @param SmimeCertificate $certificate
+	 * @return EnrichedSmimeCertificate
+	 */
+	public function enrichCertificateOrError(SmimeCertificate $certificate): EnrichedSmimeCertificate {
+		try {
+			return $this->enrichCertificate($certificate);
+		} catch (ServiceException|SmimeCertificateParserException $e) {
+			$this->logger->warning('S/MIME certificate {id} cannot be read', [
+				'id' => $certificate->getId(),
+				'exception' => $e,
+			]);
+			return new EnrichedSmimeCertificate($certificate, null, $e->getMessage());
+		}
 	}
 
 	/**
