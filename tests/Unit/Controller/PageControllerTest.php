@@ -210,7 +210,7 @@ final class PageControllerTest extends TestCase {
 				'mail.oidcIntegration.authorize' => 'https://cloud.example.com/apps/mail/integration/oidc-authorize',
 				default => '',
 			});
-		$this->preferences->expects($this->exactly(16))
+		$this->preferences->expects($this->exactly(17))
 			->method('getPreference')
 			->willReturnMap([
 				[$this->userId, 'account-settings', '[]', json_encode([])],
@@ -227,6 +227,7 @@ final class PageControllerTest extends TestCase {
 				[$this->userId, 'smime-sign-aliases', '[]', '[]'],
 				[$this->userId, 'sort-favorites', 'false', 'false'],
 				[$this->userId, 'compact-mode', 'false', 'false'],
+				[$this->userId, 'thread-order', 'oldest', 'oldest'],
 				[$this->userId, 'auto-mark-as-read', '3000', '3000'],
 				[$this->userId, 'always-show-external-images', 'false', 'false'],
 			]);
@@ -398,6 +399,7 @@ final class PageControllerTest extends TestCase {
 					'sort-favorites' => 'false',
 					'index-context-chat' => 'true',
 					'compact-mode' => 'false',
+					'thread-order' => 'oldest',
 					'auto-mark-as-read' => '3000',
 					'always-show-external-images' => 'false',
 				]],
