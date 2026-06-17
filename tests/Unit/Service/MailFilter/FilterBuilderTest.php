@@ -57,6 +57,83 @@ final class FilterBuilderTest extends TestCase {
 		return $tests;
 	}
 
+	/**
+	 * @dataProvider dataBuildWithEmptyUntouchedScript
+	 */
+	public function testBuildWithEmptyUntouchedScript(array $filters, string $expected): void {
+		$script = $this->builder->buildSieveScript($filters, '');
+
+		$this->assertSame($expected, $script);
+	}
+
+	public function dataBuildWithEmptyUntouchedScript(): \Iterator {
+		$separator = "### Nextcloud Mail: Filters ### DON'T EDIT ###";
+
+		$keepFilter = [
+			'name' => 'Keep all',
+			'enable' => true,
+			'operator' => 'true',
+			'tests' => [],
+			'actions' => [
+				['type' => 'keep'],
+			],
+			'priority' => 10,
+		];
+		$fileintoFilter = [
+			'name' => 'File into Test',
+			'enable' => true,
+			'operator' => 'allof',
+			'tests' => [
+				[
+					'operator' => 'is',
+					'values' => ['alice@example.org'],
+					'field' => 'from',
+				],
+			],
+			'actions' => [
+				[
+					'type' => 'fileinto',
+					'mailbox' => 'Test',
+				],
+			],
+			'priority' => 10,
+		];
+
+		yield 'no filters' => [
+			[],
+			'',
+		];
+
+		yield 'without require' => [
+			[$keepFilter],
+			implode("\r\n", [
+				$separator,
+				'# FILTER: ' . json_encode([$keepFilter], JSON_THROW_ON_ERROR),
+				'# Keep all',
+				'if true {',
+				"\tkeep;",
+				'}',
+				$separator,
+			]),
+		];
+
+		yield 'with require' => [
+			[$fileintoFilter],
+			implode("\r\n", [
+				$separator,
+				'require ["fileinto"];',
+				$separator,
+				$separator,
+				'# FILTER: ' . json_encode([$fileintoFilter], JSON_THROW_ON_ERROR),
+				'# File into Test',
+				'if address :is :all "From" ["alice@example.org"] {',
+				"\tfileinto \"Test\";",
+				'}',
+				$separator,
+			]),
+		];
+	}
+
 	public static function getTestFolder(): string {
 		return __DIR__ . '/../../../data/mail-filter/';
 	}
