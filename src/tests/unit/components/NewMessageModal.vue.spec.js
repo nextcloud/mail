@@ -8,7 +8,7 @@ import { shallowMount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import NewMessageModal from '../../../components/NewMessageModal.vue'
-import { saveDraft, updateDraft } from '../../../service/DraftService.js'
+import { deleteDraft, saveDraft, updateDraft } from '../../../service/DraftService.js'
 import useMainStore from '../../../store/mainStore.js'
 
 vi.mock('@nextcloud/dialogs', async (importOriginal) => ({
@@ -206,7 +206,79 @@ describe('NewMessageModal', () => {
 		})
 	})
 
+	describe('discarding draft', () => {
+		let view
+
+		it('discard outbox draft', async () => {
+			view = mountModal({ data: { id: 42, draftId: 99, isHtml: false }, composerOpen: true, type: 'outbox' })
+			view.vm.mainStore.stopComposerSession = vi.fn().mockResolvedValue()
+			view.vm.outboxStore.deleteMessage = vi.fn().mockResolvedValue()
+
+			await view.vm.discardDraft()
+
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalled()
+			expect(view.vm.outboxStore.deleteMessage).toHaveBeenCalledWith({ id: 42 })
+			expect(deleteDraft).not.toHaveBeenCalled()
+			expect(showSuccess).toHaveBeenCalledWith('Message discarded')
+		})
+
+		it('discard remote draft', async () => {
+			view = mountModal({ data: { draftId: 42, isHtml: false }, composerOpen: true })
+			view.vm.mainStore.stopComposerSession = vi.fn().mockResolvedValue()
+			view.vm.mainStore.deleteMessage = vi.fn().mockResolvedValue()
+
+			await view.vm.discardDraft()
+
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalled()
+			expect(view.vm.mainStore.deleteMessage).toHaveBeenCalledWith({ id: 42 })
+			expect(deleteDraft).not.toHaveBeenCalled()
+			expect(showSuccess).toHaveBeenCalledWith('Message discarded')
+		})
+
+		it('discard local draft', async () => {
+			view = mountModal({ data: { id: 42, draftId: 99, isHtml: false }, composerOpen: true })
+			view.vm.mainStore.stopComposerSession = vi.fn().mockResolvedValue()
+			view.vm.mainStore.deleteMessage = vi.fn()
+
+			await view.vm.discardDraft()
+
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalled()
+			expect(deleteDraft).toHaveBeenCalledWith(42)
+			expect(view.vm.mainStore.deleteMessage).not.toHaveBeenCalled()
+			expect(showSuccess).toHaveBeenCalledWith('Message discarded')
+		})
+
+		it('discard a draft that was never saved', async () => {
+			view = mountModal({ data: { isHtml: false }, composerOpen: true })
+			view.vm.mainStore.stopComposerSession = vi.fn().mockResolvedValue()
+			view.vm.mainStore.deleteMessage = vi.fn()
+			view.vm.outboxStore.deleteMessage = vi.fn()
+
+			await view.vm.discardDraft()
+
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalled()
+			expect(deleteDraft).not.toHaveBeenCalled()
+			expect(view.vm.mainStore.deleteMessage).not.toHaveBeenCalled()
+			expect(view.vm.outboxStore.deleteMessage).not.toHaveBeenCalled()
+			expect(showSuccess).toHaveBeenCalledWith('Message discarded')
+		})
+
+		it('fails to discard local draft', async () => {
+			deleteDraft.mockRejectedValueOnce(new Error('Database unavailable'))
+			view = mountModal({ data: { id: 42, draftId: 99, isHtml: false }, composerOpen: true })
+			view.vm.mainStore.stopComposerSession = vi.fn().mockResolvedValue()
+
+			await view.vm.discardDraft()
+
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalled()
+			expect(deleteDraft).toHaveBeenCalledWith(42)
+			expect(showSuccess).not.toHaveBeenCalled()
+			expect(showError).toHaveBeenCalledWith('Could not discard message')
+		})
+	})
+
 	describe('sending', () => {
+		const message = { subject: 'Hello', attachments: [], isHtml: false, bodyPlain: 'Hi there', accountId: 1 }
 		let sendingToast
 		let view
 
