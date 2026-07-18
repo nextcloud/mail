@@ -281,6 +281,11 @@ return [
 			'verb' => 'GET'
 		],
 		[
+			'name' => 'avatars#avatar',
+			'url' => '/api/avatars/avatar',
+			'verb' => 'GET',
+		],
+		[
 			'name' => 'avatars#url',
 			'url' => '/api/avatars/url/{email}',
 			'verb' => 'GET'
