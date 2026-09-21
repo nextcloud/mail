@@ -67,6 +67,7 @@ function mountModal({ type = 'imap', data, composerOpen }) {
 
 describe('NewMessageModal', () => {
 	const message = { subject: 'Hello', attachments: [], isHtml: false, bodyPlain: 'Hi there', accountId: 1 }
+	const emptyMessage = { subject: '', attachments: [], isHtml: false, bodyPlain: '', accountId: 1, bodyIsEmpty: true, to: [], cc: [], bcc: [] }
 
 	beforeEach(() => {
 		vi.clearAllMocks()
@@ -117,6 +118,42 @@ describe('NewMessageModal', () => {
 			await view.vm.onMaximize()
 
 			expect(view.vm.mainStore.savePreference).toHaveBeenCalledWith({ key: 'modal-size', value: 'large' })
+		})
+	})
+
+	describe('closing an empty new message', () => {
+		let view
+
+		beforeEach(() => {
+			view = mountModal({ data: { isHtml: false }, composerOpen: true })
+			view.vm.mainStore.stopComposerSession = vi.fn().mockResolvedValue()
+		})
+
+		it('closes without creating a draft', async () => {
+			await view.vm.patchComposerData({ subject: '' })
+			view.vm.cookedComposerData = emptyMessage
+
+			await view.vm.onClose()
+
+			expect(saveDraft).not.toHaveBeenCalled()
+			expect(view.vm.mainStore.composerMessageIsSaved).toBe(true)
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: false }))
+			expect(showSuccess).not.toHaveBeenCalled()
+		})
+
+		it('closes after the user clears a message that failed to save', async () => {
+			saveDraft.mockRejectedValueOnce(new Error('Database unavailable'))
+			await view.vm.onDraft({ ...emptyMessage, subject: 'Hello', bodyIsEmpty: false })
+			expect(view.vm.canSaveDraft).toBe(false)
+			await view.vm.patchComposerData({ subject: '' })
+			view.vm.cookedComposerData = emptyMessage
+
+			await view.vm.onClose()
+
+			expect(saveDraft).toHaveBeenCalledTimes(1)
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: false }))
+			expect(view.vm.mainStore.showMessageComposer).toBe(false)
+			expect(showError).not.toHaveBeenCalled()
 		})
 	})
 
@@ -209,6 +246,16 @@ describe('NewMessageModal', () => {
 			expect(showLoading).not.toHaveBeenCalled()
 			expect(showSuccess).not.toHaveBeenCalled()
 			expect(view.vm.mainStore.patchComposerData).toHaveBeenCalledWith({ bodyPlain: '<p>Draft</p>', isHtml: true }, { edited: false })
+		})
+
+		it('saves an emptied draft from the Drafts folder', async () => {
+			await view.vm.patchEditorBody('', true)
+			view.vm.cookedComposerData = emptyMessage
+
+			await view.vm.onClose()
+
+			expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({ draftId: 5, subject: '', bodyPlain: '' }))
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: true }))
 		})
 
 		it('does not save an untouched draft when it is minimized', async () => {
