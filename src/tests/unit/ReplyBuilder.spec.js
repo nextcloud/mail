@@ -7,6 +7,7 @@ import {
 	buildRecipients,
 	buildReplyBody,
 	buildReplySubject,
+	prepareOriginalBody,
 } from '../../ReplyBuilder.js'
 import { html, plain } from '../../util/text.js'
 
@@ -19,6 +20,47 @@ describe('ReplyBuilder', () => {
 
 		expect(replyBodyTop).toEqual(html('<p></p><p></p><div class="quote"><br>&gt; Newsletter<br>&gt; hello<br>&gt; cheers</div>'))
 		expect(replyBodyBottom).toEqual(html('<div class="quote"><br>&gt; Newsletter<br>&gt; hello<br>&gt; cheers</div><p></p><p></p>'))
+	})
+
+	it('escapes the sender in plain-text and HTML replies', () => {
+		const from = {
+			label: 'Attacker <img src=x>',
+			email: 'evil@example.com',
+		}
+
+		for (const body of [plain('hello'), html('<p>hello</p>')]) {
+			const reply = buildReplyBody(body, from, 1541426237)
+
+			expect(reply.value).toContain('&lt;img src=x&gt;')
+			expect(reply.value).not.toContain('<img')
+		}
+	})
+
+	it('does not escape the already escaped body of a plain-text message again', () => {
+		// This is how the backend returns "a < b & c"
+		const body = plain('a &lt; b &amp; c')
+
+		const reply = buildReplyBody(prepareOriginalBody(body, true), undefined)
+
+		expect(reply.value).toContain('a &lt; b &amp; c')
+		expect(reply.value).not.toContain('&amp;lt;')
+	})
+
+	it('escapes the text converted from an HTML message in the plain text editor', () => {
+		const body = html('<p>&lt;img src=x onerror=alert(1)&gt; &amp; more</p>')
+
+		const reply = buildReplyBody(prepareOriginalBody(body, true), undefined)
+
+		expect(reply.value).toContain('&gt; &lt;img src=x onerror=alert(1)&gt; &amp; more')
+		expect(reply.value).not.toContain('<img')
+	})
+
+	it('quotes an HTML message as it is in the HTML editor', () => {
+		const body = html('<p>hello <b>world</b></p>')
+
+		const reply = buildReplyBody(prepareOriginalBody(body, false), undefined)
+
+		expect(reply.value).toContain('<blockquote><p>hello <b>world</b></p></blockquote>')
 	})
 
 	it('creates a reply body', () => {
