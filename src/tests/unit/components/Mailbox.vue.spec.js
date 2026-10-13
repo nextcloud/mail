@@ -121,6 +121,51 @@ describe('Mailbox', () => {
 		view.destroy()
 	})
 
+	it('initializes an uncached folder and then loads its messages', async () => {
+		store.fetchEnvelopes = vi.fn()
+			.mockRejectedValueOnce(new MailboxNotCachedError('22 is not cached'))
+			.mockResolvedValue([])
+		const view = mountMailbox()
+
+		await view.vm.loadEnvelopes()
+
+		expect(store.syncEnvelopes).toHaveBeenCalledWith({ mailboxId: 22, query: 'is:pi-other', init: true })
+		expect(store.fetchEnvelopes).toHaveBeenCalledTimes(2)
+		expect(view.vm.syncedMailboxes.has('22is:pi-other')).toBe(true)
+		expect(view.vm.loadingCacheInitialization).toBe(false)
+		expect(view.vm.error).toBe(false)
+	})
+
+	it('loads the messages when another section is already initializing the folder', async () => {
+		store.fetchEnvelopes = vi.fn()
+			.mockRejectedValueOnce(new MailboxNotCachedError('22 is not cached'))
+			.mockResolvedValue([])
+		store.syncEnvelopes.mockRejectedValue(new MailboxLockedError('22 is already being synced'))
+		const view = mountMailbox()
+
+		await view.vm.loadEnvelopes()
+
+		expect(store.syncEnvelopes).toHaveBeenCalledTimes(1)
+		expect(store.fetchEnvelopes).toHaveBeenCalledTimes(2)
+		expect(view.vm.loadingCacheInitialization).toBe(false)
+		expect(view.vm.error).toBe(false)
+	})
+
+	it('shows an error when the initialization fails otherwise', async () => {
+		store.fetchEnvelopes = vi.fn()
+			.mockRejectedValueOnce(new MailboxNotCachedError('22 is not cached'))
+			.mockResolvedValue([])
+		const error = new Error('server error')
+		store.syncEnvelopes.mockRejectedValue(error)
+		const view = mountMailbox()
+
+		await view.vm.loadEnvelopes()
+
+		expect(store.fetchEnvelopes).toHaveBeenCalledTimes(1)
+		expect(view.vm.error).toBe(error)
+		expect(view.vm.loadingCacheInitialization).toBe(false)
+	})
+
 	describe('mount', () => {
 		it('loads a section that mounts after the first folder without syncing it', async () => {
 			store.getEnvelopes = vi.fn().mockReturnValue([])
