@@ -3,18 +3,24 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { shallowMount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, shallowMount } from '@vue/test-utils'
 import BlockedContentWarning from '../../../components/BlockedContentWarning.vue'
 import MessageHTMLBody from '../../../components/MessageHTMLBody.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
-import { trustSender } from '../../../service/TrustedSenderService.js'
+import { fetchSenderTrust, trustSender } from '../../../service/TrustedSenderService.js'
 
 vi.mock('@iframe-resizer/parent', () => ({ default: vi.fn() }))
 vi.mock('@nextcloud/initial-state', () => ({ loadState: vi.fn().mockReturnValue(false) }))
 vi.mock('../../../util/languageDetection.ts', () => ({ detectForeignLanguage: vi.fn().mockResolvedValue(null) }))
-vi.mock('../../../service/TrustedSenderService.js', () => ({ trustSender: vi.fn() }))
+vi.mock('../../../service/TrustedSenderService.js', () => ({ fetchSenderTrust: vi.fn(), trustSender: vi.fn() }))
 
 describe('MessageHTMLBody', () => {
+	enableAutoUnmount(afterEach)
+
+	beforeEach(() => {
+		fetchSenderTrust.mockReset().mockResolvedValue(false)
+	})
+
 	// Attached, because only an iframe that is part of a document has a
 	// `contentDocument` to listen on.
 	const mountBody = (props = {}) => shallowMount(MessageHTMLBody, {
@@ -27,7 +33,6 @@ describe('MessageHTMLBody', () => {
 			message: {
 				databaseId: 1,
 				from: [{ email: 'alice@example.com' }],
-				isSenderTrusted: false,
 			},
 			...props,
 		},
@@ -53,11 +58,17 @@ describe('MessageHTMLBody', () => {
 			trustSender.mockClear()
 		})
 
+		const imageRevealed = (doc) => {
+			const image = doc.querySelector('img')
+			return image.getAttribute('src') === image.getAttribute('data-original-src')
+		}
+		const isWarningShown = (view) => view.findComponent(BlockedContentWarning).exists()
+
 		it('warns about images the message would have loaded', async () => {
 			const view = mountBody()
 
 			loadFrameWithBlockedImage(view)
-			await view.vm.$nextTick()
+			await flushPromises()
 
 			expect(view.findComponent(BlockedContentWarning).exists()).toBe(true)
 		})
@@ -66,7 +77,7 @@ describe('MessageHTMLBody', () => {
 			const view = mountBody()
 
 			loadFrameWithBlockedImage(view)
-			await view.vm.$nextTick()
+			await flushPromises()
 
 			const body = view.find('.html-message-body__content')
 			expect(body.findComponent(BlockedContentWarning).exists()).toBe(false)
@@ -75,7 +86,7 @@ describe('MessageHTMLBody', () => {
 		it('reveals the images for this message only', async () => {
 			const view = mountBody()
 			loadFrameWithBlockedImage(view)
-			await view.vm.$nextTick()
+			await flushPromises()
 
 			view.findComponent(BlockedContentWarning).vm.$emit('show')
 			await view.vm.$nextTick()
@@ -93,7 +104,7 @@ describe('MessageHTMLBody', () => {
 			doc.close()
 			vi.spyOn(doc.defaultView, 'getComputedStyle').mockReturnValue({ height: '576px' })
 			view.vm.onMessageFrameLoad()
-			await view.vm.$nextTick()
+			await flushPromises()
 
 			view.findComponent(BlockedContentWarning).vm.$emit('show')
 
@@ -109,7 +120,7 @@ describe('MessageHTMLBody', () => {
 			doc.write('<div data-original-style="background: url(https://example.com/a.png)" style="max-width: 100%;"></div>')
 			doc.close()
 			view.vm.onMessageFrameLoad()
-			await view.vm.$nextTick()
+			await flushPromises()
 
 			view.findComponent(BlockedContentWarning).vm.$emit('show')
 
@@ -124,7 +135,7 @@ describe('MessageHTMLBody', () => {
 			doc.write('<div data-original-style="background: url(https://example.com/a.png); max-width: 600px" style="max-width: 100%;"></div>')
 			doc.close()
 			view.vm.onMessageFrameLoad()
-			await view.vm.$nextTick()
+			await flushPromises()
 
 			view.findComponent(BlockedContentWarning).vm.$emit('show')
 
@@ -134,7 +145,7 @@ describe('MessageHTMLBody', () => {
 		it('remembers a sender the reader trusts', async () => {
 			const view = mountBody()
 			loadFrameWithBlockedImage(view)
-			await view.vm.$nextTick()
+			await flushPromises()
 
 			view.findComponent(BlockedContentWarning).vm.$emit('trustSender')
 			await view.vm.$nextTick()
@@ -146,7 +157,7 @@ describe('MessageHTMLBody', () => {
 		it('remembers a domain the reader trusts', async () => {
 			const view = mountBody()
 			loadFrameWithBlockedImage(view)
-			await view.vm.$nextTick()
+			await flushPromises()
 
 			view.findComponent(BlockedContentWarning).vm.$emit('trustDomain')
 			await view.vm.$nextTick()
@@ -159,12 +170,159 @@ describe('MessageHTMLBody', () => {
 			const view = mountBody({ alwaysShowExternalImages: true })
 
 			loadFrameWithBlockedImage(view)
-			await view.vm.$nextTick()
+			await flushPromises()
 
 			expect(view.vm.getIframeDoc().querySelector('img').getAttribute('src'))
 				.toBe('https://example.com/tracker.gif')
+			expect(fetchSenderTrust).not.toHaveBeenCalled()
 			expect(trustSender).not.toHaveBeenCalled()
 			expect(view.findComponent(BlockedContentWarning).exists()).toBe(false)
+		})
+
+		it('does not ask for a message without blocked content', async () => {
+			const view = mountBody()
+
+			view.vm.onMessageFrameLoad()
+			await flushPromises()
+
+			expect(fetchSenderTrust).not.toHaveBeenCalled()
+			expect(isWarningShown(view)).toBe(false)
+		})
+
+		it('shows the images of a trusted sender', async () => {
+			fetchSenderTrust.mockResolvedValue(true)
+			const view = mountBody()
+
+			loadFrameWithBlockedImage(view)
+			await flushPromises()
+
+			expect(fetchSenderTrust).toHaveBeenCalledWith(1)
+			expect(imageRevealed(view.vm.getIframeDoc())).toBe(true)
+			expect(isWarningShown(view)).toBe(false)
+		})
+
+		it('asks again each time the message is opened', async () => {
+			fetchSenderTrust.mockResolvedValueOnce(true)
+			const opened = mountBody()
+			loadFrameWithBlockedImage(opened)
+			await flushPromises()
+
+			// A body cached by an older version still has the flag
+			const reopened = mountBody({
+				message: {
+					databaseId: 1,
+					from: [{ email: 'alice@example.com' }],
+					isSenderTrusted: true,
+				},
+			})
+			loadFrameWithBlockedImage(reopened)
+			await flushPromises()
+
+			expect(imageRevealed(opened.vm.getIframeDoc())).toBe(true)
+			expect(imageRevealed(reopened.vm.getIframeDoc())).toBe(false)
+			expect(isWarningShown(reopened)).toBe(true)
+		})
+
+		it('shows the message while the sender is being checked', async () => {
+			const { promise, resolve: answer } = Promise.withResolvers()
+			fetchSenderTrust.mockReturnValue(promise)
+			const view = mountBody()
+
+			loadFrameWithBlockedImage(view)
+			await flushPromises()
+
+			expect(view.emitted('load')).toHaveLength(1)
+			expect(view.emitted('settled')).toBeUndefined()
+			expect(imageRevealed(view.vm.getIframeDoc())).toBe(false)
+			expect(isWarningShown(view)).toBe(false)
+
+			answer(true)
+			await flushPromises()
+
+			expect(view.emitted('load')).toHaveLength(1)
+			expect(view.emitted('settled')).toHaveLength(1)
+			expect(imageRevealed(view.vm.getIframeDoc())).toBe(true)
+		})
+
+		it('settles a message without blocked content as soon as it is loaded', () => {
+			const view = mountBody()
+
+			view.vm.onMessageFrameLoad()
+
+			expect(view.emitted('load')).toHaveLength(1)
+			expect(view.emitted('settled')).toHaveLength(1)
+		})
+
+		it.each([
+			['not trusted', () => Promise.resolve(false)],
+			['not checked', () => Promise.reject(new Error('Network Error'))],
+		])('keeps the images blocked if the sender was %s', async (_, answer) => {
+			fetchSenderTrust.mockImplementation(answer)
+			const view = mountBody()
+
+			loadFrameWithBlockedImage(view)
+			await flushPromises()
+
+			expect(view.emitted('settled')).toHaveLength(1)
+			expect(imageRevealed(view.vm.getIframeDoc())).toBe(false)
+			expect(isWarningShown(view)).toBe(true)
+		})
+
+		it('does not apply an answer to the message loaded next', async () => {
+			const { promise, resolve: answer } = Promise.withResolvers()
+			fetchSenderTrust.mockReturnValueOnce(promise)
+			const view = mountBody()
+			loadFrameWithBlockedImage(view)
+
+			const next = document.implementation.createHTMLDocument()
+			next.body.innerHTML = '<img data-original-src="https://example.com/tracker.gif">'
+			vi.spyOn(view.vm.$refs.iframe, 'contentDocument', 'get').mockReturnValue(next)
+			view.vm.onMessageFrameLoad()
+			answer(true)
+			await flushPromises()
+
+			expect(imageRevealed(next)).toBe(false)
+			expect(isWarningShown(view)).toBe(true)
+			expect(view.emitted('settled')).toHaveLength(1)
+		})
+
+		it('drops the warning while the sender of the message loaded next is being checked', async () => {
+			const view = mountBody()
+			loadFrameWithBlockedImage(view)
+			await flushPromises()
+			fetchSenderTrust.mockReturnValue(new Promise(() => {}))
+
+			loadFrameWithBlockedImage(view)
+			await flushPromises()
+
+			expect(isWarningShown(view)).toBe(false)
+		})
+
+		it('drops the warning when the frame loads something without blocked content', async () => {
+			const view = mountBody()
+			loadFrameWithBlockedImage(view)
+			await flushPromises()
+
+			view.vm.getIframeDoc().body.innerHTML = ''
+			view.vm.onMessageFrameLoad()
+			await flushPromises()
+
+			expect(isWarningShown(view)).toBe(false)
+		})
+
+		it('does not load images of a message that was closed meanwhile', async () => {
+			const { promise, resolve: answer } = Promise.withResolvers()
+			fetchSenderTrust.mockReturnValue(promise)
+			const view = mountBody()
+			loadFrameWithBlockedImage(view)
+			const doc = view.vm.getIframeDoc()
+
+			view.unmount()
+			answer(true)
+			await flushPromises()
+
+			expect(imageRevealed(doc)).toBe(false)
+			expect(view.emitted('settled')).toBeUndefined()
 		})
 	})
 

@@ -176,14 +176,22 @@ final class MessagesControllerTest extends TestCase {
 		$this->filenameValidator->method('sanitizeFilename')
 			->willReturn('core_master has new results');
 
-		$this->controller = new MessagesController(
+		$this->controller = $this->createController($this->userId);
+
+		$this->account = $this->createMock(Account::class);
+		$this->message = $this->createMock(IMAPMessage::class);
+		$this->attachment = $this->createMock(Attachment::class);
+	}
+
+	private function createController(?string $userId): MessagesController {
+		return new MessagesController(
 			$this->appName,
 			$this->request,
 			$this->accountService,
 			$this->mailManager,
 			$this->mailSearch,
 			$this->itineraryService,
-			$this->userId,
+			$userId,
 			$this->userFolder,
 			$this->filenameValidator,
 			$this->logger,
@@ -202,10 +210,6 @@ final class MessagesControllerTest extends TestCase {
 			$this->delegationService,
 			$this->appManager,
 		);
-
-		$this->account = $this->createMock(Account::class);
-		$this->message = $this->createMock(IMAPMessage::class);
-		$this->attachment = $this->createMock(Attachment::class);
 	}
 
 	public function testCalendarEventAttachmentDetection(): void {
@@ -294,6 +298,40 @@ final class MessagesControllerTest extends TestCase {
 		$this->assertSame($expectedRichResponse->render(), $actualRichResponse->render());
 		$this->assertEquals($policy, $actualRichResponse->getContentSecurityPolicy());
 		$this->assertCachedFor($actualRichResponse, 60 * 60);
+	}
+
+	public function testGetBodyIsCachedWithoutSenderTrust(): void {
+		$accountId = 17;
+		$mailboxId = 13;
+		$messageId = 4321;
+		$this->account->method('getId')->willReturn($accountId);
+		$mailbox = new Mailbox();
+		$mailbox->setAccountId($accountId);
+		$message = new DbMessage();
+		$message->setId($messageId);
+		$message->setMailboxId($mailboxId);
+		$this->mailManager->method('getMessage')
+			->with($this->userId, $messageId)
+			->willReturn($message);
+		$this->mailManager->method('getMailbox')
+			->with($this->userId, $mailboxId)
+			->willReturn($mailbox);
+		$this->accountService->method('find')
+			->with($this->userId, $accountId)
+			->willReturn($this->account);
+		$imapMessage = $this->createStub(IMAPMessage::class);
+		$imapMessage->method('getFullMessage')
+			->willReturn(['attachments' => [], 'inlineAttachments' => []]);
+		$this->mailManager->method('getImapMessage')
+			->with($this->account, $mailbox, $message, true)
+			->willReturn($imapMessage);
+
+		$response = $this->controller->getBody($messageId);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame($messageId, $response->getData()['databaseId']);
+		$this->assertArrayNotHasKey('isSenderTrusted', $response->getData());
+		$this->assertCachedFor($response, 60 * 60);
 	}
 
 	private function mockAttachmentDownload(int $id, string $attachmentId, string $contents, ?string $name, string $type): void {
@@ -1299,6 +1337,72 @@ final class MessagesControllerTest extends TestCase {
 		$this->assertEquals(['valid' => true], $actualResponse->getData());
 	}
 
+	public static function provideSenderTrust(): \Iterator {
+		yield 'trusted' => [true];
+		yield 'not trusted' => [false];
+	}
+
+	/** @dataProvider provideSenderTrust */
+	public function testGetSenderTrust(bool $trusted): void {
+		$message = new DbMessage();
+		$this->mailManager->expects($this->once())
+			->method('getMessage')
+			->with($this->userId, 4321)
+			->willReturn($message);
+		$this->trustedSenderService->expects($this->once())
+			->method('isSenderTrusted')
+			->with($this->userId, $message)
+			->willReturn($trusted);
+
+		$response = $this->controller->getSenderTrust(4321);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame(['trusted' => $trusted], $response->getData());
+		$this->assertStringContainsString('no-store', (string)$response->getHeaders()['Cache-Control']);
+	}
+
+	public function testGetSenderTrustOfDelegatedMessage(): void {
+		$this->delegationService = $this->createMock(DelegationService::class);
+		$this->delegationService->method('resolveMessageUserId')
+			->with(4321, $this->userId)
+			->willReturn('owner');
+		$message = new DbMessage();
+		$this->mailManager->expects($this->once())
+			->method('getMessage')
+			->with('owner', 4321)
+			->willReturn($message);
+		$this->trustedSenderService->expects($this->once())
+			->method('isSenderTrusted')
+			->with($this->userId, $message)
+			->willReturn(true);
+
+		$response = $this->createController($this->userId)->getSenderTrust(4321);
+
+		$this->assertSame(['trusted' => true], $response->getData());
+	}
+
+	public function testGetSenderTrustOfUnknownMessage(): void {
+		$this->mailManager->expects($this->once())
+			->method('getMessage')
+			->with($this->userId, 4321)
+			->willThrowException(new DoesNotExistException(''));
+		$this->trustedSenderService->expects($this->never())
+			->method('isSenderTrusted');
+
+		$response = $this->controller->getSenderTrust(4321);
+
+		$this->assertSame(Http::STATUS_FORBIDDEN, $response->getStatus());
+	}
+
+	public function testGetSenderTrustNoUser(): void {
+		$this->mailManager->expects($this->never())
+			->method('getMessage');
+
+		$response = $this->createController(null)->getSenderTrust(4321);
+
+		$this->assertSame(Http::STATUS_UNAUTHORIZED, $response->getStatus());
+	}
+
 	public static function provideCacheBusterData(): \Iterator {
 		yield [null, false];
 		yield ['', false];
@@ -1394,32 +1498,7 @@ final class MessagesControllerTest extends TestCase {
 	}
 
 	public function testSmartReplyNoUser(): void {
-		$controller = new MessagesController(
-			$this->appName,
-			$this->request,
-			$this->accountService,
-			$this->mailManager,
-			$this->mailSearch,
-			$this->itineraryService,
-			null,
-			$this->userFolder,
-			$this->filenameValidator,
-			$this->logger,
-			$this->l10n,
-			$this->mimeTypeDetector,
-			$this->urlGenerator,
-			$this->nonceManager,
-			$this->trustedSenderService,
-			$this->protocolFactory,
-			$this->smimeService,
-			$this->dkimService,
-			$this->userPreferences,
-			$this->snoozeService,
-			$this->aiIntegrationsService,
-			$this->cacheFactory,
-			$this->delegationService,
-			$this->appManager,
-		);
+		$controller = $this->createController(null);
 
 		$actualResponse = $controller->smartReply(100);
 		$expectedResponse = new JSONResponse([], Http::STATUS_UNAUTHORIZED);
