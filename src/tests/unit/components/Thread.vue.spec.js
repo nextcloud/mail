@@ -5,7 +5,7 @@
 
 import { createLocalVue, shallowMount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { nextTick } from 'vue'
+import { nextTick, reactive } from 'vue'
 import Thread from '../../../components/Thread.vue'
 import ThreadEnvelope from '../../../components/ThreadEnvelope.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
@@ -19,6 +19,8 @@ vi.mock('@nextcloud/dialogs', async (importOriginal) => ({
 const localVue = createLocalVue()
 
 localVue.mixin(Nextcloud)
+
+const flushPromises = () => new Promise((resolve) => setTimeout(resolve))
 
 describe('Thread', () => {
 	let store
@@ -516,11 +518,11 @@ describe('Thread', () => {
 		const mountThread = (printable = true) => {
 			const view = shallowMount(Thread, {
 				mocks: {
-					$route: {
+					$route: reactive({
 						params: {
 							threadId: 200,
 						},
-					},
+					}),
 				},
 				store,
 				localVue,
@@ -582,6 +584,78 @@ describe('Thread', () => {
 			})
 			await printed
 			expect(printMessages).toHaveBeenCalledWith([0, 1, 2])
+		})
+
+		it('prints the messages that did render if one of them never does', async () => {
+			vi.useFakeTimers()
+			const view = mountThread(false)
+			const printMessages = vi.spyOn(view.vm, 'printMessages').mockResolvedValue()
+
+			const printed = view.vm.printThread()
+			await vi.advanceTimersByTimeAsync(31 * 1000)
+			vi.useRealTimers()
+			await printed
+
+			expect(printMessages).toHaveBeenCalledExactlyOnceWith([0, 1, 2])
+		})
+
+		it('waits until the sender of a message was checked before printing it', async () => {
+			const view = mountThread()
+			const printMessages = vi.spyOn(view.vm, 'printMessages').mockResolvedValue()
+			const [, envelope] = view.vm.$refs.envelopeRefs
+			envelope.settling = true
+
+			const printed = view.vm.print(1)
+
+			await new Promise((resolve) => setTimeout(resolve, 150))
+			expect(printMessages).not.toHaveBeenCalled()
+
+			envelope.settling = false
+			await printed
+			expect(printMessages).toHaveBeenCalledExactlyOnceWith([1])
+		})
+
+		it('does not wait for other messages to print one', async () => {
+			const view = mountThread()
+			const printMessages = vi.spyOn(view.vm, 'printMessages').mockResolvedValue()
+			view.vm.$refs.envelopeRefs[2].settling = true
+
+			view.vm.print(1)
+			await flushPromises()
+
+			expect(printMessages).toHaveBeenCalledExactlyOnceWith([1])
+		})
+
+		it.each([
+			['a message', (view) => view.vm.print(1)],
+			['the thread', (view) => view.vm.printThread()],
+		])('does not print %s if another thread was opened meanwhile', async (_, print) => {
+			const view = mountThread(false)
+			const printMessages = vi.spyOn(view.vm, 'printMessages').mockResolvedValue()
+			view.vm.$refs.envelopeRefs[1].settling = true
+
+			const printed = print(view)
+			view.vm.$route.params.threadId = 300
+			await printed
+
+			expect(printMessages).not.toHaveBeenCalled()
+		})
+
+		it.each([
+			['prints a message that moved meanwhile', [1003, 1001, 1002], [[[2]]]],
+			['does not print a message that is gone', [1001, 1003], []],
+		])('%s', async (_, remaining, printed) => {
+			const view = mountThread()
+			const printMessages = vi.spyOn(view.vm, 'printMessages').mockResolvedValue()
+			const [, envelope] = view.vm.$refs.envelopeRefs
+			envelope.settling = true
+			const printing = view.vm.print(1)
+
+			store.getEnvelopesByThreadRootId = vi.fn().mockReturnValue(remaining.map((databaseId) => ({ databaseId })))
+			envelope.settling = false
+			await printing
+
+			expect(printMessages.mock.calls).toEqual(printed)
 		})
 
 		it('leaves the shortcut alone when it is not the print one', async () => {

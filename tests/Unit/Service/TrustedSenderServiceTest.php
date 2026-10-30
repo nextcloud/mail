@@ -10,6 +10,9 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Unit\Service;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use OCA\Mail\Address;
+use OCA\Mail\AddressList;
+use OCA\Mail\Db\Message;
 use OCA\Mail\Db\TrustedSenderMapper;
 use OCA\Mail\Service\TrustedSenderService;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -59,6 +62,35 @@ class TrustedSenderServiceTest extends TestCase {
 		);
 
 		$this->assertFalse($trusted);
+	}
+
+	public static function provideIsSenderTrusted(): \Iterator {
+		yield 'trusted' => [true];
+		yield 'not trusted' => [false];
+	}
+
+	/** @dataProvider provideIsSenderTrusted */
+	public function testIsSenderTrusted(bool $trusted): void {
+		$message = new Message();
+		$message->setFrom(new AddressList([
+			Address::fromRaw('Christoph', 'christoph@next.cloud'),
+			Address::fromRaw('Second', 'second@next.cloud'),
+		]));
+		$this->mapper->expects($this->once())
+			->method('exists')
+			->with('greta', 'christoph@next.cloud')
+			->willReturn($trusted);
+
+		$this->assertSame($trusted, $this->service->isSenderTrusted('greta', $message));
+	}
+
+	public function testIsSenderTrustedWithoutSender(): void {
+		$message = new Message();
+		$message->setFrom(new AddressList([]));
+		$this->mapper->expects($this->never())
+			->method('exists');
+
+		$this->assertFalse($this->service->isSenderTrusted('greta', $message));
 	}
 
 	public function testTrustAlreadyTrusted(): void {
