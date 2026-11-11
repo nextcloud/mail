@@ -117,10 +117,6 @@ module.exports = async () => ({
 				],
 				exclude: path.join(__dirname, 'node_modules', '@ckeditor'),
 			},
-			{
-				test: /ckeditor5-[^/\\]+[/\\]theme[/\\]icons[/\\][^/\\]+\.svg$/,
-				loader: 'raw-loader',
-			},
 		],
 	},
 	performance: {
