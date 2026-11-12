@@ -20,12 +20,20 @@ class Resolver {
 	}
 
 	public function isSuffix(string $hostname): bool {
-		$publicSuffixList = Rules::fromPath(__DIR__ . '/../../resources/public_suffix_list.dat');
-		$domain = Domain::fromIDNA2008($hostname);
-
-		$result = $publicSuffixList->resolve($domain);
+		$result = $this->publicSuffixList()->resolve(Domain::fromIDNA2008($hostname));
 
 		return $result->secondLevelDomain()->toString() === '';
+	}
+
+	/**
+	 * @return string|null the domain below the public suffix, e.g. example.co.uk for mx.example.co.uk
+	 */
+	public function registrableDomain(string $hostname): ?string {
+		return $this->publicSuffixList()->resolve($hostname)->registrableDomain()->value();
+	}
+
+	private function publicSuffixList(): Rules {
+		return Rules::fromPath(__DIR__ . '/../../resources/public_suffix_list.dat');
 	}
 
 }
