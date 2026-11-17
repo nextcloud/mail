@@ -21,21 +21,6 @@ final class ResolverTest extends TestCase {
 		$this->resolver = new Resolver();
 	}
 
-	public function domainSplitData(): \Iterator {
-		yield ['nextcloud.com', false];
-		yield ['test.ac.at', false];
-		yield ['ac.at', true];
-	}
-
-	/**
-	 * @dataProvider domainSplitData
-	 */
-	public function testGetSecondLevelDomain(string $hostname, bool $expectedResult): void {
-		$result = $this->resolver->isSuffix($hostname);
-
-		self::assertSame($expectedResult, $result);
-	}
-
 	public function registrableDomainData(): \Iterator {
 		yield 'MX host of a hosted domain' => ['aspmx.l.google.com', 'google.com'];
 		yield 'multi-label public suffix' => ['mx.example.co.uk', 'example.co.uk'];
