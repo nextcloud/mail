@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { createLocalVue, shallowMount } from '@vue/test-utils'
+import CKEditor from '@ckeditor/ckeditor5-vue2'
+import { createLocalVue, mount, shallowMount } from '@vue/test-utils'
 import { GeneralHtmlSupport, Paragraph } from 'ckeditor5'
 import mitt from 'mitt'
-import { vi } from 'vitest'
+import { beforeEach, vi } from 'vitest'
 import TextEditor from '../../../components/TextEditor.vue'
 import ImageDowncastPlugin from '../../../ckeditor/image/ImageDowncastPlugin.ts'
 import MailPlugin from '../../../ckeditor/mail/MailPlugin.js'
@@ -16,6 +17,8 @@ import VirtualTestEditor from '../../virtualtesteditor.js'
 const localVue = createLocalVue()
 
 localVue.mixin(Nextcloud)
+
+const flushPromises = () => new Promise((resolve) => setTimeout(resolve))
 
 describe('TextEditor', () => {
 	it('shallow mounts', async () => {
@@ -223,6 +226,9 @@ describe('TextEditor', () => {
 			editing: {
 				view: {
 					focus: vi.fn(),
+					document: {
+						on: vi.fn(),
+					},
 				},
 			},
 		}
@@ -245,5 +251,94 @@ describe('TextEditor', () => {
 		expect(updateEditorData).toHaveBeenCalledTimes(1)
 
 		vi.useRealTimers()
+	})
+
+	describe('emitting the latest text', () => {
+		let wrapper
+		let editor
+		let keystrokes
+
+		beforeEach(async () => {
+			wrapper = shallowMount(TextEditor, {
+				localVue,
+				propsData: {
+					value: '<p>bonjour</p>',
+					bus: mitt(),
+				},
+			})
+			wrapper.vm.$refs.toolbarContainer = document.createElement('div')
+			wrapper.vm.$refs.editableContainer = document.createElement('div')
+			wrapper.vm.$refs.ckeditor = { $_lastEditorData: '<p>bonjour</p>' }
+
+			editor = await VirtualTestEditor.create({
+				licenseKey: 'GPL',
+				initialData: '<p>bonjour</p>',
+				plugins: [Paragraph],
+			})
+			editor.ui = {
+				view: {
+					toolbar: {
+						element: document.createElement('div'),
+						items: [],
+					},
+					editable: { element: document.createElement('div') },
+				},
+			}
+			keystrokes = {}
+			vi.spyOn(editor.keystrokes, 'set').mockImplementation((key, handler) => {
+				keystrokes[key] = handler
+			})
+			wrapper.vm.onEditorReady(editor)
+			editor.data.set('<p>bonjour bonjour</p>')
+		})
+
+		it('emits the text when the editor loses focus', () => {
+			editor.editing.view.document.fire('blur', {})
+
+			expect(wrapper.emitted('input')).toEqual([['<p>bonjour bonjour</p>']])
+			expect(wrapper.vm.$refs.ckeditor.$_lastEditorData).toBe('<p>bonjour bonjour</p>')
+		})
+
+		it('emits the text before asking to save', () => {
+			keystrokes['Ctrl+S']({ preventDefault: vi.fn(), stopPropagation: vi.fn() })
+
+			expect(wrapper.emitted('input')).toEqual([['<p>bonjour bonjour</p>']])
+			expect(Object.keys(wrapper.emitted())).toEqual(expect.arrayContaining(['input', 'save']))
+			expect(wrapper.emitted('save')).toHaveLength(1)
+		})
+
+		it('emits the text before asking to send', () => {
+			keystrokes['Ctrl+Enter']({})
+
+			expect(wrapper.emitted('input')).toEqual([['<p>bonjour bonjour</p>']])
+			expect(wrapper.emitted('submit')).toHaveLength(1)
+		})
+	})
+
+	it('does not reset the Ckeditor wrapper with text it was told about', async () => {
+		class ElementEditor extends VirtualTestEditor {
+			static create(element, config) {
+				return super.create(config)
+			}
+		}
+		const view = mount(CKEditor.component, {
+			propsData: {
+				editor: ElementEditor,
+				value: '<p>bonjour</p>',
+				config: { licenseKey: 'GPL', plugins: [Paragraph] },
+			},
+		})
+		await flushPromises()
+		const editor = view.vm.$_instance
+		const setData = vi.spyOn(editor.data, 'set')
+
+		view.vm.$_lastEditorData = '<p>bonjour bonjour</p>'
+		await view.setProps({ value: '<p>bonjour bonjour</p>' })
+
+		expect(setData).not.toHaveBeenCalled()
+
+		await view.setProps({ value: '<p>au revoir</p>' })
+
+		expect(setData).toHaveBeenCalledWith('<p>au revoir</p>')
 	})
 })
