@@ -33,6 +33,8 @@ use function array_map;
 use function array_values;
 
 class SyncService {
+	// Matches PAGE_SIZE in src/store/constants.js, so a sync returns as many messages as a page of the list
+	public const FIRST_PAGE_SIZE = 20;
 
 	public function __construct(
 		private IMAPClientFactory $clientFactory,
@@ -43,6 +45,7 @@ class SyncService {
 		private LoggerInterface $logger,
 		private MailboxSync $mailboxSync,
 		private ITimeFactory $timeFactory,
+		private IMailSearch $mailSearch,
 	) {
 	}
 
@@ -125,11 +128,32 @@ class SyncService {
 			return new Response([], [], [], $mailbox->getStats());
 		}
 
+		$knownIds ??= [];
+		if ($knownIds === [] || $this->messageMapper->findUidsForIds($mailbox, $knownIds) === []) {
+			// Without a known message to anchor on, the client gets the first page and loads further pages itself
+			return new Response(
+				$this->mailSearch->findMessages(
+					$account,
+					$mailbox,
+					$sortOrder,
+					$filter,
+					null,
+					self::FIRST_PAGE_SIZE,
+					$account->getUserId(),
+					$threaded ? IMailSearch::VIEW_THREADED : IMailSearch::VIEW_SINGLETON,
+					true,
+				),
+				[],
+				$knownIds,
+				$mailbox->getStats(),
+			);
+		}
+
 		$query = $filter === null ? null : $this->filterStringParser->parse($filter);
 		return $this->getDatabaseSyncChanges(
 			$account,
 			$mailbox,
-			$knownIds ?? [],
+			$knownIds,
 			$lastMessageTimestamp,
 			$sortOrder,
 			$query,
@@ -154,11 +178,7 @@ class SyncService {
 		string $sortOrder,
 		?SearchQuery $query,
 		bool $threaded): Response {
-		if ($knownIds === []) {
-			$newIds = $this->messageMapper->findAllIds($mailbox);
-		} else {
-			$newIds = $this->messageMapper->findNewIds($mailbox, $knownIds, $lastMessageTimestamp, $sortOrder);
-		}
+		$newIds = $this->messageMapper->findNewIds($mailbox, $knownIds, $lastMessageTimestamp, $sortOrder);
 		$order = $sortOrder === 'oldest' ? IMailSearch::ORDER_OLDEST_FIRST : IMailSearch::ORDER_NEWEST_FIRST;
 		if ($query !== null) {
 			$newIds = $this->messageMapper->findIdsByQuery($mailbox, $query, $order, null, null, $newIds, $threaded);
