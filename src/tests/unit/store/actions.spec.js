@@ -1109,6 +1109,16 @@ describe('Vuex store actions', () => {
 		})
 	})
 
+	describe('ai features preference', () => {
+		it('uses AI features unless the user turned them off', () => {
+			const before = store.isAiEnabled()
+			store.savePreferenceMutation({ key: 'ai-features', value: 'false' })
+
+			expect(before).toBe(true)
+			expect(store.isAiEnabled()).toBe(false)
+		})
+	})
+
 	describe('inbox sync', () => {
 		it.each([
 			['unified', UNIFIED_INBOX_ID],
