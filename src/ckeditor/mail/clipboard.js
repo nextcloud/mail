@@ -6,6 +6,7 @@
 import { plainTextToHtml, viewToPlainText } from 'ckeditor5'
 
 const COPIED_LINE_ELEMENTS = ['p', 'div', 'li']
+const LIST_INDENT = '  '
 
 /**
  * Convert plain text to HTML with one paragraph per line, the way the
@@ -225,6 +226,245 @@ export function normalizePastedLines(fragment, writer, blockElements, plainText)
 	splitPreformattedText(fragment, writer)
 	normalizeLineBreaks(fragment, writer, blockElements)
 	insertBlankLines(fragment, writer, blockElements, adjacentLines)
+}
+
+const ROMAN_NUMERALS = [
+	[1000, 'm'],
+	[900, 'cm'],
+	[500, 'd'],
+	[400, 'cd'],
+	[100, 'c'],
+	[90, 'xc'],
+	[50, 'l'],
+	[40, 'xl'],
+	[10, 'x'],
+	[9, 'ix'],
+	[5, 'v'],
+	[4, 'iv'],
+	[1, 'i'],
+]
+
+const MAX_ROMAN_NUMBER = 3999
+
+/**
+ * @param {number} number a number of at least 1
+ * @return {string} the number in letters, a to z and then aa, ab, ...
+ */
+function toLetters(number) {
+	let letters = ''
+	for (let rest = number - 1; rest >= 0; rest = Math.floor(rest / 26) - 1) {
+		letters = String.fromCharCode(97 + (rest % 26)) + letters
+	}
+	return letters
+}
+
+/**
+ * @param {number} number a number from 1 to MAX_ROMAN_NUMBER
+ * @return {string} the number in lowercase roman numerals
+ */
+function toRoman(number) {
+	let roman = ''
+	let rest = number
+	for (const [value, numeral] of ROMAN_NUMERALS) {
+		while (rest >= value) {
+			roman += numeral
+			rest -= value
+		}
+	}
+	return roman
+}
+
+const NUMBER_FORMATS = new Map([
+	['a', (number) => (number >= 1 ? toLetters(number) : undefined)],
+	['A', (number) => (number >= 1 ? toLetters(number).toUpperCase() : undefined)],
+	['i', (number) => (number >= 1 && number <= MAX_ROMAN_NUMBER ? toRoman(number) : undefined)],
+	['I', (number) => (number >= 1 && number <= MAX_ROMAN_NUMBER ? toRoman(number).toUpperCase() : undefined)],
+])
+
+/**
+ * @param {number} number the number of the item
+ * @param {string|undefined} type the type attribute of the list
+ * @return {string} the number in the list's style, decimal if the style cannot show it
+ */
+function formatNumber(number, type) {
+	return NUMBER_FORMATS.get(type)?.(number) ?? String(number)
+}
+
+/**
+ * @param {string|undefined} value the start or value attribute
+ * @return {number|undefined} the number, or undefined if it is not a safe integer
+ */
+function parseListNumber(value) {
+	const number = parseInt(value, 10)
+	return Number.isSafeInteger(number) ? number : undefined
+}
+
+/**
+ * @param {import('ckeditor5').ViewNode} node the node
+ * @return {boolean} whether the node is a list
+ */
+function isList(node) {
+	return node.is('element', 'ul') || node.is('element', 'ol') || node.is('element', 'menu')
+}
+
+/**
+ * @param {import('ckeditor5').ViewNode} node the node
+ * @return {boolean} whether the node is text with visible characters
+ */
+function isTextWithContent(node) {
+	return node.is('$text') && node.data.trim() !== ''
+}
+
+/**
+ * @param {import('ckeditor5').ViewElement} node a list item
+ * @yields {import('ckeditor5').ViewNode} the text and checkbox nodes of the item, without nested lists
+ */
+function* ownLeaves(node) {
+	for (const child of node.getChildren()) {
+		if (child.is('$text')) {
+			yield child
+		} else if (child.is('element') && !isList(child)) {
+			yield* ownLeaves(child)
+		}
+	}
+}
+
+/**
+ * @param {import('ckeditor5').ViewElement} item a list item
+ * @return {boolean} whether the item has text outside nested lists
+ */
+function hasText(item) {
+	return [...ownLeaves(item)].some(isTextWithContent)
+}
+
+const PRESERVING_WHITE_SPACE = ['pre', 'pre-wrap', 'break-spaces']
+
+/**
+ * @param {import('ckeditor5').ViewNode} node the node
+ * @return {boolean} whether the node is in a block that keeps its spaces
+ */
+function isPreformatted(node) {
+	for (let parent = node.parent; parent; parent = parent.parent) {
+		if (parent.is('element') && (parent.name === 'pre' || PRESERVING_WHITE_SPACE.includes(parent.getStyle('white-space')))) {
+			return true
+		}
+	}
+	return false
+}
+
+/**
+ * Put the marker in front of the first text of a list item, dropping the
+ * checkboxes and blank text before it. Leading spaces are removed, except
+ * in preformatted blocks.
+ *
+ * @param {import('ckeditor5').ViewElement} item a list item with text
+ * @param {import('ckeditor5').UpcastWriter} writer the writer
+ * @param {string} marker the text to put in front of the item
+ */
+function insertListMarker(item, writer, marker) {
+	const leaves = [...ownLeaves(item)]
+	const text = leaves.find((leaf) => leaf.is('$text') && (isPreformatted(leaf) || isTextWithContent(leaf)))
+	for (const leaf of leaves) {
+		if (leaf === text) {
+			break
+		}
+		writer.remove(leaf)
+	}
+
+	const parent = text.parent
+	const index = parent.getChildIndex(text)
+	const content = isPreformatted(text) ? text.data : text.data.trimStart()
+	writer.remove(text)
+	writer.insertChild(index, writer.createText(marker + content), parent)
+}
+
+/**
+ * Mark the items of a container. Items without text get no marker, and
+ * their nested lists are nested under the item before them.
+ *
+ * @param {import('ckeditor5').ViewElement|import('ckeditor5').ViewDocumentFragment} parent the element to process
+ * @param {import('ckeditor5').UpcastWriter} writer the writer
+ * @param {number} depth the depth of the items directly in parent
+ * @param {import('ckeditor5').ViewElement|null} list the ul, ol or menu of parent, if parent is one
+ */
+function markChildren(parent, writer, depth, list = null) {
+	const ordered = list?.is('element', 'ol') ?? false
+	const reversed = ordered && list.getAttribute('reversed') !== undefined
+	const itemCount = [...parent.getChildren()].filter((child) => child.is('element', 'li')).length
+	let number = list ? (parseListNumber(list.getAttribute('start')) ?? (reversed ? itemCount : 1)) : 1
+	const step = reversed ? -1 : 1
+	let previousItem = false
+
+	for (const child of [...parent.getChildren()]) {
+		if (!child.is('element')) {
+			continue
+		}
+		if (child.is('element', 'li')) {
+			number = parseListNumber(child.getAttribute('value')) ?? number
+			if (hasText(child)) {
+				const marker = ordered ? `${formatNumber(number, list.getAttribute('type'))}. ` : '- '
+				insertListMarker(child, writer, LIST_INDENT.repeat(depth) + marker)
+				markChildren(child, writer, depth + 1)
+			} else {
+				markChildren(child, writer, previousItem ? depth + 1 : depth)
+			}
+			number += step
+			previousItem = true
+		} else if (isList(child)) {
+			markChildren(child, writer, previousItem ? depth + 1 : depth, child)
+			previousItem = false
+		} else {
+			markChildren(child, writer, depth)
+			previousItem = false
+		}
+	}
+}
+
+/**
+ * Write the markers of pasted lists as text, for editors without list
+ * support.
+ *
+ * @param {import('ckeditor5').ViewDocumentFragment} fragment the pasted content
+ * @param {import('ckeditor5').UpcastWriter} writer the writer
+ */
+export function addListMarkers(fragment, writer) {
+	markChildren(fragment, writer, 0)
+}
+
+/**
+ * @param {import('ckeditor5').ViewNode} node the node
+ * @return {import('ckeditor5').ViewElement[]} the list items with text in the node, nested ones included
+ */
+function listItemsWithText(node) {
+	return [...node.getChildren()].flatMap((child) => {
+		if (!child.is('element')) {
+			return []
+		}
+		return [...(child.is('element', 'li') && hasText(child) ? [child] : []), ...listItemsWithText(child)]
+	})
+}
+
+/**
+ * @param {import('ckeditor5').ViewNode} node the node
+ * @return {string} the text of the node
+ */
+function visibleText(node) {
+	if (node.is('$text')) {
+		return node.data
+	}
+	return [...node.getChildren()].map(visibleText).join('')
+}
+
+/**
+ * A fragment that is one list item and nothing else is pasted inline, into
+ * the line it is pasted into, so it gets no marker.
+ *
+ * @param {import('ckeditor5').ViewDocumentFragment} fragment the pasted content
+ * @return {boolean} whether the content is a single list item
+ */
+export function isSingleListItem(fragment) {
+	const items = listItemsWithText(fragment)
+	return items.length === 1 && visibleText(fragment) === visibleText(items[0])
 }
 
 /**
