@@ -698,13 +698,17 @@ class MessagesController extends Controller {
 			if ($html === null) {
 				$client = $this->clientFactory->getClient($account);
 				try {
-					$html = $this->mailManager->getImapMessage(
+					$imapMessage = $this->mailManager->getImapMessage(
 						$client,
 						$account,
 						$mailbox,
 						$message->getUid(),
 						true
-					)->getHtmlBody($id);
+					);
+					$html = $imapMessage->getHtmlBody($id);
+					if ($imapMessage->hasHtmlMessage()) {
+						$cacheInstance->set($imapMessageCacheKey, $html, 600);
+					}
 				} finally {
 					$client->logout();
 				}
