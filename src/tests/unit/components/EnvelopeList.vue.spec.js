@@ -79,6 +79,60 @@ describe('EnvelopeList', () => {
 	})
 })
 
+describe('EnvelopeList flag selection', () => {
+	function createFlagContext(markEnvelopeImportantOrUnimportant) {
+		return {
+			selectedEnvelopes: [{ databaseId: 1 }, { databaseId: 2 }],
+			mainStore: { markEnvelopeImportantOrUnimportant },
+			updatingSelection: false,
+			applyToSelection: EnvelopeList.methods.applyToSelection,
+			unselectAll: vi.fn(),
+		}
+	}
+
+	it('marks the selected messages as important one after another', async () => {
+		const pending = []
+		const markEnvelopeImportantOrUnimportant = vi.fn(() => new Promise((resolve) => pending.push(resolve)))
+		const context = createFlagContext(markEnvelopeImportantOrUnimportant)
+
+		const done = EnvelopeList.methods.markSelectionImportant.call(context)
+		await flushPromises()
+		const callsBeforeFirstResolve = markEnvelopeImportantOrUnimportant.mock.calls.length
+		pending[0]()
+		await flushPromises()
+		pending[1]()
+		await done
+
+		expect(callsBeforeFirstResolve).toBe(1)
+		expect(markEnvelopeImportantOrUnimportant).toHaveBeenNthCalledWith(1, { envelope: context.selectedEnvelopes[0], addTag: true })
+		expect(markEnvelopeImportantOrUnimportant).toHaveBeenNthCalledWith(2, { envelope: context.selectedEnvelopes[1], addTag: true })
+		expect(context.unselectAll).toHaveBeenCalled()
+		expect(context.updatingSelection).toBe(false)
+	})
+
+	it('stops at the first message that cannot be marked', async () => {
+		const markEnvelopeImportantOrUnimportant = vi.fn().mockRejectedValue(new Error('denied'))
+		const context = createFlagContext(markEnvelopeImportantOrUnimportant)
+
+		await EnvelopeList.methods.markSelectionUnimportant.call(context)
+
+		expect(markEnvelopeImportantOrUnimportant).toHaveBeenCalledTimes(1)
+		expect(context.unselectAll).toHaveBeenCalled()
+		expect(context.updatingSelection).toBe(false)
+	})
+
+	it('ignores a second run while one is in progress', async () => {
+		const markEnvelopeImportantOrUnimportant = vi.fn()
+		const context = createFlagContext(markEnvelopeImportantOrUnimportant)
+		context.updatingSelection = true
+
+		await EnvelopeList.methods.markSelectionImportant.call(context)
+
+		expect(markEnvelopeImportantOrUnimportant).not.toHaveBeenCalled()
+		expect(context.unselectAll).not.toHaveBeenCalled()
+	})
+})
+
 describe('EnvelopeList junk selection', () => {
 	let store
 	let ctx
