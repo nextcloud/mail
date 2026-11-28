@@ -211,7 +211,7 @@ class MessagesController extends Controller {
 		}
 
 		$cacheInstance = $this->getCacheForAccount($account->getId());
-		$imapMessageCacheKey = "message_$id";
+		$imapMessageCacheKey = $this->getMessageHtmlCacheKey($id);
 
 		$imapMessage = $this->mailManager->getImapMessage(
 			$account,
@@ -667,7 +667,7 @@ class MessagesController extends Controller {
 			}
 
 			$cacheInstance = $this->getCacheForAccount($account->getId());
-			$imapMessageCacheKey = "message_$id";
+			$imapMessageCacheKey = $this->getMessageHtmlCacheKey($id);
 
 			$html = $cacheInstance->get($imapMessageCacheKey);
 			if ($html === null) {
@@ -1113,5 +1113,9 @@ class MessagesController extends Controller {
 
 	private function getCacheForAccount(int $accountId): ICache {
 		return $this->cacheFactory->createDistributed("mail_account_$accountId");
+	}
+
+	private function getMessageHtmlCacheKey(int $id): string {
+		return "message_{$id}_" . hash('xxh128', $this->urlGenerator->getBaseUrl());
 	}
 }
