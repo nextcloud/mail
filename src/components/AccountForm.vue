@@ -211,6 +211,7 @@
 				id="man-smtp-user"
 				v-model="manualConfig.smtpUser"
 				:label="t('mail', 'SMTP User')"
+				:helperText="useOauth ? t('mail', 'The account you sign in with. For a shared mailbox, enter your own email address.') : ''"
 				type="text"
 				:placeholder="t('mail', 'SMTP User')"
 				:disabled="loading"
@@ -298,6 +299,7 @@ import {
 } from '../service/AutoConfigService.js'
 import { generateOauthState } from '../service/OauthStateService.js'
 import useMainStore from '../store/mainStore.js'
+import { isValidEmail } from '../util/emailAddress.js'
 import { findProviderForEmail, loadOidcProviders, openOidcConsent } from '../util/oidc.js'
 
 export default {
@@ -398,7 +400,7 @@ export default {
 				requiresPassword = !this.autoConfig.password && !this.googleOauthUrl && !this.microsoftOauthUrl
 			}
 
-			if (!this.emailAddress || !this.isValidEmail(this.emailAddress) || requiresPassword) {
+			if (!this.emailAddress || !isValidEmail(this.emailAddress) || requiresPassword) {
 				return true
 			}
 
@@ -424,7 +426,7 @@ export default {
 				requiresPassword = !this.useOauth && (!this.manualConfig.imapPassword || !this.manualConfig.smtpPassword)
 			}
 
-			return !this.emailAddress || !this.isValidEmail(this.emailAddress)
+			return !this.emailAddress || !isValidEmail(this.emailAddress)
 				|| !this.manualConfig.imapHost || !this.manualConfig.imapPort || !this.manualConfig.imapUser
 				|| !this.manualConfig.smtpHost || !this.manualConfig.smtpPort || !this.manualConfig.smtpUser
 				|| requiresPassword
@@ -511,7 +513,7 @@ export default {
 				}
 
 				// SMTP
-				if (this.manualConfig.smtpUser === '') {
+				if (!this.manualConfig.smtpUser) {
 					this.manualConfig.smtpUser = this.emailAddress
 				}
 				if (this.manualConfig.smtpPassword === '') {
@@ -519,9 +521,17 @@ export default {
 				}
 			},
 		},
+
+		emailAddress(newEmail, oldEmail) {
+			if (this.useOauth && this.manualConfig.smtpUser === oldEmail) {
+				this.manualConfig.smtpUser = newEmail
+			}
+		},
 	},
 
 	methods: {
+		isValidEmail,
+
 		applyOidcProvider(provider) {
 			this.manualConfig.imapHost = provider.imapHost
 			this.manualConfig.imapPort = provider.imapPort
@@ -601,7 +611,9 @@ export default {
 		syncCredentials() {
 			if (this.manualConfig.syncSmtpCredentials) {
 				this.manualConfig.smtpHost = this.manualConfig.imapHost
-				this.manualConfig.smtpUser = this.manualConfig.imapUser
+				if (!this.useOauth) {
+					this.manualConfig.smtpUser = this.manualConfig.imapUser
+				}
 				this.manualConfig.smtpPassword = this.manualConfig.imapPassword
 			}
 
@@ -797,6 +809,8 @@ export default {
 					} else if (error.data.service === 'SMTP') {
 						this.feedback = t('mail', 'SMTP server is not reachable')
 					}
+				} else if (error.data?.error === 'ACCOUNT_EXISTS') {
+					this.feedback = t('mail', 'Account already exists')
 				} else if (error.data?.error === 'AUTHENTICATION_WRONG_PASSWORD') {
 					if (error.data.service === 'IMAP') {
 						this.feedback = t('mail', 'IMAP username or password is wrong')
@@ -833,11 +847,6 @@ export default {
 				this.loadingMessage = undefined
 			}
 		},
-
-		isValidEmail(email) {
-			const regExpEmail = /^(([^<>()[\]\\.,;:\s@"]+(\.[^<>()[\]\\.,;:\s@"]+)*)|(".+"))@(localhost|((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,})))$/
-			return regExpEmail.test(email)
-		},
 	},
 }
 </script>
@@ -846,9 +855,7 @@ export default {
 :deep(.input-field) {
 	margin: calc(var(--default-grid-baseline) * 3) 0;
 }
-</style>
 
-<style scoped>
 h4 {
 	font-size: 17px;
 	text-align: start;
@@ -858,30 +865,32 @@ h4 {
 	display: flex;
 }
 
-.account-form__heading--required:after {
-	content:" *";
-}
+.account-form {
+	&__heading--required:after {
+		content:" *";
+	}
 
-.account-form__submit-buttons {
-	display: flex;
-	justify-content: center;
-	margin-top: var(--default-grid-baseline);
-}
+	&__submit-buttons {
+		display: flex;
+		justify-content: center;
+		margin-top: var(--default-grid-baseline);
+	}
 
-.account-form__submit-button {
-	display: flex;
-	align-items: center;
-}
+	&__submit-button {
+		display: flex;
+		align-items: center;
+	}
 
-.account-form--feedback {
-	color: var(--color-text-maxcontrast);
-	margin-top: var(--default-grid-baseline);
-	text-align: center;
-}
+	&--feedback {
+		color: var(--color-text-maxcontrast);
+		margin-top: var(--default-grid-baseline);
+		text-align: center;
+	}
 
-.account-form--error {
-	text-align: start;
-	font-size: 14px;
+	&--error {
+		text-align: start;
+		font-size: 14px;
+	}
 }
 
 #account-form {

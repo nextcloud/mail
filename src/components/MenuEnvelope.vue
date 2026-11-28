@@ -51,11 +51,11 @@
 				@click.prevent="onToggleJunk">
 				<template #icon>
 					<AlertOctagonIcon
-						:title="envelope.flags.$junk ? t('mail', 'Mark not spam') : t('mail', 'Mark as spam')"
+						:title="isJunk ? t('mail', 'Mark not spam') : t('mail', 'Mark as spam')"
 						:size="20" />
 				</template>
 				{{
-					envelope.flags.$junk ? t('mail', 'Mark not spam') : t('mail', 'Mark as spam')
+					isJunk ? t('mail', 'Mark not spam') : t('mail', 'Mark as spam')
 				}}
 			</NcActionButton>
 			<NcActionButton
@@ -437,6 +437,10 @@ export default {
 			return this.mainStore.getAccount(accountId)
 		},
 
+		isJunk() {
+			return this.mainStore.isEnvelopeJunk(this.envelope)
+		},
+
 		hasMultipleRecipients() {
 			if (!this.account) {
 				logger.error('account is undefined', {
@@ -704,7 +708,7 @@ export default {
 			}
 
 			const trimmedMessageId = this.envelope.messageId.trim().replace(/^<|>$/g, '')
-			const url = window.location.origin + generateUrl('/apps/mail/open/' + encodeURIComponent(trimmedMessageId))
+			const url = window.location.origin + generateUrl('/apps/mail/open/' + Base64.encodeURL(trimmedMessageId))
 
 			try {
 				await navigator.clipboard.writeText(url)

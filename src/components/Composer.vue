@@ -326,7 +326,8 @@
 			:bus="bus"
 			:accountId="selectedAlias.id"
 			:uploadSizeLimit="attachmentSizeLimit"
-			@update:blocksSending="attachmentsPending = $event" />
+			@update:blocksSending="attachmentsPending = $event"
+			@update:sharingLinks="sharingLinks = $event" />
 		<div class="composer-actions-right composer-actions">
 			<div class="composer-actions--primary-actions">
 				<p class="composer-actions-draft-status">
@@ -378,7 +379,8 @@
 
 				<NcActions v-model:open="isAddAttachmentsOpen">
 					<template #icon>
-						<Paperclip :size="20" />
+						<NcLoadingIcon v-if="sharingLinks" :size="20" />
+						<Paperclip v-else :size="20" />
 					</template>
 					<NcActionButton :closeAfterClick="true" @click="onAddLocalAttachment">
 						<template #icon>
@@ -568,6 +570,7 @@ import NcActions from '@nextcloud/vue/components/NcActions'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcListItemIcon from '@nextcloud/vue/components/NcListItemIcon'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import { NcReferencePickerModal } from '@nextcloud/vue/components/NcRichText'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import ChevronLeft from 'vue-material-design-icons/ChevronLeft.vue'
@@ -623,6 +626,7 @@ export default {
 		IconLinkPicker,
 		NcSelect,
 		NcIconSvgWrapper,
+		NcLoadingIcon,
 		Paperclip,
 		TextEditor,
 		NcListItemIcon,
@@ -797,6 +801,7 @@ export default {
 		return {
 			sending: false,
 			attachmentsPending: false,
+			sharingLinks: false,
 			textBlockSvg,
 			showCC: this.cc.length > 0,
 			showBCC: this.bcc.length > 0,
@@ -1935,6 +1940,36 @@ $composer-text-inset: calc(var(--default-grid-baseline) * 2);
 .composer-actions {
 	position: sticky;
 	background: linear-gradient(rgba(255, 255, 255, 0), var(--color-main-background-translucent) 50%);
+
+	&-right {
+		display: flex;
+		align-items: center;
+		flex-direction: row;
+		justify-content: space-between;
+		bottom: var(--default-grid-baseline);
+	}
+
+	&--primary-actions {
+		display: flex;
+		flex-direction: row;
+		padding-inline-start: calc(var(--default-grid-baseline) * 2);
+		align-items: center;
+
+		.button {
+			padding: 2px;
+		}
+	}
+
+	&--secondary-actions {
+		display: flex;
+		flex-direction: row;
+		padding: calc(var(--default-grid-baseline) * 2);
+		gap: 5px;
+	}
+
+	&-draft-status {
+		padding-inline-start: 0;
+	}
 }
 
 .composer-fields {
@@ -1957,7 +1992,7 @@ $composer-text-inset: calc(var(--default-grid-baseline) * 2);
 		border-radius: 0;
 	}
 
-	.composer-fields--custom {
+	&--custom {
 		flex: 1;
 		min-width: 0;
 		display: flex;
@@ -2157,47 +2192,19 @@ $composer-text-inset: calc(var(--default-grid-baseline) * 2);
 	border: none;
 }
 
-.composer-actions-right {
-	display: flex;
-	align-items: center;
-	flex-direction: row;
-	justify-content: space-between;
-	bottom: var(--default-grid-baseline);
-}
-
-.composer-actions--primary-actions {
-	display: flex;
-	flex-direction: row;
-	padding-inline-start: calc(var(--default-grid-baseline) * 2);
-	align-items: center;
-}
-
-.composer-actions--secondary-actions {
-	display: flex;
-	flex-direction: row;
-	padding: calc(var(--default-grid-baseline) * 2);
-	gap: 5px;
-}
-
-.composer-actions--primary-actions .button {
-	padding: 2px;
-}
-
-.composer-actions-draft-status {
-	padding-inline-start: 0;
-}
-
 @media only screen and (max-width: 580px) {
-	.composer-actions-right {
-		align-items: end;
-		flex-direction: column-reverse;
-	}
-	.composer-actions-draft-status {
-		text-align: end;
-		padding-inline-end: 15px;
-	}
-	.composer-actions--primary-actions {
-		padding-inline-end: 5px;
+	.composer-actions {
+		&-right {
+			align-items: end;
+			flex-direction: column-reverse;
+		}
+		&-draft-status {
+			text-align: end;
+			padding-inline-end: 15px;
+		}
+		&--primary-actions {
+			padding-inline-end: 5px;
+		}
 	}
 }
 

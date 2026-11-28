@@ -11,8 +11,8 @@ namespace OCA\Mail\Service\Attachment;
 
 use finfo;
 use InvalidArgumentException;
-use OCA\Files_Sharing\SharedStorage;
 use OCA\Mail\Account;
+use OCA\Mail\Attachment;
 use OCA\Mail\Contracts\IAttachmentService;
 use OCA\Mail\Db\LocalAttachment;
 use OCA\Mail\Db\LocalAttachmentMapper;
@@ -23,6 +23,7 @@ use OCA\Mail\Exception\AttachmentNotFoundException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Exception\UploadException;
+use OCA\Mail\Service\IMipService;
 use OCA\Mail\Service\MailManager;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -32,6 +33,7 @@ use OCP\Files\IMimeTypeDetector;
 use OCP\Files\NotFoundException;
 use OCP\Files\NotPermittedException;
 use OCP\Files\SimpleFS\ISimpleFile;
+use OCP\Files\Storage\ISharedStorage;
 use OCP\ICacheFactory;
 use OCP\IURLGenerator;
 use Psr\Log\LoggerInterface;
@@ -358,7 +360,7 @@ class AttachmentService implements IAttachmentService {
 			$localAttachment = $this->addFileFromString(
 				$account->getUserId(),
 				$imapAttachment->getName() ?? 'unknown',
-				$imapAttachment->getType(),
+				$this->forwardedType($imapAttachment),
 				$imapAttachment->getContent(),
 				$imapAttachment->contentId,
 				$imapAttachment->disposition,
@@ -370,15 +372,27 @@ class AttachmentService implements IAttachmentService {
 		return $localAttachment->getId();
 	}
 
+	/**
+	 * Keeps the iTIP method so a forwarded invitation is still recognised as iMIP (RFC 6047 section 2.4)
+	 */
+	private function forwardedType(Attachment $attachment): string {
+		$type = $attachment->getType();
+		$method = strtoupper($attachment->getTypeParameters()['method'] ?? '');
+		if (strtolower($type) !== 'text/calendar' || !in_array($method, IMipService::CALENDAR_METHODS, true)) {
+			return $type;
+		}
+		return $type . '; method=' . $method;
+	}
+
 	private function hasDownloadPermissions(File $file, string $fileName): bool {
 		$storage = $file->getStorage();
-		if ($storage->instanceOfStorage(SharedStorage::class)) {
+		if ($storage->instanceOfStorage(ISharedStorage::class)) {
 
-			/** @var SharedStorage $storage */
+			/** @var ISharedStorage $storage */
 			$share = $storage->getShare();
 			$attributes = $share->getAttributes();
 
-			if ($attributes->getAttribute('permissions', 'download') === false) {
+			if ($attributes?->getAttribute('permissions', 'download') === false) {
 				$this->logger->warning('Could not create attachment, no download permission for file: ' . $fileName);
 				return false;
 			}

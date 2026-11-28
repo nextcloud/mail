@@ -48,11 +48,11 @@
 					:class="{ 'important-one-line': oneLineLayout, 'icon-important': !oneLineLayout }"
 					data-starred="true" />
 				<JunkIcon
-					v-if="data.flags.$junk"
+					v-if="isJunk"
 					:size="20"
 					class="app-content-list-item-star junk-icon-style"
 					:class="{ 'one-line': oneLineLayout, 'junk-icon-style': !oneLineLayout }"
-					:data-starred="data.flags.$junk ? 'true' : 'false'"
+					:data-starred="isJunk ? 'true' : 'false'"
 					@click.prevent="hasWriteAcl ? onToggleJunk() : false" />
 			</div>
 			<div
@@ -114,10 +114,10 @@
 						@click.stop.prevent="hasWriteAcl ? onToggleFlagged() : false" />
 
 					<JunkIcon
-						v-if="data.flags.$junk"
+						v-if="isJunk"
 						:size="20"
 						class="app-content-list-item-star junk-icon-style junk-icon--recipient"
-						:data-starred="data.flags.$junk ? 'true' : 'false'"
+						:data-starred="isJunk ? 'true' : 'false'"
 						@click.stop.prevent="hasWriteAcl ? onToggleJunk() : false" />
 				</template>
 
@@ -157,7 +157,7 @@
 							@click.prevent="hasWriteAcl ? onToggleFlagged() : false" />
 
 						<JunkIcon
-							v-if="data.flags.$junk"
+							v-if="isJunk"
 							:size="18"
 							class="junk-icon-style--compact"
 							@click.prevent="hasWriteAcl ? onToggleJunk() : false" />
@@ -291,7 +291,7 @@
 						<AlertOctagonIcon :size="20" />
 					</template>
 					{{
-						data.flags.$junk ? t('mail', 'Mark not spam') : t('mail', 'Mark as spam')
+						isJunk ? t('mail', 'Mark not spam') : t('mail', 'Mark as spam')
 					}}
 				</NcActionButton>
 				<NcActionButton
@@ -738,6 +738,10 @@ export default {
 			return isRTL()
 		},
 
+		isJunk() {
+			return this.mainStore.isEnvelopeJunk(this.data)
+		},
+
 		messageLongDate() {
 			return messageDateTime(new Date(this.data.dateInt))
 		},
@@ -1053,6 +1057,10 @@ export default {
 		window.addEventListener('resize', this.onWindowResize)
 	},
 
+	beforeUnmount() {
+		window.removeEventListener('resize', this.onWindowResize)
+	},
+
 	methods: {
 		tagTextColor,
 		translateTagDisplayName,
@@ -1089,8 +1097,8 @@ export default {
 					switch (step.name) {
 						case 'markAsSpam':
 							if (this.layoutMessageViewThreaded) {
-								await this.onToggleJunkThread()
-							} else {
+								await this.onMarkThreadAsSpam()
+							} else if (!this.mainStore.isEnvelopeJunk(this.data)) {
 								await this.onToggleJunk()
 							}
 							break
@@ -1234,13 +1242,17 @@ export default {
 			}
 		},
 
-		async onToggleJunkThread() {
-			const removeEnvelope = await this.mainStore.moveEnvelopeToJunk(this.data)
-
+		async onMarkThreadAsSpam() {
 			const threadEnvelopes = this.layoutMessageViewThreaded
 				? this.mainStore.getEnvelopesByThreadRootId(this.data.accountId, this.data.threadRootId)
 				: [this.data]
 			threadEnvelopes.forEach(async (envelope) => {
+				if (this.mainStore.isEnvelopeJunk(envelope)) {
+					return
+				}
+
+				const removeEnvelope = await this.mainStore.moveEnvelopeToJunk(envelope)
+
 				if (this.isImportant) {
 					await this.mainStore.toggleEnvelopeImportant(envelope)
 				}
@@ -1566,6 +1578,10 @@ export default {
 				}
 			}
 		}
+		&--compact-wrapper {
+			display: flex;
+			align-items: center;
+		}
 	}
 	&__preview-text {
 		color: var(--color-text-maxcontrast);
@@ -1582,12 +1598,33 @@ export default {
 			display: inline;
 		}
 	}
+
+	&__recipient-row {
+		display: flex;
+		align-items: center;
+		min-width: 0;
+	}
+
+	&__recipient-text {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 }
 
-.list-item__wrapper--active {
-	div:not(.compact-checkbox-wrapper, .compact-checkbox-wrapper *),
-	:deep(.list-item-content__inner__details__details) {
-		color: var(--color-primary-element-text) !important;
+.list-item {
+	&__wrapper {
+		&--active {
+			div:not(.compact-checkbox-wrapper, .compact-checkbox-wrapper *),
+			:deep(.list-item-content__inner__details__details) {
+				color: var(--color-primary-element-text) !important;
+			}
+		}
+
+		&:deep() {
+			list-style: none;
+		}
 	}
 }
 
@@ -1649,25 +1686,6 @@ export default {
 	}
 }
 
-.tag-group__label {
-	margin: 0 7px;
-	position: relative;
-	z-index: 2;
-	font-size: calc(var(--default-font-size) * 0.8);
-	font-weight: bold;
-	padding-inline: 2px;
-	white-space: nowrap;
-}
-
-.tag-group__bg {
-	position: absolute;
-	width: 100%;
-	height: 100%;
-	top: 0;
-	inset-inline-start: 0;
-	opacity: 15%;
-}
-
 .tag-group {
 	display: inline-block;
 	border-radius: var(--border-radius-pill);
@@ -1675,10 +1693,25 @@ export default {
 	margin-inline-end: 1px;
 	overflow: hidden;
 	text-overflow: ellipsis;
-}
 
-.list-item__wrapper:deep() {
-	list-style: none;
+	&__label {
+		margin: 0 7px;
+		position: relative;
+		z-index: 2;
+		font-size: calc(var(--default-font-size) * 0.8);
+		font-weight: bold;
+		padding-inline: 2px;
+		white-space: nowrap;
+	}
+
+	&__bg {
+		position: absolute;
+		width: 100%;
+		height: 100%;
+		top: 0;
+		inset-inline-start: 0;
+		opacity: 15%;
+	}
 }
 
 .icon-important.app-content-list-item-star:deep() {
@@ -1790,17 +1823,12 @@ export default {
 		flex: 1;
 		min-width: 0;
 	}
-}
 
-.list-item--compact .envelope__subtitle {
-	display: flex;
-	align-items: center;
-	padding-inline-start: 0;
-}
-
-.envelope__subtitle--compact-wrapper {
-	display: flex;
-	align-items: center;
+	.envelope__subtitle {
+		display: flex;
+		align-items: center;
+		padding-inline-start: 0;
+	}
 }
 
 .compact-subject-icons {
@@ -1809,22 +1837,9 @@ export default {
 	flex-shrink: 0;
 }
 
-.envelope__recipient-row {
-	display: flex;
-	align-items: center;
-	min-width: 0;
-}
-
 .recipient-icon {
 	flex: 0 0 auto;
 	margin-inline-end: 6px;
-}
-
-.envelope__recipient-text {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .list-item__wrapper--active :deep(.compact-checkbox .checkbox-radio-switch__content) {

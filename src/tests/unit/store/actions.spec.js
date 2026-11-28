@@ -11,6 +11,7 @@ import * as MailboxService from '../../../service/MailboxService.js'
 import * as MessageService from '../../../service/MessageService.js'
 import * as NotificationService from '../../../service/NotificationService.js'
 import * as OutboxService from '../../../service/OutboxService.js'
+import * as PreferenceService from '../../../service/PreferenceService.js'
 import { PAGE_SIZE, UNIFIED_INBOX_ID } from '../../../store/constants.js'
 import useMainStore from '../../../store/mainStore.js'
 import useOutboxStore from '../../../store/outboxStore.js'
@@ -22,6 +23,7 @@ vi.mock('../../../service/MailboxService.js')
 vi.mock('../../../service/MessageService.js')
 vi.mock('../../../service/NotificationService.js')
 vi.mock('../../../service/OutboxService.js')
+vi.mock('../../../service/PreferenceService.js')
 vi.mock('../../../util/normalization.js', () => ({
 	__esModule: true,
 	// Supply a default list id ('') to prevent annoying errors
@@ -68,6 +70,184 @@ describe('Vuex store actions', () => {
 
 		expect(result).toEqual(mailbox)
 		expect(MailboxService.create).toHaveBeenCalledWith(13, 'Important')
+	})
+
+	it('unfolds a folded account when a mailbox is created in it', async () => {
+		const account = {
+			id: 13,
+			personalNamespace: '',
+			mailboxes: [],
+			folded: true,
+		}
+		MailboxService.create.mockResolvedValue({ name: 'Important' })
+		PreferenceService.savePreference.mockResolvedValue(undefined)
+		store.addAccountMutation(account)
+
+		await store.createMailbox({ account: store.accountsUnmapped[13], name: 'Important' })
+
+		expect(store.accountsUnmapped[13].folded).toBe(false)
+		expect(PreferenceService.savePreference).toHaveBeenCalledWith(
+			'account-settings',
+			JSON.stringify([{ accountId: 13, collapsed: false, folded: false }]),
+		)
+	})
+
+	it('still creates the mailbox when saving the unfolded state fails', async () => {
+		const account = {
+			id: 13,
+			personalNamespace: '',
+			mailboxes: [],
+			folded: true,
+		}
+		const mailbox = { name: 'Important' }
+		MailboxService.create.mockResolvedValue(mailbox)
+		PreferenceService.savePreference.mockRejectedValue(new Error('network down'))
+		store.addAccountMutation(account)
+
+		const result = await store.createMailbox({ account: store.accountsUnmapped[13], name: 'Important' })
+
+		expect(result).toEqual(mailbox)
+		expect(store.accountsUnmapped[13].folded).toBe(false)
+	})
+
+	it('does not save the folded state when a mailbox is created in an unfolded account', async () => {
+		const account = {
+			id: 13,
+			personalNamespace: '',
+			mailboxes: [],
+		}
+		MailboxService.create.mockResolvedValue({ name: 'Important' })
+		store.addAccountMutation(account)
+
+		await store.createMailbox({ account: store.accountsUnmapped[13], name: 'Important' })
+
+		expect(PreferenceService.savePreference).not.toHaveBeenCalled()
+	})
+
+	it('saves account settings in order so an older save cannot overwrite a newer one', async () => {
+		store.addAccountMutation({ id: 13, personalNamespace: '', mailboxes: [] })
+		store.addAccountMutation({ id: 14, personalNamespace: '', mailboxes: [] })
+		let finishFirstSave
+		PreferenceService.savePreference
+			.mockImplementationOnce(() => new Promise((resolve) => {
+				finishFirstSave = resolve
+			}))
+			.mockResolvedValue(undefined)
+
+		const first = store.toggleAccountFolded(13)
+		const second = store.toggleAccountFolded(14)
+		await vi.waitFor(() => expect(finishFirstSave).toBeDefined())
+
+		expect(PreferenceService.savePreference).toHaveBeenCalledTimes(1)
+
+		finishFirstSave()
+		await Promise.all([first, second])
+
+		expect(PreferenceService.savePreference).toHaveBeenCalledTimes(2)
+		expect(PreferenceService.savePreference).toHaveBeenLastCalledWith(
+			'account-settings',
+			JSON.stringify([{ accountId: 13, folded: true }, { accountId: 14, folded: true }]),
+		)
+	})
+
+	it('keeps saving account settings after a failed save', async () => {
+		store.addAccountMutation({ id: 13, personalNamespace: '', mailboxes: [] })
+		store.addAccountMutation({ id: 14, personalNamespace: '', mailboxes: [] })
+		PreferenceService.savePreference
+			.mockRejectedValueOnce(new Error('network down'))
+			.mockResolvedValue(undefined)
+
+		await expect(store.toggleAccountFolded(13)).rejects.toThrow('network down')
+		await store.toggleAccountFolded(14)
+
+		expect(store.accountsUnmapped[14].folded).toBe(true)
+		expect(PreferenceService.savePreference).toHaveBeenLastCalledWith(
+			'account-settings',
+			JSON.stringify([{ accountId: 13, folded: false }, { accountId: 14, folded: true }]),
+		)
+	})
+
+	it('does not undo a newer change when an older folded save fails', async () => {
+		store.addAccountMutation({ id: 13, personalNamespace: '', mailboxes: [] })
+		MailboxService.create.mockResolvedValue({ name: 'Important' })
+		let failSave
+		PreferenceService.savePreference
+			.mockImplementationOnce(() => new Promise((resolve, reject) => {
+				failSave = reject
+			}))
+			.mockResolvedValue(undefined)
+
+		const toggle = store.toggleAccountFolded(13)
+		await vi.waitFor(() => expect(failSave).toBeDefined())
+		const unfold = store.createMailbox({ account: store.accountsUnmapped[13], name: 'Important' })
+		await vi.waitFor(() => expect(store.accountsUnmapped[13].folded).toBe(false))
+		failSave(new Error('network down'))
+
+		await expect(toggle).rejects.toThrow('network down')
+		await unfold
+		expect(store.accountsUnmapped[13].folded).toBe(false)
+	})
+
+	it('does not undo a newer change that ends in the same folded state when an older save fails', async () => {
+		store.addAccountMutation({ id: 13, personalNamespace: '', mailboxes: [] })
+		MailboxService.create.mockResolvedValue({ name: 'Important' })
+		let failSave
+		PreferenceService.savePreference
+			.mockImplementationOnce(() => new Promise((resolve, reject) => {
+				failSave = reject
+			}))
+			.mockResolvedValue(undefined)
+
+		const firstToggle = store.toggleAccountFolded(13)
+		await vi.waitFor(() => expect(failSave).toBeDefined())
+		const unfold = store.createMailbox({ account: store.accountsUnmapped[13], name: 'Important' })
+		await vi.waitFor(() => expect(store.accountsUnmapped[13].folded).toBe(false))
+		const secondToggle = store.toggleAccountFolded(13)
+		failSave(new Error('network down'))
+
+		await expect(firstToggle).rejects.toThrow('network down')
+		await Promise.all([unfold, secondToggle])
+		expect(store.accountsUnmapped[13].folded).toBe(true)
+	})
+
+	it('restores the folded state when saving it fails', async () => {
+		store.addAccountMutation({
+			id: 13,
+			personalNamespace: '',
+			mailboxes: [],
+		})
+		const error = new Error('network down')
+		PreferenceService.savePreference.mockRejectedValue(error)
+
+		await expect(store.toggleAccountFolded(13)).rejects.toThrow(error)
+
+		expect(store.accountsUnmapped[13].folded).toBe(false)
+		expect(store.allAccountSettings).toContainEqual({ accountId: 13, folded: false })
+	})
+
+	it('toggles and persists the folded state of an account', async () => {
+		store.addAccountMutation({
+			id: 13,
+			personalNamespace: '',
+			mailboxes: [],
+		})
+		PreferenceService.savePreference.mockResolvedValue(undefined)
+
+		await store.toggleAccountFolded(13)
+
+		expect(store.accountsUnmapped[13].folded).toBe(true)
+		expect(PreferenceService.savePreference).toHaveBeenCalledWith(
+			'account-settings',
+			JSON.stringify([{ accountId: 13, folded: true }]),
+		)
+
+		await store.toggleAccountFolded(13)
+
+		expect(store.accountsUnmapped[13].folded).toBe(false)
+		expect(PreferenceService.savePreference).toHaveBeenLastCalledWith(
+			'account-settings',
+			JSON.stringify([{ accountId: 13, folded: false }]),
+		)
 	})
 
 	it('creates a sub-mailbox', async () => {
@@ -641,6 +821,143 @@ describe('Vuex store actions', () => {
 		expect(removeEnvelope).toBeFalsy()
 	})
 
+	describe('junk state of an envelope', () => {
+		beforeEach(() => {
+			const account = {
+				id: 42,
+				junkMailboxId: 10,
+			}
+			store.addAccountMutation(account)
+			store.addMailboxMutation({
+				account,
+				mailbox: {
+					databaseId: 1,
+					specialRole: 'inbox',
+					name: 'INBOX',
+				},
+			})
+			store.addMailboxMutation({
+				account,
+				mailbox: {
+					databaseId: 5,
+					specialRole: 'junk',
+					name: 'Junk',
+				},
+			})
+		})
+
+		it('should treat a flagged message as junk', () => {
+			const envelope = { accountId: 42, mailboxId: 1, flags: { $junk: true } }
+
+			expect(store.isEnvelopeJunk(envelope)).toBe(true)
+		})
+
+		it('should not treat an unflagged inbox message as junk', () => {
+			const envelope = { accountId: 42, mailboxId: 1, flags: {} }
+
+			expect(store.isEnvelopeJunk(envelope)).toBe(false)
+		})
+
+		it('should treat an unflagged message in a junk-role mailbox as junk', () => {
+			const envelope = { accountId: 42, mailboxId: 5, flags: { $junk: false } }
+
+			expect(store.isEnvelopeJunk(envelope)).toBe(true)
+		})
+
+		it('should treat an unflagged message in the configured junk mailbox as junk', () => {
+			const envelope = { accountId: 42, mailboxId: 10, flags: {} }
+
+			expect(store.isEnvelopeJunk(envelope)).toBe(true)
+		})
+
+		it('should not treat a message marked not junk in a junk mailbox as junk', () => {
+			const envelope = { accountId: 42, mailboxId: 5, flags: { $notjunk: true } }
+
+			expect(store.isEnvelopeJunk(envelope)).toBe(false)
+		})
+
+		it('should treat a message with both junk keywords in a junk mailbox as junk', () => {
+			const envelope = { accountId: 42, mailboxId: 5, flags: { $junk: true, $notjunk: true } }
+
+			expect(store.isEnvelopeJunk(envelope)).toBe(true)
+		})
+
+		it('should not treat an envelope without mailbox as junk when the account has no junk mailbox', () => {
+			store.addAccountMutation({ id: 43 })
+			const envelope = { accountId: 43, flags: {} }
+
+			expect(store.isEnvelopeJunk(envelope)).toBe(false)
+		})
+
+		it('should not treat an envelope with a null mailbox as junk when the junk mailbox is also null', () => {
+			store.addAccountMutation({ id: 44, junkMailboxId: null })
+			const envelope = { accountId: 44, mailboxId: null, flags: {} }
+
+			expect(store.isEnvelopeJunk(envelope)).toBe(false)
+		})
+
+		it('should move an unflagged message in the junk mailbox to the inbox', async () => {
+			const envelope = { accountId: 42, mailboxId: 10, flags: {} }
+
+			const removeEnvelope = await store.moveEnvelopeToJunk(envelope)
+
+			expect(removeEnvelope).toBeTruthy()
+		})
+
+		it('should move an unflagged inbox message to the junk mailbox', async () => {
+			const envelope = { accountId: 42, mailboxId: 1, flags: {} }
+
+			const removeEnvelope = await store.moveEnvelopeToJunk(envelope)
+
+			expect(removeEnvelope).toBeTruthy()
+		})
+
+		it('should mark an unflagged message in a junk mailbox as not junk', async () => {
+			MessageService.setEnvelopeFlags.mockResolvedValue()
+			const envelope = {
+				databaseId: 99,
+				accountId: 42,
+				mailboxId: 5,
+				flags: { $junk: false, $notjunk: false },
+			}
+
+			await store.toggleEnvelopeJunk({ envelope, removeEnvelope: false })
+
+			expect(MessageService.setEnvelopeFlags).toHaveBeenCalledWith(99, { $junk: false, $notjunk: true })
+			expect(envelope.flags.$notjunk).toBe(true)
+		})
+
+		it('should mark an unflagged inbox message as junk', async () => {
+			MessageService.setEnvelopeFlags.mockResolvedValue()
+			const envelope = {
+				databaseId: 98,
+				accountId: 42,
+				mailboxId: 1,
+				flags: { $junk: false, $notjunk: false },
+			}
+
+			await store.toggleEnvelopeJunk({ envelope, removeEnvelope: false })
+
+			expect(MessageService.setEnvelopeFlags).toHaveBeenCalledWith(98, { $junk: true, $notjunk: false })
+		})
+
+		it('should restore the original keywords when marking as not junk fails', async () => {
+			MessageService.setEnvelopeFlags.mockRejectedValue(new Error('request failed'))
+			store.addEnvelopesMutation = vi.fn()
+			const envelope = {
+				databaseId: 97,
+				accountId: 42,
+				mailboxId: 5,
+				flags: { $junk: false, $notjunk: false },
+			}
+
+			await expect(store.toggleEnvelopeJunk({ envelope, removeEnvelope: true })).rejects.toThrow('request failed')
+
+			expect(envelope.flags).toEqual({ $junk: false, $notjunk: false })
+			expect(store.addEnvelopesMutation).toHaveBeenCalledWith([envelope])
+		})
+	})
+
 	it('includes a cache buster if requested', async () => {
 		const account = {
 			id: 13,
@@ -860,25 +1177,7 @@ describe('Vuex store actions', () => {
 			vi.spyOn(store, 'startComposerSessionMutation')
 		})
 
-		it('uses From for mailing list emails even when Reply-To is set', async () => {
-			MessageService.fetchMessage.mockResolvedValue(makeOriginal({
-				replyTo,
-				unsubscribeUrl: 'https://list.example.com/unsubscribe',
-			}))
-
-			await store.startComposerSession({
-				reply: {
-					mode: 'reply',
-					data: makeEnvelope({ replyTo }),
-				},
-			})
-
-			expect(store.startComposerSessionMutation).toHaveBeenCalledWith(expect.objectContaining({
-				data: expect.objectContaining({ to: from }),
-			}))
-		})
-
-		it('honours Reply-To for regular emails with a personal Reply-To', async () => {
+		it('uses Reply-To instead of From when available', async () => {
 			MessageService.fetchMessage.mockResolvedValue(makeOriginal({ replyTo }))
 
 			await store.startComposerSession({

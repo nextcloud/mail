@@ -27,6 +27,7 @@ use Horde_Mime_Headers_Subject;
 use Horde_Mime_Mdn;
 use Horde_Mime_Part;
 use Horde_Smtp_Exception;
+use Horde_Smtp_Exception_Recipients;
 use OCA\Mail\Account;
 use OCA\Mail\Address;
 use OCA\Mail\AddressList;
@@ -170,19 +171,35 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 			]));
 			$message->setStatus(LocalMessage::STATUS_RAW);
 		} catch (Horde_Mime_Exception $e) {
-			if ($e->getPrevious() instanceof Horde_Smtp_Exception) {
-				$previousException = $e->getPrevious();
+			$smtpException = $this->findSmtpException($e);
+			if ($smtpException !== null) {
 				$this->logger->error('SMTP error: ' . $e->getMessage(), [
 					'exception' => $e,
-					'smtpErrorCode' => $previousException->getSmtpCode(),
+					'smtpErrorCode' => $smtpException->getSmtpCode(),
+					'accountId' => $account->getId(),
+					'localMessageId' => $message->getId(),
 				]);
 			} else {
-				$this->logger->error($e->getMessage(), ['exception' => $e]);
+				$this->logger->error($e->getMessage(), [
+					'exception' => $e,
+					'accountId' => $account->getId(),
+					'localMessageId' => $message->getId(),
+				]);
 			}
 
 			if (in_array($e->getCode(), self::RETRIABLE_CODES, true)) {
 				$message->setStatus(LocalMessage::STATUS_SMPT_SEND_FAIL);
 				return;
+			}
+
+			if ($smtpException instanceof Horde_Smtp_Exception_Recipients && $smtpException->permanent) {
+				$rejectedRecipients = [];
+				foreach ($smtpException->recipients as $recipient) {
+					if (is_string($recipient)) {
+						$rejectedRecipients[] = $recipient;
+					}
+				}
+				$message->setRejectedRecipients($rejectedRecipients);
 			}
 
 			try {
@@ -209,6 +226,15 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 		$this->saveToSentMailbox($account, $message, $sentMailbox);
 	}
 
+	private function findSmtpException(Throwable $e): ?Horde_Smtp_Exception {
+		for ($previous = $e->getPrevious(); $previous !== null; $previous = $previous->getPrevious()) {
+			if ($previous instanceof Horde_Smtp_Exception) {
+				return $previous;
+			}
+		}
+		return null;
+	}
+
 	private function saveToSentMailbox(Account $account, LocalMessage $message, Mailbox $sentMailbox): void {
 		if (!$account->getMailAccount()->getSaveSentCopy()) {
 			$message->setStatus(LocalMessage::STATUS_PROCESSED);
@@ -228,8 +254,6 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 		} catch (Horde_Imap_Client_Exception $e) {
 			$this->logger->error('Copy to sent mailbox failed: ' . $e->getMessage(), ['exception' => $e]);
 			$message->setStatus(LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL);
-		} finally {
-			$client->logout();
 		}
 	}
 
@@ -289,8 +313,6 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 			$perfLogger->step('save message on IMAP');
 		} catch (Horde_Exception $e) {
 			throw new ServiceException('Could not save message to IMAP mailbox', 0, $e);
-		} finally {
-			$client->logout();
 		}
 
 		$perfLogger->end();
@@ -308,14 +330,10 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 		]);
 
 		$imapClient = $this->protocolFactory->imapClient($account);
-		try {
-			/** @var Horde_Imap_Client_Data_Fetch[] $fetchResults */
-			$fetchResults = iterator_to_array($imapClient->fetch($mailbox->getName(), $query, [
-				'ids' => new Horde_Imap_Client_Ids([$message->getUid()]),
-			]), false);
-		} finally {
-			$imapClient->logout();
-		}
+		/** @var Horde_Imap_Client_Data_Fetch[] $fetchResults */
+		$fetchResults = iterator_to_array($imapClient->fetch($mailbox->getName(), $query, [
+			'ids' => new Horde_Imap_Client_Ids([$message->getUid()]),
+		]), false);
 
 		if (count($fetchResults) < 1) {
 			throw new ServiceException("Message \"{$message->getId()}\" not found.");

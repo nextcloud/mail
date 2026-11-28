@@ -331,8 +331,7 @@ class AccountMigrationService {
 
 		$newAccount->setShowSubscribedOnly($accountData['showSubscribedOnly']);
 
-		$oldCertificateId = $accountData['smimeCertificateId'];
-		$newAccount->setSmimeCertificateId($certificatesMapping[$oldCertificateId] ?? null);
+		$newAccount->setSmimeCertificateId($this->mapCertificateId($accountData['smimeCertificateId'], $certificatesMapping));
 		$newAccount->setEditorMode($accountData['editorMode'] ?? 'plaintext');
 		$newAccount->setTrashRetentionDays($accountData['trashRetentionDays']);
 		$newAccount->setOooFollowsSystem($accountData['outOfOfficeFollowsSystem']);
@@ -554,19 +553,17 @@ class AccountMigrationService {
 	 */
 	private function getMailboxes(Account $account, array &$accountData): void {
 		$mailboxes = $this->mailboxMapper->findAll($account);
-		$accountData['mailboxes'] = array_map(static function (Mailbox $mailbox) {
-			return [
-				'databaseId' => $mailbox->getId(),
-				'name' => $mailbox->getName(),
-				'attributes' => $mailbox->getAttributes(),
-				'delimiter' => $mailbox->getDelimiter(),
-				'specialUse' => $mailbox->getSpecialUse(),
-				'selectable' => $mailbox->getSelectable(),
-				'syncInBackground' => $mailbox->getSyncInBackground(),
-				'myAcls' => $mailbox->getMyAcls(),
-				'shared' => $mailbox->isShared(),
-			];
-		}, $mailboxes);
+		$accountData['mailboxes'] = array_map(static fn (Mailbox $mailbox) => [
+			'databaseId' => $mailbox->getId(),
+			'name' => $mailbox->getName(),
+			'attributes' => $mailbox->getAttributes(),
+			'delimiter' => $mailbox->getDelimiter(),
+			'specialUse' => $mailbox->getSpecialUse(),
+			'selectable' => $mailbox->getSelectable(),
+			'syncInBackground' => $mailbox->getSyncInBackground(),
+			'myAcls' => $mailbox->getMyAcls(),
+			'shared' => $mailbox->isShared(),
+		], $mailboxes);
 	}
 
 	/**
@@ -582,14 +579,12 @@ class AccountMigrationService {
 			$account->getId(),
 			$account->getUserId(), // perf: this adds overhead - add dedicated method to fetch by account id only
 		);
-		$accountData['aliases'] = array_map(static function (Alias $alias) {
-			return [
-				'alias' => $alias->getAlias(),
-				'name' => $alias->getName(),
-				'signature' => $alias->getSignature(),
-				'smimeCertificateId' => $alias->getSmimeCertificateId(),
-			];
-		}, $aliases);
+		$accountData['aliases'] = array_map(static fn (Alias $alias) => [
+			'alias' => $alias->getAlias(),
+			'name' => $alias->getName(),
+			'signature' => $alias->getSignature(),
+			'smimeCertificateId' => $alias->getSmimeCertificateId(),
+		], $aliases);
 	}
 
 	/**
@@ -681,17 +676,25 @@ class AccountMigrationService {
 		$userId = $mailAccount->getUserId();
 
 		foreach ($accountData['aliases'] as $alias) {
-			$oldCertificateId = $alias['smimeCertificateId'];
-
 			$this->aliasesService->create(
 				$userId,
 				$mailAccount->getId(),
 				$alias['alias'],
 				$alias['name'],
 				$alias['signature'],
-				$certificatesMapping[$oldCertificateId] ?? null,
+				$this->mapCertificateId($alias['smimeCertificateId'], $certificatesMapping),
 			);
 		}
+	}
+
+	/**
+	 * @param array<int, int> $certificatesMapping
+	 */
+	private function mapCertificateId(?int $oldCertificateId, array $certificatesMapping): ?int {
+		if ($oldCertificateId === null) {
+			return null;
+		}
+		return $certificatesMapping[$oldCertificateId] ?? null;
 	}
 
 	/**

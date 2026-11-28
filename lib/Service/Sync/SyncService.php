@@ -24,6 +24,7 @@ use OCA\Mail\IMAP\Sync\Response;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\Search\FilterStringParser;
 use OCA\Mail\Service\Search\SearchQuery;
+use OCP\AppFramework\Utility\ITimeFactory;
 use Psr\Log\LoggerInterface;
 use function array_diff;
 use function array_map;
@@ -38,6 +39,7 @@ class SyncService {
 		private PreviewEnhancer $previewEnhancer,
 		private LoggerInterface $logger,
 		private MailboxSync $mailboxSync,
+		private ITimeFactory $timeFactory,
 	) {
 	}
 
@@ -73,6 +75,7 @@ class SyncService {
 	 *
 	 * @return Response
 	 * @throws ClientException
+	 * @throws MailboxLockedException
 	 * @throws MailboxNotCachedException
 	 * @throws ServiceException
 	 */
@@ -87,6 +90,10 @@ class SyncService {
 	): Response {
 		if ($partialOnly && !$mailbox->isCached()) {
 			throw MailboxNotCachedException::from($mailbox);
+		}
+		// Web syncs need all three locks, which the synchronizer only tries to take after logging in to the mail server
+		if ($mailbox->hasLocks($this->timeFactory->getTime())) {
+			throw MailboxLockedException::from($mailbox);
 		}
 
 		$this->protocolFactory
@@ -103,6 +110,14 @@ class SyncService {
 				$knownIds === null ? null : $this->messageMapper->findUidsForIds($mailbox, $knownIds),
 				!$partialOnly,
 			);
+
+		if (!$partialOnly) {
+			// The initial sync fills the cache of a mailbox the client has not
+			// loaded yet; the client loads the first page from the message list
+			// right after. Returning the cache as new messages here would send
+			// every message of the mailbox through the preview enhancer.
+			return new Response([], [], [], $mailbox->getStats());
+		}
 
 		$query = $filter === null ? null : $this->filterStringParser->parse($filter);
 		return $this->getDatabaseSyncChanges(

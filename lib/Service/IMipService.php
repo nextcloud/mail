@@ -16,6 +16,7 @@ use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Model\IMAPMessage;
+use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Util\ServerVersion;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\Calendar\IManager;
@@ -24,6 +25,9 @@ use Throwable;
 use function array_filter;
 
 class IMipService {
+	/** iTIP methods (RFC 5546 section 1.4) */
+	public const CALENDAR_METHODS = ['ADD', 'CANCEL', 'COUNTER', 'DECLINECOUNTER', 'PUBLISH', 'REFRESH', 'REPLY', 'REQUEST'];
+
 	private IManager $calendarManager;
 
 	public function __construct(
@@ -34,6 +38,7 @@ class IMipService {
 		private MailManager $mailManager,
 		private MessageMapper $messageMapper,
 		private ServerVersion $serverVersion,
+		private ProtocolFactory $protocolFactory,
 	) {
 		$this->calendarManager = $manager;
 	}
@@ -159,6 +164,7 @@ class IMipService {
 								$processed = $this->calendarManager->handleIMipCancel($principalUri, $sender, $replyTo, $recipient, $schedulingInfo['contents']);
 							}
 						} else {
+							/** @psalm-suppress TypeDoesNotContainType */
 							if (!method_exists($this->calendarManager, 'handleIMip')) {
 								$this->logger->error('iMIP handling is not supported by server version installed', $logContext);
 								$allProcessed = false;
@@ -189,6 +195,12 @@ class IMipService {
 				}
 			}
 			$this->messageMapper->updateImipData(...$filteredMessages);
+		}
+
+		foreach ($accounts as $account) {
+			if ($account !== null) {
+				$this->protocolFactory->releaseClients($account);
+			}
 		}
 	}
 }
