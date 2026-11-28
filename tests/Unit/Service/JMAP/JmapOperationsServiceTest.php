@@ -900,4 +900,110 @@ final class JmapOperationsServiceTest extends TestCase {
 		}
 		return new ResponseBundle(['methodResponses' => $responses]);
 	}
+
+	private function mockMaxObjectsInSet(?int $limit): void {
+		$capabilities = $limit === null ? [] : ['urn:ietf:params:jmap:core' => ['maxObjectsInSet' => $limit]];
+		$this->dataStore->method('sessionData')
+			->willReturn(new Session(['capabilities' => $capabilities]));
+	}
+
+	/**
+	 * @param list<array> $responses Email/set response arguments, one per expected request
+	 * @param list<array> $captured wire arguments of each sent Email/set request
+	 */
+	private function mockSetResponses(array $responses, array &$captured): void {
+		$this->dataStore->expects(self::exactly(count($responses)))
+			->method('perform')
+			->willReturnCallback(static function (array $requests) use (&$responses, &$captured): ResponseBundle {
+				$captured[] = $requests[0]->jsonSerialize()[1];
+				return new ResponseBundle([
+					'methodResponses' => [['Email/set', array_shift($responses), 'c0']],
+				]);
+			});
+	}
+
+	public function testEntityModifyFlagsSplitsRequestsByMaxObjectsInSet(): void {
+		$this->mockMaxObjectsInSet(2);
+		$captured = [];
+		$this->mockSetResponses([
+			['updated' => ['m1' => null, 'm2' => null]],
+			['notUpdated' => ['m3' => ['type' => 'notFound']]],
+		], $captured);
+
+		$results = $this->service->entityModifyFlags(['$seen' => true], 'm1', 'm2', 'm3');
+
+		self::assertSame(['m1', 'm2'], array_keys((array)$captured[0]['update']));
+		self::assertSame(['m3'], array_keys((array)$captured[1]['update']));
+		self::assertSame(['m1' => true, 'm2' => true, 'm3' => 'notFound'], $results);
+	}
+
+	public function testEntityDeleteSplitsRequestsByMaxObjectsInSet(): void {
+		$this->mockMaxObjectsInSet(2);
+		$captured = [];
+		$this->mockSetResponses([
+			['destroyed' => ['m1', 'm2']],
+			['notDestroyed' => ['m3' => ['type' => 'notFound']]],
+		], $captured);
+
+		$results = $this->service->entityDelete('m1', 'm2', 'm3');
+
+		self::assertSame(['m1', 'm2'], $captured[0]['destroy']);
+		self::assertSame(['m3'], $captured[1]['destroy']);
+		self::assertSame(['m1' => true, 'm2' => true, 'm3' => 'notFound'], $results);
+	}
+
+	public function testEntityMoveSplitsRequestsByMaxObjectsInSet(): void {
+		$this->mockMaxObjectsInSet(2);
+		$captured = [];
+		$this->mockSetResponses([
+			['updated' => ['m1' => null, 'm2' => null]],
+			['updated' => ['m3' => null]],
+		], $captured);
+
+		$results = $this->service->entityMove('trash', 'm1', 'm2', 'm3');
+
+		self::assertSame(['m1', 'm2'], array_keys((array)$captured[0]['update']));
+		self::assertSame(['m3'], array_keys((array)$captured[1]['update']));
+		self::assertSame(['m1' => true, 'm2' => true, 'm3' => true], $results);
+	}
+
+	public function testEntityDeleteUsesDefaultLimitWithoutCoreCapability(): void {
+		$this->mockMaxObjectsInSet(null);
+		$identifiers = array_map(static fn (int $i): string => "m$i", range(1, 501));
+		$captured = [];
+		$this->mockSetResponses([
+			['destroyed' => array_slice($identifiers, 0, 500)],
+			['destroyed' => ['m501']],
+		], $captured);
+
+		$results = $this->service->entityDelete(...$identifiers);
+
+		self::assertCount(500, $captured[0]['destroy']);
+		self::assertSame(['m501'], $captured[1]['destroy']);
+		self::assertCount(501, $results);
+	}
+
+	public function testEntityDeleteWithoutIdentifiersSendsNoRequest(): void {
+		$this->dataStore->expects(self::never())
+			->method('perform');
+
+		$results = $this->service->entityDelete();
+
+		self::assertSame([], $results);
+	}
+
+	public function testEntityModifyFlagsThrowsWhenAChunkFails(): void {
+		$this->mockMaxObjectsInSet(1);
+		$this->dataStore->expects(self::exactly(2))
+			->method('perform')
+			->willReturnOnConsecutiveCalls(
+				new ResponseBundle(['methodResponses' => [['Email/set', ['updated' => ['m1' => null]], 'c0']]]),
+				new ResponseBundle(['methodResponses' => [['error', ['type' => 'serverFail', 'description' => 'backend unavailable'], 'c0']]]),
+			);
+
+		$this->expectException(ServiceException::class);
+		$this->expectExceptionMessage('serverFail: backend unavailable');
+
+		$this->service->entityModifyFlags(['$seen' => true], 'm1', 'm2');
+	}
 }
