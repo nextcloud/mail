@@ -35,6 +35,7 @@ use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\EventDispatcher\IEventDispatcher;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
+use ReflectionClassConstant;
 
 final class MailManagerTest extends TestCase {
 	/** @var ProtocolFactory|MockObject */
@@ -263,14 +264,15 @@ final class MailManagerTest extends TestCase {
 
 	public function testMarkFolderAsReadDoesNotUpdateTags(): void {
 		$account = $this->createStub(Account::class);
+		$account->method('getUserId')->willReturn('user1');
 		$mailbox = new Mailbox();
 		$message = new Message();
-		$message->setUid(123);
-		$this->dbMessageMapper->method('findAllUids')
-			->with($mailbox)
-			->willReturn([123]);
-		$this->dbMessageMapper->method('findByUids')
-			->with($mailbox, [123])
+		$message->setId(10);
+		$this->dbMessageMapper->method('findUnreadIds')
+			->with($mailbox, 0, $this->bulkOperationChunkSize())
+			->willReturn([10]);
+		$this->dbMessageMapper->method('findByMailboxAndIds')
+			->with($mailbox, 'user1', [10])
 			->willReturn([$message]);
 		$messageConnector = $this->createMock(IMessageConnector::class);
 		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
@@ -283,6 +285,83 @@ final class MailManagerTest extends TestCase {
 			->with($account, false, $message);
 
 		$this->manager->markFolderAsRead($account, $mailbox);
+	}
+
+	public function testMarkFolderAsReadWithoutUnreadMessages(): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = new Mailbox();
+		$this->dbMessageMapper->expects(self::once())
+			->method('findUnreadIds')
+			->with($mailbox, 0, $this->bulkOperationChunkSize())
+			->willReturn([]);
+		$this->dbMessageMapper->expects(self::never())
+			->method('findByMailboxAndIds');
+		$this->protocolFactory->expects(self::never())
+			->method('messageConnector');
+
+		$this->manager->markFolderAsRead($account, $mailbox);
+	}
+
+	public function testMarkFolderAsReadPagesThroughUnreadMessages(): void {
+		$account = $this->createStub(Account::class);
+		$account->method('getUserId')->willReturn('user1');
+		$mailbox = new Mailbox();
+		$chunkSize = $this->bulkOperationChunkSize();
+		$firstPage = range(1, $chunkSize);
+		$firstMessage = new Message();
+		$firstMessage->setId(1);
+		$lastMessage = new Message();
+		$lastMessage->setId($chunkSize + 1);
+		$this->dbMessageMapper->expects(self::exactly(2))
+			->method('findUnreadIds')
+			->willReturnCallback(static fn (Mailbox $requestedMailbox, int $afterId, int $limit): array => match ($afterId) {
+				0 => $firstPage,
+				$chunkSize => [$chunkSize + 1],
+			});
+		$this->dbMessageMapper->expects(self::exactly(2))
+			->method('findByMailboxAndIds')
+			->willReturnCallback(static fn (Mailbox $requestedMailbox, string $userId, array $ids): array => match ($ids) {
+				$firstPage => [$firstMessage],
+				[$chunkSize + 1] => [$lastMessage],
+			});
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
+		$messageConnector->expects(self::exactly(2))
+			->method('flagMessages')
+			->willReturnCallback(static fn (Account $account, Mailbox $mailbox, string $flag, bool $value, Message ...$messages): array => $messages);
+		$this->dbMessageMapper->expects(self::exactly(2))
+			->method('updateBulk');
+
+		$this->manager->markFolderAsRead($account, $mailbox);
+	}
+
+	public function testMarkFolderAsReadStopsAfterAnEmptyPage(): void {
+		$account = $this->createStub(Account::class);
+		$account->method('getUserId')->willReturn('user1');
+		$mailbox = new Mailbox();
+		$chunkSize = $this->bulkOperationChunkSize();
+		$message = new Message();
+		$message->setId(1);
+		$this->dbMessageMapper->expects(self::exactly(2))
+			->method('findUnreadIds')
+			->willReturnCallback(static fn (Mailbox $requestedMailbox, int $afterId, int $limit): array => match ($afterId) {
+				0 => range(1, $chunkSize),
+				$chunkSize => [],
+			});
+		$this->dbMessageMapper->expects(self::once())
+			->method('findByMailboxAndIds')
+			->willReturn([$message]);
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
+		$messageConnector->expects(self::once())
+			->method('flagMessages')
+			->willReturn([$message]);
+
+		$this->manager->markFolderAsRead($account, $mailbox);
+	}
+
+	private function bulkOperationChunkSize(): int {
+		return (new ReflectionClassConstant(MailManager::class, 'BULK_OPERATION_CHUNK_SIZE'))->getValue();
 	}
 
 	public function testIsPermflagsEnabled(): void {

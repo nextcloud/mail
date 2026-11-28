@@ -161,6 +161,25 @@ class MessageMapper extends QBMapper {
 		return $this->findUids($query);
 	}
 
+	/**
+	 * @return int[] ids of unread messages after the given id, in ascending order
+	 */
+	public function findUnreadIds(Mailbox $mailbox, int $afterId, int $limit): array {
+		$query = $this->db->getQueryBuilder();
+
+		$query->select('id')
+			->from($this->getTableName())
+			->where(
+				$query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
+				$query->expr()->eq('flag_seen', $query->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
+				$query->expr()->gt('id', $query->createNamedParameter($afterId, IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
+			)
+			->orderBy('id', 'asc')
+			->setMaxResults($limit);
+
+		return $this->findIds($query);
+	}
+
 	public function findAllIds(Mailbox $mailbox): array {
 		$query = $this->db->getQueryBuilder();
 
@@ -1305,10 +1324,11 @@ class MessageMapper extends QBMapper {
 	 * @param Mailbox $mailbox
 	 * @param string $userId
 	 * @param int[] $ids
+	 * @param bool $withRelatedData whether to load recipients and tags
 	 *
 	 * @return Message[]
 	 */
-	public function findByMailboxAndIds(Mailbox $mailbox, string $userId, array $ids): array {
+	public function findByMailboxAndIds(Mailbox $mailbox, string $userId, array $ids, bool $withRelatedData = false): array {
 		if ($ids === []) {
 			return [];
 		}
@@ -1325,7 +1345,11 @@ class MessageMapper extends QBMapper {
 		$results = [];
 		foreach (array_chunk($ids, 1000) as $chunk) {
 			$qb->setParameter('ids', $chunk, IQueryBuilder::PARAM_INT_ARRAY);
-			$results[] = $this->findRelatedData($this->findEntities($qb), $userId);
+			$messages = $this->findEntities($qb);
+			if ($withRelatedData) {
+				$messages = $this->findRelatedData($messages, $userId);
+			}
+			$results[] = $messages;
 		}
 		return array_merge([], ...$results);
 	}
