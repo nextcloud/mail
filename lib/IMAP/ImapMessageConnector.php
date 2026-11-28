@@ -170,35 +170,27 @@ class ImapMessageConnector implements IMessageConnector {
 		}
 		$client = $this->protocolFactory->imapClient($account);
 
+		$uids = array_map(static fn (Message $message): int => $message->getUid(), $messages);
+		$newUids = $this->imapMessageMapper->move($client, $sourceMailbox->getName(), $uids, $targetMailbox->getName());
+
 		$mutatedMessages = [];
 		foreach ($messages as $message) {
-			try {
-				$newUid = $this->imapMessageMapper->move($client, $sourceMailbox->getName(), $message->getUid(), $targetMailbox->getName());
-				if ($newUid === null) {
-					// The IMAP server does not support UIDPLUS and the message has no Message-ID
-					// header, so the new UID is unknown. It will be reconciled on the next sync.
-					$this->logger->debug('Moved message but could not determine its new UID', [
-						'userId' => $account->getUserId(),
-						'accountId' => $account->getId(),
-						'sourceMailboxId' => $sourceMailbox->getId(),
-						'targetMailboxId' => $targetMailbox->getId(),
-						'messageUid' => $message->getUid(),
-					]);
-					continue;
-				}
-				$message->setUid($newUid);
-				$message->setMailboxId($targetMailbox->getId());
-				$mutatedMessages[] = $message;
-			} catch (Horde_Imap_Client_Exception $e) {
-				$this->logger->error('Could not move message on remote IMAP server', [
-					'exception' => $e,
+			$newUid = $newUids[$message->getUid()] ?? null;
+			if ($newUid === null) {
+				// The IMAP server does not support UIDPLUS and the message has no Message-ID
+				// header, so the new UID is unknown. It will be reconciled on the next sync.
+				$this->logger->debug('Moved message but could not determine its new UID', [
 					'userId' => $account->getUserId(),
 					'accountId' => $account->getId(),
 					'sourceMailboxId' => $sourceMailbox->getId(),
 					'targetMailboxId' => $targetMailbox->getId(),
 					'messageUid' => $message->getUid(),
 				]);
+				continue;
 			}
+			$message->setUid($newUid);
+			$message->setMailboxId($targetMailbox->getId());
+			$mutatedMessages[] = $message;
 		}
 
 		return $mutatedMessages;
@@ -211,23 +203,10 @@ class ImapMessageConnector implements IMessageConnector {
 		}
 		$client = $this->protocolFactory->imapClient($account);
 
-		$mutatedMessages = [];
-		foreach ($messages as $message) {
-			try {
-				$this->imapMessageMapper->expunge($client, $mailbox->getName(), $message->getUid());
-				$mutatedMessages[] = $message;
-			} catch (Horde_Imap_Client_Exception $e) {
-				$this->logger->error('Could not delete message on remote IMAP server', [
-					'exception' => $e,
-					'userId' => $account->getUserId(),
-					'accountId' => $account->getId(),
-					'mailboxId' => $mailbox->getId(),
-					'messageUid' => $message->getUid(),
-				]);
-			}
-		}
+		$uids = array_map(static fn (Message $message): int => $message->getUid(), $messages);
+		$this->imapMessageMapper->expunge($client, $mailbox->getName(), $uids);
 
-		return $mutatedMessages;
+		return $messages;
 	}
 
 	#[\Override]
