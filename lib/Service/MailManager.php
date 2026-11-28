@@ -124,13 +124,17 @@ class MailManager {
 	 * @throws ServiceException
 	 */
 	public function clearMailbox(Account $account, Mailbox $mailbox): void {
-		$uids = $this->dbMessageMapper->findAllUids($mailbox);
-		if ($uids === []) {
-			return;
-		}
-		// deleteMessages already moves to trash, or expunges if the mailbox is the trash
-		$messages = $this->dbMessageMapper->findByUids($mailbox, $uids);
-		$this->deleteMessages($account, $mailbox, ...$messages);
+		$lastId = 0;
+		do {
+			$ids = $this->dbMessageMapper->findAllIds($mailbox, $lastId, self::BULK_OPERATION_CHUNK_SIZE);
+			if ($ids === []) {
+				return;
+			}
+			// deleteMessages already moves to trash, or expunges if the mailbox is the trash
+			$messages = $this->dbMessageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $ids);
+			$this->deleteMessages($account, $mailbox, ...$messages);
+			$lastId = $ids[count($ids) - 1];
+		} while (count($ids) === self::BULK_OPERATION_CHUNK_SIZE);
 	}
 
 	//** ============================ Message Operations ============================ */

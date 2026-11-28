@@ -131,6 +131,67 @@ final class ImapMessageConnectorTest extends TestCase {
 		$this->connector->deleteMessages($this->account, $mailbox, $message);
 	}
 
+	public function testMoveMessagesMovesAllMessagesInOneCommand(): void {
+		$sourceMailbox = new Mailbox();
+		$sourceMailbox->setName('INBOX');
+		$targetMailbox = new Mailbox();
+		$targetMailbox->setId(5);
+		$targetMailbox->setName('Archive');
+		$message1 = new Message();
+		$message1->setUid(1);
+		$message2 = new Message();
+		$message2->setUid(2);
+		$this->imapMessageMapper->expects(self::once())
+			->method('move')
+			->with($this->client, 'INBOX', [1, 2], 'Archive')
+			->willReturn([1 => 101, 2 => 102]);
+
+		$result = $this->connector->moveMessages($this->account, $targetMailbox, $sourceMailbox, $message1, $message2);
+
+		self::assertSame([$message1, $message2], $result);
+		self::assertSame(101, $message1->getUid());
+		self::assertSame(102, $message2->getUid());
+		self::assertSame(5, $message1->getMailboxId());
+		self::assertSame(5, $message2->getMailboxId());
+	}
+
+	public function testMoveMessagesSkipsMessagesWithoutNewUid(): void {
+		$sourceMailbox = new Mailbox();
+		$sourceMailbox->setName('INBOX');
+		$targetMailbox = new Mailbox();
+		$targetMailbox->setId(5);
+		$targetMailbox->setName('Archive');
+		$message1 = new Message();
+		$message1->setUid(1);
+		$message2 = new Message();
+		$message2->setUid(2);
+		$this->imapMessageMapper->method('move')
+			->willReturn([1 => 101]);
+		$this->logger->expects(self::once())
+			->method('debug');
+
+		$result = $this->connector->moveMessages($this->account, $targetMailbox, $sourceMailbox, $message1, $message2);
+
+		self::assertSame([$message1], $result);
+		self::assertSame(2, $message2->getUid());
+	}
+
+	public function testDeleteMessagesExpungesAllMessagesInOneCommand(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setName('Trash');
+		$message1 = new Message();
+		$message1->setUid(1);
+		$message2 = new Message();
+		$message2->setUid(2);
+		$this->imapMessageMapper->expects(self::once())
+			->method('expunge')
+			->with($this->client, 'Trash', [1, 2]);
+
+		$result = $this->connector->deleteMessages($this->account, $mailbox, $message1, $message2);
+
+		self::assertSame([$message1, $message2], $result);
+	}
+
 	public function testFlagMessagesKeepsSharedClientWhenMapperThrows(): void {
 		$mailbox = new Mailbox();
 		$mailbox->setName('INBOX');

@@ -690,6 +690,22 @@ final class MessageMapperTest extends TestCase {
 		$this->assertSame([$recipientId], $this->findIds('mail_recipients'));
 	}
 
+	public function testFindAllIdsPaged(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$first = $this->insertMessage(1, 1);
+		$second = $this->insertMessage(2, 1);
+		$this->insertMessage(3, 2);
+
+		$all = $this->mapper->findAllIds($mailbox);
+		$afterFirst = $this->mapper->findAllIds($mailbox, $first, 10);
+		$limited = $this->mapper->findAllIds($mailbox, 0, 1);
+
+		$this->assertSame([$first, $second], $all);
+		$this->assertSame([$second], $afterFirst);
+		$this->assertSame([$first], $limited);
+	}
+
 	public function testFindUnreadIds(): void {
 		$mailbox = new Mailbox();
 		$mailbox->setId(1);
