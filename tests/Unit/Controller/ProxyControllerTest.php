@@ -76,16 +76,8 @@ class ProxyControllerTest extends TestCase {
 		$this->logger = new NullLogger();
 	}
 
-	public function testProxyWithoutCookies(): void {
-		$src = 'http://example.com';
-		$this->request->expects($this->once())
-			->method('passesStrictCookieCheck')
-			->willReturn(false);
-		$this->session->expects($this->once())
-			->method('close');
-		$this->clientService->expects(self::never())
-			->method('newClient');
-		$this->controller = new ProxyController(
+	private function createController(): ProxyController {
+		return new ProxyController(
 			$this->appName,
 			$this->request,
 			$this->urlGenerator,
@@ -97,6 +89,18 @@ class ProxyControllerTest extends TestCase {
 			$this->svgSanitizer,
 			$this->userId,
 		);
+	}
+
+	public function testProxyWithoutCookies(): void {
+		$src = 'http://example.com';
+		$this->request->expects($this->once())
+			->method('passesStrictCookieCheck')
+			->willReturn(false);
+		$this->session->expects($this->once())
+			->method('close');
+		$this->clientService->expects(self::never())
+			->method('newClient');
+		$this->controller = $this->createController();
 
 		$response = $this->controller->proxy($src, null, null);
 
@@ -136,18 +140,7 @@ class ProxyControllerTest extends TestCase {
 			->method('looksLikeSvg')
 			->with($content)
 			->willReturn(false);
-		$this->controller = new ProxyController(
-			$this->appName,
-			$this->request,
-			$this->urlGenerator,
-			$this->session,
-			$this->clientService,
-			$this->hmacGenerator,
-			$this->logger,
-			$this->mailManager,
-			$this->svgSanitizer,
-			$this->userId,
-		);
+		$this->controller = $this->createController();
 
 		$response = $this->controller->proxy($src, $id, $validHmac);
 
@@ -193,23 +186,15 @@ class ProxyControllerTest extends TestCase {
 			->method('sanitize')
 			->with($content)
 			->willReturn($sanitized);
-		$this->controller = new ProxyController(
-			$this->appName,
-			$this->request,
-			$this->urlGenerator,
-			$this->session,
-			$this->clientService,
-			$this->hmacGenerator,
-			$this->logger,
-			$this->mailManager,
-			$this->svgSanitizer,
-			$this->userId,
-		);
+		$this->controller = $this->createController();
 
 		$response = $this->controller->proxy($src, $id, $validHmac);
 
 		$this->assertInstanceOf(ProxyDownloadResponse::class, $response);
 		$this->assertSame('image/svg+xml', $response->getHeaders()['Content-Type']);
+		$this->assertMatchesRegularExpression("/style-src\s+'unsafe-inline'/", $response->getHeaders()['Content-Security-Policy']);
+		$this->assertStringNotContainsString('script-src', $response->getHeaders()['Content-Security-Policy']);
+		$this->assertStringContainsString('img-src data:', $response->getHeaders()['Content-Security-Policy']);
 		$this->assertSame($sanitized, $response->render());
 	}
 
@@ -250,18 +235,7 @@ class ProxyControllerTest extends TestCase {
 			->method('sanitize')
 			->with($content)
 			->willReturn('');
-		$this->controller = new ProxyController(
-			$this->appName,
-			$this->request,
-			$this->urlGenerator,
-			$this->session,
-			$this->clientService,
-			$this->hmacGenerator,
-			$this->logger,
-			$this->mailManager,
-			$this->svgSanitizer,
-			$this->userId,
-		);
+		$this->controller = $this->createController();
 
 		$response = $this->controller->proxy($src, $id, $validHmac);
 
@@ -288,18 +262,7 @@ class ProxyControllerTest extends TestCase {
 			->with($this->userId, $id);
 		$this->clientService->expects(self::never())
 			->method('newClient');
-		$this->controller = new ProxyController(
-			$this->appName,
-			$this->request,
-			$this->urlGenerator,
-			$this->session,
-			$this->clientService,
-			$this->hmacGenerator,
-			$this->logger,
-			$this->mailManager,
-			$this->svgSanitizer,
-			$this->userId,
-		);
+		$this->controller = $this->createController();
 
 		$response = $this->controller->proxy($src, $id, $invalidHmac);
 
@@ -316,18 +279,7 @@ class ProxyControllerTest extends TestCase {
 			->method('close');
 		$this->clientService->expects(self::never())
 			->method('newClient');
-		$this->controller = new ProxyController(
-			$this->appName,
-			$this->request,
-			$this->urlGenerator,
-			$this->session,
-			$this->clientService,
-			$this->hmacGenerator,
-			$this->logger,
-			$this->mailManager,
-			$this->svgSanitizer,
-			$this->userId,
-		);
+		$this->controller = $this->createController();
 
 		$response = $this->controller->proxy($src, null, null);
 
@@ -349,18 +301,7 @@ class ProxyControllerTest extends TestCase {
 			->willThrowException(new DoesNotExistException('not found'));
 		$this->clientService->expects(self::never())
 			->method('newClient');
-		$this->controller = new ProxyController(
-			$this->appName,
-			$this->request,
-			$this->urlGenerator,
-			$this->session,
-			$this->clientService,
-			$this->hmacGenerator,
-			$this->logger,
-			$this->mailManager,
-			$this->svgSanitizer,
-			$this->userId,
-		);
+		$this->controller = $this->createController();
 
 		$response = $this->controller->proxy($src, $id, 'some-hmac');
 

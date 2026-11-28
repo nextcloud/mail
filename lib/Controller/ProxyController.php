@@ -22,6 +22,7 @@ use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\OpenAPI;
 use OCP\AppFramework\Http\Attribute\UserRateLimit;
+use OCP\AppFramework\Http\EmptyContentSecurityPolicy;
 use OCP\AppFramework\Http\Response;
 use OCP\Http\Client\IClientService;
 use OCP\Http\Client\LocalServerException;
@@ -113,18 +114,19 @@ class ProxyController extends Controller {
 			$content = $this->getBlockedImage();
 		}
 
-		// Browsers sniff raster image formats in <img> tags, but they refuse to
-		// render SVG unless it is served with the image/svg+xml content type.
-		// Detect and sanitise SVG markup so external SVG logos are displayed
-		// instead of staying blank. Sanitising also strips any active content in
-		// case the response is fetched through a direct (non-<img>) navigation.
+		// Browsers sniff raster formats but only render SVG served as image/svg+xml
 		if ($this->svgSanitizer->looksLikeSvg($content)) {
 			$sanitized = $this->svgSanitizer->sanitize($content);
 			if ($sanitized === '') {
 				$content = $this->getBlockedImage();
 				return new ProxyDownloadResponse($content, $src, 'application/octet-stream');
 			}
-			return new ProxyDownloadResponse($sanitized, $src, 'image/svg+xml');
+			$response = new ProxyDownloadResponse($sanitized, $src, 'image/svg+xml');
+			$policy = new EmptyContentSecurityPolicy();
+			$policy->allowInlineStyle();
+			$policy->addAllowedImageDomain('data:');
+			$response->setContentSecurityPolicy($policy);
+			return $response;
 		}
 
 		return new ProxyDownloadResponse($content, $src, 'application/octet-stream');
