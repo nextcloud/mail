@@ -60,6 +60,15 @@ class AliasesService {
 	}
 
 	/**
+	 * Find an alias of any of the user's accounts by its email address
+	 *
+	 * @throws DoesNotExistException
+	 */
+	public function findByAlias(string $aliasEmail, string $currentUserId): Alias {
+		return $this->aliasMapper->findByAlias($aliasEmail, $currentUserId);
+	}
+
+	/**
 	 * Find an alias of the given account by its email address
 	 *
 	 * @throws DoesNotExistException
