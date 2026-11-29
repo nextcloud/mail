@@ -17,6 +17,7 @@ use function array_map;
  * @template-extends QBMapper<CollectedAddress>
  */
 class CollectedAddressMapper extends QBMapper {
+	private const AUTOCOMPLETE_LIMIT = 20;
 	/**
 	 * @param IDBConnection $db
 	 */
@@ -41,7 +42,10 @@ class CollectedAddressMapper extends QBMapper {
 			->andWhere($qb->expr()->orX(
 				$qb->expr()->iLike('email', $qb->createNamedParameter("%$query%")),
 				$qb->expr()->iLike('display_name', $qb->createNamedParameter("%$query%"))
-			));
+			))
+			->orderBy('email', 'ASC')
+			->addOrderBy('id', 'ASC')
+			->setMaxResults(self::AUTOCOMPLETE_LIMIT);
 
 		return $this->findEntities($dbQuery);
 	}
