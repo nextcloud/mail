@@ -203,6 +203,7 @@ class Html {
 		// setting covers them and some libxml versions leave them as visible text.
 		// Keep the original on a PCRE error; purify(null) would silently return an empty body.
 		$mailBody = preg_replace('/<!\[\s*(?:end)?if\b[^\]]*\]\s*>/i', '', $mailBody) ?? $mailBody;
+		$mailBody = $this->mergeContentOutsideBody($mailBody);
 
 		$result = $purifier->purify($mailBody);
 		// eat xml parse errors within HTMLPurifier
@@ -215,6 +216,70 @@ class Html {
 			$result = $this->sanitizeStyleSheet($joinedStyles) . $result;
 		}
 		return $result;
+	}
+
+	private function mergeContentOutsideBody(string $mailBody): string {
+		if (!preg_match('/<body\b[^>]*>/i', $mailBody, $openMatches, PREG_OFFSET_CAPTURE)) {
+			return $mailBody;
+		}
+		if (!preg_match_all('/<\/body\s*>/i', $mailBody, $closeMatches, PREG_OFFSET_CAPTURE)) {
+			return $mailBody;
+		}
+
+		$openTag = $openMatches[0][0];
+		$openPosition = $openMatches[0][1];
+		$closeTag = end($closeMatches[0]);
+		if ($closeTag === false) {
+			return $mailBody;
+		}
+		$closePosition = $closeTag[1];
+		if ($closePosition < $openPosition) {
+			return $mailBody;
+		}
+
+		$beforeBody = substr($mailBody, 0, $openPosition);
+		$body = substr($mailBody, $openPosition + strlen($openTag), $closePosition - $openPosition - strlen($openTag));
+		$afterBody = substr($mailBody, $closePosition + strlen($closeTag[0]));
+
+		[$beforeStyles, $beforeContent] = $this->extractContentOutsideBody($beforeBody);
+		[$afterStyles, $afterContent] = $this->extractContentOutsideBody($afterBody);
+		if (!$this->hasVisibleHtmlContent($beforeContent) && !$this->hasVisibleHtmlContent($afterContent)) {
+			return $mailBody;
+		}
+
+		return implode("\n", array_filter([
+			$beforeStyles,
+			$afterStyles,
+			$beforeContent,
+			$body,
+			$afterContent,
+		], static fn (string $part): bool => $part !== ''));
+	}
+
+	/**
+	 * @return array{string, string}
+	 */
+	private function extractContentOutsideBody(string $html): array {
+		preg_match_all('/<style\b[^>]*>.*?<\/style\s*>/is', $html, $styleMatches);
+		$content = preg_replace([
+			'/<!DOCTYPE[^>]*>/i',
+			'/<!--.*?-->/s',
+			'/<head\b[^>]*>.*?<\/head\s*>/is',
+			'/<script\b[^>]*>.*?<\/script\s*>/is',
+			'/<title\b[^>]*>.*?<\/title\s*>/is',
+			'/<\/?html\b[^>]*>/i',
+			'/<(?:base|link|meta)\b[^>]*>/i',
+		], '', $html);
+
+		return [implode("\n", $styleMatches[0]), trim($content ?? '')];
+	}
+
+	private function hasVisibleHtmlContent(string $html): bool {
+		if (trim(html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8')) !== '') {
+			return true;
+		}
+
+		return (bool)preg_match('/<(?:a|article|aside|button|div|figure|h[1-6]|img|li|main|ol|p|section|span|table|tbody|td|th|thead|tr|ul)\b/i', $html);
 	}
 
 	/**
