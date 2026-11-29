@@ -257,15 +257,20 @@ export default {
 			}
 		},
 
-		onClickAddToContact() {
-			if (this.selection === ContactSelectionStateEnum.new) {
-				if (this.newContactName !== '') {
-					newContact(this.newContactName.trim(), this.email).then((res) => logger.debug('ContactIntegration', { res }))
+		async onClickAddToContact() {
+			try {
+				if (this.selection === ContactSelectionStateEnum.new && this.newContactName !== '') {
+					const res = await newContact(this.newContactName.trim(), this.email)
+					logger.debug('ContactIntegration', { res })
+					showSuccess(t('mail', 'Contact created'))
+				} else if (this.selection === ContactSelectionStateEnum.existing && this.selectedContact) {
+					const res = await addToContact(this.selectedContact.id, this.email)
+					logger.debug('ContactIntegration', { res })
+					showSuccess(t('mail', 'Contact updated'))
 				}
-			} else if (this.selection === ContactSelectionStateEnum.existing) {
-				if (this.selectedContact) {
-					addToContact(this.selectedContact.id, this.email).then((res) => logger.debug('ContactIntegration', { res }))
-				}
+			} catch (error) {
+				logger.error('could not save contact', { error })
+				showError(t('mail', 'Could not save contact'))
 			}
 		},
 
