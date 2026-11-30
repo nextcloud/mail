@@ -61,6 +61,38 @@ describe('Mailbox', () => {
 		})
 	}
 
+	it.each([
+		[undefined, 1],
+		[true, 0],
+	])('prefetches the other folders only if the account can connect (error: %s)', async (error, calls) => {
+		const account = { id: 4, error, mailboxes: [22] }
+		store.hasFetchedInitialEnvelopes = false
+		const view = mountMailbox({ account })
+		await flushPromises()
+
+		expect(store.getRecursiveMailboxIterator).toHaveBeenCalledTimes(calls)
+		expect(store.setHasFetchedInitialEnvelopesMutation).toHaveBeenCalledWith(true)
+		view.destroy()
+	})
+
+	it.each([
+		[undefined, 1],
+		[true, 0],
+	])('prefetches the other folders of the unified account only if every account can connect (error: %s)', async (error, calls) => {
+		store.hasFetchedInitialEnvelopes = false
+		store.accountsUnmapped = {
+			1: { id: 1, error, mailboxes: [5] },
+			4: { id: 4, mailboxes: [6] },
+			7: { id: 7, error: true, mailboxes: [] },
+		}
+		store.accountList = [1, 4, 7]
+		const view = mountMailbox({ account: { id: 'unified', isUnified: true } })
+		await flushPromises()
+
+		expect(store.getRecursiveMailboxIterator).toHaveBeenCalledTimes(calls)
+		view.destroy()
+	})
+
 	describe('mount', () => {
 		it('loads a section that mounts after the first folder without syncing it', async () => {
 			store.getEnvelopes = vi.fn().mockReturnValue([])

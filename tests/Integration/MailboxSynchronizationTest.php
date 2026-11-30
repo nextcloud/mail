@@ -53,6 +53,7 @@ class MailboxSynchronizationTest extends TestCase {
 			Server::get(IConfig::class),
 			Server::get(ITimeFactory::class),
 			Server::get(DelegationService::class),
+			Server::get(LoggerInterface::class),
 		);
 
 		$this->account = $this->createTestAccount('user12345');

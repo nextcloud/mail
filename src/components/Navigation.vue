@@ -33,14 +33,16 @@
 					<IconAlertTriangle
 						:size="18"
 						:title="t('mail', 'This account cannot connect')" />
-					<span @click="showAccountSettings(group.account.id, 'mail-server')">
-						{{ t('mail', 'Connection failed. Please verify your information and try again') }}
+					<span>
+						{{ accountErrorMessage(group.account) }}
 						<NcButton
-							:aria-label="t('mail', 'Change password')"
-							variant="tertiary">{{ t('mail', 'Change password') }}</NcButton>
+							v-if="hasServerSettings(group.account)"
+							:aria-label="accountFixLabel(group.account)"
+							variant="tertiary"
+							@click="showAccountSettings(group.account.id, 'mail-server')">{{ accountFixLabel(group.account) }}</NcButton>
 					</span>
 				</div>
-				<template v-else-if="!isDisabled(group.account)">
+				<template v-if="!isDisabled(group.account)">
 					<template v-for="item in group.mailboxes">
 						<NavigationMailbox
 							v-show="
@@ -96,6 +98,7 @@
 </template>
 
 <script>
+import { t } from '@nextcloud/l10n'
 import { NcAppNavigation, NcAppNavigationItem, NcButton } from '@nextcloud/vue'
 import { mapStores } from 'pinia'
 import IconAlertTriangle from 'vue-material-design-icons/AlertOutline.vue'
@@ -109,6 +112,9 @@ import NewMessageButtonHeader from './NewMessageButtonHeader.vue'
 import { UNIFIED_ACCOUNT_ID } from '../store/constants.js'
 import useMainStore from '../store/mainStore.js'
 import useOutboxStore from '../store/outboxStore.js'
+import { connectionErrorMessage, hasServerSettings } from '../util/account.js'
+
+const AUTHENTICATION_REASONS = ['AUTHENTICATION', 'AUTHENTICATION_WRONG_PASSWORD', 'AUTHENTICATION_DENIED']
 
 export default {
 	name: 'Navigation',
@@ -194,6 +200,40 @@ export default {
 	},
 
 	methods: {
+		/**
+		 * @param {object} account the account the error belongs to
+		 * @return {string}
+		 */
+		accountErrorMessage(account) {
+			// Only IMAP connection failures come with a reason
+			if (!account.errorReason) {
+				return t('mail', 'Connection failed. Please verify your information and try again')
+			}
+			// A broken OAuth login isn't a wrong password
+			const reason = account.authMethod === 'xoauth2' && account.errorReason === 'AUTHENTICATION_WRONG_PASSWORD'
+				? 'AUTHENTICATION'
+				: account.errorReason
+			return connectionErrorMessage(reason, 'IMAP')
+		},
+
+		/**
+		 * A new password only helps against a refused login, and a broken OAuth
+		 * account has to be reconnected instead.
+		 *
+		 * @param {object} account the account the error belongs to
+		 * @return {string}
+		 */
+		accountFixLabel(account) {
+			if (!AUTHENTICATION_REASONS.includes(account.errorReason)) {
+				return t('mail', 'Account settings')
+			}
+			return account.authMethod === 'xoauth2'
+				? t('mail', 'Reconnect to Mailbox')
+				: t('mail', 'Change password')
+		},
+
+		hasServerSettings,
+
 		onCloseAccountSettings() {
 			this.mainStore.showSettingsForAccountMutation(null)
 		},

@@ -17,6 +17,7 @@ use OCA\Mail\Contracts\IMailManager;
 use OCA\Mail\Contracts\IUserPreferences;
 use OCA\Mail\Db\SmimeCertificate;
 use OCA\Mail\Db\TagMapper;
+use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Integration\MicrosoftIntegration;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
@@ -161,6 +162,9 @@ class PageController extends Controller {
 				]);
 				$json['mailboxes'] = [];
 				$json['error'] = true;
+				if ($ex instanceof CouldNotConnectException) {
+					$json['errorReason'] = $ex->getReason();
+				}
 			}
 			$accountsJson[] = $json;
 		}
@@ -180,6 +184,9 @@ class PageController extends Controller {
 				]);
 				$json['mailboxes'] = [];
 				$json['error'] = true;
+				if ($ex instanceof CouldNotConnectException) {
+					$json['errorReason'] = $ex->getReason();
+				}
 			}
 			$accountsJson[] = $json;
 		}

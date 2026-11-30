@@ -154,6 +154,11 @@ export default {
 			return this.mainStore.getPreference('sort-order', 'newest')
 		},
 
+		hasConnectionError() {
+			const accounts = this.account.isUnified ? this.mainStore.getAccounts : [this.account]
+			return accounts.some((account) => account.error && account.mailboxes.length > 0)
+		},
+
 		envelopes() {
 			return this.mainStore.getEnvelopes(this.mailbox.databaseId, this.searchQuery)
 		},
@@ -219,7 +224,10 @@ export default {
 		logger.debug(`syncing folder ${this.mailbox.databaseId} (${this.searchQuery}) after mount`)
 		await this.sync(false)
 
-		await this.prefetchOtherMailboxes()
+		// The prefetch logs in for every folder
+		if (!this.hasConnectionError) {
+			await this.prefetchOtherMailboxes()
+		}
 
 		this.mainStore.setHasFetchedInitialEnvelopesMutation(true)
 	},
