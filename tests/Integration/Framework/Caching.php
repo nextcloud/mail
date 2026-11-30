@@ -28,7 +28,7 @@ class Caching {
 	 * service closure is hard-coded to always return an instance of ArrayCache when the global
 	 * PHPUNIT_RUN is defined.
 	 */
-	public static function getImapClientFactoryAndConfiguredCacheFactory(?ICrypto $crypto = null): array {
+	public static function getImapClientFactoryAndConfiguredCacheFactory(?ICrypto $crypto = null, ?ITimeFactory $timeFactory = null): array {
 		$config = Server::get(IConfig::class);
 		try {
 			// 32+ constructor
@@ -58,7 +58,7 @@ class Caching {
 			$config,
 			$cacheFactory,
 			Server::get(IEventDispatcher::class),
-			Server::get(ITimeFactory::class),
+			$timeFactory ?? Server::get(ITimeFactory::class),
 			Server::get(HordeCacheFactory::class),
 		);
 		return [$imapClient, $cacheFactory];
