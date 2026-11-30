@@ -62,7 +62,7 @@ class HordeImapClient extends Horde_Imap_Client_Socket {
 		}
 	}
 
-	private const RATE_LIMIT_WINDOW = 3 * 60 * 60;
+	public const RATE_LIMIT_WINDOW = 3 * 60 * 60;
 
 	protected function imapLogin() {
 		$result = parent::_login();
@@ -78,7 +78,9 @@ class HordeImapClient extends Horde_Imap_Client_Socket {
 
 		$now = $this->timeFactory->getTime();
 		$window = floor($now / self::RATE_LIMIT_WINDOW);
-		$cacheKey = $this->hash . (string)$window;
+		$windowKey = $this->hash . (string)$window;
+		$generationKey = $windowKey . 'generation';
+		$cacheKey = $windowKey . ($this->rateLimiterCache->get($generationKey) ?? '');
 
 		$counter = $this->rateLimiterCache->get($cacheKey);
 		if ($counter !== null && $counter >= 3) {
@@ -90,10 +92,11 @@ class HordeImapClient extends Horde_Imap_Client_Socket {
 		}
 
 		try {
-			return $this->imapLogin();
+			$result = $this->imapLogin();
 		} catch (Horde_Imap_Client_Exception $e) {
 			if ($e->getCode() === Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED
 				&& in_array($e->getMessage(), ['Authentication failed.', 'Mail server denied authentication.'], true)) {
+				// Best effort: parallel logins can exceed the limit, counting before the login would block valid ones
 				$this->rateLimiterCache->inc($cacheKey);
 				if ($this->rateLimiterCache instanceof IMemcacheTTL) {
 					$this->rateLimiterCache->setTTL($cacheKey, self::RATE_LIMIT_WINDOW);
@@ -101,5 +104,10 @@ class HordeImapClient extends Horde_Imap_Client_Socket {
 			}
 			throw $e;
 		}
+
+		$this->rateLimiterCache->remove($cacheKey);
+		// Refusals of logins that are already running don't count, they stay in the previous generation
+		$this->rateLimiterCache->set($generationKey, bin2hex(random_bytes(8)), self::RATE_LIMIT_WINDOW);
+		return $result;
 	}
 }
