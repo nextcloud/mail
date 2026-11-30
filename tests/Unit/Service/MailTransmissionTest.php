@@ -42,6 +42,7 @@ use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\EventDispatcher\IEventDispatcher;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
 
 class MailTransmissionTest extends TestCase {
 	private IMAPClientFactory|MockObject $imapClientFactory;
@@ -517,7 +518,7 @@ class MailTransmissionTest extends TestCase {
 		return $transport;
 	}
 
-	private function sendMessageWithTransport(Horde_Mail_Transport $transport): array {
+	private function sendMessageWithTransport(Horde_Mail_Transport $transport, ?int $status = null): array {
 		$mailAccount = new MailAccount();
 		$mailAccount->setName('Bob');
 		$mailAccount->setEmail('bob@mail.example');
@@ -527,6 +528,7 @@ class MailTransmissionTest extends TestCase {
 		$localMessage->setSubject('Test');
 		$localMessage->setBodyPlain('Test');
 		$localMessage->setHtml(false);
+		$localMessage->setStatus($status);
 		$this->smtpClientFactory->method('create')
 			->willReturn($transport);
 		$this->transmissionService->method('getSignMimePart')
@@ -611,6 +613,85 @@ class MailTransmissionTest extends TestCase {
 
 		$this->assertSame(LocalMessage::STATUS_ERROR, $localMessage->getStatus());
 		$this->assertSame([], $localMessage->getRejectedRecipients());
+	}
+
+	public function testSendMessageRetriableSmtpErrorIsLoggedAsWarningFirstTime(): void {
+		$smtpException = new Horde_Smtp_Exception('Mailbox full');
+		$smtpException->setSmtpCode(552);
+		$this->logger->expects(self::once())
+			->method('log')
+			->with(
+				LogLevel::WARNING,
+				self::stringStartsWith('SMTP error: '),
+				self::callback(fn (array $context): bool => $context['smtpErrorCode'] === 552),
+			);
+		$this->logger->expects(self::never())
+			->method('error');
+
+		[, $localMessage] = $this->sendMessageWithTransport($this->transportFailingWith($smtpException));
+
+		$this->assertSame(LocalMessage::STATUS_SMPT_SEND_FAIL, $localMessage->getStatus());
+	}
+
+	public function testSendMessageRetriableSmtpErrorIsLoggedAsInfoOnRetry(): void {
+		$smtpException = new Horde_Smtp_Exception('Mailbox full');
+		$smtpException->setSmtpCode(552);
+		$this->logger->expects(self::once())
+			->method('log')
+			->with(LogLevel::INFO, self::stringStartsWith('SMTP error: '), self::anything());
+		$this->logger->expects(self::never())
+			->method('error');
+
+		[, $localMessage] = $this->sendMessageWithTransport(
+			$this->transportFailingWith($smtpException),
+			LocalMessage::STATUS_SMPT_SEND_FAIL,
+		);
+
+		$this->assertSame(LocalMessage::STATUS_SMPT_SEND_FAIL, $localMessage->getStatus());
+	}
+
+	public function testSendMessageSmimeFailureIsLoggedAsErrorFirstTime(): void {
+		$this->logger->expects(self::once())
+			->method('log')
+			->with(LogLevel::ERROR, 'S/MIME sign failed', self::anything());
+
+		$localMessage = $this->sendMessageWithSmimeSignFailure(null);
+
+		$this->assertSame(LocalMessage::STATUS_SMIME_SIGN_NO_CERT_ID, $localMessage->getStatus());
+	}
+
+	public function testSendMessageSmimeFailureIsLoggedAsInfoOnRetry(): void {
+		$this->logger->expects(self::once())
+			->method('log')
+			->with(LogLevel::INFO, 'S/MIME sign failed', self::anything());
+
+		$localMessage = $this->sendMessageWithSmimeSignFailure(LocalMessage::STATUS_SMIME_SIGN_NO_CERT_ID);
+
+		$this->assertSame(LocalMessage::STATUS_SMIME_SIGN_NO_CERT_ID, $localMessage->getStatus());
+	}
+
+	private function sendMessageWithSmimeSignFailure(?int $status): LocalMessage {
+		$mailAccount = new MailAccount();
+		$mailAccount->setName('Bob');
+		$mailAccount->setEmail('bob@mail.example');
+		$mailAccount->setUserId('bob');
+		$account = new Account($mailAccount);
+		$localMessage = new LocalMessage();
+		$localMessage->setSubject('Test');
+		$localMessage->setBodyPlain('Test');
+		$localMessage->setHtml(false);
+		$localMessage->setStatus($status);
+		$this->smtpClientFactory->method('create')
+			->willReturn($this->createStub(Horde_Mail_Transport::class));
+		$this->transmissionService->method('getSignMimePart')
+			->willReturnCallback(static function (LocalMessage $message) {
+				$message->setStatus(LocalMessage::STATUS_SMIME_SIGN_NO_CERT_ID);
+				throw new ServiceException('S/MIME sign failed');
+			});
+
+		$this->transmission->sendMessage($account, $localMessage);
+
+		return $localMessage;
 	}
 
 	public function testSendMessageWithAiGeneratedHeader(): void {

@@ -31,10 +31,12 @@ class CopySentMessageHandler extends AHandler {
 		LocalMessage $localMessage,
 		Horde_Imap_Client_Socket $client,
 	): LocalMessage {
-		if ($localMessage->getStatus() === LocalMessage::STATUS_PROCESSED) {
+		$status = $localMessage->getStatus();
+		if ($status === LocalMessage::STATUS_PROCESSED) {
 			return $this->processNext($account, $localMessage, $client);
 		}
 
+		$isRetry = $status === LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL;
 		$rawMessage = $localMessage->getRaw();
 		if ($rawMessage === null) {
 			$localMessage->setStatus(LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL);
@@ -75,9 +77,15 @@ class CopySentMessageHandler extends AHandler {
 			$localMessage->setStatus(LocalMessage::STATUS_PROCESSED);
 		} catch (Horde_Imap_Client_Exception $e) {
 			$localMessage->setStatus(LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL);
-			$this->logger->error('Could not copy message to sent mailbox', [
-				'exception' => $e,
-			]);
+			if ($isRetry) {
+				$this->logger->info('Could not copy message to sent mailbox', [
+					'exception' => $e,
+				]);
+			} else {
+				$this->logger->error('Could not copy message to sent mailbox', [
+					'exception' => $e,
+				]);
+			}
 			return $localMessage;
 		}
 

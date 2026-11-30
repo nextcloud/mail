@@ -16,6 +16,7 @@ use OCA\Mail\Contracts\IMailManager;
 use OCA\Mail\Db\LocalAttachment;
 use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Db\LocalMessageMapper;
+use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Recipient;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\IMAP\IMAPClientFactory;
@@ -515,5 +516,136 @@ class OutboxServiceTest extends TestCase {
 
 		$this->expectException(ClientException::class);
 		$this->outboxService->convertDraft($message, $sentAt);
+	}
+
+	private function givenDueMessage(int $sendAt): LocalMessage {
+		$message = new LocalMessage();
+		$message->setId(1);
+		$message->setAccountId(1);
+		$message->setSendAt($sendAt);
+		$this->timeFactory->method('getTime')
+			->willReturn(100000);
+		$this->mapper->method('findDue')
+			->willReturn([$message]);
+		$this->accountService->method('findById')
+			->willReturn(new Account(new MailAccount()));
+		return $message;
+	}
+
+	private function givenChainResultsInStatus(int $status): void {
+		$this->chain->method('process')
+			->willReturnCallback(function (Account $account, LocalMessage $message) use ($status): LocalMessage {
+				$message->setStatus($status);
+				return $message;
+			});
+	}
+
+	public function testFlushKeepsRetryingWithinRetryPeriod(): void {
+		$this->givenDueMessage(100000 - 3600);
+		$this->givenChainResultsInStatus(LocalMessage::STATUS_SMPT_SEND_FAIL);
+		$this->mapper->expects(self::never())
+			->method('update');
+		$this->logger->expects(self::never())
+			->method('warning');
+
+		$this->outboxService->flush();
+	}
+
+	public function testFlushGivesUpAfterRetryPeriod(): void {
+		$this->givenDueMessage(100000 - OutboxService::MAX_RETRY_PERIOD);
+		$this->givenChainResultsInStatus(LocalMessage::STATUS_SMPT_SEND_FAIL);
+		$this->mapper->expects(self::once())
+			->method('update')
+			->with(self::callback(fn (LocalMessage $message): bool => $message->isFailed() === true
+				&& $message->getStatus() === LocalMessage::STATUS_SMPT_SEND_FAIL))
+			->willReturnArgument(0);
+		$this->logger->expects(self::once())
+			->method('warning')
+			->with(
+				'Giving up sending outbox message {id}, status {status}',
+				self::callback(fn (array $context): bool => $context['id'] === 1
+					&& $context['status'] === LocalMessage::STATUS_SMPT_SEND_FAIL
+					&& $context['accountId'] === 1),
+			);
+
+		$this->outboxService->flush();
+	}
+
+	public function testFlushMarksErrorAsFailedImmediately(): void {
+		$this->givenDueMessage(100000);
+		$this->givenChainResultsInStatus(LocalMessage::STATUS_ERROR);
+		$this->mapper->expects(self::once())
+			->method('update')
+			->with(self::callback(fn (LocalMessage $message): bool => $message->isFailed() === true))
+			->willReturnArgument(0);
+		$this->logger->expects(self::once())
+			->method('warning');
+
+		$this->outboxService->flush();
+	}
+
+	public function testFlushLogsSentOnlyForProcessedMessage(): void {
+		$this->givenDueMessage(100000);
+		$this->givenChainResultsInStatus(LocalMessage::STATUS_PROCESSED);
+		$this->mapper->expects(self::never())
+			->method('update');
+		$this->logger->expects(self::once())
+			->method('debug')
+			->with('Outbox message {id} sent', ['id' => 1]);
+
+		$this->outboxService->flush();
+	}
+
+	public function testFlushDoesNotLogSentForFailedMessage(): void {
+		$this->givenDueMessage(100000);
+		$this->givenChainResultsInStatus(LocalMessage::STATUS_SMIME_SIGN_FAIL);
+		$this->logger->expects(self::never())
+			->method('debug');
+
+		$this->outboxService->flush();
+	}
+
+	public function testFlushIgnoresRawResultEvenAfterRetryPeriod(): void {
+		$this->givenDueMessage(100000 - OutboxService::MAX_RETRY_PERIOD - 1);
+		$this->givenChainResultsInStatus(LocalMessage::STATUS_RAW);
+		$this->mapper->expects(self::never())
+			->method('update');
+		$this->logger->expects(self::never())
+			->method('warning');
+
+		$this->outboxService->flush();
+	}
+
+	public function testFlushKeepsRetryingWithoutSentMailboxAfterRetryPeriod(): void {
+		$this->assertStatusIsRetriedAfterRetryPeriod(LocalMessage::STATUS_NO_SENT_MAILBOX);
+	}
+
+	public function testFlushKeepsRetryingFailedSentMailboxCopyAfterRetryPeriod(): void {
+		$this->assertStatusIsRetriedAfterRetryPeriod(LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL);
+	}
+
+	private function assertStatusIsRetriedAfterRetryPeriod(int $status): void {
+		$this->givenDueMessage(100000 - OutboxService::MAX_RETRY_PERIOD - 1);
+		$this->givenChainResultsInStatus($status);
+		$this->mapper->expects(self::never())
+			->method('update');
+		$this->logger->expects(self::never())
+			->method('warning');
+
+		$this->outboxService->flush();
+	}
+
+	public function testConvertDraftResetsFailedFlag(): void {
+		$draft = new LocalMessage();
+		$draft->setType(LocalMessage::TYPE_DRAFT);
+		$draft->setFailed(true);
+		$draft->setRecipients([new Recipient()]);
+		$this->mapper->expects(self::once())
+			->method('update')
+			->with(self::callback(fn (LocalMessage $message): bool => $message->getType() === LocalMessage::TYPE_OUTGOING
+				&& $message->isFailed() === false))
+			->willReturnArgument(0);
+
+		$this->outboxService->convertDraft($draft, 123456);
 	}
 }
