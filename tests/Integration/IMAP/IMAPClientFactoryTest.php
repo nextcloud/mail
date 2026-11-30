@@ -17,7 +17,6 @@ use OC\Memcache\Redis;
 use OCA\Mail\Account;
 use OCA\Mail\Cache\HordeCacheFactory;
 use OCA\Mail\Db\MailAccount;
-use OCA\Mail\IMAP\HordeImapClient;
 use OCA\Mail\IMAP\IMAPClientFactory;
 use OCA\Mail\Tests\Integration\Framework\Caching;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -27,6 +26,7 @@ use OCP\IConfig;
 use OCP\Security\ICrypto;
 use OCP\Server;
 use PHPUnit\Framework\MockObject\MockObject;
+use function array_fill;
 use function ltrim;
 use function random_int;
 
@@ -118,6 +118,28 @@ final class IMAPClientFactoryTest extends TestCase {
 	/**
 	 * @group slow
 	 */
+	public function testDoesNotRepeatARefusedLogin(): void {
+		$this->crypto->method('decrypt')
+			->willReturn('notmypassword');
+		$client = $this->factory->getClient($this->getTestAccount());
+
+		$messages = [];
+		foreach ([1, 2, 3, 4] as $attempt) {
+			try {
+				$client->login();
+				$this->fail("Login #$attempt should cause an exception");
+			} catch (Horde_Imap_Client_Exception $e) {
+				$messages[] = $e->getMessage();
+			}
+		}
+
+		// The rate limiter would block the fourth login if the server had refused the first three
+		$this->assertSame(array_fill(0, 4, 'Authentication failed.'), $messages);
+	}
+
+	/**
+	 * @group slow
+	 */
 	public function testRateLimiting(): void {
 		$config = Server::get(IConfig::class);
 		$cacheClass = $config->getSystemValueString('memcache.distributed');
@@ -138,14 +160,12 @@ final class IMAPClientFactoryTest extends TestCase {
 		$account = $this->getTestAccount();
 		// Redis keeps the counter between runs, so every run needs an account of its own
 		$account->getMailAccount()->setId(random_int(1, 2 ** 31 - 1));
-		$this->crypto->expects($this->once())
-			->method('decrypt')
+		$this->crypto->method('decrypt')
 			->with('encrypted')
 			->willReturn('notmypassword');
 
-		$client = $imapClientFactory->getClient($account);
-		self::assertInstanceOf(HordeImapClient::class, $client);
 		foreach ([1, 2, 3] as $attempts) {
+			$client = $imapClientFactory->getClient($account);
 			try {
 				$client->login();
 				$this->fail("Login #$attempts should cause an exception");
@@ -158,6 +178,7 @@ final class IMAPClientFactoryTest extends TestCase {
 				// 🔥 This is fine 🔥
 			}
 		}
+		$client = $imapClientFactory->getClient($account);
 		$this->expectException(Horde_Imap_Client_Exception::class);
 		$this->expectExceptionCode(Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED);
 		$this->expectExceptionMessage('Too many auth attempts');

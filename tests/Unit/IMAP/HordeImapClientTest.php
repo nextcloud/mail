@@ -49,9 +49,11 @@ class ExpiringCache extends ArrayCache {
 class TestableHordeImapClient extends HordeImapClient {
 	public bool $loginSucceeds = false;
 	public ?Closure $duringLogin = null;
+	public string $errorMessage = 'Authentication failed.';
+	public int $errorCode = Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED;
 
 	public function __construct() {
-		// Skip Horde constructor — we only test rate limiter logic.
+		// Skip Horde constructor
 		$this->_setInit('capability', new Horde_Imap_Client_Data_Capability_Imap());
 	}
 
@@ -63,8 +65,8 @@ class TestableHordeImapClient extends HordeImapClient {
 			return false;
 		}
 		throw new Horde_Imap_Client_Exception(
-			'Authentication failed.',
-			Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED,
+			$this->errorMessage,
+			$this->errorCode,
 		);
 	}
 }
@@ -176,6 +178,50 @@ final class HordeImapClientTest extends TestCase {
 		$this->assertSame('Accepted', $result);
 	}
 
+	public function testDoesNotRepeatARefusedLogin(): void {
+		$client = new TestableHordeImapClient();
+
+		$this->failingLogin($client);
+		$client->logout();
+		$client->errorMessage = 'A second login';
+		$second = $this->failingLogin($client);
+
+		$this->assertSame('Authentication failed.', $second->getMessage());
+		$this->assertSame(Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED, $second->getCode());
+	}
+
+	public function temporaryFailuresData(): \Iterator {
+		yield 'unexplained denial' => ['Mail server denied authentication.', Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED];
+		yield 'connection error' => ['Authentication failed.', Horde_Imap_Client_Exception::SERVER_CONNECT];
+	}
+
+	/**
+	 * @dataProvider temporaryFailuresData
+	 */
+	public function testTriesAgainAfterATemporaryFailure(string $message, int $code): void {
+		$client = $this->client();
+		$client->errorMessage = $message;
+		$client->errorCode = $code;
+
+		$this->failingLogin($client);
+		$client->errorMessage = 'A second login';
+		$second = $this->failingLogin($client);
+
+		$this->assertSame('A second login', $second->getMessage());
+	}
+
+	public function testTriesAgainInTheNextRateLimitWindow(): void {
+		$this->refusedLogins(3);
+		$client = $this->client();
+
+		$this->failingLogin($client);
+		$this->cache->now = self::NEXT_WINDOW;
+		$client->errorMessage = 'A second login';
+		$second = $this->failingLogin($client);
+
+		$this->assertSame('A second login', $second->getMessage());
+	}
+
 	private function refusedLogins(int $count): void {
 		for ($i = 0; $i < $count; $i++) {
 			$this->assertSame('Authentication failed.', $this->login(false));
@@ -183,8 +229,7 @@ final class HordeImapClientTest extends TestCase {
 	}
 
 	private function login(bool $accepted, ?Closure $duringLogin = null): string {
-		$client = new TestableHordeImapClient();
-		$client->enableRateLimiter($this->cache, 'testhash', $this->timeFactory);
+		$client = $this->client();
 		$client->loginSucceeds = $accepted;
 		$client->duringLogin = $duringLogin;
 		try {
@@ -193,5 +238,20 @@ final class HordeImapClientTest extends TestCase {
 			return $e->getMessage();
 		}
 		return 'Accepted';
+	}
+
+	private function client(): TestableHordeImapClient {
+		$client = new TestableHordeImapClient();
+		$client->enableRateLimiter($this->cache, 'testhash', $this->timeFactory);
+		return $client;
+	}
+
+	private function failingLogin(HordeImapClient $client): Horde_Imap_Client_Exception {
+		try {
+			$client->login();
+		} catch (Horde_Imap_Client_Exception $e) {
+			return $e;
+		}
+		$this->fail('The login should cause an exception');
 	}
 }
