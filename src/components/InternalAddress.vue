@@ -174,6 +174,10 @@ export default {
 		},
 	},
 
+	mounted() {
+		this.mainStore.refreshInternalAddresses()
+	},
+
 	methods: {
 		async removeInternalAddress(sender) {
 			// Remove the item immediately

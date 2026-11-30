@@ -523,7 +523,7 @@ export default {
 
 		useInternalAddresses: {
 			get() {
-				return this.mainStore.getPreference('internal-addresses', 'false') === 'true'
+				return this.mainStore.highlightExternalAddresses
 			},
 
 			set(value) {
