@@ -93,6 +93,43 @@ describe('Composer', () => {
 		])
 	})
 
+	describe('internal addresses', () => {
+		afterEach(() => {
+			vi.restoreAllMocks()
+			store.savePreferenceMutation({ key: 'internal-addresses', value: 'false' })
+		})
+
+		it.each([
+			['true', 1],
+			['false', 0],
+		])('are refreshed if external ones are highlighted: %s', (highlight, refreshes) => {
+			const refresh = vi.spyOn(store, 'refreshInternalAddresses').mockResolvedValue()
+			store.savePreferenceMutation({ key: 'internal-addresses', value: highlight })
+
+			shallowMount(Composer, {
+				props: {
+					isFirstOpen: true,
+					accounts: [
+						{
+							id: 123,
+							editorMode: 'plaintext',
+							isUnified: false,
+							aliases: [],
+						},
+					],
+				},
+				global: {
+					mixins: [Nextcloud],
+					mocks: {
+						$route,
+					},
+				},
+			})
+
+			expect(refresh).toHaveBeenCalledTimes(refreshes)
+		})
+	})
+
 	it('does not allow clearing the sender', () => {
 		const view = shallowMount(Composer, {
 			props: {

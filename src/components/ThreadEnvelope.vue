@@ -846,7 +846,7 @@ export default {
 			// assume that this is the relevant envelope to be scrolled to.
 			this.$nextTick(() => this.handleThreadScrolling())
 		}
-		if (this.mainStore.getPreference('internal-addresses', 'false') === 'true') {
+		if (this.mainStore.highlightExternalAddresses) {
 			this.isInternal = this.mainStore.isInternalAddress(this.envelope.from[0].email)
 		}
 		this.$checkInterval = setInterval(() => {
