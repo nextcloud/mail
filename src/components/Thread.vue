@@ -65,6 +65,7 @@ import {
 	renderPlainTextMessage,
 	waitForImages,
 } from '../util/printMessage.ts'
+import { hiddenCopies } from '../util/thread.js'
 import { wait } from '../util/wait.js'
 
 /**
@@ -113,7 +114,7 @@ export default {
 			return parseInt(this.$route.params.threadId, 10)
 		},
 
-		thread() {
+		threadEnvelopes() {
 			const envelope = this.mainStore.getEnvelope(this.threadId)
 			if (envelope === undefined) {
 				return []
@@ -154,6 +155,19 @@ export default {
 			} else {
 				return envelopes.filter((envelope) => !mailboxesToIgnore.includes(envelope.mailboxId))
 			}
+		},
+
+		hiddenEnvelopes() {
+			const envelope = this.mainStore.getEnvelope(this.threadId)
+			if (envelope === undefined || this.mailboxRank(envelope) !== 0) {
+				return []
+			}
+			return hiddenCopies(this.threadEnvelopes, (candidate) => this.mailboxRank(candidate))
+		},
+
+		thread() {
+			const hidden = this.hiddenEnvelopes
+			return this.threadEnvelopes.filter((envelope) => !hidden.includes(envelope))
 		},
 
 		threadSubject() {
@@ -263,6 +277,23 @@ export default {
 				this.expandedThreads = this.expandedThreads.filter((id) => id !== threadId)
 				this.fetchThread()
 			}
+		},
+
+		mailboxRank(envelope) {
+			const mailbox = this.mainStore.getMailbox(envelope.mailboxId)
+			const account = this.mainStore.getAccount(envelope.accountId)
+			const excluded = ['trash', 'junk'].includes(mailbox?.specialRole)
+				|| [account?.trashMailboxId, account?.junkMailboxId].includes(envelope.mailboxId)
+			if (excluded) {
+				return null
+			}
+			if (mailbox?.specialUse?.includes('all')) {
+				return 1
+			}
+			if (mailbox?.specialUse?.includes('flagged')) {
+				return 2
+			}
+			return 0
 		},
 
 		async resetThread() {
