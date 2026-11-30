@@ -6,6 +6,7 @@
 import { showError, TOAST_DEFAULT_TIMEOUT } from '@nextcloud/dialogs'
 import { createPinia, setActivePinia } from 'pinia'
 import { curry, range, reverse } from 'ramda'
+import CouldNotConnectError from '../../../errors/CouldNotConnectError.js'
 import * as AccountService from '../../../service/AccountService.js'
 import * as DraftService from '../../../service/DraftService.js'
 import * as InternalAddressService from '../../../service/InternalAddressService.js'
@@ -639,6 +640,7 @@ describe('Vuex store actions', () => {
 		}
 
 		beforeEach(() => {
+			store.addAccountMutation({ id: 13 })
 			store.mailboxes[27] = { databaseId: 27, accountId: 13, unread: 0, envelopeLists: {} }
 			store.preferences['layout-message-view'] = 'threaded'
 		})
@@ -1253,6 +1255,139 @@ describe('Vuex store actions', () => {
 		})
 	})
 
+	describe('sync of an account that cannot connect', () => {
+		const syncResponse = {
+			newMessages: [],
+			changedMessages: [],
+			vanishedMessages: [],
+			stats: { unread: 0 },
+		}
+
+		beforeEach(() => {
+			for (const id of [13, 26]) {
+				const account = { id }
+				store.addAccountMutation(account)
+				store.addMailboxMutation({
+					account,
+					mailbox: {
+						name: 'INBOX',
+						databaseId: id * 10,
+						accountId: id,
+						specialRole: 'inbox',
+						envelopeLists: {},
+					},
+				})
+			}
+		})
+
+		it('marks only the account of the folder', async () => {
+			MessageService.syncEnvelopes.mockRejectedValue(new CouldNotConnectError('failed', { reason: 'AUTHENTICATION' }))
+
+			const result = await store.syncEnvelopes({ mailboxId: 130 })
+
+			expect(result).toEqual([])
+			expect(store.accountsUnmapped[13].error).toBe(true)
+			expect(store.accountsUnmapped[13].errorReason).toBe('AUTHENTICATION')
+			expect(store.accountsUnmapped[26].error).toBeFalsy()
+		})
+
+		it('keeps the account object while it marks and clears the account', async () => {
+			const account = store.accountsUnmapped[13]
+			MessageService.syncEnvelopes.mockRejectedValueOnce(new CouldNotConnectError('failed', { reason: 'AUTHENTICATION' }))
+			MessageService.syncEnvelopes.mockResolvedValueOnce(syncResponse)
+
+			await store.syncEnvelopes({ mailboxId: 130 })
+			await store.syncEnvelopes({ mailboxId: 130 })
+
+			expect(store.accountsUnmapped[13]).toBe(account)
+		})
+
+		it('keeps the folders of a concurrent refresh', async () => {
+			store.accountsUnmapped[13].error = true
+			let finishRefresh
+			MailboxService.fetchAll.mockReturnValue(new Promise((resolve) => {
+				finishRefresh = resolve
+			}))
+			MessageService.syncEnvelopes.mockResolvedValue(syncResponse)
+
+			const refresh = store.syncMailboxesForAccount(store.accountsUnmapped[13])
+			await store.syncEnvelopes({ mailboxId: 130 })
+			finishRefresh([
+				{ name: 'INBOX', databaseId: 130, specialRole: 'inbox', specialUse: ['inbox'], mailboxes: [] },
+				{ name: 'New', databaseId: 131, specialRole: 'other', specialUse: [], mailboxes: [] },
+			])
+			await refresh
+
+			expect(store.accountsUnmapped[13].mailboxes).toEqual([130, 131])
+		})
+
+		it('rejects an initial sync', async () => {
+			const error = new CouldNotConnectError('failed', { reason: 'CONNECTION_ERROR' })
+			MessageService.syncEnvelopes.mockRejectedValue(error)
+
+			await expect(store.syncEnvelopes({ mailboxId: 130, init: true })).rejects.toBe(error)
+
+			expect(store.accountsUnmapped[13].error).toBe(true)
+			expect(store.accountsUnmapped[13].errorReason).toBe('CONNECTION_ERROR')
+		})
+
+		it('does not mark the account for other errors', async () => {
+			MessageService.syncEnvelopes.mockRejectedValue(new Error('failed'))
+
+			await expect(store.syncEnvelopes({ mailboxId: 130 })).rejects.toThrow('failed')
+
+			expect(store.accountsUnmapped[13].error).toBeFalsy()
+		})
+
+		it('clears the mark once a sync succeeds', async () => {
+			store.setAccountErrorMutation({ accountId: 13, error: true, errorReason: 'AUTHENTICATION' })
+			MessageService.syncEnvelopes.mockResolvedValue(syncResponse)
+
+			await store.syncEnvelopes({ mailboxId: 130 })
+
+			expect(store.accountsUnmapped[13].error).toBe(false)
+			expect(store.accountsUnmapped[13].errorReason).toBeUndefined()
+		})
+
+		it('clears the mark once the folders could be refreshed', async () => {
+			const account = store.accountsUnmapped[13]
+			store.setAccountErrorMutation({ accountId: 13, error: true, errorReason: 'AUTHENTICATION' })
+			MailboxService.fetchAll.mockResolvedValue([])
+
+			await store.syncMailboxesForAccount(account)
+
+			expect(store.accountsUnmapped[13]).toBe(account)
+			expect(store.accountsUnmapped[13].error).toBe(false)
+			expect(store.accountsUnmapped[13].errorReason).toBeUndefined()
+		})
+
+		it('keeps the mark if the folders cannot be refreshed', async () => {
+			store.setAccountErrorMutation({ accountId: 13, error: true, errorReason: 'AUTHENTICATION' })
+			const refusal = new Error('Request failed with status code 503')
+			MailboxService.fetchAll.mockRejectedValue(refusal)
+
+			await expect(store.syncMailboxesForAccount(store.accountsUnmapped[13])).rejects.toBe(refusal)
+
+			expect(store.accountsUnmapped[13].error).toBe(true)
+			expect(store.accountsUnmapped[13].errorReason).toBe('AUTHENTICATION')
+		})
+
+		it('still notifies about new messages of the other accounts', async () => {
+			const newMessage = { ...mockEnvelope(260, 1), accountId: 26, flags: {}, tags: [] }
+			store.fetchEnvelopes = vi.fn(async () => {})
+			MessageService.syncEnvelopes.mockImplementation(async (accountId) => {
+				if (accountId === 13) {
+					throw new CouldNotConnectError('failed', { reason: 'AUTHENTICATION' })
+				}
+				return { ...syncResponse, newMessages: [newMessage] }
+			})
+
+			await store.syncInboxes()
+
+			expect(NotificationService.showNewMessagesNotification).toHaveBeenCalledWith([newMessage])
+		})
+	})
+
 	it('should move message to junk, no mailbox configured', async () => {
 		store.addAccountMutation({
 			id: 42,
@@ -1597,6 +1732,7 @@ describe('Vuex store actions', () => {
 				personalNamespace: '',
 				mailboxes: [],
 				error: true,
+				errorReason: 'AUTHENTICATION',
 			}
 			store.addAccountMutation(account)
 
@@ -1607,7 +1743,26 @@ describe('Vuex store actions', () => {
 			await store.updateAccount({ accountId: 7 })
 
 			expect(store.accountsUnmapped[7].error).toBe(false)
+			expect(store.accountsUnmapped[7].errorReason).toBeUndefined()
 			expect(MailboxService.fetchAll).toHaveBeenCalledWith(7, true)
+		})
+
+		it('keeps the error flag when the folders cannot be refreshed after a settings update', async () => {
+			store.addAccountMutation({
+				id: 7,
+				personalNamespace: '',
+				mailboxes: [],
+				error: true,
+				errorReason: 'AUTHENTICATION_WRONG_PASSWORD',
+			})
+			AccountService.update.mockResolvedValue({ id: 7, personalNamespace: '', mailboxes: [] })
+			const refusal = new Error('Request failed with status code 500')
+			MailboxService.fetchAll.mockRejectedValue(refusal)
+
+			await expect(store.updateAccount({ accountId: 7 })).rejects.toBe(refusal)
+
+			expect(store.accountsUnmapped[7].error).toBe(true)
+			expect(store.accountsUnmapped[7].errorReason).toBe('AUTHENTICATION_WRONG_PASSWORD')
 		})
 	})
 

@@ -25,6 +25,7 @@ use OCA\Mail\Db\MessageMapper as DatabaseMessageMapper;
 use OCA\Mail\Db\TagMapper;
 use OCA\Mail\Events\NewMessagesSynchronized;
 use OCA\Mail\Events\SynchronizationEvent;
+use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Exception\MailboxDoesNotSupportModSequencesException;
 use OCA\Mail\Exception\MailboxLockedException;
 use OCA\Mail\Exception\ServiceException;
@@ -121,6 +122,57 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->synchronizer->sync(
 			$account,
 			$initialClient,
+			$mailbox,
+			$this->createStub(LoggerInterface::class),
+		);
+	}
+
+	public function testSyncReportsAFailedLogin(): void {
+		[$account, $mailbox] = $this->createAccountAndMailbox();
+		$account->getMailAccount()->setInboundHost('imap.mail.test');
+		$account->getMailAccount()->setInboundPort(993);
+		$loginError = new Horde_Imap_Client_Exception(
+			'Authentication failed.',
+			Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED,
+		);
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->method('login')->willThrowException($loginError);
+
+		$exception = null;
+		try {
+			$this->synchronizer->sync(
+				$account,
+				$client,
+				$mailbox,
+				$this->createStub(LoggerInterface::class),
+			);
+		} catch (CouldNotConnectException $e) {
+			$exception = $e;
+		}
+
+		$this->assertInstanceOf(CouldNotConnectException::class, $exception);
+		$this->assertSame('IMAP', $exception->getService());
+		$this->assertSame('imap.mail.test', $exception->getHost());
+		$this->assertSame(993, $exception->getPort());
+		$this->assertSame($loginError, $exception->getPrevious());
+	}
+
+	public function testSyncOfANonSelectableMailboxReportsAFailedLogin(): void {
+		[$account, $mailbox] = $this->createAccountAndMailbox();
+		$account->getMailAccount()->setInboundHost('imap.mail.test');
+		$account->getMailAccount()->setInboundPort(993);
+		$mailbox->setSelectable(false);
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->method('login')->willThrowException(new Horde_Imap_Client_Exception(
+			'Authentication failed.',
+			Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED,
+		));
+
+		$this->expectException(CouldNotConnectException::class);
+
+		$this->synchronizer->sync(
+			$account,
+			$client,
 			$mailbox,
 			$this->createStub(LoggerInterface::class),
 		);
