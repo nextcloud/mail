@@ -107,7 +107,10 @@
 					</template>
 					{{ t('mail', 'Move down') }}
 				</NcActionButton>
-				<NcActionButton v-if="!account.provisioningId && !account.isDelegated" @click="removeAccount">
+				<NcActionButton
+					v-if="!account.provisioningId && !account.isDelegated"
+					:closeAfterClick="true"
+					@click="removeAccount">
 					<template #icon>
 						<IconDelete :size="20" />
 					</template>
@@ -336,6 +339,7 @@ export default {
 				.setButtons([
 					{
 						label: t('mail', 'Cancel'),
+						callback: () => {},
 					},
 					{
 						label: t('mail', 'Remove {email}', { email: this.account.emailAddress }),
