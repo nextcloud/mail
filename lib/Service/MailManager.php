@@ -38,7 +38,7 @@ use function array_map;
 use function array_values;
 
 class MailManager {
-	private const BULK_OPERATION_CHUNK_SIZE = 1000;
+	public const BULK_OPERATION_CHUNK_SIZE = 1000;
 
 	public function __construct(
 		private readonly MailboxMapper $mailboxMapper,
@@ -341,6 +341,9 @@ class MailManager {
 		$mutatedMessages = $this->protocolFactory
 			->messageConnector($account)
 			->flagMessages($account, $mailbox, $flag, $value, ...$messages);
+		if ($mutatedMessages === []) {
+			return;
+		}
 
 		// update local store
 		$this->dbMessageMapper->updateBulk($account, false, ...$mutatedMessages);
@@ -368,6 +371,9 @@ class MailManager {
 		$mutatedMessages = $this->protocolFactory
 			->messageConnector($account)
 			->tagMessages($account, $mailbox, $tag, $value, ...$messages);
+		if ($mutatedMessages === []) {
+			return;
+		}
 
 		// update local store
 		$this->dbMessageMapper->updateBulk($account, true, ...$mutatedMessages);

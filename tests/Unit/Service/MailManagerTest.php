@@ -35,7 +35,6 @@ use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\EventDispatcher\IEventDispatcher;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
-use ReflectionClassConstant;
 
 final class MailManagerTest extends TestCase {
 	/** @var ProtocolFactory|MockObject */
@@ -269,7 +268,7 @@ final class MailManagerTest extends TestCase {
 		$message = new Message();
 		$message->setId(10);
 		$this->dbMessageMapper->method('findUnreadIds')
-			->with($mailbox, 0, $this->bulkOperationChunkSize())
+			->with($mailbox, 0, MailManager::BULK_OPERATION_CHUNK_SIZE)
 			->willReturn([10]);
 		$this->dbMessageMapper->method('findByMailboxAndIds')
 			->with($mailbox, 'user1', [10])
@@ -292,7 +291,7 @@ final class MailManagerTest extends TestCase {
 		$mailbox = new Mailbox();
 		$this->dbMessageMapper->expects(self::once())
 			->method('findUnreadIds')
-			->with($mailbox, 0, $this->bulkOperationChunkSize())
+			->with($mailbox, 0, MailManager::BULK_OPERATION_CHUNK_SIZE)
 			->willReturn([]);
 		$this->dbMessageMapper->expects(self::never())
 			->method('findByMailboxAndIds');
@@ -306,7 +305,7 @@ final class MailManagerTest extends TestCase {
 		$account = $this->createStub(Account::class);
 		$account->method('getUserId')->willReturn('user1');
 		$mailbox = new Mailbox();
-		$chunkSize = $this->bulkOperationChunkSize();
+		$chunkSize = MailManager::BULK_OPERATION_CHUNK_SIZE;
 		$firstPage = range(1, $chunkSize);
 		$firstMessage = new Message();
 		$firstMessage->setId(1);
@@ -339,7 +338,7 @@ final class MailManagerTest extends TestCase {
 		$account = $this->createStub(Account::class);
 		$account->method('getUserId')->willReturn('user1');
 		$mailbox = new Mailbox();
-		$chunkSize = $this->bulkOperationChunkSize();
+		$chunkSize = MailManager::BULK_OPERATION_CHUNK_SIZE;
 		$message = new Message();
 		$message->setId(1);
 		$this->dbMessageMapper->expects(self::exactly(2))
@@ -358,10 +357,6 @@ final class MailManagerTest extends TestCase {
 			->willReturn([$message]);
 
 		$this->manager->markFolderAsRead($account, $mailbox);
-	}
-
-	private function bulkOperationChunkSize(): int {
-		return (new ReflectionClassConstant(MailManager::class, 'BULK_OPERATION_CHUNK_SIZE'))->getValue();
 	}
 
 	public function testIsPermflagsEnabled(): void {
@@ -451,6 +446,43 @@ final class MailManagerTest extends TestCase {
 			->with($account, true, $this->callback(fn (Message $message): bool => $message->getTags() === [$otherTag]));
 
 		$this->manager->tagMessages($account, $mailbox, $tag, false, $message);
+	}
+
+	public function testFlagMessagesWithoutMutatedMessagesSkipsCache(): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = new Mailbox();
+		$message = new Message();
+		$message->setUid(123);
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
+		$messageConnector->expects(self::once())
+			->method('flagMessages')
+			->willReturn([]);
+		$this->dbMessageMapper->expects(self::never())
+			->method('updateBulk');
+		$this->eventDispatcher->expects(self::never())
+			->method('dispatchTyped');
+
+		$this->manager->flagMessages($account, $mailbox, 'seen', true, $message);
+	}
+
+	public function testTagMessagesWithoutMutatedMessagesSkipsCache(): void {
+		$account = $this->createStub(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = new Mailbox();
+		$tag = new Tag();
+		$message = new Message();
+		$this->tagMapper->method('getAllTagsForMessages')
+			->willReturn([]);
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
+		$messageConnector->expects(self::once())
+			->method('tagMessages')
+			->willReturn([]);
+		$this->dbMessageMapper->expects(self::never())
+			->method('updateBulk');
+
+		$this->manager->tagMessages($account, $mailbox, $tag, true, $message);
 	}
 
 	public function testTagMessagesWithoutExistingTags(): void {
