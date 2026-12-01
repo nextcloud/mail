@@ -180,20 +180,12 @@ class MessageMapper extends QBMapper {
 		return $this->findIds($query);
 	}
 
-	/**
-	 * @return int[] ids of messages after the given id, in ascending order
-	 */
-	public function findAllIds(Mailbox $mailbox, int $afterId = 0, ?int $limit = null): array {
+	public function findAllIds(Mailbox $mailbox): array {
 		$query = $this->db->getQueryBuilder();
 
 		$query->select('id')
 			->from($this->getTableName())
-			->where(
-				$query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
-				$query->expr()->gt('id', $query->createNamedParameter($afterId, IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
-			)
-			->orderBy('id', 'asc')
-			->setMaxResults($limit);
+			->where($query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT));
 
 		return $this->findIds($query);
 	}

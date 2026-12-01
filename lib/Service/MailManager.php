@@ -34,6 +34,7 @@ use OCA\Mail\Service\Search\SearchQuery;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\EventDispatcher\IEventDispatcher;
 use Psr\Log\LoggerInterface;
+use function array_chunk;
 use function array_map;
 use function array_values;
 
@@ -124,17 +125,12 @@ class MailManager {
 	 * @throws ServiceException
 	 */
 	public function clearMailbox(Account $account, Mailbox $mailbox): void {
-		$lastId = 0;
-		do {
-			$ids = $this->dbMessageMapper->findAllIds($mailbox, $lastId, self::BULK_OPERATION_CHUNK_SIZE);
-			if ($ids === []) {
-				return;
-			}
+		$ids = $this->dbMessageMapper->findAllIds($mailbox);
+		foreach (array_chunk($ids, self::BULK_OPERATION_CHUNK_SIZE) as $chunk) {
 			// deleteMessages already moves to trash, or expunges if the mailbox is the trash
-			$messages = $this->dbMessageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $ids);
+			$messages = $this->dbMessageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $chunk);
 			$this->deleteMessages($account, $mailbox, ...$messages);
-			$lastId = $ids[count($ids) - 1];
-		} while (count($ids) === self::BULK_OPERATION_CHUNK_SIZE);
+		}
 	}
 
 	//** ============================ Message Operations ============================ */

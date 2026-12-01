@@ -1016,7 +1016,7 @@ final class MailManagerTest extends TestCase {
 		$mailbox->setId(1);
 		$this->dbMessageMapper->expects(self::once())
 			->method('findAllIds')
-			->with($mailbox, 0, $this->bulkOperationChunkSize())
+			->with($mailbox)
 			->willReturn([]);
 		$this->dbMessageMapper->expects(self::never())
 			->method('findByMailboxAndIds');
@@ -1044,7 +1044,7 @@ final class MailManagerTest extends TestCase {
 		$message2->setUid(12);
 		$this->dbMessageMapper->expects(self::once())
 			->method('findAllIds')
-			->with($inbox, 0, $this->bulkOperationChunkSize())
+			->with($inbox)
 			->willReturn([1, 2]);
 		$this->dbMessageMapper->expects(self::once())
 			->method('findByMailboxAndIds')
@@ -1105,7 +1105,7 @@ final class MailManagerTest extends TestCase {
 		$this->manager->clearMailbox($account, $trash);
 	}
 
-	public function testClearMailboxPagesThroughMessages(): void {
+	public function testClearMailboxProcessesMessagesInChunks(): void {
 		$account = $this->createMock(Account::class);
 		$account->method('getUserId')->willReturn('user1');
 		$mailAccount = new MailAccount();
@@ -1115,22 +1115,20 @@ final class MailManagerTest extends TestCase {
 		$inbox->setId(1);
 		$trash = new Mailbox();
 		$trash->setId(123);
-		$chunkSize = $this->bulkOperationChunkSize();
-		$firstPage = range(1, $chunkSize);
+		$chunkSize = MailManager::BULK_OPERATION_CHUNK_SIZE;
+		$firstChunk = range(1, $chunkSize);
 		$firstMessage = new Message();
 		$firstMessage->setUid(1);
 		$lastMessage = new Message();
 		$lastMessage->setUid($chunkSize + 1);
-		$this->dbMessageMapper->expects(self::exactly(2))
+		$this->dbMessageMapper->expects(self::once())
 			->method('findAllIds')
-			->willReturnCallback(static fn (Mailbox $requestedMailbox, int $afterId, int $limit): array => match ($afterId) {
-				0 => $firstPage,
-				$chunkSize => [$chunkSize + 1],
-			});
+			->with($inbox)
+			->willReturn(range(1, $chunkSize + 1));
 		$this->dbMessageMapper->expects(self::exactly(2))
 			->method('findByMailboxAndIds')
 			->willReturnCallback(static fn (Mailbox $requestedMailbox, string $userId, array $ids): array => match ($ids) {
-				$firstPage => [$firstMessage],
+				$firstChunk => [$firstMessage],
 				[$chunkSize + 1] => [$lastMessage],
 			});
 		$this->mailboxMapper->method('findById')

@@ -333,6 +333,8 @@ class MessageMapper {
 		string $sourceFolderId,
 		array $uids,
 		string $destFolderId): array {
+		// Horde reads COPYUID ranges in ascending order, but some servers (Courier) echo the request order
+		sort($uids, SORT_NUMERIC);
 		try {
 			$mapping = $client->copy($sourceFolderId, $destFolderId,
 				[
@@ -376,6 +378,7 @@ class MessageMapper {
 	public function expunge(Horde_Imap_Client_Base $client,
 		string $mailbox,
 		array $uids): void {
+		sort($uids, SORT_NUMERIC);
 		try {
 			$client->expunge(
 				$mailbox,
