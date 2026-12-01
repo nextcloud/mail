@@ -54,6 +54,8 @@ import {
 	Strikethrough,
 	Subscript,
 	Superscript,
+	Table,
+	TableToolbar,
 	Underline,
 } from 'ckeditor5'
 import { getLinkWithPicker, searchProvider } from '@nextcloud/vue/components/NcRichText'
@@ -237,6 +239,8 @@ export default {
 				RemoveFormat,
 				Base64UploadAdapter,
 				SourceEditing,
+				Table,
+				TableToolbar,
 				TextDirectionPlugin,
 			])
 			toolbar.unshift(...[
@@ -252,6 +256,7 @@ export default {
 				'superscript',
 				'fontBackgroundColor',
 				'insertImage',
+				'insertTable',
 				'alignment',
 				'textDirection:ltr',
 				'textDirection:rtl',
@@ -341,6 +346,13 @@ export default {
 							attributes: ['src', 'alt', 'title', 'width', 'height', 'data-cid', 'loading'],
 							styles: true,
 						},
+					],
+				},
+
+				table: {
+					contentToolbar: [
+						'tableColumn',
+						'tableRow',
 					],
 				},
 
@@ -849,6 +861,11 @@ export default {
 // tooltips and dialogs into its own .ck-body-wrapper on <body>, out of reach of the scope id.
 // :where() keeps the specificity these overrides were tuned against.
 :where(.editor-wrapper, .ck-body-wrapper) {
+	--ck-toolbar-dropdown-max-width: calc(
+		var(--mail-composer-width) -
+		calc(var(--ck-spacing-large) * 4)
+	);
+
 	.ck .ck-reset {
 		background: var(--color-main-background);
 	}
@@ -919,6 +936,10 @@ export default {
 
 		.ck.ck-toolbar__separator {
 			background: var(--color-border);
+		}
+
+		> .ck-toolbar__items > * {
+			margin-inline-end: 0 !important;
 		}
 	}
 
@@ -1046,6 +1067,12 @@ export default {
 	.ck.ck-splitbutton.ck-splitbutton_open .ck-splitbutton__arrow {
 		background: var(--color-primary-element-light) !important;
 		color: var(--color-main-text) !important;
+	}
+
+	.ck-insert-table-dropdown__grid {
+		.ck.ck-insert-table-dropdown-grid-box {
+			margin: var(--ck-insert-table-dropdown-box-margin) !important;
+		}
 	}
 }
 
