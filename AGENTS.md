@@ -280,7 +280,7 @@ Instead, address feedback with **fixup commits**:
 git commit --fixup=<sha>   # targets the specific commit being corrected
 ```
 
-The branch will be rebased and squashed into a clean history before merge (CI enforces this). The failing "clean history" CI check is intentional and expected during review — ignore it until the PR has a positive review, then rebase to clean up.
+Fixup commits make the checks "Block fixup and squash commits" (required for merging) and "Block unconventional commits" fail. This is intentional and expected during review — ignore it until the PR has a positive review, then clean up with `git rebase --autosquash` and force-push once. PRs are merged by maintainers with a regular merge commit.
 
 ### Issues, PR descriptions and comments
 
