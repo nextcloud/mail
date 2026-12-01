@@ -87,6 +87,7 @@ class SyncService {
 		?array $knownIds = null,
 		string $sortOrder = IMailSearch::ORDER_NEWEST_FIRST,
 		?string $filter = null,
+		bool $threaded = false,
 	): Response {
 		if ($partialOnly && !$mailbox->isCached()) {
 			throw MailboxNotCachedException::from($mailbox);
@@ -126,7 +127,8 @@ class SyncService {
 			$knownIds ?? [],
 			$lastMessageTimestamp,
 			$sortOrder,
-			$query
+			$query,
+			$threaded
 		);
 	}
 
@@ -145,7 +147,8 @@ class SyncService {
 		array $knownIds,
 		?int $lastMessageTimestamp,
 		string $sortOrder,
-		?SearchQuery $query): Response {
+		?SearchQuery $query,
+		bool $threaded): Response {
 		if ($knownIds === []) {
 			$newIds = $this->messageMapper->findAllIds($mailbox);
 		} else {
@@ -153,17 +156,21 @@ class SyncService {
 		}
 		$order = $sortOrder === 'oldest' ? IMailSearch::ORDER_OLDEST_FIRST : IMailSearch::ORDER_NEWEST_FIRST;
 		if ($query !== null) {
-			$newIds = $this->messageMapper->findIdsByQuery($mailbox, $query, $order, null, null, $newIds);
+			$newIds = $this->messageMapper->findIdsByQuery($mailbox, $query, $order, null, null, $newIds, $threaded);
 		}
 		$new = $this->messageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $newIds);
 
 		// TODO: $changed = $this->messageMapper->findChanged($account, $mailbox, $uids);
 		if ($query !== null) {
-			$changedIds = $this->messageMapper->findIdsByQuery($mailbox, $query, $order, null, null, $knownIds);
+			$changedIds = $this->messageMapper->findIdsByQuery($mailbox, $query, $order, null, null, $knownIds, $threaded);
 		} else {
 			$changedIds = $knownIds;
 		}
 		$changed = $this->messageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $changedIds);
+		if ($threaded) {
+			$new = $this->messageMapper->findThreadUnreadState($new);
+			$changed = $this->messageMapper->findThreadUnreadState($changed);
+		}
 
 		$stillKnownIds = array_map(static fn (Message $msg) => $msg->getId(), $changed);
 		$vanished = array_values(array_diff($knownIds, $stillKnownIds));

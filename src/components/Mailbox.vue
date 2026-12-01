@@ -518,7 +518,7 @@ export default {
 
 					logger.debug('marking as seen/unseen', { env })
 					try {
-						await this.mainStore.toggleEnvelopeSeen({ envelope: env })
+						await this.mainStore.setThreadSeen({ envelope: env })
 					} catch (error) {
 						logger.error('could not mark envelope as seen/unseen via shortkey', {
 							env,

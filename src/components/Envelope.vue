@@ -14,7 +14,7 @@
 			isDraggable,
 		}"
 		class="list-item-style envelope"
-		:class="{ seen: data.flags.seen, draft, selected: selected }"
+		:class="{ seen: !isUnread, draft, selected: selected }"
 		:to="link"
 		:data-envelope-id="data.databaseId"
 		:name="addresses"
@@ -186,10 +186,10 @@
 		<template #indicator>
 			<!-- Color dot -->
 			<IconBullet
-				v-if="!data.flags.seen"
+				v-if="isUnread"
 				:size="20"
 				:aria-hidden="false"
-				:aria-label="t('mail', 'This message is unread')"
+				:aria-label="data.flags.seen ? t('mail', 'This thread has unread messages') : t('mail', 'This message is unread')"
 				fillColor="var(--color-primary-element)" />
 		</template>
 		<template #actions>
@@ -225,7 +225,7 @@
 							:size="24" />
 					</template>
 					{{
-						data.flags.seen ? t('mail', 'Unread') : t('mail', 'Read')
+						isUnread ? t('mail', 'Read') : t('mail', 'Unread')
 					}}
 				</NcActionButton>
 				<NcActionButton
@@ -838,7 +838,11 @@ export default {
 		},
 
 		showImportantIconVariant() {
-			return this.data.flags.seen
+			return !this.isUnread
+		},
+
+		isUnread() {
+			return this.mainStore.isEnvelopeUnread(this.data)
 		},
 
 		isEncrypted() {
@@ -1129,14 +1133,10 @@ export default {
 							}
 							break
 						case 'markAsRead':
-							if (!this.data.flags.seen) {
-								this.onToggleSeen()
-							}
+							await this.mainStore.setThreadSeen({ envelope: this.data, seen: true })
 							break
 						case 'markAsUnread':
-							if (this.data.flags.seen) {
-								this.onToggleSeen()
-							}
+							await this.mainStore.setThreadSeen({ envelope: this.data, seen: false })
 							break
 						case 'moveThread':
 							if (step.mailboxId) {
@@ -1229,17 +1229,8 @@ export default {
 			})
 		},
 
-		onToggleSeen() {
-			if (this.layoutMessageViewThreaded) {
-				const threadEnvelopes = this.layoutMessageViewThreaded
-					? this.mainStore.getEnvelopesByThreadRootId(this.data.accountId, this.data.threadRootId)
-					: [this.data]
-				threadEnvelopes.forEach((envelope) => {
-					this.mainStore.toggleEnvelopeSeen({ envelope })
-				})
-			} else {
-				this.mainStore.toggleEnvelopeSeen({ envelope: this.data })
-			}
+		async onToggleSeen() {
+			await this.mainStore.setThreadSeen({ envelope: this.data })
 		},
 
 		async onMarkThreadAsSpam() {
