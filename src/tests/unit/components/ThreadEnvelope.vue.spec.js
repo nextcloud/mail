@@ -219,4 +219,31 @@ describe('ThreadEnvelope', () => {
 
 		expect(view.vm.isJunk).toBe(false)
 	})
+
+	it('hides the mailbox of a message in the viewed mailbox', () => {
+		store.mailboxes[MAILBOX_ID] = { displayName: 'INBOX' }
+		const props = baseProps()
+		props.envelope.mailboxId = MAILBOX_ID
+		props.mailboxId = String(MAILBOX_ID)
+		const view = shallowMount(ThreadEnvelope, {
+			global: { mixins: [Nextcloud] },
+			props,
+		})
+
+		expect(view.find('.envelope__mailbox').exists()).toBe(false)
+	})
+
+	it('shows the mailbox of a message from another mailbox', () => {
+		const SENT_MAILBOX_ID = 3
+		store.mailboxes[MAILBOX_ID] = { displayName: 'INBOX' }
+		store.mailboxes[SENT_MAILBOX_ID] = { displayName: 'Sent' }
+		const props = baseProps()
+		props.envelope.mailboxId = SENT_MAILBOX_ID
+		const view = shallowMount(ThreadEnvelope, {
+			global: { mixins: [Nextcloud] },
+			props,
+		})
+
+		expect(view.find('.envelope__mailbox').text()).toBe('Sent')
+	})
 })
