@@ -173,6 +173,37 @@ describe('Pinia main store getters', () => {
 		expect(envelopesB.length).toEqual(0)
 	})
 
+	it('returns envelopes by thread root id newest first', () => {
+		store.preferences['thread-order'] = 'newest'
+		store.envelopes[0] = {
+			accountId: 1,
+			databaseId: 1,
+			uid: 101,
+			mailboxId: 13,
+			threadRootId: '123-456-789',
+			dateInt: 1000,
+		}
+		store.envelopes[1] = {
+			accountId: 1,
+			databaseId: 2,
+			uid: 102,
+			mailboxId: 13,
+			threadRootId: '123-456-789',
+			dateInt: 3000,
+		}
+		store.envelopes[2] = {
+			accountId: 1,
+			databaseId: 3,
+			uid: 103,
+			mailboxId: 13,
+			threadRootId: '123-456-789',
+			dateInt: 2000,
+		}
+
+		const envelopes = store.getEnvelopesByThreadRootId(1, '123-456-789')
+		expect(envelopes.map((envelope) => envelope.databaseId)).toEqual([2, 3, 1])
+	})
+
 	it('find mailbox by special role: inbox', () => {
 		store.getMailboxes = vi.fn().mockReturnValue([
 			{
