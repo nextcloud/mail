@@ -194,7 +194,11 @@
 			</div>
 		</template>
 
-		<Thread v-if="showThread" @delete="deleteMessage" @archive="archiveMessage" />
+		<Thread
+			v-if="showThread"
+			@delete="deleteMessage"
+			@archive="archiveMessage"
+			@move="moveMessage" />
 		<NoMessageSelected v-else-if="hasEnvelopes" />
 	</NcAppContent>
 </template>
@@ -511,6 +515,10 @@ export default {
 
 		archiveMessage(id) {
 			this.bus.emit('archive', id)
+		},
+
+		moveMessage(ids) {
+			this.bus.emit('move', ids)
 		},
 
 		onScroll(event) {

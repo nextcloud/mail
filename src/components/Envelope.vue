@@ -1462,11 +1462,14 @@ export default {
 			this.showEventModal = true
 		},
 
-		onMove() {
-			this.$emit('move')
+		onMove(envelopeIds) {
+			this.$emit('move', envelopeIds)
 		},
 
 		async moveThread(destMailboxId) {
+			// Emit before the move so the parent can navigate to the adjacent
+			// message while the envelope is still in the list
+			this.$emit('move', [this.data.databaseId])
 			if (this.layoutMessageViewThreaded) {
 				await this.mainStore.moveThread({
 					envelope: this.data,
@@ -1478,7 +1481,6 @@ export default {
 					destMailboxId,
 				})
 			}
-			this.onMove()
 		},
 
 		onCloseMoveModal() {
