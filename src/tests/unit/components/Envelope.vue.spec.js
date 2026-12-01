@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { showError, showSuccess } from '@nextcloud/dialogs'
 import { shallowMount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import Envelope from '../../../components/Envelope.vue'
@@ -11,6 +12,7 @@ import useMainStore from '../../../store/mainStore.js'
 
 vi.mock('@nextcloud/dialogs', async (importOriginal) => ({
 	...(await importOriginal()),
+	showError: vi.fn(),
 	showSuccess: vi.fn(),
 	showWarning: vi.fn(),
 }))
@@ -457,6 +459,175 @@ describe('Envelope', () => {
 
 		addSpy.mockRestore()
 		removeSpy.mockRestore()
+	})
+
+	describe('unread state of a thread row', () => {
+		beforeEach(() => {
+			vi.clearAllMocks()
+		})
+
+		const mountRow = (data, layout = 'threaded') => {
+			store.preferences['layout-message-view'] = layout
+			return shallowMount(Envelope, {
+				global: {
+					mixins: [Nextcloud],
+					mocks: {
+						$route,
+					},
+				},
+				props: {
+					data: {
+						accountId: 123,
+						databaseId: 3,
+						threadRootId: 'root',
+						from: [{ email: 'info@test.com' }],
+						flags: { seen: true, flagged: false, $junk: false, answered: false, hasAttachments: false, draft: false },
+						...data,
+					},
+					mailbox: { specialRole: '', databaseId: '3', myAcls: undefined },
+				},
+			})
+		}
+
+		it('is unread when the shown message is unread', () => {
+			const view = mountRow({ flags: { seen: false } })
+
+			expect(view.vm.isUnread).toBe(true)
+		})
+
+		it('is read when the server reports a read thread', () => {
+			const view = mountRow({ threadHasUnread: false })
+
+			expect(view.vm.isUnread).toBe(false)
+		})
+
+		it('is unread when the server reports an unread thread', () => {
+			const view = mountRow({ threadHasUnread: true })
+
+			expect(view.vm.isUnread).toBe(true)
+		})
+
+		it('ignores the thread state in the singleton layout', () => {
+			const view = mountRow({ threadHasUnread: true }, 'singleton')
+
+			expect(view.vm.isUnread).toBe(false)
+		})
+
+		it.each([
+			['a read message in an unread thread', { threadHasUnread: true }, 'This thread has unread messages'],
+			['an unread message', { flags: { seen: false }, threadHasUnread: true }, 'This message is unread'],
+		])('labels the dot of %s', (name, data, label) => {
+			store.preferences['layout-message-view'] = 'threaded'
+			const view = shallowMount(Envelope, {
+				global: {
+					mixins: [Nextcloud],
+					mocks: { $route },
+					stubs: { EnvelopeSkeleton: { template: '<div><slot name="indicator" /></div>' } },
+				},
+				props: {
+					data: {
+						accountId: 123,
+						databaseId: 3,
+						threadRootId: 'root',
+						from: [{ email: 'info@test.com' }],
+						flags: { seen: true },
+						...data,
+					},
+					account: { sentMailboxId: '1' },
+					mailbox: { specialRole: '', databaseId: '3', myAcls: undefined },
+				},
+			})
+
+			expect(view.html()).toContain(`aria-label="${label}"`)
+		})
+
+		const mountForActions = (data) => {
+			store.preferences['layout-message-view'] = 'threaded'
+			store.accountsUnmapped[123] = { id: 123, sentMailboxId: '1', archiveMailboxId: '4', mailboxes: [] }
+			store.mailboxes[4] = { databaseId: 4, accountId: 123, myAcls: undefined }
+			store.mailboxes[3] = { databaseId: 3, accountId: 123, specialRole: '', myAcls: undefined }
+			return shallowMount(Envelope, {
+				global: {
+					mixins: [Nextcloud],
+					mocks: { $route },
+					stubs: {
+						EnvelopeSkeleton: { template: '<div><slot name="actions" /></div>' },
+						EnvelopePrimaryActions: { template: '<div><slot /></div>' },
+						NcActionButton: { template: '<button><slot /></button>' },
+					},
+				},
+				props: {
+					data: {
+						accountId: 123,
+						databaseId: 3,
+						mailboxId: 3,
+						threadRootId: 'root',
+						from: [{ email: 'info@test.com' }],
+						to: [],
+						cc: [],
+						bcc: [],
+						flags: { seen: true },
+						...data,
+					},
+					account: { sentMailboxId: '1' },
+					mailbox: { specialRole: '', databaseId: '3', myAcls: undefined },
+				},
+			})
+		}
+
+		it.each([
+			['a thread with an unread message offers to mark it read', { threadHasUnread: true }, 'Read'],
+			['a read thread offers to mark it unread', { threadHasUnread: false }, 'Unread'],
+		])('%s', (name, data, label) => {
+			const view = mountForActions(data)
+
+			expect(view.findAll('button').map((button) => button.text())).toContain(label)
+		})
+
+		it.each([
+			['is not marked as seen when the thread has an unread message', { threadHasUnread: true }, false],
+			['is marked as seen when the whole thread is read', { threadHasUnread: false }, true],
+		])('the row %s', (name, data, seen) => {
+			const view = mountRow(data)
+
+			expect(view.classes('seen')).toBe(seen)
+		})
+
+		it('delegates marking to the store, which decides from the current state', async () => {
+			const row = { accountId: 123, databaseId: 3, threadRootId: 'root', flags: { seen: true }, threadHasUnread: true }
+			store.setThreadSeen = vi.fn()
+			const view = mountRow(row)
+
+			await view.vm.onToggleSeen()
+
+			expect(store.setThreadSeen).toHaveBeenCalledWith({ envelope: view.vm.data })
+		})
+
+		const quickAction = (...names) => ({ actionSteps: names.map((name) => ({ name })) })
+
+		it('passes an explicit target state for the quick actions', async () => {
+			const row = { accountId: 123, databaseId: 3, threadRootId: 'root', flags: { seen: true }, threadHasUnread: true }
+			store.setThreadSeen = vi.fn()
+			const view = mountRow(row)
+
+			await view.vm.executeQuickAction(quickAction('markAsRead', 'markAsUnread'))
+
+			expect(store.setThreadSeen).toHaveBeenNthCalledWith(1, { envelope: view.vm.data, seen: true })
+			expect(store.setThreadSeen).toHaveBeenNthCalledWith(2, { envelope: view.vm.data, seen: false })
+			expect(showSuccess).toHaveBeenCalled()
+		})
+
+		it('reports a failed quick action step instead of success', async () => {
+			const row = { accountId: 123, databaseId: 3, threadRootId: 'root', flags: { seen: true }, threadHasUnread: true }
+			store.setThreadSeen = vi.fn().mockRejectedValue(new Error('offline'))
+			const view = mountRow(row)
+
+			await view.vm.executeQuickAction(quickAction('markAsRead', 'markAsUnread'))
+
+			expect(store.setThreadSeen).toHaveBeenCalledTimes(1)
+			expect(showError).toHaveBeenCalled()
+			expect(showSuccess).not.toHaveBeenCalled()
+		})
 	})
 
 	describe('junk state', () => {

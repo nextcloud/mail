@@ -5,6 +5,7 @@
 
 import { showError } from '@nextcloud/dialogs'
 import { flushPromises } from '@vue/test-utils'
+import { readFileSync } from 'node:fs'
 import { createPinia, setActivePinia } from 'pinia'
 import EnvelopeList from '../../../components/EnvelopeList.vue'
 import NoTrashMailboxConfiguredError from '../../../errors/NoTrashMailboxConfiguredError.js'
@@ -122,5 +123,87 @@ describe('EnvelopeList junk selection', () => {
 		await EnvelopeList.methods.markSelectionNotJunk.call(ctx)
 
 		expect(store.toggleEnvelopeJunk).not.toHaveBeenCalled()
+	})
+
+	describe('read and unread actions of the selection', () => {
+		const unreadThread = { databaseId: 1, threadRootId: 'a', flags: { seen: true }, threadHasUnread: true }
+		const readMessage = { databaseId: 2, threadRootId: 'b', flags: { seen: true }, threadHasUnread: false }
+
+		const contextFor = (...selected) => {
+			setActivePinia(createPinia())
+			const store = useMainStore()
+			store.preferences['layout-message-view'] = 'threaded'
+			store.setThreadSeen = vi.fn()
+			return { selectedEnvelopes: selected, mainStore: store, unselectAll: vi.fn(), markSelectedSeen: EnvelopeList.methods.markSelectedSeen }
+		}
+
+		it('offers to mark a thread with an unread message read, not unread', () => {
+			const context = contextFor(unreadThread)
+
+			expect(EnvelopeList.computed.isAtLeastOneSelectedUnread.call(context)).toBe(true)
+			expect(EnvelopeList.computed.isAtLeastOneSelectedRead.call(context)).toBe(false)
+		})
+
+		it('offers both actions for a mixed selection', () => {
+			const context = contextFor(unreadThread, readMessage)
+
+			expect(EnvelopeList.computed.isAtLeastOneSelectedUnread.call(context)).toBe(true)
+			expect(EnvelopeList.computed.isAtLeastOneSelectedRead.call(context)).toBe(true)
+		})
+
+		it('marks the selected threads read through the store', async () => {
+			const context = contextFor(unreadThread, readMessage)
+
+			await EnvelopeList.methods.markSelectedSeen.call(context, true)
+
+			expect(context.mainStore.setThreadSeen).toHaveBeenCalledWith({ envelope: unreadThread, seen: true })
+			expect(context.mainStore.setThreadSeen).toHaveBeenCalledWith({ envelope: readMessage, seen: true })
+			expect(context.unselectAll).toHaveBeenCalled()
+		})
+
+		it('marks the selected threads unread through the store', async () => {
+			const context = contextFor(readMessage)
+
+			await EnvelopeList.methods.markSelectedSeen.call(context, false)
+
+			expect(context.mainStore.setThreadSeen).toHaveBeenCalledWith({ envelope: readMessage, seen: false })
+		})
+		it('starts marking all selected threads at once', async () => {
+			const context = contextFor(unreadThread, readMessage)
+			context.mainStore.setThreadSeen = vi.fn(() => new Promise(() => {}))
+
+			EnvelopeList.methods.markSelectedSeen.call(context, true)
+			await flushPromises()
+
+			expect(context.mainStore.setThreadSeen).toHaveBeenCalledTimes(2)
+		})
+
+		it('continues with the remaining threads and reports the failures once', async () => {
+			const context = contextFor(unreadThread, readMessage)
+			context.mainStore.setThreadSeen = vi.fn().mockRejectedValue(new Error('offline'))
+
+			await EnvelopeList.methods.markSelectedSeen.call(context, true)
+
+			expect(context.mainStore.setThreadSeen).toHaveBeenCalledTimes(2)
+			expect(showError).toHaveBeenCalledTimes(1)
+		})
+
+		it('marks all selected threads although the selection is cleared meanwhile', async () => {
+			const context = contextFor(unreadThread, readMessage)
+			context.unselectAll = vi.fn(() => {
+				context.selectedEnvelopes.length = 0
+			})
+
+			await EnvelopeList.methods.markSelectedSeen.call(context, true)
+
+			expect(context.mainStore.setThreadSeen).toHaveBeenCalledTimes(2)
+		})
+
+		it('uses the right button for each action', () => {
+			const source = readFileSync(`${process.cwd()}/src/components/EnvelopeList.vue`, 'utf8')
+
+			expect(source).toMatch(/v-if="isAtLeastOneSelectedUnread"[^>]*?:title="n\('mail', 'Mark \{number\} read'[^>]*?@click\.prevent="markSelectedSeen\(true\)"/s)
+			expect(source).toMatch(/v-if="isAtLeastOneSelectedRead"[^>]*?:title="n\('mail', 'Mark \{number\} unread'[^>]*?@click\.prevent="markSelectedSeen\(false\)"/s)
+		})
 	})
 })

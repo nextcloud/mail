@@ -111,6 +111,37 @@ describe('Mailbox', () => {
 		expect(view.vm.loadingCacheInitialization).toBe(false)
 	})
 
+	describe('unseen shortcut', () => {
+		const handleUnseen = async (envelope) => {
+			store.preferences['layout-message-view'] = 'threaded'
+			store.setThreadSeen = vi.fn()
+			const context = {
+				envelopes: [envelope],
+				$route: { params: { threadId: String(envelope.databaseId) } },
+				hasSeenAcl: () => true,
+				mainStore: store,
+			}
+
+			await Mailbox.methods.handleShortcut.call(context, { srcKey: 'unseen' })
+		}
+
+		it('marks a thread read that shows an unread dot', async () => {
+			const envelope = { databaseId: 5, threadRootId: 'a', flags: { seen: true }, threadHasUnread: true }
+
+			await handleUnseen(envelope)
+
+			expect(store.setThreadSeen).toHaveBeenCalledWith({ envelope })
+		})
+
+		it('marks a read thread unread', async () => {
+			const envelope = { databaseId: 5, threadRootId: 'a', flags: { seen: true }, threadHasUnread: false }
+
+			await handleUnseen(envelope)
+
+			expect(store.setThreadSeen).toHaveBeenCalledWith({ envelope })
+		})
+	})
+
 	describe('navigateToAdjacentEnvelope', () => {
 		it('navigates to the envelope above when in the middle', () => {
 			// Viewing envelope 3 in a list of [1, 2, 3, 4, 5] and it is moved away,

@@ -971,11 +971,13 @@ describe('Pinia store mutations', () => {
 					mailboxId: 27,
 					id: 123,
 					uid: 12345,
+					flags: { seen: true },
 				},
 				12346: {
 					mailboxId: 27,
 					id: 123,
 					uid: 12345,
+					flags: { seen: true },
 					thread: [12345, 12346],
 				},
 			},
@@ -1575,6 +1577,81 @@ describe('Pinia store mutations', () => {
 		})
 
 		expect(store.mailboxes[27].envelopeLists[''].length).toEqual(1)
+	})
+
+	describe('thread unread state', () => {
+		const envelope = (databaseId, seen, extra = {}) => ({
+			databaseId,
+			accountId: 13,
+			mailboxId: 27,
+			threadRootId: 'root',
+			flags: { seen, deleted: false },
+			...extra,
+		})
+
+		it('takes the thread unread state from a synced envelope', () => {
+			const row = envelope(3, true, { threadHasUnread: false, tags: [] })
+			store.envelopes = { 3: row }
+
+			store.updateEnvelopeMutation({ envelope: { ...envelope(3, true), threadHasUnread: true, tags: [] } })
+
+			expect(row.threadHasUnread).toBe(true)
+		})
+
+		it('keeps the thread unread state when a synced envelope does not carry it', () => {
+			const row = envelope(3, true, { threadHasUnread: true, tags: [] })
+			store.envelopes = { 3: row }
+
+			store.updateEnvelopeMutation({ envelope: { ...envelope(3, true), tags: [] } })
+
+			expect(row.threadHasUnread).toBe(true)
+		})
+	})
+
+	describe('removing an envelope of a thread', () => {
+		const envelope = (databaseId, seen, extra = {}) => ({
+			databaseId,
+			accountId: 13,
+			mailboxId: 27,
+			threadRootId: 'root',
+			flags: { seen },
+			...extra,
+		})
+
+		beforeEach(() => {
+			store.$patch({
+				accountsUnmapped: { [UNIFIED_ACCOUNT_ID]: { id: UNIFIED_ACCOUNT_ID, mailboxes: [] } },
+				mailboxes: { 27: { databaseId: 27, accountId: 13, unread: 0, envelopeLists: { '': [3] } } },
+			})
+		})
+
+		it('clears the unread state of the row when the only unread message of a loaded thread is removed', () => {
+			const row = envelope(3, true, { threadHasUnread: true, thread: [1, 3] })
+			store.envelopes = { 1: envelope(1, false), 3: row }
+
+			store.removeEnvelopeMutation({ id: 1 })
+
+			expect(row.threadHasUnread).toBe(false)
+		})
+
+		it('does not scan all loaded envelopes for a thread when one is removed', () => {
+			const row = envelope(3, true, { threadHasUnread: true, thread: [1, 3] })
+			store.envelopes = { 1: envelope(1, false), 3: row }
+			const spy = vi.spyOn(store, 'getEnvelopesByThreadRootId')
+
+			store.removeEnvelopeMutation({ id: 1 })
+
+			expect(spy).not.toHaveBeenCalled()
+		})
+
+		it('keeps the unread state while another message of the thread is unread', () => {
+			const row = envelope(3, true, { threadHasUnread: true, thread: [1, 2, 3] })
+			store.envelopes = { 1: envelope(1, false), 2: envelope(2, false), 3: row }
+
+			store.removeEnvelopeMutation({ id: 1 })
+
+			expect(row.threadHasUnread).toBe(true)
+		})
 	})
 
 	it('collapses an account', () => {

@@ -54,7 +54,8 @@ interface IMailSearch {
 		?int $cursor,
 		?int $limit,
 		?string $userId,
-		?string $view): array;
+		?string $view,
+		bool $matchUnreadThreads = false): array;
 
 	/**
 	 * Run a search through all mailboxes of a user.
