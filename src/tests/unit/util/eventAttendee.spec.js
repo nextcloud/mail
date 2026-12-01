@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { emailsFromAddressSet } from '../../../util/eventAttendee.js'
+import { emailsFromAddressSet } from '../../../util/eventAttendee.ts'
 
 describe('eventAttendee', () => {
 	describe('emailsFromAddressSet', () => {

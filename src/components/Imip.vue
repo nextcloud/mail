@@ -138,7 +138,7 @@ import EventData from './imip/EventData.vue'
 import logger from '../logger.js'
 import useMainStore from '../store/mainStore.js'
 import { uidToHexColor } from '../util/calendarColor.js'
-import { emailsFromAddressSet, removeMailtoPrefix } from '../util/eventAttendee.js'
+import { emailsFromAddressSet, removeMailtoPrefix } from '../util/eventAttendee.ts'
 import { getUpdatedVEvent } from '../util/imip.js'
 import { randomId } from '../util/randomId.js'
 

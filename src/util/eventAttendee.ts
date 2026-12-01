@@ -3,13 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-/*
+/**
  * Remove the mailto prefix from a URI and return it
  *
- * @param {string} uri URI to remove the prefix from
- * @return {string} URI without a mailto prefix
+ * @param uri URI to remove the prefix from
+ * @return URI without a mailto prefix
  */
-export function removeMailtoPrefix(uri) {
+export function removeMailtoPrefix(uri: string): string {
 	if (uri.toLowerCase().startsWith('mailto:')) {
 		return uri.substring(7)
 	}
@@ -20,10 +20,10 @@ export function removeMailtoPrefix(uri) {
 /**
  * Extract the email addresses from a calendar-user-address-set
  *
- * @param {Array<string>} addressSet Hrefs of the principal, URL encoded
- * @return {Array<string>} Lower case email addresses
+ * @param addressSet Hrefs of the principal, URL encoded
+ * @return Lower case email addresses
  */
-export function emailsFromAddressSet(addressSet) {
+export function emailsFromAddressSet(addressSet: string[]): string[] {
 	return addressSet
 		.map((address) => decodeURIComponent(address).toLowerCase())
 		.filter((address) => address.startsWith('mailto:'))

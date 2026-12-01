@@ -29,7 +29,7 @@ import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwit
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import Logger from '../logger.js'
 import useMainStore from '../store/mainStore.js'
-import { emailsFromAddressSet } from '../util/eventAttendee.js'
+import { emailsFromAddressSet } from '../util/eventAttendee.ts'
 
 export default {
 	name: 'CalendarSettings',
