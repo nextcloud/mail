@@ -16,3 +16,16 @@ export function removeMailtoPrefix(uri) {
 
 	return uri
 }
+
+/**
+ * Extract the email addresses from a calendar-user-address-set
+ *
+ * @param {Array<string>} addressSet Hrefs of the principal, URL encoded
+ * @return {Array<string>} Lower case email addresses
+ */
+export function emailsFromAddressSet(addressSet) {
+	return addressSet
+		.map((address) => decodeURIComponent(address).toLowerCase())
+		.filter((address) => address.startsWith('mailto:'))
+		.map(removeMailtoPrefix)
+}

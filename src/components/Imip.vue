@@ -135,7 +135,7 @@ import EventData from './imip/EventData.vue'
 import logger from '../logger.js'
 import useMainStore from '../store/mainStore.js'
 import { uidToHexColor } from '../util/calendarColor.js'
-import { removeMailtoPrefix } from '../util/eventAttendee.js'
+import { emailsFromAddressSet, removeMailtoPrefix } from '../util/eventAttendee.js'
 import { getUpdatedVEvent } from '../util/imip.js'
 import { randomId } from '../util/randomId.js'
 
@@ -162,10 +162,7 @@ function findAttendee(vEvent, addresses) {
 		return undefined
 	}
 
-	addresses = addresses
-		.map((addr) => addr.toLowerCase())
-		.filter((addr) => addr.startsWith('mailto:'))
-		.map(removeMailtoPrefix)
+	addresses = emailsFromAddressSet(addresses)
 	for (const attendee of [...vEvent.getPropertyIterator('ORGANIZER'), ...vEvent.getAttendeeIterator()]) {
 		if (addresses.includes(removeMailtoPrefix(attendee.email.toLowerCase()))) {
 			return attendee
