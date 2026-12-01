@@ -11,6 +11,18 @@ import MailboxNotCachedError from '../../../errors/MailboxNotCachedError.js'
 import Nextcloud from '../../../mixins/Nextcloud.js'
 import useMainStore from '../../../store/mainStore.js'
 
+vi.mock('../../../directives/drag-and-drop/util/dragEventBus.js', () => ({
+	default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
+}))
+
+const envelopes = [
+	{ databaseId: 1, mailboxId: 22 },
+	{ databaseId: 2, mailboxId: 22 },
+	{ databaseId: 3, mailboxId: 22 },
+	{ databaseId: 4, mailboxId: 22 },
+	{ databaseId: 5, mailboxId: 22 },
+]
+
 describe('Mailbox', () => {
 	let store
 
@@ -25,22 +37,30 @@ describe('Mailbox', () => {
 			.mockResolvedValue([])
 		store.syncEnvelopes = vi.fn()
 		store.updateSyncTimestamp = vi.fn()
+		store.fetchNextEnvelopes = vi.fn()
 	})
 
 	afterEach(() => {
 		vi.restoreAllMocks()
 	})
 
-	function mountMailbox() {
+	function mountMailbox({ threadId, envelopeList, bus } = {}) {
+		store.getEnvelopes = vi.fn().mockReturnValue(envelopeList || [])
+
 		return shallowMount(Mailbox, {
 			props: {
 				account: { id: 4 },
 				mailbox: { databaseId: 22, accountId: 4 },
-				bus: { on: vi.fn(), off: vi.fn() },
+				bus: bus ?? { on: vi.fn(), off: vi.fn() },
 				searchQuery: 'is:pi-other',
 			},
 			global: {
 				mixins: [Nextcloud],
+				mocks: {
+					// Route params are strings in the real app
+					$route: { params: { mailboxId: 22, threadId } },
+					$router: { push: vi.fn() },
+				},
 			},
 		})
 	}
@@ -89,5 +109,133 @@ describe('Mailbox', () => {
 		expect(store.fetchEnvelopes).toHaveBeenCalledTimes(1)
 		expect(view.vm.error).toBe(error)
 		expect(view.vm.loadingCacheInitialization).toBe(false)
+	})
+
+	describe('navigateToAdjacentEnvelope', () => {
+		it('navigates to the envelope above when in the middle', () => {
+			// Viewing envelope 3 in a list of [1, 2, 3, 4, 5] and it is moved away,
+			// so the more recent envelope above (2) is opened
+			const view = mountMailbox({ threadId: '3', envelopeList: envelopes })
+			view.vm.navigateToAdjacentEnvelope(3, [3])
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 2 }),
+			}))
+		})
+
+		it('navigates to the envelope below when at the top', () => {
+			const view = mountMailbox({ threadId: '1', envelopeList: envelopes })
+			view.vm.navigateToAdjacentEnvelope(1, [1])
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 2 }),
+			}))
+		})
+
+		it('navigates to the envelope above when at the bottom', () => {
+			const view = mountMailbox({ threadId: '5', envelopeList: envelopes })
+			view.vm.navigateToAdjacentEnvelope(5, [5])
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 4 }),
+			}))
+		})
+
+		it('does not navigate when it is the only envelope', () => {
+			const view = mountMailbox({ threadId: '1', envelopeList: [{ databaseId: 1, mailboxId: 22 }] })
+			view.vm.navigateToAdjacentEnvelope(1, [1])
+			expect(view.vm.$router.push).not.toHaveBeenCalled()
+		})
+
+		it('does not navigate when the envelope is not in the list', () => {
+			const view = mountMailbox({ threadId: '99', envelopeList: envelopes })
+			view.vm.navigateToAdjacentEnvelope(99, [99])
+			expect(view.vm.$router.push).not.toHaveBeenCalled()
+		})
+
+		it('does not navigate when a different message is open', () => {
+			const view = mountMailbox({ threadId: '4', envelopeList: envelopes })
+			view.vm.navigateToAdjacentEnvelope(3, [3])
+			expect(view.vm.$router.push).not.toHaveBeenCalled()
+		})
+
+		it('skips excluded envelopes when bulk moving', () => {
+			const view = mountMailbox({ threadId: '3', envelopeList: envelopes })
+			view.vm.navigateToAdjacentEnvelope(3, [2, 3, 4])
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 1 }),
+			}))
+		})
+
+		it('skips excluded envelopes at the top of the list', () => {
+			const view = mountMailbox({ threadId: '1', envelopeList: envelopes })
+			view.vm.navigateToAdjacentEnvelope(1, [1, 2])
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 3 }),
+			}))
+		})
+	})
+
+	describe('onDelete', () => {
+		it('fetches next envelopes and navigates to the one below', () => {
+			const view = mountMailbox({ threadId: '3', envelopeList: envelopes })
+			view.vm.onDelete(3)
+			expect(store.fetchNextEnvelopes).toHaveBeenCalledWith(expect.objectContaining({
+				mailboxId: 22,
+				quantity: 1,
+			}))
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 4 }),
+			}))
+		})
+	})
+
+	describe('onMove', () => {
+		it('navigates when moving a single envelope', () => {
+			const view = mountMailbox({ threadId: '3', envelopeList: envelopes })
+			view.vm.onMove([3])
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 2 }),
+			}))
+		})
+
+		it('navigates when bulk moving envelopes', () => {
+			const view = mountMailbox({ threadId: '3', envelopeList: envelopes })
+			view.vm.onMove([2, 3, 4])
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 1 }),
+			}))
+		})
+
+		it('does not navigate when the current thread is not among the moved ids', () => {
+			const view = mountMailbox({ threadId: '3', envelopeList: envelopes })
+			view.vm.onMove([1, 2])
+			expect(view.vm.$router.push).not.toHaveBeenCalled()
+		})
+
+		it('does not navigate when no message is open', () => {
+			const view = mountMailbox({ threadId: undefined, envelopeList: envelopes })
+			view.vm.onMove([3])
+			expect(view.vm.$router.push).not.toHaveBeenCalled()
+		})
+	})
+
+	describe('onEnvelopesDropped', () => {
+		it('navigates when the dropped envelope is the current thread', () => {
+			const view = mountMailbox({ threadId: '3', envelopeList: envelopes })
+			view.vm.onEnvelopesDropped({ envelopes: [{ databaseId: 3 }] })
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 2 }),
+			}))
+		})
+
+		it('does not navigate when the dropped envelope is not the current thread', () => {
+			const view = mountMailbox({ threadId: '3', envelopeList: envelopes })
+			view.vm.onEnvelopesDropped({ envelopes: [{ databaseId: 1 }] })
+			expect(view.vm.$router.push).not.toHaveBeenCalled()
+		})
+
+		it('does not navigate when no message is open', () => {
+			const view = mountMailbox({ threadId: undefined, envelopeList: envelopes })
+			view.vm.onEnvelopesDropped({ envelopes: [{ databaseId: 1 }] })
+			expect(view.vm.$router.push).not.toHaveBeenCalled()
+		})
 	})
 })

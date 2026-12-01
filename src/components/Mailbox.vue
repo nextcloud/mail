@@ -34,7 +34,8 @@
 					:loadMoreButton="false"
 					:skipTransition="skipListTransition"
 					:dateGrouped="true"
-					@delete="onDelete" />
+					@delete="onDelete"
+					@move="onMove" />
 			</div>
 		</template>
 		<EnvelopeList
@@ -48,6 +49,7 @@
 			:loadMoreButton="showLoadMore"
 			:skipTransition="skipListTransition"
 			@delete="onDelete"
+			@move="onMove"
 			@loadMore="loadMore" />
 	</div>
 </template>
@@ -63,6 +65,7 @@ import Error from './Error.vue'
 import Loading from './Loading.vue'
 import LoadingSkeleton from './LoadingSkeleton.vue'
 import SectionTitle from './SectionTitle.vue'
+import dragEventBus from '../directives/drag-and-drop/util/dragEventBus.js'
 import MailboxLockedError from '../errors/MailboxLockedError.js'
 import MailboxNotCachedError from '../errors/MailboxNotCachedError.js'
 import { matchError } from '../errors/match.js'
@@ -204,8 +207,10 @@ export default {
 	created() {
 		this.bus.on('loadMore', this.onScroll)
 		this.bus.on('delete', this.onDelete)
+		this.bus.on('move', this.onMove)
 		this.bus.on('archive', this.onArchive)
 		this.bus.on('shortcut', this.handleShortcut)
+		dragEventBus.on('envelopes-dropped', this.onEnvelopesDropped)
 		this.loadMailboxInterval = setInterval(this.loadMailbox, 60000)
 	},
 
@@ -226,8 +231,10 @@ export default {
 	unmounted() {
 		this.bus.off('loadMore', this.onScroll)
 		this.bus.off('delete', this.onDelete)
+		this.bus.off('move', this.onMove)
 		this.bus.off('archive', this.onArchive)
 		this.bus.off('shortcut', this.handleShortcut)
+		dragEventBus.off('envelopes-dropped', this.onEnvelopesDropped)
 		this.stopInterval()
 	},
 
@@ -601,6 +608,63 @@ export default {
 
 		onArchive(id) {
 			this.onDelete(id)
+		},
+
+		onEnvelopesDropped({ envelopes }) {
+			const currentThreadId = this.$route.params.threadId
+			if (!currentThreadId) {
+				return
+			}
+			const movedIds = envelopes.map((envelope) => envelope.databaseId)
+			const wasMoved = movedIds.some((id) => String(id) === String(currentThreadId))
+			if (wasMoved) {
+				this.onMove(movedIds)
+			}
+		},
+
+		onMove(ids) {
+			const currentThreadId = this.$route.params.threadId
+			if (currentThreadId === undefined || currentThreadId === null) {
+				return
+			}
+			const movedId = ids.find((id) => String(id) === String(currentThreadId))
+			if (movedId !== undefined) {
+				this.navigateToAdjacentEnvelope(movedId, ids)
+			}
+		},
+
+		// Navigate to the nearest envelope that is not being moved, preferring
+		// the more recent one above (idx - 1) unless we're at the top of the list
+		navigateToAdjacentEnvelope(id, excludeIds = []) {
+			const idx = findIndex(propEq(id, 'databaseId'), this.envelopes)
+			if (idx === -1) {
+				logger.debug('envelope does not exist in envelope list')
+				return
+			}
+			if (String(id) !== String(this.$route.params.threadId)) {
+				logger.debug('other message open, not jumping to the next/previous message')
+				return
+			}
+
+			const excludeIdSet = new Set(excludeIds.map(String))
+			const notExcluded = (envelope) => !excludeIdSet.has(String(envelope.databaseId))
+			const next = this.envelopes.slice(0, idx).reverse().find(notExcluded)
+				?? this.envelopes.slice(idx + 1).find(notExcluded)
+			if (!next) {
+				logger.debug('no next/previous envelope, not navigating')
+				return
+			}
+
+			// Keep the selected mailbox, but navigate to a different message
+			// (it's not a bug that we don't use next.mailboxId here)
+			this.$router.push({
+				name: 'message',
+				params: {
+					mailboxId: this.$route.params.mailboxId,
+					filter: this.$route.params.filter ? this.$route.params.filter : undefined,
+					threadId: next.databaseId,
+				},
+			})
 		},
 
 		onScroll() {

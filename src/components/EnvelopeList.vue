@@ -129,6 +129,7 @@
 				:compactMode="compactMode"
 				:dateGrouped="dateGrouped"
 				@delete="$emit('delete', env.databaseId)"
+				@move="(ids) => $emit('move', ids)"
 				@update:selected="onEnvelopeSelectToggle(env, index, $event)"
 				@selectMultiple="onEnvelopeSelectMultiple(env, index)"
 				@open:quickActionsSettings="showQuickActionsSettings = true" />
@@ -154,6 +155,7 @@
 			:account="account"
 			:envelopes="selectedEnvelopes"
 			:moveThread="true"
+			@move="(ids) => $emit('move', ids)"
 			@close="onCloseMoveModal" />
 
 		<NcDialog
@@ -277,7 +279,7 @@ export default {
 		},
 	},
 
-	emits: ['delete', 'loadMore'],
+	emits: ['delete', 'loadMore', 'move'],
 
 	data() {
 		return {
