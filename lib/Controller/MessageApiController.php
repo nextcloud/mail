@@ -270,7 +270,7 @@ class MessageApiController extends OCSController {
 			);
 		}
 
-		$json = $imapMessage->getFullMessage($id, $loadBody);
+		$json = $imapMessage->getFullMessage($id, $loadBody, absoluteUrls: true);
 		$itineraries = $this->itineraryService->getCached($account, $mailbox, $message->getUid());
 		if ($itineraries) {
 			$json['itineraries'] = $itineraries->jsonSerialize();

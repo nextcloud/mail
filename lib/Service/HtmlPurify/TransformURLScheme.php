@@ -24,8 +24,8 @@ class TransformURLScheme extends HTMLPurifier_URIFilter {
 		private int $messageId,
 		private array $inlineAttachments,
 		private IURLGenerator $urlGenerator,
-		private IRequest $request,
 		private ProxyHmacGenerator $hmacGenerator,
+		private ?IRequest $absoluteUrlRequest = null,
 	) {
 		$this->name = 'TransformURLScheme';
 		$this->post = true;
@@ -91,9 +91,13 @@ class TransformURLScheme extends HTMLPurifier_URIFilter {
 		$parsedProxyUrl = parse_url($proxyUrl);
 		/** @var array{path: string, query: string} $parsedProxyUrl */
 		$query = $parsedProxyUrl['query'] . '&src=' . rawurlencode($originalURL);
+		// A null scheme and host give a relative URL; HTMLPurifier_URI handles null
+		// although its docblock only declares string.
+		/** @psalm-suppress PossiblyNullArgument */
 		return new \HTMLPurifier_URI(
-			$this->request->getServerProtocol(),
-			null, $this->request->getServerHost(),
+			$this->absoluteUrlRequest?->getServerProtocol(),
+			null,
+			$this->absoluteUrlRequest?->getServerHost(),
 			null,
 			$parsedProxyUrl['path'],
 			$query,

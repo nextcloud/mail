@@ -144,6 +144,20 @@ final class IMAPMessageTest extends TestCase {
 		$this->assertSame('<p>456</p>', $other);
 	}
 
+	public function testGetHtmlBodyCacheDistinguishesUrlModes(): void {
+		$this->htmlService->expects($this->exactly(3))
+			->method('sanitizeHtmlMailBody')
+			->willReturnCallback(static fn (int $id, string $body, array $attachments, bool $absoluteUrls): string
+				=> $absoluteUrls ? '<img src="https://cloud.example.test/attachment">' : '<img src="/attachment">',
+			);
+		$message = $this->createHtmlMessage();
+
+		$this->assertSame('<img src="https://cloud.example.test/attachment">', $message->getFullMessage(123)['body']);
+		$this->assertSame('<img src="/attachment">', $message->getHtmlBody(123, absoluteUrls: false));
+		$this->assertSame('<img src="/attachment">', $message->getFullMessage(123, absoluteUrls: false)['body']);
+		$this->assertSame('<img src="https://cloud.example.test/attachment">', $message->getFullMessage(123)['body']);
+	}
+
 	public function testGetHtmlBodyIsNotMemoizedWhenSanitizingFails(): void {
 		$failed = false;
 		$this->htmlService->method('sanitizeHtmlMailBody')
