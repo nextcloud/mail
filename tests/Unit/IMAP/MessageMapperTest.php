@@ -1123,6 +1123,15 @@ final class MessageMapperTest extends TestCase {
 		$this->mapper->expunge($client, 'Trash', [7, 8, 1, 2]);
 	}
 
+	public function testExpungeLogsTheExpungedUids(): void {
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$this->logger->expects(self::once())
+			->method('info')
+			->with('Messages expunged from mailbox Trash', ['uids' => [1, 2, 7]]);
+
+		$this->mapper->expunge($client, 'Trash', [7, 1, 2]);
+	}
+
 	public function testExpungeThrowsServiceException(): void {
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);
 		$client->method('expunge')

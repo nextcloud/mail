@@ -396,7 +396,7 @@ class MessageMapper {
 			throw new ServiceException('Could not expunge ' . count($uids) . ' messages', 0, $e);
 		}
 
-		$this->logger->info('Messages expunged: ' . count($uids) . " from mailbox $mailbox");
+		$this->logger->info("Messages expunged from mailbox $mailbox", ['uids' => $uids]);
 	}
 
 	/**
