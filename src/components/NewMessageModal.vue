@@ -714,6 +714,7 @@ $bottom-offset: calc(var(--body-container-margin, 0px) + var(--default-grid-base
 $panel-max-height: calc(100vh - (var(--body-container-margin, 0px) + var(--default-grid-baseline) * 3) - 40px);
 
 .floating-composer {
+	--mail-composer-width: #{$composer-width};
 	position: fixed;
 	bottom: $bottom-offset;
 	inset-inline-end: calc(var(--body-container-margin, 0px) + var(--default-grid-baseline));
