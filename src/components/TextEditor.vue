@@ -53,6 +53,11 @@ import {
 	Strikethrough,
 	Subscript,
 	Superscript,
+	Table,
+	TableCellProperties,
+	TableColumnResize,
+	TableProperties,
+	TableToolbar,
 	Underline,
 } from 'ckeditor5'
 import { getLinkWithPicker, searchProvider } from '@nextcloud/vue/components/NcRichText'
@@ -63,6 +68,7 @@ import MailPlugin from '../ckeditor/mail/MailPlugin.js'
 import QuotePlugin from '../ckeditor/quote/QuotePlugin.js'
 import SignaturePlugin from '../ckeditor/signature/SignaturePlugin.js'
 import PickerPlugin from '../ckeditor/smartpicker/PickerPlugin.js'
+import TableDowncastPlugin from '../ckeditor/table/TableDowncastPlugin.ts'
 import logger from '../logger.js'
 import { autoCompleteByName } from '../service/ContactIntegrationService.js'
 import { Text, toPlain } from '../util/text.js'
@@ -236,6 +242,12 @@ export default {
 				RemoveFormat,
 				Base64UploadAdapter,
 				SourceEditing,
+				Table,
+				TableColumnResize,
+				TableToolbar,
+				TableProperties,
+				TableCellProperties,
+				TableDowncastPlugin,
 				TextDirectionPlugin,
 			])
 			toolbar.unshift(...[
@@ -251,6 +263,7 @@ export default {
 				'superscript',
 				'fontBackgroundColor',
 				'insertImage',
+				'insertTable',
 				'alignment',
 				'textDirection:ltr',
 				'textDirection:rtl',
@@ -262,6 +275,15 @@ export default {
 				'findAndReplace',
 				'sourceEditing',
 			])
+		}
+
+		// Defaults for tables have to be coherent with the ones expected by
+		// TableDowncastPlugin
+		const tableStyle = TableDowncastPlugin.defaultTableProps
+		const tableStyleProps = {
+			borderStyle: tableStyle['border-style'],
+			borderWidth: tableStyle['border-width'],
+			borderColor: tableStyle['border-color'],
 		}
 
 		return {
@@ -341,6 +363,23 @@ export default {
 							styles: true,
 						},
 					],
+				},
+
+				table: {
+					contentToolbar: [
+						'tableColumn',
+						'tableRow',
+						'tableProperties',
+						'tableCellProperties',
+					],
+
+					tableProperties: {
+						defaultProperties: tableStyleProps,
+					},
+
+					tableCellProperties: {
+						defaultProperties: tableStyleProps,
+					},
 				},
 
 				// Preserve arbitrary font sizes/families on inserted or pasted
@@ -850,6 +889,19 @@ export default {
 // tooltips and dialogs into its own .ck-body-wrapper on <body>, out of reach of the scope id.
 // :where() keeps the specificity these overrides were tuned against.
 :where(.editor-wrapper, .ck-body-wrapper) {
+	--ck-toolbar-dropdown-max-width: calc(
+		var(--mail-composer-width, 600px) -
+		calc(var(--ck-spacing-large) * 4)
+	);
+
+	--ck-color-text: var(--color-main-text);
+	--ck-spacing-gap-compact: 0;
+	--ck-button-background: var(--color-primary-element);
+	--ck-color-button-action-background: var(--color-primary-element);
+	--ck-color-button-action-hover-background: var(--color-primary-element-hover);
+	--ck-color-button-default-hover-background: var(--color-background-hover);
+	--ck-color-button-default-active-background: var(--color-background-dark);
+
 	.ck .ck-reset {
 		background: var(--color-main-background);
 	}
@@ -921,6 +973,10 @@ export default {
 		.ck.ck-toolbar__separator {
 			background: var(--color-border);
 		}
+
+		> .ck-toolbar__items > * {
+			margin-inline-end: 0 !important;
+		}
 	}
 
 	.ck-rounded-corners .ck.ck-dropdown__panel, .ck.ck-dropdown__panel.ck-rounded-corners {
@@ -928,8 +984,24 @@ export default {
 		overflow: visible;
 	}
 
-	.ck.ck-button {
+	.ck.ck-button:not([role="radio"]):not([role="menuitemradio"]) {
 		border-radius: var(--border-radius-element) !important;
+	}
+
+	.ck.ck-input {
+		border-radius: var(--border-radius-element) !important;
+	}
+
+	.ck.ck-input-color {
+		gap: var(--default-grid-baseline);
+
+		.ck-dropdown {
+			.ck-input-color__button {
+				margin: 0;
+				height: 100%;
+				border: 1px solid var(--ck-color-base-border) !important;
+			}
+		}
 	}
 
 	.ck-powered-by-balloon {
@@ -972,11 +1044,39 @@ export default {
 		border: none;
 	}
 
+	// Style of popovers (and their contents)
 	.ck.ck-balloon-panel_visible {
 		border-radius: calc(var(--border-radius-large) + 1px) !important;
 		background: var(--color-main-background) !important;
 		color: var(--color-main-text);
 		box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+
+		.ck-button {
+			height: var(--default-clickable-area);
+		}
+
+		.ck.ck-toolbar {
+			padding: 0 !important;
+
+			.ck-toolbar__items {
+				> .ck-button, .ck-dropdown {
+					border-radius: 0 !important;
+
+					&:first-child {
+						border-start-start-radius: var(--border-radius-element) !important;
+						border-end-start-radius: var(--border-radius-element) !important;
+					}
+					&:last-child {
+						border-start-end-radius: var(--border-radius-element) !important;
+						border-end-end-radius: var(--border-radius-element) !important;
+					}
+					&.ck-on {
+						background:var(--color-primary-element) !important;
+						color: var(--color-primary-element-text) !important;
+					}
+				}
+			}
+		}
 	}
 
 	.ck.ck-tooltip__text{
@@ -1047,6 +1147,12 @@ export default {
 	.ck.ck-splitbutton.ck-splitbutton_open .ck-splitbutton__arrow {
 		background: var(--color-primary-element-light) !important;
 		color: var(--color-main-text) !important;
+	}
+
+	.ck-insert-table-dropdown__grid {
+		.ck.ck-insert-table-dropdown-grid-box {
+			margin: var(--ck-insert-table-dropdown-box-margin) !important;
+		}
 	}
 }
 
