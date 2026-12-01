@@ -1,3 +1,44 @@
+## [5.13.5](https://github.com/nextcloud/mail/compare/v5.13.4...v5.13.5) (2026-12-01)
+
+
+### Bug Fixes
+
+* **composer:** insert share links for all picked files ([d9b3184](https://github.com/nextcloud/mail/commit/d9b318464c6446c732591a9038da4d8c823bd2d3))
+* **db:** keep live recipients when deleting orphaned messages ([2a4ee07](https://github.com/nextcloud/mail/commit/2a4ee0791b314397f7cbeff2f59c1992e54e22ef))
+* **db:** widen signature columns on fresh installs ([e91b070](https://github.com/nextcloud/mail/commit/e91b0706b69360763ee2dd0f76bd9c8ce6445b71))
+* **deps:** bump ckeditor5 to ~48.5.3 ([#14292](https://github.com/nextcloud/mail/issues/14292)) ([77624ad](https://github.com/nextcloud/mail/commit/77624ad9bc80379e7c582430809adc914b3384ac)), closes [#13960](https://github.com/nextcloud/mail/issues/13960)
+* **deps:** Fix npm audit ([#14297](https://github.com/nextcloud/mail/issues/14297)) ([86ed851](https://github.com/nextcloud/mail/commit/86ed85173aa8d735d9e034743550161fbe276f27))
+* handle mixed case for charset names ([5838f8c](https://github.com/nextcloud/mail/commit/5838f8c14b41679b12f38256bea8f9bca2a3bfe9))
+* **html:** only treat an unquoted "-- " line as signature delimiter ([31184f4](https://github.com/nextcloud/mail/commit/31184f4f6cd846b7fe8b1912cfa5cfa909302a7d)), closes [#6069](https://github.com/nextcloud/mail/issues/6069)
+* **imip:** keep the iTIP method when forwarding an invitation ([#14247](https://github.com/nextcloud/mail/issues/14247)) ([a2a0080](https://github.com/nextcloud/mail/commit/a2a0080e93d990bd55e863655da235b6b3ee69c1))
+* **l10n:** Update translations from Transifex ([4b0ed09](https://github.com/nextcloud/mail/commit/4b0ed09b0a10f4596f068a84bb421ea19559294e))
+* **l10n:** Update translations from Transifex ([8e3a469](https://github.com/nextcloud/mail/commit/8e3a469e8240fb0cca252145dec8b3ee52679d2b))
+* **l10n:** Update translations from Transifex ([fe92d07](https://github.com/nextcloud/mail/commit/fe92d07ba0a89173338f842ae96c67e0d9805aa0))
+* **l10n:** Update translations from Transifex ([3fba112](https://github.com/nextcloud/mail/commit/3fba1120bb4aa1a99ceddd1014bdfd0b61c48cd3))
+* **l10n:** Update translations from Transifex ([01e60b8](https://github.com/nextcloud/mail/commit/01e60b809ac74a9f46666b32e5f1796633f6e341))
+* **l10n:** Update translations from Transifex ([686dc54](https://github.com/nextcloud/mail/commit/686dc54423b9a61e6239316c9b50771b90d72c1b))
+* **l10n:** Update translations from Transifex ([a56721f](https://github.com/nextcloud/mail/commit/a56721f96333c2dd673fad78edfd6274839ae809))
+* **outbox:** tell the user why sending a message failed ([93bcfe3](https://github.com/nextcloud/mail/commit/93bcfe31aa8dd0f3dbee3743664a36e87eee6d65)), closes [#9840](https://github.com/nextcloud/mail/issues/9840) [#10591](https://github.com/nextcloud/mail/issues/10591) [#9498](https://github.com/nextcloud/mail/issues/9498) [#9840](https://github.com/nextcloud/mail/issues/9840) [#10591](https://github.com/nextcloud/mail/issues/10591)
+* **smime:** load parts of detached signed messages on demand ([d61d4f4](https://github.com/nextcloud/mail/commit/d61d4f41e3b01d0b435268a1736874b3465ca727))
+* **smtp:** use the SMTP user as XOAUTH2 identity ([4ae82a5](https://github.com/nextcloud/mail/commit/4ae82a5772a00a1d8d3ed3eef40cf71f00a2fd8e))
+* **sync:** analyze message previews in chunks ([9d7836f](https://github.com/nextcloud/mail/commit/9d7836f8733defe16facafef9729c32737566d64)), closes [#13391](https://github.com/nextcloud/mail/issues/13391)
+* **sync:** answer a repair of a locked mailbox with 409 ([bcb2fa5](https://github.com/nextcloud/mail/commit/bcb2fa5f721a3bbc945528ce16ed8231b4fd6162)), closes [#14339](https://github.com/nextcloud/mail/issues/14339)
+* **sync:** don't fetch new messages again as changed ([e6ab497](https://github.com/nextcloud/mail/commit/e6ab49784f0eca045ebd2a7e144db36f1c03761f)), closes [#13778](https://github.com/nextcloud/mail/issues/13778)
+* **sync:** fetch partial sync messages in chunks ([d9c39d1](https://github.com/nextcloud/mail/commit/d9c39d1e59a82307f65fb5f9b7551458dccf0dd8)), closes [#13778](https://github.com/nextcloud/mail/issues/13778)
+* **sync:** keep the sync locks while a long sync runs ([70152e9](https://github.com/nextcloud/mail/commit/70152e98066d689fe30859c3b98534bc2e450264))
+* **ui:** delete selected threads one after another ([22ed41f](https://github.com/nextcloud/mail/commit/22ed41fc147b04ed072d5ac226a1394d1c668538)), closes [#10280](https://github.com/nextcloud/mail/issues/10280)
+* **ui:** keep basic search when closing search modal ([6729226](https://github.com/nextcloud/mail/commit/6729226805c7bdb16dc079cfa166dd90978c2ee0)), closes [#13099](https://github.com/nextcloud/mail/issues/13099) [#10758](https://github.com/nextcloud/mail/issues/10758) [#11251](https://github.com/nextcloud/mail/issues/11251)
+* **ui:** nest special-use mailboxes below their ordinary parents ([6470562](https://github.com/nextcloud/mail/commit/64705622c565a318aa81c88f5adfd351dd861f3a))
+* **ui:** show "Mark not spam" for unflagged junk messages ([15f1525](https://github.com/nextcloud/mail/commit/15f15257e2dea4dd25f89d5ceae5c58b0251e500)), closes [#13815](https://github.com/nextcloud/mail/issues/13815) [#11168](https://github.com/nextcloud/mail/issues/11168)
+* updating existing account clashes with itself ([f0e398c](https://github.com/nextcloud/mail/commit/f0e398ccdddb31ec78d14e4dba997a3d6918f3f3))
+
+
+### Performance Improvements
+
+* stream uploaded files instead of buffering ([c4351ad](https://github.com/nextcloud/mail/commit/c4351ad07312c2b59b7c342ba1cb54f76a2db82b))
+
+
+
 ## [5.13.4](https://github.com/nextcloud/mail/compare/v5.13.3...v5.13.4) (2026-11-24)
 
 
