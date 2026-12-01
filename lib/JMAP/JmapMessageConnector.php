@@ -265,7 +265,12 @@ class JmapMessageConnector implements IMessageConnector {
 
 		$mutatedMessages = [];
 		foreach ($messages as $remoteId => $message) {
-			if (($results[$remoteId] ?? false) !== true) {
+			$result = $results[$remoteId] ?? false;
+			// a message that no longer exists on the remote is removed by the next sync
+			if ($result === 'notFound') {
+				continue;
+			}
+			if ($result !== true) {
 				throw new ServiceException("Message {$message->getUid()} could not be flagged on remote");
 			}
 			$this->applyFlagValue($message, $flag, $value);

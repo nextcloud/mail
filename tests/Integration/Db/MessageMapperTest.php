@@ -690,6 +690,53 @@ final class MessageMapperTest extends TestCase {
 		$this->assertSame([$recipientId], $this->findIds('mail_recipients'));
 	}
 
+	public function testFindUnreadIds(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$first = $this->insertMessage(1, 1);
+		$read = $this->insertMessage(2, 1);
+		$second = $this->insertMessage(3, 1);
+		$this->insertMessage(4, 2);
+		$qb = $this->db->getQueryBuilder();
+		$qb->update($this->mapper->getTableName())
+			->set('flag_seen', $qb->createNamedParameter(true, IQueryBuilder::PARAM_BOOL))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($read, IQueryBuilder::PARAM_INT)))
+			->executeStatement();
+
+		$all = $this->mapper->findUnreadIds($mailbox, 0, 10);
+		$afterFirst = $this->mapper->findUnreadIds($mailbox, $first, 10);
+		$limited = $this->mapper->findUnreadIds($mailbox, 0, 1);
+
+		$this->assertSame([$first, $second], $all);
+		$this->assertSame([$second], $afterFirst);
+		$this->assertSame([$first], $limited);
+	}
+
+	public function testFindByMailboxAndIdsWithRelatedData(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$id = $this->insertMessage(1, 1);
+		$this->insertRecipient($id, Recipient::TYPE_FROM, 'alice@example.com');
+
+		$messages = $this->mapper->findByMailboxAndIds($mailbox, 'user1', [$id], true);
+
+		$this->assertCount(1, $messages);
+		$this->assertSame('alice@example.com', $messages[0]->getFrom()->first()?->getEmail());
+	}
+
+	public function testFindByMailboxAndIdsWithoutRelatedData(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$id = $this->insertMessage(1, 1);
+		$this->insertRecipient($id, Recipient::TYPE_FROM, 'alice@example.com');
+
+		$messages = $this->mapper->findByMailboxAndIds($mailbox, 'user1', [$id]);
+
+		$this->assertCount(1, $messages);
+		$this->assertSame($id, $messages[0]->getId());
+		$this->assertNull($messages[0]->getFrom()->first());
+	}
+
 	private function insertDeletedMailboxId(): int {
 		$mailbox = $this->insertMailboxOfUser('removed');
 		(new MailboxMapper($this->db, $this->time))->delete($mailbox);

@@ -286,4 +286,32 @@ final class JmapMessageConnectorTest extends TestCase {
 			yield $page;
 		}
 	}
+
+	public function testFlagMessagesSkipsMessagesThatNoLongerExist(): void {
+		$existing = new Message();
+		$existing->setRemoteId('r1');
+		$existing->setFlagSeen(false);
+		$gone = new Message();
+		$gone->setRemoteId('r2');
+		$this->jmapOperationsService->expects(self::once())
+			->method('entityModifyFlags')
+			->with(['$seen' => true], 'r1', 'r2')
+			->willReturn(['r1' => true, 'r2' => 'notFound']);
+
+		$result = $this->connector->flagMessages($this->account, $this->mailbox, 'seen', true, $existing, $gone);
+
+		self::assertSame([$existing], $result);
+		self::assertTrue($existing->getFlagSeen());
+	}
+
+	public function testFlagMessagesThrowsOnOtherErrors(): void {
+		$message = new Message();
+		$message->setRemoteId('r1');
+		$this->jmapOperationsService->method('entityModifyFlags')
+			->willReturn(['r1' => 'forbidden']);
+
+		$this->expectException(ServiceException::class);
+
+		$this->connector->flagMessages($this->account, $this->mailbox, 'seen', true, $message);
+	}
 }

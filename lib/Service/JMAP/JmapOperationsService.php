@@ -76,6 +76,9 @@ use Throwable;
  * }
  */
 class JmapOperationsService {
+	/** RFC 8620 section 2 suggests servers accept at least 500 objects per /set call */
+	private const DEFAULT_MAX_OBJECTS_IN_SET = 500;
+
 	protected Client $dataStore;
 	protected ?string $dataAccount = null;
 
@@ -141,6 +144,17 @@ class JmapOperationsService {
 			throw new ServiceException('JMAP data store is not connected', 1);
 		}
 		return $this->dataAccount;
+	}
+
+	/**
+	 * Maximum number of objects the server accepts in a single /set call
+	 */
+	private function sessionSetLimit(): int {
+		$limit = $this->dataStore->sessionData()?->coreCapability()?->maxObjectsInSet();
+		if ($limit === null || $limit < 1) {
+			return self::DEFAULT_MAX_OBJECTS_IN_SET;
+		}
+		return $limit;
 	}
 
 	/**
@@ -955,31 +969,33 @@ class JmapOperationsService {
 	 * Partially update entity in remote storage
 	 */
 	public function entityModifyPatch(MailParametersRequest $patch, string ...$identifiers): ?array {
-		// construct request
-		$r0 = new MailSet($this->account());
-		foreach ($identifiers as $id) {
-			$r0->patch($id, $patch);
-		}
-		// transceive
-		$bundle = $this->transceive([$r0]);
-		// extract response
-		$response = $bundle->first();
-		// check for command error
-		if ($response instanceof ResponseException) {
-			if ($response->type() === 'unknownMethod') {
-				throw new JmapUnknownMethod($response->description(), 1);
-			} else {
-				throw new ServiceException($response->type() . ': ' . $response->description(), 1);
-			}
-		}
 		$results = [];
-		// check for success
-		foreach (array_keys($response->updateSuccesses()) as $id) {
-			$results[$id] = true;
-		}
-		// check for failure
-		foreach ($response->updateFailures() as $id => $data) {
-			$results[$id] = $data['type'] ?? 'unknownError';
+		foreach (array_chunk($identifiers, $this->sessionSetLimit()) as $chunk) {
+			// construct request
+			$r0 = new MailSet($this->account());
+			foreach ($chunk as $id) {
+				$r0->patch($id, $patch);
+			}
+			// transceive
+			$bundle = $this->transceive([$r0]);
+			// extract response
+			$response = $bundle->first();
+			// check for command error
+			if ($response instanceof ResponseException) {
+				if ($response->type() === 'unknownMethod') {
+					throw new JmapUnknownMethod($response->description(), 1);
+				} else {
+					throw new ServiceException($response->type() . ': ' . $response->description(), 1);
+				}
+			}
+			// check for success
+			foreach (array_keys($response->updateSuccesses()) as $id) {
+				$results[$id] = true;
+			}
+			// check for failure
+			foreach ($response->updateFailures() as $id => $data) {
+				$results[$id] = $data['type'] ?? 'unknownError';
+			}
 		}
 
 		return $results;
@@ -1012,31 +1028,32 @@ class JmapOperationsService {
 	 * @return array<string, bool|string> map of remote identifiers to deletion result (true for success, error type for failure)
 	 */
 	public function entityDelete(string ...$identifiers): array {
-		// construct set request
-		$r0 = new MailSet($this->account());
-		foreach ($identifiers as $id) {
-			$r0->delete($id);
-		}
-		// transceive
-		$bundle = $this->transceive([$r0]);
-		// extract response
-		$response = $bundle->first();
-		// check for command error
-		if ($response instanceof ResponseException) {
-			if ($response->type() === 'unknownMethod') {
-				throw new JmapUnknownMethod($response->description(), 1);
-			} else {
-				throw new ServiceException($response->type() . ': ' . $response->description(), 1);
-			}
-		}
-
 		$results = [];
-		// map successful and failed deletions to their identifiers
-		foreach ($response->deleteSuccesses() as $id) {
-			$results[$id] = true;
-		}
-		foreach ($response->deleteFailures() as $id => $data) {
-			$results[$id] = $data['type'] ?? 'unknownError';
+		foreach (array_chunk($identifiers, $this->sessionSetLimit()) as $chunk) {
+			// construct set request
+			$r0 = new MailSet($this->account());
+			foreach ($chunk as $id) {
+				$r0->delete($id);
+			}
+			// transceive
+			$bundle = $this->transceive([$r0]);
+			// extract response
+			$response = $bundle->first();
+			// check for command error
+			if ($response instanceof ResponseException) {
+				if ($response->type() === 'unknownMethod') {
+					throw new JmapUnknownMethod($response->description(), 1);
+				} else {
+					throw new ServiceException($response->type() . ': ' . $response->description(), 1);
+				}
+			}
+			// map successful and failed deletions to their identifiers
+			foreach ($response->deleteSuccesses() as $id) {
+				$results[$id] = true;
+			}
+			foreach ($response->deleteFailures() as $id => $data) {
+				$results[$id] = $data['type'] ?? 'unknownError';
+			}
 		}
 
 		return $results;
@@ -1051,31 +1068,32 @@ class JmapOperationsService {
 	 * @return array<string, bool|string> map of remote identifiers to move result (true for success, error type for failure)
 	 */
 	public function entityMove(string $target, string ...$identifiers): array {
-		// construct set request
-		$r0 = new MailSet($this->account());
-		foreach ($identifiers as $id) {
-			$r0->update($id)->in($target);
-		}
-		// transceive
-		$bundle = $this->transceive([$r0]);
-		// extract response
-		$response = $bundle->first();
-		// check for command error
-		if ($response instanceof ResponseException) {
-			if ($response->type() === 'unknownMethod') {
-				throw new JmapUnknownMethod($response->description(), 1);
-			} else {
-				throw new ServiceException($response->type() . ': ' . $response->description(), 1);
-			}
-		}
-
 		$results = [];
-		// map successful and failed moves to their identifiers
-		foreach (array_keys($response->updateSuccesses()) as $id) {
-			$results[$id] = true;
-		}
-		foreach ($response->updateFailures() as $id => $data) {
-			$results[$id] = $data['type'] ?? 'unknownError';
+		foreach (array_chunk($identifiers, $this->sessionSetLimit()) as $chunk) {
+			// construct set request
+			$r0 = new MailSet($this->account());
+			foreach ($chunk as $id) {
+				$r0->update($id)->in($target);
+			}
+			// transceive
+			$bundle = $this->transceive([$r0]);
+			// extract response
+			$response = $bundle->first();
+			// check for command error
+			if ($response instanceof ResponseException) {
+				if ($response->type() === 'unknownMethod') {
+					throw new JmapUnknownMethod($response->description(), 1);
+				} else {
+					throw new ServiceException($response->type() . ': ' . $response->description(), 1);
+				}
+			}
+			// map successful and failed moves to their identifiers
+			foreach (array_keys($response->updateSuccesses()) as $id) {
+				$results[$id] = true;
+			}
+			foreach ($response->updateFailures() as $id => $data) {
+				$results[$id] = $data['type'] ?? 'unknownError';
+			}
 		}
 
 		return $results;

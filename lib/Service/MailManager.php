@@ -38,6 +38,7 @@ use function array_map;
 use function array_values;
 
 class MailManager {
+	public const BULK_OPERATION_CHUNK_SIZE = 1000;
 
 	public function __construct(
 		private readonly MailboxMapper $mailboxMapper,
@@ -340,6 +341,9 @@ class MailManager {
 		$mutatedMessages = $this->protocolFactory
 			->messageConnector($account)
 			->flagMessages($account, $mailbox, $flag, $value, ...$messages);
+		if ($mutatedMessages === []) {
+			return;
+		}
 
 		// update local store
 		$this->dbMessageMapper->updateBulk($account, false, ...$mutatedMessages);
@@ -367,6 +371,9 @@ class MailManager {
 		$mutatedMessages = $this->protocolFactory
 			->messageConnector($account)
 			->tagMessages($account, $mailbox, $tag, $value, ...$messages);
+		if ($mutatedMessages === []) {
+			return;
+		}
 
 		// update local store
 		$this->dbMessageMapper->updateBulk($account, true, ...$mutatedMessages);
@@ -376,12 +383,16 @@ class MailManager {
 	 * @throws ServiceException
 	 */
 	public function markFolderAsRead(Account $account, Mailbox $mailbox): void {
-		// find all messages in mailbox with their remote ids
-		$messages = $this->dbMessageMapper->findByUids($mailbox, $this->dbMessageMapper->findAllUids($mailbox));
-		if ($messages === []) {
-			return;
-		}
-		$this->flagMessages($account, $mailbox, 'seen', true, ...$messages);
+		$lastId = 0;
+		do {
+			$ids = $this->dbMessageMapper->findUnreadIds($mailbox, $lastId, self::BULK_OPERATION_CHUNK_SIZE);
+			if ($ids === []) {
+				return;
+			}
+			$messages = $this->dbMessageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $ids);
+			$this->flagMessages($account, $mailbox, 'seen', true, ...$messages);
+			$lastId = $ids[count($ids) - 1];
+		} while (count($ids) === self::BULK_OPERATION_CHUNK_SIZE);
 	}
 
 	public function getThread(Account $account, string $threadRootId): array {
