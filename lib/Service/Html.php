@@ -42,16 +42,12 @@ class Html {
 	/** @var IURLGenerator */
 	private $urlGenerator;
 
-	/** @var IRequest */
-	private $request;
-
 	public function __construct(
 		IURLGenerator $urlGenerator,
-		IRequest $request,
+		private IRequest $request,
 		private ProxyHmacGenerator $hmacGenerator,
 	) {
 		$this->urlGenerator = $urlGenerator;
-		$this->request = $request;
 	}
 
 	/**
@@ -127,14 +123,12 @@ class Html {
 	 * @param list<IMAPAttachment> $inlineAttachments
 	 * @return list<array{id: string|null, messageId: int, fileName: string|null, mime: string, size: int, cid: string|null, disposition: string, url: string}>
 	 */
-	private function addAttachmentUrl(int $messageId, array $inlineAttachments): array {
-		return array_map(function (array $inlineAttachment) use ($messageId) {
-			$inlineAttachment['url'] = $this->urlGenerator->linkToRouteAbsolute(
-				'mail.messages.downloadAttachment', [
-					'id' => $messageId,
-					'attachmentId' => $inlineAttachment['id']
-				]
-			);
+	private function addAttachmentUrl(int $messageId, array $inlineAttachments, bool $absoluteUrls): array {
+		return array_map(function (array $inlineAttachment) use ($messageId, $absoluteUrls) {
+			$arguments = ['id' => $messageId, 'attachmentId' => $inlineAttachment['id']];
+			$inlineAttachment['url'] = $absoluteUrls
+				? $this->urlGenerator->linkToRouteAbsolute('mail.messages.downloadAttachment', $arguments)
+				: $this->urlGenerator->linkToRoute('mail.messages.downloadAttachment', $arguments);
 			return $inlineAttachment;
 		}, $inlineAttachments);
 	}
@@ -142,8 +136,8 @@ class Html {
 	/**
 	 * @param list<IMAPAttachment> $inlineAttachments
 	 */
-	public function sanitizeHtmlMailBody(int $messageId, string $mailBody, array $inlineAttachments): string {
-		$inlineAttachments = $this->addAttachmentUrl($messageId, $inlineAttachments);
+	public function sanitizeHtmlMailBody(int $messageId, string $mailBody, array $inlineAttachments, bool $absoluteUrls = true): string {
+		$inlineAttachments = $this->addAttachmentUrl($messageId, $inlineAttachments, $absoluteUrls);
 
 		$config = HTMLPurifier_Config::createDefault();
 
@@ -186,8 +180,8 @@ class Html {
 				$messageId,
 				$inlineAttachments,
 				$this->urlGenerator,
-				$this->request,
 				$this->hmacGenerator,
+				$absoluteUrls ? $this->request : null,
 			),
 			$config
 		);

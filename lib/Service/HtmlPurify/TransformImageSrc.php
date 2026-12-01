@@ -56,7 +56,8 @@ class TransformImageSrc extends HTMLPurifier_AttrTransform {
 
 		// Do not block images attached to the email
 		$url = $this->parser->parse($attr['src']);
-		if ($url->host === Util::getServerHostName() && $url->path === $this->urlGenerator->linkToRoute('mail.proxy.proxy')) {
+		if ((($url->scheme === null && $url->host === null) || $url->host === Util::getServerHostName())
+			&& $url->path === $this->urlGenerator->linkToRoute('mail.proxy.proxy')) {
 			$attr['data-original-src'] = $attr['src'];
 			if (isset($attr['style'])) {
 				$attr['data-original-style'] = $attr['style'];

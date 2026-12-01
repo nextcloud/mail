@@ -16,6 +16,7 @@ use OCA\Mail\Service\Html;
 use OCP\IRequest;
 use OCP\IURLGenerator;
 use OCP\Server;
+use OCP\Util;
 
 final class HtmlTest extends TestCase {
 	/**
@@ -155,38 +156,98 @@ final class HtmlTest extends TestCase {
 	}
 
 	public function testSanitizeHtmlMailBodyRewritesCidToUrl(): void {
-		$attachmentUrl = 'https://mail.example.com/index.php/apps/mail/api/messages/42/attachment/7';
+		$attachmentUrl = '/nextcloud/index.php/apps/mail/api/messages/42/attachment/7';
 		$urlGenerator = $this->createMock(IURLGenerator::class);
-		$urlGenerator->expects(self::once())
-			->method('linkToRouteAbsolute')
-			->with('mail.messages.downloadAttachment', ['id' => 42, 'attachmentId' => '7'])
-			->willReturn($attachmentUrl);
+		$urlGenerator->expects($this->atLeast(2))->method('linkToRoute')->willReturnMap([
+			['mail.messages.downloadAttachment', ['id' => 42, 'attachmentId' => '7'], $attachmentUrl],
+			['mail.proxy.proxy', [], '/nextcloud/apps/mail/proxy'],
+		]);
 		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
 		$html = new Html($urlGenerator, $request, $hmacGenerator);
 		$inlineAttachments = [['id' => '7', 'cid' => 'image001@example.com']];
 
-		$result = $html->sanitizeHtmlMailBody(42, '<img src="cid:image001@example.com">', $inlineAttachments);
+		$result = $html->sanitizeHtmlMailBody(42, '<img src="cid:image001@example.com">', $inlineAttachments, absoluteUrls: false);
 
 		$this->assertStringContainsString($attachmentUrl, $result);
 		$this->assertStringNotContainsString('src="cid:', $result);
 	}
 
+	public function testSanitizeHtmlMailBodyBlocksRelativeProxyUrls(): void {
+		$proxyPath = '/nextcloud/index.php/apps/mail/proxy';
+		$placeholder = '/nextcloud/apps/mail/img/blocked-image.png';
+		$urlGenerator = $this->createStub(IURLGenerator::class);
+		$urlGenerator->method('linkToRoute')->willReturnMap([
+			['mail.proxy.proxy', [], $proxyPath],
+			['mail.proxy.proxy', ['id' => 42, 'hmac' => 'abc'], $proxyPath . '?id=42&hmac=abc'],
+		]);
+		$urlGenerator->method('imagePath')->willReturn($placeholder);
+		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
+		$hmacGenerator->method('generate')->willReturn('abc');
+		$html = new Html($urlGenerator, $this->createStub(IRequest::class), $hmacGenerator);
+
+		$result = $html->sanitizeHtmlMailBody(
+			42,
+			'<img src="https://example.com/image.png"><p style="background-image: url(https://example.com/bg.png)">Text</p>',
+			[],
+			absoluteUrls: false,
+		);
+
+		$this->assertStringContainsString('src="' . $placeholder . '"', $result);
+		$this->assertStringContainsString('data-original-src="' . $proxyPath . '?', $result);
+		$this->assertStringContainsString('style="background-image:url(' . $placeholder . ');"', $result);
+		$this->assertStringContainsString('data-original-style="background-image:url(&quot;' . $proxyPath . '?', $result);
+	}
+
+	/**
+	 * The OCS API hands the body to external clients, which cannot resolve
+	 * paths relative to the Nextcloud origin.
+	 */
+	public function testSanitizeHtmlMailBodyKeepsAbsoluteUrlsForApiClients(): void {
+		$host = Util::getServerHostName();
+		$attachmentUrl = "https://$host/nextcloud/index.php/apps/mail/api/messages/42/attachment/7";
+		$proxyPath = '/nextcloud/index.php/apps/mail/proxy';
+		$urlGenerator = $this->createStub(IURLGenerator::class);
+		$urlGenerator->method('linkToRouteAbsolute')->willReturnMap([
+			['mail.messages.downloadAttachment', ['id' => 42, 'attachmentId' => '7'], $attachmentUrl],
+		]);
+		$urlGenerator->method('linkToRoute')->willReturnMap([
+			['mail.proxy.proxy', [], $proxyPath],
+			['mail.proxy.proxy', ['id' => 42, 'hmac' => 'abc'], $proxyPath . '?id=42&hmac=abc'],
+		]);
+		$urlGenerator->method('imagePath')->willReturn('/nextcloud/apps/mail/img/blocked-image.png');
+		$request = $this->createStub(IRequest::class);
+		$request->method('getServerProtocol')->willReturn('https');
+		$request->method('getServerHost')->willReturn($host);
+		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
+		$hmacGenerator->method('generate')->willReturn('abc');
+		$html = new Html($urlGenerator, $request, $hmacGenerator);
+
+		$result = $html->sanitizeHtmlMailBody(
+			42,
+			'<img src="cid:image001@example.com"><img src="https://example.com/image.png">',
+			[['id' => '7', 'cid' => 'image001@example.com']],
+		);
+
+		$this->assertStringContainsString('src="' . $attachmentUrl . '"', $result);
+		$this->assertStringContainsString('data-original-src="https://' . $host . $proxyPath . '?', $result);
+	}
+
 	public function testSanitizeHtmlMailBodySetsDataCidOnInlineImage(): void {
-		$attachmentUrl = 'https://mail.example.com/index.php/apps/mail/api/messages/42/attachment/7';
+		$attachmentUrl = '/nextcloud/index.php/apps/mail/api/messages/42/attachment/7';
 		$urlGenerator = $this->createMock(IURLGenerator::class);
-		$urlGenerator->expects(self::once())
-			->method('linkToRouteAbsolute')
-			->with('mail.messages.downloadAttachment', ['id' => 42, 'attachmentId' => '7'])
-			->willReturn($attachmentUrl);
+		$urlGenerator->expects($this->atLeast(2))->method('linkToRoute')->willReturnMap([
+			['mail.messages.downloadAttachment', ['id' => 42, 'attachmentId' => '7'], $attachmentUrl],
+			['mail.proxy.proxy', [], '/nextcloud/apps/mail/proxy'],
+		]);
 		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
 		$html = new Html($urlGenerator, $request, $hmacGenerator);
 		$inlineAttachments = [['id' => '7', 'cid' => 'image001@example.com']];
 
-		$result = $html->sanitizeHtmlMailBody(42, '<img src="cid:image001@example.com">', $inlineAttachments);
+		$result = $html->sanitizeHtmlMailBody(42, '<img src="cid:image001@example.com">', $inlineAttachments, absoluteUrls: false);
 
 		$this->assertStringContainsString('data-cid="image001@example.com"', $result);
 	}

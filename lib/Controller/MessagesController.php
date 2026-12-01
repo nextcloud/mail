@@ -221,10 +221,10 @@ class MessagesController extends Controller {
 		);
 
 		if ($imapMessage->hasHtmlMessage()) {
-			$cacheInstance->set($imapMessageCacheKey, $imapMessage->getHtmlBody($id), 600);
+			$cacheInstance->set($imapMessageCacheKey, $imapMessage->getHtmlBody($id, absoluteUrls: false), 600);
 		}
 
-		$json = $imapMessage->getFullMessage($id);
+		$json = $imapMessage->getFullMessage($id, absoluteUrls: false);
 
 		$itineraries = $this->itineraryService->getCached($account, $mailbox, $message->getId());
 		if ($itineraries) {
@@ -677,7 +677,7 @@ class MessagesController extends Controller {
 					$message,
 					true
 				);
-				$html = $imapMessage->getHtmlBody($id);
+				$html = $imapMessage->getHtmlBody($id, absoluteUrls: false);
 				if ($imapMessage->hasHtmlMessage()) {
 					$cacheInstance->set($imapMessageCacheKey, $html, 600);
 				}
@@ -1116,6 +1116,7 @@ class MessagesController extends Controller {
 	}
 
 	private function getMessageHtmlCacheKey(int $id): string {
-		return "message_{$id}_" . hash('xxh128', $this->urlGenerator->getBaseUrl());
+		$proxyPath = $this->urlGenerator->linkToRoute('mail.proxy.proxy');
+		return "message_html_{$id}_" . hash('xxh128', $proxyPath);
 	}
 }
