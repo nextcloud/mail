@@ -92,7 +92,8 @@ class TransformURLScheme extends HTMLPurifier_URIFilter {
 		/** @var array{path: string, query: string} $parsedProxyUrl */
 		$query = $parsedProxyUrl['query'] . '&src=' . rawurlencode($originalURL);
 		// A null scheme and host give a relative URL; HTMLPurifier_URI handles null
-		// although its docblock only declares string.
+		// although its docblock only declares string. Drop the suppression once
+		// https://github.com/ezyang/htmlpurifier/pull/455 is released.
 		/** @psalm-suppress PossiblyNullArgument */
 		return new \HTMLPurifier_URI(
 			$this->absoluteUrlRequest?->getServerProtocol(),
