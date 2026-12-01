@@ -89,6 +89,8 @@ final class AccountsControllerTest extends TestCase {
 	/** @var IRemoteHostValidator|MockObject */
 	private $hostValidator;
 
+	private string $effectiveUserId;
+
 	protected function setUp(): void {
 		parent::setUp();
 
@@ -108,8 +110,9 @@ final class AccountsControllerTest extends TestCase {
 		$this->hostValidator->method('isValid')->willReturn(true);
 		$this->timeFactory = $this->createMock(ITimeFactory::class);
 		$this->delegationService = $this->createMock(DelegationService::class);
+		$this->effectiveUserId = $this->userId;
 		$this->delegationService->method('resolveAccountUserId')
-			->willReturn($this->userId);
+			->willReturnCallback(fn (): string => $this->effectiveUserId);
 
 		$this->controller = new AccountsController(
 			$this->appName,
@@ -166,6 +169,44 @@ final class AccountsControllerTest extends TestCase {
 		self::assertEquals($expectedResponse, $response);
 	}
 
+	public function testIndexIncludesDelegatedSignature(): void {
+		$this->accountService->expects(self::once())
+			->method('findByUserId')
+			->with(self::equalTo($this->userId))
+			->willReturn([]);
+
+		$delegatedAccount = $this->createMock(Account::class);
+		$delegatedAccount->method('jsonSerialize')
+			->willReturn(['accountId' => 42]);
+		$delegatedAccount->method('getUserId')
+			->willReturn('owner');
+		$this->accountService->expects(self::once())
+			->method('findDelegatedAccounts')
+			->with(self::equalTo($this->userId))
+			->willReturn([$delegatedAccount]);
+
+		$this->delegationService->expects(self::once())
+			->method('getEffectiveSignature')
+			->with($delegatedAccount, $this->userId)
+			->willReturn('delegate signature');
+		$this->aliasesService->expects(self::once())
+			->method('findAll')
+			->with(42, 'owner')
+			->willReturn([]);
+
+		$response = $this->controller->index();
+
+		$expectedResponse = new JSONResponse([
+			[
+				'accountId' => 42,
+				'isDelegated' => true,
+				'signature' => 'delegate signature',
+				'aliases' => [],
+			]
+		]);
+		self::assertEquals($expectedResponse, $response);
+	}
+
 	public function testShow(): void {
 		$this->accountService->expects(self::once())
 			->method('find')
@@ -175,6 +216,28 @@ final class AccountsControllerTest extends TestCase {
 		$response = $this->controller->show($this->accountId);
 
 		$expectedResponse = new JSONResponse($this->account);
+		self::assertEquals($expectedResponse, $response);
+	}
+
+	public function testShowIncludesDelegatedSignature(): void {
+		$this->effectiveUserId = 'owner';
+		$this->accountService->expects(self::once())
+			->method('find')
+			->with('owner', self::equalTo($this->accountId))
+			->willReturn($this->account);
+		$this->account->method('jsonSerialize')
+			->willReturn(['accountId' => $this->accountId]);
+		$this->delegationService->expects(self::once())
+			->method('getEffectiveSignature')
+			->with($this->account, $this->userId)
+			->willReturn('delegate signature');
+
+		$response = $this->controller->show($this->accountId);
+
+		$expectedResponse = new JSONResponse([
+			'accountId' => $this->accountId,
+			'signature' => 'delegate signature',
+		]);
 		self::assertEquals($expectedResponse, $response);
 	}
 
@@ -189,9 +252,10 @@ final class AccountsControllerTest extends TestCase {
 	}
 
 	public function testUpdateSignature(): void {
-		$this->accountService->expects(self::once())
+		$this->delegationService->expects(self::once())
 			->method('updateSignature')
-			->with(self::equalTo($this->accountId), self::equalTo($this->userId), 'sig');
+			->with(self::equalTo($this->accountId), self::equalTo($this->userId), 'sig')
+			->willReturn($this->userId);
 		$this->delegationService->expects(self::once())
 			->method('logDelegatedAction')
 			->with($this->userId, $this->userId, "$this->userId updated signature for account <$this->accountId> on behalf of $this->userId");
@@ -202,10 +266,26 @@ final class AccountsControllerTest extends TestCase {
 		self::assertEquals($expectedResponse, $response);
 	}
 
-	public function testDeleteSignature(): void {
-		$this->accountService->expects(self::once())
+	public function testUpdateSignatureForDelegatedUser(): void {
+		$this->delegationService->expects(self::once())
 			->method('updateSignature')
-			->with(self::equalTo($this->accountId), self::equalTo($this->userId), null);
+			->with(self::equalTo($this->accountId), self::equalTo($this->userId), 'sig')
+			->willReturn('owner');
+		$this->delegationService->expects(self::once())
+			->method('logDelegatedAction')
+			->with($this->userId, 'owner', "$this->userId updated signature for account <$this->accountId> on behalf of owner");
+
+		$response = $this->controller->updateSignature($this->accountId, 'sig');
+
+		$expectedResponse = new JSONResponse();
+		self::assertEquals($expectedResponse, $response);
+	}
+
+	public function testDeleteSignature(): void {
+		$this->delegationService->expects(self::once())
+			->method('updateSignature')
+			->with(self::equalTo($this->accountId), self::equalTo($this->userId), null)
+			->willReturn($this->userId);
 
 		$response = $this->controller->updateSignature($this->accountId, null);
 
