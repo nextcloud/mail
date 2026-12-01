@@ -147,7 +147,8 @@ class MessagesController extends Controller {
 			$cursor,
 			$limit,
 			$effectiveUserId,
-			$view
+			$view,
+			true
 		);
 
 		$response = new JSONResponse($messages);

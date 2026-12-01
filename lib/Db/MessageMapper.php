@@ -26,6 +26,7 @@ use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
 use OCP\DB\QueryBuilder\IQueryBuilder;
+use OCP\DB\QueryBuilder\IQueryFunction;
 use OCP\IDBConnection;
 use OCP\IUser;
 use RuntimeException;
@@ -805,10 +806,11 @@ class MessageMapper extends QBMapper {
 	/**
 	 * @param int[]|null $uids IMAP body search matches, combined with the text conditions via OR
 	 * @param int[]|null $ids restricts the result to these message ids
+	 * @param bool $matchUnreadThreads in the threaded view, let the unread filter match threads with an older unread message
 	 *
 	 * @return int[]
 	 */
-	public function findIdsByQuery(Mailbox $mailbox, SearchQuery $query, string $sortOrder, ?int $limit, ?array $uids = null, ?array $ids = null): array {
+	public function findIdsByQuery(Mailbox $mailbox, SearchQuery $query, string $sortOrder, ?int $limit, ?array $uids = null, ?array $ids = null, bool $matchUnreadThreads = false): array {
 		$qb = $this->db->getQueryBuilder();
 
 		$select = $qb->select(['m.id', 'm.sent_at']);
@@ -937,6 +939,13 @@ class MessageMapper extends QBMapper {
 		}
 
 		foreach ($query->getFlags() as $flag) {
+			if ($matchUnreadThreads && $query->getThreaded() && $flag->getFlag() === Flag::SEEN && !$flag->isSet()) {
+				$select->andWhere($qb->expr()->orX(
+					$qb->expr()->eq('m.flag_seen', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
+					$qb->expr()->in('m.id', $this->unreadThreadMessageIds($qb, $mailbox->getId()), IQueryBuilder::PARAM_INT_ARRAY),
+				));
+				continue;
+			}
 			$select->andWhere($qb->expr()->eq('m.' . $this->flagToColumnName($flag), $qb->createNamedParameter($flag->isSet(), IQueryBuilder::PARAM_BOOL)));
 		}
 		if (!empty($query->getFlagExpressions())) {
@@ -1169,6 +1178,25 @@ class MessageMapper extends QBMapper {
 			|| !empty($query->getBcc());
 	}
 
+	/**
+	 * Subquery for the ids of all messages of the threads that contain an unread message (ids, not thread roots, for MariaDB and PostgreSQL)
+	 */
+	private function unreadThreadMessageIds(IQueryBuilder $select, int $mailboxId): IQueryFunction {
+		$threads = $this->db->getQueryBuilder();
+		$threads->selectDistinct('s.id')
+			->from($this->getTableName(), 'f')
+			->innerJoin('f', $this->getTableName(), 's', $select->expr()->andX(
+				$select->expr()->eq('s.mailbox_id', 'f.mailbox_id', IQueryBuilder::PARAM_INT),
+				$select->expr()->eq('s.thread_root_id', 'f.thread_root_id', IQueryBuilder::PARAM_STR),
+			))
+			->where(
+				$select->expr()->eq('f.mailbox_id', $select->createNamedParameter($mailboxId, IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
+				$select->expr()->eq('f.flag_seen', $select->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
+				$select->expr()->eq('f.flag_deleted', $select->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
+			);
+		return $select->createFunction($threads->getSQL());
+	}
+
 	private function flagExpressionToQuery(FlagExpression $expr, IQueryBuilder $qb, string $tableAlias): string {
 		$operands = array_map(function (object $operand) use ($qb, $tableAlias) {
 			if ($operand instanceof Flag) {
@@ -1277,6 +1305,54 @@ class MessageMapper extends QBMapper {
 			$results[] = $this->findRelatedData($this->findEntities($qb), $userId);
 		}
 		return array_merge([], ...$results);
+	}
+
+	/**
+	 * Flag the messages whose thread (within the same mailbox) contains an unread message.
+	 *
+	 * @param Message[] $messages
+	 *
+	 * @return Message[]
+	 */
+	public function findThreadUnreadState(array $messages): array {
+		$rootsByMailbox = [];
+		foreach ($messages as $message) {
+			$threadRootId = $message->getThreadRootId();
+			if ($threadRootId !== null) {
+				$rootsByMailbox[$message->getMailboxId()][$threadRootId] = true;
+			}
+		}
+		if ($rootsByMailbox === []) {
+			return $messages;
+		}
+
+		$qb = $this->db->getQueryBuilder();
+		$qb->selectDistinct(['mailbox_id', 'thread_root_id'])
+			->from($this->getTableName())
+			->where(
+				$qb->expr()->in('mailbox_id', $qb->createNamedParameter(array_keys($rootsByMailbox), IQueryBuilder::PARAM_INT_ARRAY), IQueryBuilder::PARAM_INT_ARRAY),
+				$qb->expr()->in('thread_root_id', $qb->createParameter(self::PARAM_IDS), IQueryBuilder::PARAM_STR_ARRAY),
+				$qb->expr()->eq('flag_seen', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
+				$qb->expr()->eq('flag_deleted', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
+			);
+
+		$unreadThreads = [];
+		$allRoots = array_unique(array_merge([], ...array_map('array_keys', array_values($rootsByMailbox))));
+		foreach (array_chunk($allRoots, self::MAX_IN_PARAMETERS) as $chunk) {
+			$qb->setParameter(self::PARAM_IDS, $chunk, IQueryBuilder::PARAM_STR_ARRAY);
+			$result = $qb->executeQuery();
+			while (($row = $result->fetch()) !== false) {
+				$unreadThreads[(int)$row['mailbox_id']][(string)$row['thread_root_id']] = true;
+			}
+			$result->closeCursor();
+		}
+
+		foreach ($messages as $message) {
+			$threadRootId = $message->getThreadRootId();
+			$message->setThreadHasUnread($threadRootId !== null && isset($unreadThreads[$message->getMailboxId()][$threadRootId]));
+		}
+
+		return $messages;
 	}
 
 	/**
