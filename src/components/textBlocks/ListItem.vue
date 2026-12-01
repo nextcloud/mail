@@ -37,6 +37,7 @@
 			v-model:open="editModalOpen"
 			:name="t('mail', 'Edit text block')"
 			size="normal"
+			:additionalTrapElements="trapElements"
 			:isForm="true">
 			<p v-if="shared">
 				{{ localTextBlock.title }}
@@ -157,6 +158,16 @@ export default {
 		NcListItem,
 	},
 
+	provide() {
+		return {
+			addToFocusTrap: (trapElement) => {
+				if (!this.trapElements.includes(trapElement)) {
+					this.trapElements = [...this.trapElements, trapElement]
+				}
+			},
+		}
+	},
+
 	props: {
 		textBlock: {
 			type: Object,
@@ -183,6 +194,7 @@ export default {
 
 	data() {
 		return {
+			trapElements: [],
 			shares: [],
 			localTextBlock: JSON.parse(JSON.stringify(this.textBlock)),
 			editModalOpen: false,
