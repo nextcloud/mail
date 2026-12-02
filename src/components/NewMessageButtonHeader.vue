@@ -19,13 +19,11 @@
 		</NcButton>
 		<NcButton
 			v-if="showRefresh && currentMailbox"
-			v-shortkey.once="['r']"
 			:aria-label="t('mail', 'Refresh')"
 			variant="tertiary-no-background"
 			class="refresh__button"
 			:disabled="refreshing"
-			@click="refreshMailbox"
-			@shortkey="refreshMailbox">
+			@click="refreshMailbox">
 			<template #icon>
 				<IconRefresh
 					v-if="!refreshing"

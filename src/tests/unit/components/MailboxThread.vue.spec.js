@@ -141,5 +141,21 @@ describe('MailboxThread', () => {
 			expect(context.$refs.searchMessages.focusInput).not.toHaveBeenCalled()
 			expect(event.defaultPrevented).toBe(false)
 		})
+
+		it('leaves Ctrl+F to the browser when keyboard shortcuts are disabled for accessibility', () => {
+			const originalOCP = window.OCP
+			window.OCP = { Accessibility: { disableKeyboardShortcuts: () => true } }
+			try {
+				const context = createContext()
+				const event = createEvent({ key: 'f', ctrlKey: true, cancelable: true })
+
+				MailboxThread.methods.handleSearchShortcut.call(context, event)
+
+				expect(context.$refs.searchMessages.focusInput).not.toHaveBeenCalled()
+				expect(event.defaultPrevented).toBe(false)
+			} finally {
+				window.OCP = originalOCP
+			}
+		})
 	})
 })
