@@ -551,6 +551,9 @@ export default {
 		},
 
 		handleSearchShortcut(event) {
+			if (window.OCP?.Accessibility?.disableKeyboardShortcuts?.()) {
+				return
+			}
 			if (event.target instanceof Element && event.target.matches('input, textarea, [contenteditable]')) {
 				return
 			}
