@@ -33,7 +33,7 @@ See `composer.json` for all available commands.
 
 ### Stack
 - **Backend**: PHP (see `appinfo/info.xml` for version requirements), Nextcloud app framework, Horde IMAP/MIME/SMTP libraries. Namespace: `OCA\Mail\`.
-- **Frontend**: Vue 2, Pinia, Vue Router 3, CKEditor 5, bundled with webpack.
+- **Frontend**: Vue 3, Pinia, Vue Router, CKEditor 5, bundled with webpack (see `package.json` for the exact versions).
 
 ### PHP Backend (`lib/`)
 Layered: Controllers → Services → DB Mappers.
@@ -48,7 +48,7 @@ Layered: Controllers → Services → DB Mappers.
 - **`Migration/`** — Database migrations.
 
 ### JavaScript Frontend (`src/`)
-Single-page Vue 2 app. All routes render through `views/Home.vue`.
+Single-page Vue 3 app. All routes render through `views/Home.vue`.
 
 - **`store/mainStore.js`** — Central Pinia store (accounts, mailboxes, messages, preferences), split into `actions.js` and `getters.js`. Separate stores for outbox and mail filters.
 - **`service/`** — JS services that call the PHP REST API.
@@ -187,7 +187,7 @@ the same things — but the author should not need the bot to learn them.
   first letter capitalised (`callHttpApi`).
 - **CSS:** see [Styling](#styling); keep styles scoped, follow BEM, prefer a modifier class
   over manipulating inline style, use grid/spacing/breakpoint CSS variables (no hard-coded
-  breakpoints), and remove now-unused styles. Avoid `::v-deep`/`!important` into upstream
+  breakpoints), and remove now-unused styles. Avoid `:deep()`/`!important` into upstream
   component internals; where a deep selector is genuinely needed, comment why so it isn't
   dropped by mistake.
 
