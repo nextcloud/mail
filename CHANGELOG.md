@@ -1,6 +1,96 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## 6.0.0 – unreleased
+### Added
+* Continued JMAP support: account discovery and setup, and storage quota reporting
+* Generic XOAUTH2 support for mail accounts
+* Apply a mail filter to all incoming messages
+* Configure the copy to the sent mailbox per account and in provisioning
+* Setting to show the newest message of a thread first
+* Fold an account to a single line in the navigation
+* Reply from the message list without opening the message
+* Setting to always show external images
+* List attachment names when printing a message
+* Confirm before deleting an S/MIME certificate
+* Quick action to remove tags
+* Mailbox icon in the thread view
+* Let uninvited recipients respond to an iMIP request
+* Print the logfile path in debug mode
+* Nextcloud 36 and PHP 8.6 support
+### Changed
+* Migrated the frontend to Vue 3
+* Require PHP 8.2 and drop Nextcloud 32 support
+* Review of the out-of-office settings form
+* Remove the legacy account autoconfig
+* Translations
+### Performance
+* Batch moves and expunges when clearing a mailbox
+* Mark a folder as read more efficiently in the cache
+* Skip unchanged flags and tags on envelope sync
+* Release protocol connections when background jobs finish
+* Drop redundant message cache writes on flag and delete
+### Fixed
+* Select the adjacent message after moving the open one
+* Skip noselect mailboxes when fetching the quota
+* Do not leave a transaction open on an empty bulk update
+* Avoid deadlocks between preview data writes
+* Handle authentication failures in the settings
+* Ask the ISPDB first for MX domains in the autoconfig
+* Disable provisioned accounts by their stored password
+* Use a light background for the active message
+* Hint at mail addresses unknown to the calendar and decode calendar addresses before matching attendees
+* Bubbling events from the HTML message iframe
+* Do not repeat a refused login and keep the reason of a rate limited login
+* Release the connections of each account when snoozing
+* Send calendar invitations from an alias that is set as the user's email address
+* Keep edits of outbox messages
+* Selection of default folders
+* Prevent the priority inbox from overlapping
+* Load priority inbox sections when their initial sync is locked
+* Allow closing the remove account modal
+* Report failed one-click unsubscribe requests
+* Show progress while sending and saving a message
+* Block sending while attachments upload or failed
+* Keep list markers and blank lines when pasting in plain text
+* Disable link editing in plain text mode
+* Do not link ambiguous file extensions
+* Recognize more localized reply and forward prefixes
+* Stricter validation of email addresses when autocompleting recipients
+* Restore the previous reply-to header handling
+* Restore the full list when the search text is deleted
+* Search unified search terms with spaces as a whole
+* Updating the state of a message when stopping it
+* Stop required pickers from being cleared
+* Save the anti-spam addresses currently in the form
+* Internal address dialog: keep it open while saving, show rejected addresses at the field and accept already internal ones
+* Confirm before deleting a text block
+* Reset the list when canceling delegation
+* Explain duplicate events on .ics import
+* Rework the tag modal layout and colors
+* Keep the maximum width of elements after showing external content
+* Skip the skeleton flash after the mailbox cache is initialized
+* Remove the resize listener of an envelope when it unmounts
+* Mobile layout of the thread subject
+* Show the dark image on the setup page with a dark theme
+* Rich text colors are written as hex by the editor
+
+## 5.13.0 – 2026-11-02
+### Added
+* Occ commands to manage provisioning configs
+* Account migration now exports and imports all account settings
+* Sieve redirect action
+* Dovecot master user authentication in provisioning
+* Align inline images in the composer
+* Always show the filters section in the settings
+### Performance
+* Cut redundant work when opening a message
+### Fixed
+* Show TLS modes and the master user in the provisioning occ list output
+* Validate imported account migration data like the settings forms do
+* Use the first value of repeated S/MIME certificate subject fields
+* Refetch the full account configuration after an update
+
 ## 5.12.0 – unreleased
 ### Added
 * Insert images from Files in the composer
@@ -8,7 +98,6 @@ All notable changes to this project will be documented in this file.
 * Warn when sending an email with an empty recipient
 * Do not auto-reply to noreply@ and no-reply@ senders
 * Hint when message content is AI generated
-* Nextcloud 36 support
 * Disable the background sync job via configuration
 * Use LDAP attributes in provisioning templates
 ### Changed
