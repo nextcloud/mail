@@ -1,6 +1,77 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
+## 6.0.0 – unreleased
+### Added
+* JMAP protocol support, including account storage quota reporting
+* Generic XOAUTH2 support for mail accounts
+* Apply a mail filter to all incoming messages
+* Sieve redirect action
+* Dovecot master user authentication in provisioning
+* Configure saving a copy of sent messages in provisioning
+* Disable the copy to the sent mailbox per account
+* Admin setting to disable alias creation
+* Thread message order preference
+* Fold an account to a single line in the navigation
+* Reply action in the envelope list hover actions
+* Setting to always show external images
+* Align inline images in the composer
+* Confirm before deleting an S/MIME certificate
+* Always show the filters section in the settings
+* PHP 8.6 support
+### Changed
+* Migrated the frontend to Vue 3
+* Require PHP 8.2 and drop Nextcloud 32 support
+* Include all settings in the user migration
+* Translations
+### Performance
+* Release protocol connections when background jobs finish
+* Reuse one IMAP connection per account within a process
+* Reuse one JMAP client per account within a process
+### Fixed
+* Select the adjacent message after moving the open one
+* Leave the open message after dragging it away
+* Sync and search large JMAP mailboxes beyond the server page limit
+* Keep the iTIP method when forwarding an invitation
+* Include calendar contents in iMIP scheduling data for JMAP accounts
+* Request List-Unsubscribe as URLs on JMAP accounts
+* Hide IMAP server settings and attachment keywords for JMAP accounts
+* Skip noselect mailboxes when fetching the quota
+* Selection of default folders
+* Prevent the priority inbox from overlapping
+* Load priority inbox sections when their initial sync is locked
+* Collapse the account again after dragging an envelope
+* Allow closing the remove account modal
+* Report failed one-click unsubscribe requests
+* Show progress while sending and saving a message
+* Block sending while attachments upload or failed
+* Keep list markers and blank lines when pasting in plain text
+* Disable link editing in plain text mode
+* Do not link ambiguous file extensions
+* Recognize more localized reply and forward prefixes
+* Keep the draft id when saving a draft fails
+* Save recipients picked right before closing the composer
+* Render and open drafts again
+* Stricter validation of email addresses when autocompleting recipients
+* Restore the full list when the search text is deleted
+* Search unified search terms with spaces as a whole
+* Restore the filter list when saving a filter fails
+* Disable autoresponder dates while it is off
+* Save the anti-spam addresses currently in the form
+* Internal address dialog: keep it open while saving, show rejected addresses at the field and accept already internal ones
+* Confirm before deleting a text block and unlock the dialog when saving fails
+* Reset the list when canceling delegation
+* Explain duplicate events on .ics import
+* Open info popovers on hover and focus
+* Rework the tag modal layout and colors
+* Keep the maximum width of elements after showing external content
+* Skip the skeleton flash after the mailbox cache is initialized
+* Restore the thread envelope actions menu and pass the envelope to the junk toggle
+* Wire the refresh, compose and archive actions to their shortcuts and buttons
+* Mobile layout of the thread header and subject
+* Show the dark image on the setup page with a dark theme
+* Rich text colors are written as hex by the editor
+
 ## 5.12.0 – unreleased
 ### Added
 * Insert images from Files in the composer
