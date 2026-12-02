@@ -62,11 +62,6 @@ class AdminSettings implements ISettings {
 		);
 
 		$this->initialStateService->provideInitialState(
-			'allow_new_mail_aliases',
-			$this->appConfig->getValueBool(Application::APP_ID, ConfigLexicon::ALLOW_NEW_MAIL_ALIASES, true)
-		);
-
-		$this->initialStateService->provideInitialState(
 			'layout_message_view',
 			$this->appConfig->getValueString(Application::APP_ID, ConfigLexicon::LAYOUT_MESSAGE_VIEW, 'threaded')
 		);

@@ -40,7 +40,6 @@ final class ConfigLexiconTest extends TestCase {
 	public function appConfigProvider(): array {
 		return [
 			ConfigLexicon::ALLOW_NEW_MAIL_ACCOUNTS => [ValueType::BOOL, '1'],
-			ConfigLexicon::ALLOW_NEW_MAIL_ALIASES => [ValueType::BOOL, '1'],
 			ConfigLexicon::LLM_PROCESSING => [ValueType::BOOL, '0'],
 			ConfigLexicon::LAYOUT_MESSAGE_VIEW => [ValueType::STRING, 'threaded'],
 			ConfigLexicon::IMPORTANCE_CLASSIFICATION_DEFAULT => [ValueType::BOOL, '1'],

@@ -10,15 +10,12 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Unit\Service;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
-use OCA\Mail\AppInfo\Application;
-use OCA\Mail\ConfigLexicon;
 use OCA\Mail\Db\Alias;
 use OCA\Mail\Db\AliasMapper;
 use OCA\Mail\Db\MailAccountMapper;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Service\AliasesService;
 use OCP\AppFramework\Db\DoesNotExistException;
-use OCP\IAppConfig;
 
 final class AliasesServiceTest extends TestCase {
 	/** @var AliasesService */
@@ -33,24 +30,15 @@ final class AliasesServiceTest extends TestCase {
 	/** @var MailAccountMapper */
 	private $mailAccountMapper;
 
-	/** @var IAppConfig */
-	private $appConfig;
-
 	protected function setUp(): void {
 		parent::setUp();
 
 		$this->aliasMapper = $this->createMock(AliasMapper::class);
 		$this->mailAccountMapper = $this->createMock(MailAccountMapper::class);
-		$this->appConfig = $this->createMock(IAppConfig::class);
-
-		$this->appConfig->method('getValueBool')
-			->with(Application::APP_ID, ConfigLexicon::ALLOW_NEW_MAIL_ALIASES, true)
-			->willReturn(true);
 
 		$this->service = new AliasesService(
 			$this->aliasMapper,
-			$this->mailAccountMapper,
-			$this->appConfig,
+			$this->mailAccountMapper
 		);
 	}
 
@@ -181,25 +169,6 @@ final class AliasesServiceTest extends TestCase {
 			$entity->getAlias(),
 			$entity->getName()
 		);
-	}
-
-	public function testCreateDisabledByAdmin(): void {
-		$appConfig = $this->createMock(IAppConfig::class);
-		$appConfig->expects(self::once())
-			->method('getValueBool')
-			->with(Application::APP_ID, ConfigLexicon::ALLOW_NEW_MAIL_ALIASES, true)
-			->willReturn(false);
-		$service = new AliasesService($this->aliasMapper, $this->mailAccountMapper, $appConfig);
-
-		$this->expectException(ClientException::class);
-		$this->expectExceptionMessage('Creating aliases has been disabled by the administrator.');
-
-		$this->mailAccountMapper->expects(self::never())
-			->method('find');
-		$this->aliasMapper->expects(self::never())
-			->method('insert');
-
-		$service->create($this->user, 200, 'jane@doe.com', 'Jane Doe');
 	}
 
 	public function testDelete(): void {
