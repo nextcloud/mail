@@ -37,7 +37,7 @@ final class AdminSettingsTest extends TestCase {
 	}
 
 	public function testGetForm(): void {
-		$this->serviceMock->getParameter('initialStateService')->expects($this->exactly(17))
+		$this->serviceMock->getParameter('initialStateService')->expects($this->exactly(16))
 			->method('provideInitialState')
 			->withConsecutive(
 				[
@@ -50,10 +50,6 @@ final class AdminSettingsTest extends TestCase {
 				],
 				[
 					'allow_new_mail_accounts',
-					$this->anything()
-				],
-				[
-					'allow_new_mail_aliases',
 					$this->anything()
 				],
 				[

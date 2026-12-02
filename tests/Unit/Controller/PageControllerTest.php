@@ -330,12 +330,10 @@ final class PageControllerTest extends TestCase {
 				'',
 				'',
 			);
-		$this->appConfig->expects($this->exactly(2))
+		$this->appConfig->expects($this->once())
 			->method('getValueBool')
-			->withConsecutive(
-				[Application::APP_ID, ConfigLexicon::ALLOW_NEW_MAIL_ACCOUNTS, true],
-				[Application::APP_ID, ConfigLexicon::ALLOW_NEW_MAIL_ALIASES, true],
-			)->willReturnOnConsecutiveCalls(true, true);
+			->with(Application::APP_ID, ConfigLexicon::ALLOW_NEW_MAIL_ACCOUNTS, true)
+			->willReturn(true);
 		$this->aiIntegrationsService->expects(self::exactly(4))
 			->method('isLlmProcessingEnabled')
 			->willReturn(false);
@@ -373,7 +371,7 @@ final class PageControllerTest extends TestCase {
 		$this->classificationSettingsService->expects(($this->once()))
 			->method(('isClassificationEnabledByDefault'))
 			->willReturn(true);
-		$this->initialState->expects($this->exactly(29))
+		$this->initialState->expects($this->exactly(28))
 			->method('provideInitialState')
 			->withConsecutive(
 				['debug', true],
@@ -424,7 +422,6 @@ final class PageControllerTest extends TestCase {
 				['disable-scheduled-send', false],
 				['disable-snooze', false],
 				['allow-new-accounts', true],
-				['allow-new-aliases', true],
 				['llm_summaries_available', false],
 				['llm_translation_enabled', false],
 				['llm_freeprompt_available', false],
