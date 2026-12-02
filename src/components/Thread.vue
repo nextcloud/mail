@@ -382,14 +382,27 @@ export default {
 			})
 
 			// Expanding a message loads it from the backend, and only a rendered
-			// message can be printed. Give up eventually so that one message
-			// failing to load doesn't hold the print back for good.
+			// message can be printed.
+			if (await this.waitInThread(() => this.threadPrintable())) {
+				await this.printMessages(this.expandedIndices)
+			}
+		},
+
+		/**
+		 * Wait for the messages to be ready for a print. Gives up eventually so
+		 * that one message failing to load doesn't hold the print back for good.
+		 *
+		 * @param {() => boolean} isReady whether the wait is over
+		 * @return {Promise<boolean>} whether the thread is still the open one
+		 */
+		async waitInThread(isReady) {
+			const threadId = this.threadId
 			const deadline = Date.now() + THREAD_RENDER_TIMEOUT
-			while (!this.threadPrintable() && Date.now() < deadline) {
+			while (this.threadId === threadId && !isReady() && Date.now() < deadline) {
 				await wait(THREAD_RENDER_POLL_INTERVAL)
 			}
 
-			await this.printMessages(this.expandedIndices)
+			return this.threadId === threadId
 		},
 
 		/**
@@ -408,7 +421,23 @@ export default {
 		},
 
 		async print(threadIndex) {
-			await this.printMessages([threadIndex])
+			const { databaseId } = this.thread[threadIndex]
+			if (!await this.waitInThread(() => !this.findEnvelopeComponent(databaseId)?.settling)) {
+				return
+			}
+
+			// The message can have moved or gone meanwhile
+			const index = this.thread.findIndex((envelope) => envelope.databaseId === databaseId)
+			if (index !== -1) {
+				await this.printMessages([index])
+			}
+		},
+
+		// Looked up by envelope rather than by index: a `ref` in a `v-for`
+		// collects the components as they render, in an order Vue does not
+		// promise to be the one of the source array.
+		findEnvelopeComponent(databaseId) {
+			return this.$refs.envelopeRefs?.find((component) => component.envelope?.databaseId === databaseId)
 		},
 
 		/**
@@ -519,10 +548,7 @@ export default {
 		 */
 		appendPrintMessage(parent, index) {
 			const envelope = this.thread[index]
-			// Looked up by envelope rather than by index: a `ref` in a `v-for`
-			// collects the components as they render, in an order Vue does not
-			// promise to be the one of the source array.
-			const envelopeComponent = this.$refs.envelopeRefs?.find((component) => component.envelope?.databaseId === envelope?.databaseId)
+			const envelopeComponent = this.findEnvelopeComponent(envelope?.databaseId)
 			if (!envelope || !envelopeComponent) {
 				return
 			}

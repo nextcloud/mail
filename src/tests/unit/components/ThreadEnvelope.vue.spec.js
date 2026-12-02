@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { shallowMount } from '@vue/test-utils'
+import { flushPromises, shallowMount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { vi } from 'vitest'
+import Message from '../../../components/Message.vue'
 import ThreadEnvelope from '../../../components/ThreadEnvelope.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
 import useMainStore from '../../../store/mainStore.js'
@@ -34,6 +35,49 @@ describe('ThreadEnvelope', () => {
 		mailboxId: MAILBOX_ID,
 		threadSubject: '',
 		threadIndex: 0,
+	})
+
+	describe('settling', () => {
+		const mountLoaded = async () => {
+			store.mailboxes[MAILBOX_ID] = { myAcls: undefined }
+			store.mailboxes[ARCHIVE_MAILBOX_ID] = { myAcls: undefined }
+			vi.spyOn(store, 'getEnvelopeTags').mockReturnValue([])
+			vi.spyOn(store, 'fetchMessage').mockResolvedValue({
+				attachments: [],
+				dkimValid: true,
+				hasHtmlBody: true,
+				itineraries: [],
+				smime: {},
+			})
+			const view = shallowMount(ThreadEnvelope, {
+				global: { mixins: [Nextcloud] },
+				props: { ...baseProps(), envelope: { ...baseProps().envelope, to: [], cc: [] } },
+			})
+			vi.spyOn(view.vm, 'handleThreadScrolling').mockImplementation(() => {})
+			await view.setProps({ expanded: true })
+			await flushPromises()
+			view.findComponent(Message).vm.$emit('load')
+			return view
+		}
+
+		it('lasts from loading the message until its sender was checked', async () => {
+			const view = await mountLoaded()
+			expect(view.vm.settling).toBe(true)
+			expect(view.vm.printable).toBe(false)
+
+			view.findComponent(Message).vm.$emit('settled')
+
+			expect(view.vm.settling).toBe(false)
+			expect(view.vm.printable).toBe(true)
+		})
+
+		it('ends when the message is collapsed', async () => {
+			const view = await mountLoaded()
+
+			await view.setProps({ expanded: false })
+
+			expect(view.vm.settling).toBe(false)
+		})
 	})
 
 	it('allows toggling seen flag without ACLs', () => {

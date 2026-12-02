@@ -226,6 +226,11 @@ return [
 			'verb' => 'GET'
 		],
 		[
+			'name' => 'messages#getSenderTrust',
+			'url' => '/api/messages/{id}/sender-trust',
+			'verb' => 'GET'
+		],
+		[
 			'name' => 'messages#getSource',
 			'url' => '/api/messages/{id}/source',
 			'verb' => 'GET'
