@@ -10,17 +10,21 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Service;
 
+use OCA\Mail\AppInfo\Application;
+use OCA\Mail\ConfigLexicon;
 use OCA\Mail\Db\Alias;
 use OCA\Mail\Db\AliasMapper;
 use OCA\Mail\Db\MailAccountMapper;
 use OCA\Mail\Exception\ClientException;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\DB\Exception;
+use OCP\IAppConfig;
 
 class AliasesService {
 	public function __construct(
 		private AliasMapper $aliasMapper,
 		private MailAccountMapper $mailAccountMapper,
+		private IAppConfig $appConfig,
 	) {
 	}
 
@@ -69,6 +73,7 @@ class AliasesService {
 	}
 
 	/**
+	 * @throws ClientException
 	 * @throws DoesNotExistException
 	 */
 	public function create(string $userId,
@@ -77,6 +82,10 @@ class AliasesService {
 		?string $aliasName,
 		?string $signature = null,
 		?int $smimeCertificateId = null): Alias {
+		if (!$this->appConfig->getValueBool(Application::APP_ID, ConfigLexicon::ALLOW_NEW_MAIL_ALIASES, true)) {
+			throw new ClientException('Creating aliases has been disabled by the administrator.');
+		}
+
 		$this->mailAccountMapper->find($userId, $accountId);
 
 		$aliasEntity = new Alias();

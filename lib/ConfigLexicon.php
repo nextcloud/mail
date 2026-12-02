@@ -25,6 +25,7 @@ use OCP\Config\ValueType;
  */
 class ConfigLexicon implements ILexicon {
 	public const ALLOW_NEW_MAIL_ACCOUNTS = 'allow_new_mail_accounts';
+	public const ALLOW_NEW_MAIL_ALIASES = 'allow_new_mail_aliases';
 	public const LLM_PROCESSING = 'llm_processing';
 	public const LAYOUT_MESSAGE_VIEW = 'layout_message_view';
 	public const IMPORTANCE_CLASSIFICATION_DEFAULT = 'importance_classification_default';
@@ -50,6 +51,12 @@ class ConfigLexicon implements ILexicon {
 				ValueType::BOOL,
 				defaultRaw: true,
 				definition: 'Whether users are allowed to set up new mail accounts themselves',
+			),
+			new Entry(
+				self::ALLOW_NEW_MAIL_ALIASES,
+				ValueType::BOOL,
+				defaultRaw: true,
+				definition: 'Whether users are allowed to create new mail aliases themselves',
 			),
 			new Entry(
 				self::LLM_PROCESSING,
