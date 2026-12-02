@@ -12,11 +12,13 @@ namespace OCA\Mail\Tests\Unit\Controller;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Account;
 use OCA\Mail\Contracts\IMailManager;
+use OCA\Mail\Contracts\IMailSearch;
 use OCA\Mail\Controller\MailboxesController;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Exception\NotImplemented;
 use OCA\Mail\Folder;
 use OCA\Mail\IMAP\MailboxStats;
+use OCA\Mail\IMAP\Sync\Response;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\Sync\SyncService;
@@ -110,6 +112,29 @@ class MailboxesControllerTest extends TestCase {
 			'delimiter' => '.',
 		]);
 		$this->assertEquals($expected, $result);
+	}
+
+	public static function syncViewProvider(): \Iterator {
+		yield 'threaded view' => [IMailSearch::VIEW_THREADED, true];
+		yield 'singleton view' => [IMailSearch::VIEW_SINGLETON, false];
+		yield 'no view' => [null, false];
+	}
+
+	/**
+	 * @dataProvider syncViewProvider
+	 */
+	public function testSyncPassesTheViewToTheSyncService(?string $view, bool $threaded): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = new Mailbox();
+		$mailbox->setAccountId(28);
+		$this->mailManager->method('getMailbox')->willReturn($mailbox);
+		$this->accountService->method('find')->willReturn($account);
+		$this->syncService->expects($this->once())
+			->method('syncMailbox')
+			->with($account, $mailbox, $this->anything(), true, null, [1], IMailSearch::ORDER_NEWEST_FIRST, 'is:unread', $threaded)
+			->willReturn(new Response([], [], [], null));
+
+		$this->controller->sync(99, [1], null, false, 'newest', 'is:unread', $view);
 	}
 
 	public function testShow() {
