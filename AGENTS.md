@@ -48,7 +48,7 @@ Layered: Controllers → Services → DB Mappers.
 - **`Migration/`** — Database migrations.
 
 ### JavaScript Frontend (`src/`)
-Single-page Vue 3 app. All routes render through `views/Home.vue`.
+Single-page Vue 3 app. All routes render through `views/Home.vue`, except the account setup (`views/Setup.vue`).
 
 - **`store/mainStore.js`** — Central Pinia store (accounts, mailboxes, messages, preferences), split into `actions.js` and `getters.js`. Separate stores for outbox and mail filters.
 - **`service/`** — JS services that call the PHP REST API.
