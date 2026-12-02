@@ -72,8 +72,14 @@ class FilterBuilderTest extends TestCase {
 		$keepFilter = [
 			'name' => 'Keep all',
 			'enable' => true,
-			'operator' => 'true',
-			'tests' => [],
+			'operator' => 'allof',
+			'tests' => [
+				[
+					'operator' => 'is',
+					'values' => ['x'],
+					'field' => 'subject',
+				],
+			],
 			'actions' => [
 				['type' => 'keep'],
 			],
@@ -110,7 +116,7 @@ class FilterBuilderTest extends TestCase {
 				$separator,
 				'# FILTER: ' . json_encode([$keepFilter], JSON_THROW_ON_ERROR),
 				'# Keep all',
-				'if true {',
+				'if header :is "Subject" ["x"] {',
 				"\tkeep;",
 				'}',
 				$separator,
