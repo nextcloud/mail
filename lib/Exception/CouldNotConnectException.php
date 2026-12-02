@@ -58,13 +58,24 @@ class CouldNotConnectException extends ServiceException {
 		return $this->port;
 	}
 
+	/**
+	 * Whether Mail's rate limiter refused the login without asking the server
+	 */
+	public function isRateLimited(): bool {
+		return $this->previous instanceof LoginRateLimitedException;
+	}
+
 	public function getReason(): string {
 		if (!($this->previous instanceof Horde_Imap_Client_Exception)) {
 			return 'OTHER';
 		}
 
+		$message = $this->previous instanceof LoginRateLimitedException
+			? $this->previous->refusal
+			: $this->previous->getMessage();
+
 		return match ($this->previous->getCode()) {
-			Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED => match ($this->previous->getMessage()) {
+			Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED => match ($message) {
 				'Authentication failed.' => 'AUTHENTICATION_WRONG_PASSWORD',
 				'Mail server denied authentication.' => 'AUTHENTICATION_DENIED',
 				default => 'AUTHENTICATION',

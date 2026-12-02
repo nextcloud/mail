@@ -12,6 +12,7 @@ namespace OCA\Mail\IMAP;
 use Horde_Imap_Client_Exception;
 use Horde_Imap_Client_Exception_NoSupportExtension;
 use Horde_Imap_Client_Socket;
+use OCA\Mail\Exception\LoginRateLimitedException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IMemcache;
 use OCP\IMemcacheTTL;
@@ -106,10 +107,8 @@ class HordeImapClient extends Horde_Imap_Client_Socket {
 		$counter = $this->rateLimiterCache->get($cacheKey);
 		if ($counter !== null && $counter >= 3) {
 			// Enough errors. Let's fail without involving IMAP
-			throw new Horde_Imap_Client_Exception(
-				'Too many auth attempts',
-				Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED
-			);
+			$refusal = $this->rateLimiterCache->get($cacheKey . 'refusal');
+			throw new LoginRateLimitedException(is_string($refusal) ? $refusal : null);
 		}
 
 		try {
@@ -117,6 +116,8 @@ class HordeImapClient extends Horde_Imap_Client_Socket {
 		} catch (Horde_Imap_Client_Exception $e) {
 			if ($e->getCode() === Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED
 				&& in_array($e->getMessage(), ['Authentication failed.', 'Mail server denied authentication.'], true)) {
+				// Stored before counting, so a login that sees the limit also finds the refusal
+				$this->rateLimiterCache->set($cacheKey . 'refusal', $e->getMessage(), self::RATE_LIMIT_WINDOW);
 				// Best effort: parallel logins can exceed the limit, counting before the login would block valid ones
 				$this->rateLimiterCache->inc($cacheKey);
 				if ($this->rateLimiterCache instanceof IMemcacheTTL) {

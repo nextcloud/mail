@@ -17,6 +17,7 @@ use OC\Memcache\Redis;
 use OCA\Mail\Account;
 use OCA\Mail\Cache\HordeCacheFactory;
 use OCA\Mail\Db\MailAccount;
+use OCA\Mail\Exception\LoginRateLimitedException;
 use OCA\Mail\IMAP\IMAPClientFactory;
 use OCA\Mail\Tests\Integration\Framework\Caching;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -179,9 +180,13 @@ final class IMAPClientFactoryTest extends TestCase {
 			}
 		}
 		$client = $imapClientFactory->getClient($account);
-		$this->expectException(Horde_Imap_Client_Exception::class);
-		$this->expectExceptionCode(Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED);
-		$this->expectExceptionMessage('Too many auth attempts');
-		$client->login();
+		try {
+			$client->login();
+			$this->fail('Login #4 should be rate limited');
+		} catch (LoginRateLimitedException $e) {
+			$this->assertSame(Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED, $e->getCode());
+			$this->assertSame('Too many auth attempts', $e->getMessage());
+			$this->assertSame('Authentication failed.', $e->refusal);
+		}
 	}
 }

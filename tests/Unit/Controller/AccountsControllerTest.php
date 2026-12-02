@@ -11,12 +11,15 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Unit\Controller;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use Horde_Imap_Client_Exception;
 use OCA\Mail\Account;
 use OCA\Mail\Controller\AccountsController;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Exception\ClientException;
+use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Exception\DelegationForbiddenException;
 use OCA\Mail\Exception\DuplicateEmailAddress;
+use OCA\Mail\Exception\LoginRateLimitedException;
 use OCA\Mail\IMAP\MailboxSync;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AliasesService;
@@ -425,6 +428,49 @@ final class AccountsControllerTest extends TestCase {
 		$this->expectException(ClientException::class);
 
 		$this->controller->update($id, $accountName, $email, $imapHost, $imapPort, $imapSslMode, $imapUser, $smtpHost, $smtpPort, $smtpSslMode, $smtpUser, $imapPassword, $smtpPassword);
+	}
+
+	public function connectionFailuresData(): \Iterator {
+		yield 'refused' => [new Horde_Imap_Client_Exception('Authentication failed.', Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED), false];
+		yield 'rate limited' => [new LoginRateLimitedException('Authentication failed.'), true];
+	}
+
+	/**
+	 * @dataProvider connectionFailuresData
+	 */
+	public function testCreateReportsWhetherTheLoginWasRateLimited(Horde_Imap_Client_Exception $previous, bool $rateLimited): void {
+		$this->appConfig->method('getValueBool')
+			->willReturn(true);
+		$this->setupService->method('createNewAccount')
+			->willThrowException(new CouldNotConnectException($previous, 'IMAP', 'imap.domain.test', 993));
+
+		$response = $this->controller->create('Mail', 'alice@domain.test', 'imap.domain.test', 993, 'ssl', 'alice@domain.test', 'smtp.domain.test', 465, 'ssl', 'alice@domain.test', 'wrong', 'wrong', 'password');
+
+		$this->assertSame([
+			'error' => 'AUTHENTICATION_WRONG_PASSWORD',
+			'service' => 'IMAP',
+			'host' => 'imap.domain.test',
+			'port' => 993,
+			'rateLimited' => $rateLimited,
+		], $response->getData()['data']);
+	}
+
+	/**
+	 * @dataProvider connectionFailuresData
+	 */
+	public function testUpdateReportsWhetherTheLoginWasRateLimited(Horde_Imap_Client_Exception $previous, bool $rateLimited): void {
+		$this->setupService->method('createNewAccount')
+			->willThrowException(new CouldNotConnectException($previous, 'IMAP', 'imap.domain.test', 993));
+
+		$response = $this->controller->update(135, 'Mail', 'alice@domain.test', 'imap.domain.test', 993, 'ssl', 'alice@domain.test', 'smtp.domain.test', 465, 'ssl', 'alice@domain.test', 'wrong', 'wrong');
+
+		$this->assertSame([
+			'error' => 'AUTHENTICATION_WRONG_PASSWORD',
+			'service' => 'IMAP',
+			'host' => 'imap.domain.test',
+			'port' => 993,
+			'rateLimited' => $rateLimited,
+		], $response->getData()['data']);
 	}
 
 	public function draftDataProvider(): array {
