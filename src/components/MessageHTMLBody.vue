@@ -40,7 +40,7 @@ import BlockedContentWarning from './BlockedContentWarning.vue'
 import MdnRequest from './MdnRequest.vue'
 import NeedsTranslationInfo from './NeedsTranslationInfo.vue'
 import logger from '../logger.js'
-import { trustSender } from '../service/TrustedSenderService.js'
+import { fetchSenderTrust, trustSender } from '../service/TrustedSenderService.js'
 import { keepAttributeAspectRatio } from '../util/imageAspectRatio.ts'
 import { detectForeignLanguage } from '../util/languageDetection.ts'
 import { isPrintShortcut } from '../util/printMessage.ts'
@@ -74,7 +74,6 @@ export default {
 	data() {
 		return {
 			hasBlockedContent: false,
-			isSenderTrusted: this.message.isSenderTrusted,
 			detectedForeignLanguage: null,
 		}
 	},
@@ -116,7 +115,7 @@ export default {
 			return iframe?.contentDocument ?? iframe?.contentWindow?.document ?? null
 		},
 
-		onMessageFrameLoad() {
+		async onMessageFrameLoad() {
 			const iframeDoc = this.getIframeDoc()
 
 			// A frame has a window of its own, and a keydown is delivered to the
@@ -125,14 +124,33 @@ export default {
 			// shortcut and the browser would take it instead.
 			iframeDoc.addEventListener('keydown', this.onFrameKeyDown)
 
-			this.hasBlockedContent
+			const hasBlockedContent
 				= iframeDoc.querySelectorAll('[data-original-src]').length > 0
 					|| iframeDoc.querySelectorAll('[data-original-style]').length > 0
 					|| iframeDoc.querySelectorAll('style[data-original-content]').length > 0
 
+			this.hasBlockedContent = false
 			this.$emit('load')
-			if (this.isSenderTrusted) {
+
+			const showContent = hasBlockedContent && await this.isSenderTrusted()
+			if (this.getIframeDoc() !== iframeDoc) {
+				return
+			}
+
+			if (showContent) {
 				this.displayIframe()
+			} else {
+				this.hasBlockedContent = hasBlockedContent
+			}
+			this.$emit('settled')
+		},
+
+		async isSenderTrusted() {
+			try {
+				return await fetchSenderTrust(this.message.databaseId)
+			} catch (error) {
+				logger.warn('Could not check whether the sender is trusted', { error })
+				return false
 			}
 		},
 

@@ -35,6 +35,7 @@
 			:message="message"
 			:full-height="fullHeight"
 			@load="$emit('load', $event)"
+			@settled="$emit('settled')"
 			@print-shortcut="$emit('print-shortcut')"
 			@translate="$emit('translate', $event)" />
 		<MessageEncryptedBody
