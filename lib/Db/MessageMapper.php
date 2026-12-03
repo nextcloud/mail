@@ -382,7 +382,9 @@ class MessageMapper extends QBMapper {
 	 * @return Message[]
 	 */
 	public function updateBulk(Account $account, bool $permflagsEnabled, Message ...$messages): array {
-		$this->db->beginTransaction();
+		if ($messages === []) {
+			return [];
+		}
 
 		$perf = $this->performanceLogger->start(
 			"partial sync {$account->getId()}:{$account->getName()}"
@@ -474,7 +476,7 @@ class MessageMapper extends QBMapper {
 			}
 		}
 
-		try {
+		$this->atomic(function () use ($account, $permflagsEnabled, $messages, $mailboxId, $flags, $updateData, $perf): void {
 			// UPDATE messages SET flag true/false WHERE uid in (uids) -> for each flag
 			// => total of 20 queries
 			foreach ($flags as $flag) {
@@ -522,14 +524,7 @@ class MessageMapper extends QBMapper {
 					$this->updateTags($account, $message, $tags, $perf);
 				}
 			}
-
-			$this->db->commit();
-		} catch (Throwable $e) {
-			// Make sure to always roll back, otherwise the outer code runs in a failed transaction
-			$this->db->rollBack();
-
-			throw $e;
-		}
+		}, $this->db);
 
 		$perf->end();
 

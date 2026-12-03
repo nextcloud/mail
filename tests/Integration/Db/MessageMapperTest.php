@@ -902,6 +902,25 @@ final class MessageMapperTest extends TestCase {
 		self::assertCount(8, $messages);
 	}
 
+	public function testUpdateBulkWritesTheChangedFlags(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$this->insertThreadMessage(1, 'thread', 1, false);
+		$this->insertThreadMessage(1, 'thread', 2, true);
+		[$unread] = $this->mapper->findByUids($mailbox, [1]);
+		[$read] = $this->mapper->findByUids($mailbox, [2]);
+		$unread->setFlagSeen(true);
+		$read->setFlagSeen(false);
+		$account = $this->createMock(Account::class);
+
+		$this->mapper->updateBulk($account, false, $unread, $read);
+
+		[$nowRead] = $this->mapper->findByUids($mailbox, [1]);
+		[$nowUnread] = $this->mapper->findByUids($mailbox, [2]);
+		self::assertTrue($nowRead->getFlagSeen());
+		self::assertFalse($nowUnread->getFlagSeen());
+	}
+
 	public function testDeleteDuplicateUids(): void {
 		$mailbox1 = new Mailbox();
 		$mailbox1->setId(1);
