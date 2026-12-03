@@ -1398,6 +1398,41 @@ describe('Pinia store mutations', () => {
 		})
 	})
 
+	it('keeps flags and tags references when an updated envelope is unchanged', () => {
+		const flags = { seen: true, flagged: false }
+		const tags = [1]
+		store.$patch({
+			envelopes: {
+				123: { databaseId: 123, flags, tags },
+			},
+		})
+
+		const storedFlags = store.envelopes[123].flags
+		const storedTags = store.envelopes[123].tags
+
+		store.updateEnvelopeMutation({
+			envelope: { databaseId: 123, flags: { ...flags }, tags: [...tags] },
+		})
+
+		expect(store.envelopes[123].flags).toBe(storedFlags)
+		expect(store.envelopes[123].tags).toBe(storedTags)
+	})
+
+	it('updates flags and tags when an updated envelope changed', () => {
+		store.$patch({
+			envelopes: {
+				123: { databaseId: 123, flags: { seen: false }, tags: [] },
+			},
+		})
+
+		store.updateEnvelopeMutation({
+			envelope: { databaseId: 123, flags: { seen: true }, tags: [2] },
+		})
+
+		expect(store.envelopes[123].flags).toEqual({ seen: true })
+		expect(store.envelopes[123].tags).toEqual([2])
+	})
+
 	it('removes a tag from an envelope', () => {
 		const tag = {
 			id: 1,
