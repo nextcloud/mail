@@ -50,6 +50,7 @@ use OCA\Mail\SMTP\SmtpClientFactory;
 use OCA\Mail\Support\PerformanceLogger;
 use OCP\AppFramework\Db\DoesNotExistException;
 use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
 use Throwable;
 
 class ImapTransmissionConnector implements ITransmissionConnector {
@@ -80,6 +81,7 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 			$this->saveToSentMailbox($account, $message, $sentMailbox);
 			return;
 		}
+		$previousStatus = $message->getStatus();
 		[$to, $cc, $bcc, $attachments] = $this->getRecipientsAndAttachments($account, $message);
 
 		$name = $account->getName();
@@ -157,7 +159,11 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 			$mimePart = $this->applySmimeSignature($message, $account, $mimePart);
 			$mimePart = $this->applySmimeEncryption($message, $to, $cc, $bcc, $account, $mimePart);
 		} catch (ServiceException $e) {
-			$this->logger->error($e->getMessage(), ['exception' => $e]);
+			$this->logger->log(
+				$message->getStatus() === $previousStatus ? LogLevel::INFO : LogLevel::ERROR,
+				$e->getMessage(),
+				['exception' => $e],
+			);
 			return;
 		}
 
@@ -172,25 +178,28 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 			$message->setStatus(LocalMessage::STATUS_RAW);
 		} catch (Horde_Mime_Exception $e) {
 			$smtpException = $this->findSmtpException($e);
+			$logMessage = $e->getMessage();
+			$context = [
+				'exception' => $e,
+				'accountId' => $account->getId(),
+				'localMessageId' => $message->getId(),
+			];
 			if ($smtpException !== null) {
-				$this->logger->error('SMTP error: ' . $e->getMessage(), [
-					'exception' => $e,
-					'smtpErrorCode' => $smtpException->getSmtpCode(),
-					'accountId' => $account->getId(),
-					'localMessageId' => $message->getId(),
-				]);
-			} else {
-				$this->logger->error($e->getMessage(), [
-					'exception' => $e,
-					'accountId' => $account->getId(),
-					'localMessageId' => $message->getId(),
-				]);
+				$logMessage = 'SMTP error: ' . $logMessage;
+				$context['smtpErrorCode'] = $smtpException->getSmtpCode();
 			}
 
 			if (in_array($e->getCode(), self::RETRIABLE_CODES, true)) {
+				$this->logger->log(
+					$previousStatus === LocalMessage::STATUS_SMPT_SEND_FAIL ? LogLevel::INFO : LogLevel::WARNING,
+					$logMessage,
+					$context,
+				);
 				$message->setStatus(LocalMessage::STATUS_SMPT_SEND_FAIL);
 				return;
 			}
+
+			$this->logger->error($logMessage, $context);
 
 			if ($smtpException instanceof Horde_Smtp_Exception_Recipients && $smtpException->permanent) {
 				$rejectedRecipients = [];
@@ -236,6 +245,7 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 	}
 
 	private function saveToSentMailbox(Account $account, LocalMessage $message, Mailbox $sentMailbox): void {
+		$isRetry = $message->getStatus() === LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL;
 		if (!$account->getMailAccount()->getSaveSentCopy()) {
 			$message->setStatus(LocalMessage::STATUS_PROCESSED);
 			return;
@@ -252,7 +262,11 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 			$this->messageMapper->save($client, $sentMailbox, $raw, []);
 			$message->setStatus(LocalMessage::STATUS_PROCESSED);
 		} catch (Horde_Imap_Client_Exception $e) {
-			$this->logger->error('Copy to sent mailbox failed: ' . $e->getMessage(), ['exception' => $e]);
+			if ($isRetry) {
+				$this->logger->info('Copy to sent mailbox failed: ' . $e->getMessage(), ['exception' => $e]);
+			} else {
+				$this->logger->error('Copy to sent mailbox failed: ' . $e->getMessage(), ['exception' => $e]);
+			}
 			$message->setStatus(LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL);
 		}
 	}
