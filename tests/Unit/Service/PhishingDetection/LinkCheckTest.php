@@ -98,4 +98,16 @@ final class LinkCheckTest extends TestCase {
 		$this->assertCount(1, $serialized['additionalData']);
 		$this->assertSame('Smluvními podmínkami služby Email.cz', $serialized['additionalData'][0]['linkText']);
 	}
+
+	public function testLinkInConvertedBodyWithLegacyCharsetDeclaration(): void {
+		$html = '<html><head><meta http-equiv="Content-Type" content="text/html; charset=windows-1250"></head>'
+			. '<body><p><a href="https://o-seznam.cz/napoveda/email/smluvni-podminky">Smluvními podmínkami služby Email.cz</a></p></body></html>';
+
+		$result = $this->check->run($html);
+
+		$this->assertTrue($result->isPhishing());
+		$serialized = $result->jsonSerialize();
+		$this->assertCount(1, $serialized['additionalData']);
+		$this->assertSame('Smluvními podmínkami služby Email.cz', $serialized['additionalData'][0]['linkText']);
+	}
 }
