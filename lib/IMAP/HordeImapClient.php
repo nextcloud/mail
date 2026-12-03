@@ -28,6 +28,7 @@ class HordeImapClient extends Horde_Imap_Client_Socket {
 	private ?IMemcache $rateLimiterCache = null;
 	private ?ITimeFactory $timeFactory = null;
 	private ?string $hash = null;
+	private bool $loginRefused = false;
 
 	public function __construct(
 		array $params,
@@ -52,8 +53,24 @@ class HordeImapClient extends Horde_Imap_Client_Socket {
 
 	#[\Override]
 	public function login() {
+		if ($this->loginRefused) {
+			// Callers that ignore a failed command would trigger another login with every further one
+			throw new Horde_Imap_Client_Exception(
+				'Authentication failed.',
+				Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED
+			);
+		}
+
 		$initiallyAutheticated = $this->_isAuthenticated;
-		parent::login();
+		try {
+			parent::login();
+		} catch (Horde_Imap_Client_Exception $e) {
+			if ($e->getCode() === Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED
+				&& $e->raw_msg === 'Authentication failed.') {
+				$this->loginRefused = true;
+			}
+			throw $e;
+		}
 
 		if ($initiallyAutheticated === false && $this->capability->query('ID')) {
 			try {
