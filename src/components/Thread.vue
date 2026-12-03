@@ -557,7 +557,10 @@ export default {
 			const messageEl = envelopeComponent.$el
 			const message = doc.createElement('div')
 			message.className = 'print-message'
-			message.appendChild(buildMessageHeader(doc, envelope))
+			message.appendChild(buildMessageHeader(doc, {
+				...envelope,
+				attachments: this.mainStore.getMessage(envelope.databaseId)?.attachments,
+			}))
 			parent.appendChild(message)
 
 			const iframe = messageEl.querySelector('iframe')

@@ -415,6 +415,18 @@ describe('Thread', () => {
 			expect(parent.querySelector('.print-message').firstElementChild.className).toBe('print-message-header')
 		})
 
+		it('lists the attachments of the loaded message in its header', () => {
+			store.getMessage = vi.fn().mockImplementation((id) => (id === 1001
+				? { attachments: [{ fileName: 'contract.pdf' }, { fileName: 'specifications.xlsx' }] }
+				: undefined))
+			const view = mountThread()
+
+			view.vm.appendPrintMessage(parent, 0)
+
+			expect(store.getMessage).toHaveBeenCalledWith(1001)
+			expect(parent.querySelector('.print-message-header').textContent).toContain('Attachments (2): contract.pdf, specifications.xlsx')
+		})
+
 		it('gives every message a shadow root of its own so they cannot restyle each other', () => {
 			const view = mountThread()
 			setEnvelopeRefs(view, [
