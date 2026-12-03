@@ -1604,6 +1604,60 @@ describe('Vuex store actions', () => {
 		})
 	})
 
+	describe('sendMdn', () => {
+		const unsent = () => ({ databaseId: 1, flags: { $mdnsent: false } })
+
+		const pendingSend = () => {
+			let resolve
+			MessageService.sendMdn.mockReturnValue(new Promise((res) => {
+				resolve = res
+			}))
+			return { pending: store.sendMdn({ id: 1 }), resolve }
+		}
+
+		it('flags the envelope and the message once the receipt is sent', async () => {
+			store.envelopes = { 1: unsent() }
+			store.messages = { 1: unsent() }
+			MessageService.sendMdn.mockResolvedValue(undefined)
+
+			await store.sendMdn({ id: 1 })
+
+			expect(MessageService.sendMdn).toHaveBeenCalledWith(1)
+			expect(store.envelopes[1].flags.$mdnsent).toBe(true)
+			expect(store.messages[1].flags.$mdnsent).toBe(true)
+		})
+
+		it('flags the envelope that replaced the shown one while sending', async () => {
+			store.envelopes = { 1: unsent() }
+			const { pending, resolve } = pendingSend()
+			store.envelopes = { 1: unsent() }
+
+			resolve()
+			await pending
+
+			expect(store.envelopes[1].flags.$mdnsent).toBe(true)
+		})
+
+		it('succeeds when the envelope was removed while sending', async () => {
+			store.envelopes = { 1: unsent() }
+			const { pending, resolve } = pendingSend()
+			store.envelopes = {}
+
+			resolve()
+
+			await expect(pending).resolves.toBeUndefined()
+		})
+
+		it('leaves the envelope unflagged when sending fails', async () => {
+			store.envelopes = { 1: unsent() }
+			MessageService.sendMdn.mockRejectedValue(new Error('SMTP down'))
+
+			await expect(store.sendMdn({ id: 1 })).rejects.toThrow('SMTP down')
+
+			expect(store.envelopes[1].flags.$mdnsent).toBe(false)
+		})
+	})
+
 	describe('addInternalAddress', () => {
 		it('adds the created internal address', async () => {
 			const internalAddress = { id: 3, address: 'example.test', type: 'domain' }
