@@ -861,7 +861,7 @@ class MessagesController extends Controller {
 			);
 		}
 
-		$lastFile = null;
+		$savedFiles = [];
 		foreach ($attachments as $attachment) {
 			$fileName = $attachment->getName() ?? $this->l10n->t('Embedded message %s', [
 				$attachment->getId(),
@@ -878,17 +878,13 @@ class MessagesController extends Controller {
 
 			$newFile = $this->userFolder->newFile($fullPath);
 			$newFile->putContent($attachment->getContent());
-			$lastFile = $newFile;
+			$savedFiles[] = [
+				'fileId' => $newFile->getId(),
+				'path' => $targetPath,
+			];
 		}
 
-		if ($lastFile === null) {
-			return new JSONResponse(['fileId' => null, 'path' => null]);
-		}
-
-		return new JSONResponse([
-			'fileId' => $lastFile->getId(),
-			'path' => $targetPath,
-		]);
+		return new JSONResponse($savedFiles);
 	}
 
 	/**

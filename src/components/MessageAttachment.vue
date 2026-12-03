@@ -251,15 +251,23 @@ export default {
 				const saved = await saveAttachmentToFiles(this.messageId, this.id, path)
 				Logger.info('saved')
 
-				const fileLocationUrl = generateUrl('/apps/files/files/{fileId}?dir={dir}&openfile=true', {
-					fileId: saved?.fileId,
-					dir: saved?.path,
+				const savedText = t('mail', 'Attachment saved to Files')
+				const savedFiles = Array.isArray(saved) ? saved.filter((file) => file?.fileId !== null && file?.fileId !== undefined) : []
+				if (savedFiles.length === 0) {
+					showSuccess(savedText)
+					return
+				}
+
+				const goToFilesText = t('mail', 'Go to Files')
+				const links = savedFiles.map((file) => {
+					const fileLocationUrl = generateUrl('/apps/files/files/{fileId}?dir={dir}&openfile=true', {
+						fileId: file.fileId,
+						dir: file.path,
+					})
+					return `<p><a href="${escapeHtml(fileLocationUrl)}" target="_blank" rel="noopener noreferrer"><strong><u>${escapeHtml(goToFilesText)}</u></strong></a></p>`
 				})
 
-				const savedText = t('mail', 'Attachment saved to Files')
-				const goToFilesText = t('mail', 'Go to Files')
-
-				showSuccess(`<div><p>${escapeHtml(savedText)}</p><p><a href="${fileLocationUrl}" target="_blank" rel="noopener noreferrer"><strong><u>${escapeHtml(goToFilesText)}</u></strong></a></p></div>`, {
+				showSuccess(`<div><p>${escapeHtml(savedText)}</p>${links.join('')}</div>`, {
 					isHTML: true,
 				})
 			} catch (e) {
