@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * SPDX-FileCopyrightText: 2016-2024 Nextcloud GmbH and Nextcloud contributors
  * SPDX-FileCopyrightText: 2015-2016 ownCloud, Inc.
@@ -17,7 +19,7 @@ use OCA\Mail\Db\DelegationMapper;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\MailAccountMapper;
 use OCA\Mail\Exception\ClientException;
-use OCA\Mail\IMAP\IMAPClientFactory;
+use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AliasesService;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -26,7 +28,7 @@ use OCP\IConfig;
 use OCP\IL10N;
 use PHPUnit\Framework\MockObject\MockObject;
 
-class AccountServiceTest extends TestCase {
+final class AccountServiceTest extends TestCase {
 	private string $user = 'herbert';
 	private string $user2 = 'user';
 
@@ -54,8 +56,8 @@ class AccountServiceTest extends TestCase {
 	/** @var IJobList|MockObject */
 	private $jobList;
 
-	/** @var IMAPClientFactory|MockObject */
-	private $imapClientFactory;
+	/** @var ProtocolFactory|MockObject */
+	private $protocolFactory;
 
 	/** @var Horde_Imap_Client_Socket|MockObject */
 	private $client;
@@ -71,7 +73,7 @@ class AccountServiceTest extends TestCase {
 		$this->l10n = $this->createMock(IL10N::class);
 		$this->aliasesService = $this->createMock(AliasesService::class);
 		$this->jobList = $this->createMock(IJobList::class);
-		$this->imapClientFactory = $this->createMock(IMAPClientFactory::class);
+		$this->protocolFactory = $this->createMock(ProtocolFactory::class);
 		$this->config = $this->createMock(IConfig::class);
 		$this->time = $this->createMock(ITimeFactory::class);
 		$this->delegationMapper = $this->createMock(DelegationMapper::class);
@@ -79,7 +81,7 @@ class AccountServiceTest extends TestCase {
 			$this->mapper,
 			$this->aliasesService,
 			$this->jobList,
-			$this->imapClientFactory,
+			$this->protocolFactory,
 			$this->config,
 			$this->time,
 			$this->delegationMapper,
@@ -91,7 +93,7 @@ class AccountServiceTest extends TestCase {
 		$this->client = $this->createMock(Horde_Imap_Client_Socket::class);
 	}
 
-	public function testFindByUserId() {
+	public function testFindByUserId(): void {
 		$this->mapper->expects(self::exactly(2))
 			->method('findByUserId')
 			->willReturnMap([
@@ -111,13 +113,13 @@ class AccountServiceTest extends TestCase {
 		$this->assertEquals($expected, $actual);
 	}
 
-	public function testFind() {
+	public function testFind(): void {
 		$accountId = 123;
 
 		$this->mapper->expects($this->once())
 			->method('find')
 			->with($this->user, $accountId)
-			->will($this->returnValue($this->account1));
+			->willReturn($this->account1);
 
 		$expected = new Account($this->account1);
 		$actual = $this->accountService->find($this->user, $accountId);
@@ -125,13 +127,13 @@ class AccountServiceTest extends TestCase {
 		$this->assertEquals($expected, $actual);
 	}
 
-	public function testFindById() {
+	public function testFindById(): void {
 		$accountId = 123;
 
 		$this->mapper->expects($this->once())
 			->method('findById')
 			->with($accountId)
-			->will($this->returnValue($this->account1));
+			->willReturn($this->account1);
 
 		$expected = new Account($this->account1);
 		$actual = $this->accountService->findById($accountId);
@@ -139,14 +141,13 @@ class AccountServiceTest extends TestCase {
 		$this->assertEquals($expected, $actual);
 	}
 
-
-	public function testDelete() {
+	public function testDelete(): void {
 		$accountId = 33;
 
 		$this->mapper->expects($this->once())
 			->method('find')
 			->with($this->user, $accountId)
-			->will($this->returnValue($this->account1));
+			->willReturn($this->account1);
 		$this->mapper->expects($this->once())
 			->method('delete')
 			->with($this->account1);
@@ -154,13 +155,13 @@ class AccountServiceTest extends TestCase {
 		$this->accountService->delete($this->user, $accountId);
 	}
 
-	public function testDeleteByAccountId() {
+	public function testDeleteByAccountId(): void {
 		$accountId = 33;
 
 		$this->mapper->expects($this->once())
 			->method('findById')
 			->with($accountId)
-			->will($this->returnValue($this->account1));
+			->willReturn($this->account1);
 		$this->mapper->expects($this->once())
 			->method('delete')
 			->with($this->account1);
@@ -168,7 +169,7 @@ class AccountServiceTest extends TestCase {
 		$this->accountService->deleteByAccountId($accountId);
 	}
 
-	public function testSave() {
+	public function testSave(): void {
 		$mailAccount = new MailAccount();
 		$mailAccount->setId(1000);
 		$mailAccount->setUserId('user1');
@@ -176,7 +177,7 @@ class AccountServiceTest extends TestCase {
 		$this->mapper->expects($this->once())
 			->method('save')
 			->with($mailAccount)
-			->will($this->returnArgument(0));
+			->willReturnArgument(0);
 
 		$this->time->expects(self::once())
 			->method('getTime')
@@ -192,7 +193,7 @@ class AccountServiceTest extends TestCase {
 		$this->assertEquals($mailAccount, $actual);
 	}
 
-	public function testUpdateSignature() {
+	public function testUpdateSignature(): void {
 		$id = 3;
 		$uid = 'ian';
 		$signature = 'sig';
@@ -210,10 +211,10 @@ class AccountServiceTest extends TestCase {
 
 		$this->accountService->updateSignature($id, $uid, $signature);
 	}
-	public function testAccountsFailedConnection() {
+	public function testAccountsFailedConnection(): void {
 		$accountId = 1;
-		$this->imapClientFactory->expects($this->once())
-			->method('getClient')
+		$this->protocolFactory->expects($this->once())
+			->method('testConnection')
 			->willThrowException(new ClientException());
 		$this->mapper->expects($this->once())
 			->method('find')
@@ -222,14 +223,10 @@ class AccountServiceTest extends TestCase {
 		$connected = $this->accountService->testAccountConnection($this->user, $accountId);
 		$this->assertFalse($connected);
 	}
-	public function testAccountsSuccesfulConnection() {
+	public function testAccountsSuccesfulConnection(): void {
 		$accountId = 1;
-		$this->imapClientFactory->expects($this->once())
-			->method('getClient')
-			->willReturn($this->client);
-		$this->client->expects($this->once())
-			->method('close')
-			->willReturn(null);
+		$this->protocolFactory->expects($this->once())
+			->method('testConnection');
 		$this->mapper->expects($this->once())
 			->method('find')
 			->with($this->user, $accountId)

@@ -74,7 +74,7 @@ export async function fetchThread(id) {
 	return resp.data
 }
 
-export async function syncEnvelopes(accountId, id, ids, lastMessageTimestamp, query, init = false, sortOrder) {
+export async function syncEnvelopes(accountId, id, ids, lastMessageTimestamp, query, init = false, sortOrder, view) {
 	const url = generateUrl('/apps/mail/api/mailboxes/{id}/sync', {
 		id,
 	})
@@ -86,6 +86,7 @@ export async function syncEnvelopes(accountId, id, ids, lastMessageTimestamp, qu
 			init,
 			sortOrder,
 			query,
+			view,
 		})
 
 		if (response.status === 202) {
@@ -242,18 +243,6 @@ export async function fetchMessageDkim(id) {
 	}
 }
 
-export async function saveDraft(accountId, data) {
-	const url = generateUrl('/apps/mail/api/accounts/{accountId}/draft', {
-		accountId,
-	})
-
-	try {
-		return (await axios.post(url, data)).data
-	} catch (e) {
-		throw convertAxiosError(e)
-	}
-}
-
 export async function deleteMessage(id) {
 	const url = generateUrl('/apps/mail/api/messages/{id}', {
 		id,
@@ -273,6 +262,16 @@ export function moveMessage(id, destFolderId) {
 
 	return axios.post(url, {
 		destFolderId,
+	})
+}
+
+export async function saveMessage(id, directory) {
+	const url = generateUrl('/apps/mail/api/messages/{id}/file', {
+		id,
+	})
+
+	return await axios.post(url, {
+		targetPath: directory,
 	})
 }
 

@@ -14,7 +14,7 @@
 					</div>
 					<div class="group-inputs">
 						<br>
-						<label :for="'mail-provision-domain' + setting.id"> {{ t('mail', 'Provisioning domain') }}* </label>
+						<label :for="'mail-provision-domain' + setting.id"> {{ t('mail', 'Provisioning domain') }} </label>
 						<br>
 						<input
 							:id="'mail-provision-domain' + setting.id"
@@ -31,6 +31,17 @@
 							:disabled="loading"
 							name="emailTemplate"
 							type="text">
+						<div>
+							<input
+								:id="'mail-provision-save-sent-copy' + setting.id"
+								v-model="saveSentCopy"
+								:disabled="loading"
+								type="checkbox"
+								class="checkbox">
+							<label :for="'mail-provision-save-sent-copy' + setting.id">
+								{{ t('mail', 'Save a copy of sent messages') }}
+							</label>
+						</div>
 					</div>
 				</div>
 				<div class="settings-group">
@@ -197,13 +208,29 @@
 							</label>
 						</div>
 						<div>
-							<input
-								id="mail-master-password"
-								v-model="masterPassword"
-								:disabled="loading"
-								type="password"
-								:required="masterPasswordEnabled">
-							<label for="mail-master-password"> {{ t('mail', 'Master password') }} </label>
+							<label>
+								{{ t('mail', 'Master password') }}
+								<br>
+								<input
+									v-model="masterPassword"
+									:disabled="loading || !masterPasswordEnabled"
+									type="password"
+									:required="masterPasswordEnabled">
+							</label>
+							<p>{{ t('mail', 'Without a master user, all users authenticate with their normal username and this master password.') }}</p>
+						</div>
+						<div>
+							<label>
+								<!-- TRANSLATORS: Dovecot master user, an account that can log in on behalf of any other user -->
+								{{ t('mail', 'Master user') }}
+								<br>
+								<input
+									v-model="masterUser"
+									:disabled="loading || !masterPasswordEnabled"
+									type="text"
+									:placeholder="t('mail', 'e.g. {example}', { example: '*masteruser' })">
+							</label>
+							<p>{{ t('mail', 'Appended to the username. Must start with the same separator as {setting} in Dovecot.', { setting: 'auth_master_user_separator' }) }}</p>
 						</div>
 					</div>
 				</div>
@@ -309,7 +336,7 @@
 						</div>
 						<div>
 							<label :for="'mail-provision-ldap-aliases-attribute' + setting.id">
-								{{ t('mail', 'LDAP attribute for aliases') }}*
+								{{ t('mail', 'LDAP attribute for aliases') }}
 								<br>
 								<input
 									:id="'mail-provision-ldap-aliases-attribute' + setting.id"
@@ -328,8 +355,8 @@
 						<ButtonVue
 							class="config-button save-config"
 							:aria-label="t('mail', 'Save Config')"
-							type="secondary"
-							native-type="submit"
+							variant="secondary"
+							type="submit"
 							:disabled="loading">
 							<template #icon>
 								<IconUpload :size="20" />
@@ -338,7 +365,7 @@
 						</ButtonVue>
 						<ButtonVue
 							v-if="deleteButton"
-							type="secondary"
+							variant="secondary"
 							class="config-button"
 							:aria-label="t('mail', 'Unprovision & Delete Config')"
 							:disabled="loading"
@@ -350,7 +377,7 @@
 						</ButtonVue>
 						<br>
 						<small>{{
-							t('mail', '* %USERID% and %EMAIL% will be replaced with the user\'s UID and email')
+							t('mail', '* %USERID% and %EMAIL% will be replaced with the user\'s UID and email. {ldapPlaceholder} will be replaced with the value of that LDAP attribute', { ldapPlaceholder: '%LDAP:sAMAccountName%' })
 						}}</small>
 					</div>
 				</div>
@@ -426,6 +453,7 @@ export default {
 			smtpSslMode: this.setting.smtpSslMode || 'tls',
 			masterPasswordEnabled: this.setting.masterPasswordEnabled === true,
 			masterPassword: this.setting.masterPassword || '',
+			masterUser: this.setting.masterUser || '',
 			sieveEnabled: this.setting.sieveEnabled || '',
 			sieveHost: this.setting.sieveHost || '',
 			sievePort: this.setting.sievePort || '',
@@ -443,6 +471,7 @@ export default {
 
 			ldapAliasesProvisioning: this.setting.ldapAliasesProvisioning || false,
 			ldapAliasesAttribute: this.setting.ldapAliasesAttribute || '',
+			saveSentCopy: this.setting.saveSentCopy ?? true,
 			loading: false,
 		}
 	},
@@ -462,6 +491,7 @@ export default {
 				smtpSslMode: this.smtpSslMode,
 				masterPasswordEnabled: this.masterPasswordEnabled,
 				masterPassword: this.masterPassword,
+				masterUser: this.masterUser,
 				sieveEnabled: this.sieveEnabled,
 				sieveUser: this.sieveUser,
 				sieveHost: this.sieveHost,
@@ -469,6 +499,16 @@ export default {
 				sieveSslMode: this.sieveSslMode,
 				ldapAliasesProvisioning: this.ldapAliasesProvisioning,
 				ldapAliasesAttribute: this.ldapAliasesAttribute,
+				saveSentCopy: this.saveSentCopy,
+			}
+		},
+	},
+
+	watch: {
+		masterPasswordEnabled(enabled) {
+			if (!enabled) {
+				this.masterPassword = ''
+				this.masterUser = ''
 			}
 		},
 	},
@@ -497,6 +537,7 @@ export default {
 					smtpSslMode: this.smtpSslMode,
 					masterPasswordEnabled: this.masterPasswordEnabled,
 					masterPassword: this.masterPassword,
+					masterUser: this.masterUser,
 					sieveEnabled: this.sieveEnabled,
 					sieveUser: this.sieveUser,
 					sieveHost: this.sieveHost,
@@ -504,6 +545,7 @@ export default {
 					sieveSslMode: this.sieveSslMode,
 					ldapAliasesProvisioning: this.ldapAliasesProvisioning,
 					ldapAliasesAttribute: this.ldapAliasesAttribute,
+					saveSentCopy: this.saveSentCopy,
 				})
 
 				logger.info('provisioning setting updated')
@@ -553,7 +595,8 @@ export default {
 		margin: 10px;
 		flex-grow: 1;
 
-		input[type='text'] {
+		input[type='text'],
+		input[type='password'] {
 			min-width: 200px;
 		}
 		.config-button {

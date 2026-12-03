@@ -33,7 +33,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use function range;
 
-class MessageMapperTest extends TestCase {
+final class MessageMapperTest extends TestCase {
 	/** @var LoggerInterface|MockObject */
 	private $logger;
 
@@ -211,6 +211,70 @@ class MessageMapperTest extends TestCase {
 			->willReturn(1);
 		$fetchResult2->expects(self::never())
 			->method('getUid');
+		$this->imapMessageFactory->expects(self::once())
+			->method('build')
+			->willReturnMap([
+				[1, $mailbox, $imapClient, $userId, $imapMessageFetcher1],
+			]);
+
+		$imapMessageFetcher1->expects(self::once())
+			->method('withBody')
+			->with($loadBody)
+			->willReturnSelf();
+		$imapMessageFetcher1->expects(self::once())
+			->method('withPhishingCheck')
+			->with($runPhishingCheck)
+			->willReturnSelf();
+		$imapMessageFetcher1->expects(self::once())
+			->method('fetchMessage')
+			->with($fetchResult1)
+			->willReturn($message1);
+
+		$expected = [
+			$message1
+		];
+
+		$result = $this->mapper->findByIds(
+			$imapClient,
+			$mailbox,
+			new Horde_Imap_Client_Ids($ids),
+			$userId,
+			$loadBody
+		);
+
+		$this->assertEquals($expected, $result);
+	}
+
+	public function testGetByIdsSkipsResultsWithoutUid(): void {
+		/** @var Horde_Imap_Client_Socket|MockObject $imapClient */
+		$imapClient = $this->createMock(Horde_Imap_Client_Socket::class);
+		$mailbox = 'inbox';
+		$ids = [1, 3];
+		$userId = 'user';
+		$loadBody = false;
+		$runPhishingCheck = false;
+
+		$imapMessageFetcher1 = $this->createMock(ImapMessageFetcher::class);
+		$message1 = $this->createStub(IMAPMessage::class);
+
+		$fetchResults = new Horde_Imap_Client_Fetch_Results();
+		$fetchResult1 = $this->createMock(Horde_Imap_Client_Data_Fetch::class);
+		$fetchResult2 = $this->createMock(Horde_Imap_Client_Data_Fetch::class);
+		$imapClient->expects(self::once())
+			->method('fetch')
+			->willReturn($fetchResults);
+		$fetchResults[0] = $fetchResult1;
+		$fetchResults[1] = $fetchResult2;
+		$fetchResult1->method('exists')
+			->with(Horde_Imap_Client::FETCH_ENVELOPE)
+			->willReturn(true);
+		$fetchResult2->method('exists')
+			->with(Horde_Imap_Client::FETCH_ENVELOPE)
+			->willReturn(true);
+		$fetchResult1->method('getUid')
+			->willReturn(1);
+		$fetchResult2->method('getUid')
+			->willReturn(null);
 		$this->imapMessageFactory->expects(self::once())
 			->method('build')
 			->willReturnMap([
@@ -589,7 +653,7 @@ class MessageMapperTest extends TestCase {
 		self::assertEmpty($result['messages']);
 	}
 
-	public function testGetFlagged() {
+	public function testGetFlagged(): void {
 		/** @var Horde_Imap_Client_Socket|MockObject $imapClient */
 		$imapClient = $this->createMock(Horde_Imap_Client_Socket::class);
 		$mailbox = new Mailbox();
@@ -610,10 +674,10 @@ class MessageMapperTest extends TestCase {
 			->willReturn($searchResult);
 
 		$result = $this->mapper->getFlagged($imapClient, $mailbox, $flag);
-		$this->assertEquals($result, [1]);
+		$this->assertEquals([1], $result);
 	}
 
-	public function testGetFlaggedNoMatches() {
+	public function testGetFlaggedNoMatches(): void {
 		/** @var Horde_Imap_Client_Socket|MockObject $imapClient */
 		$imapClient = $this->createMock(Horde_Imap_Client_Socket::class);
 		$mailbox = new Mailbox();
@@ -633,10 +697,10 @@ class MessageMapperTest extends TestCase {
 			->willReturn($searchResult);
 
 		$result = $this->mapper->getFlagged($imapClient, $mailbox, $flag);
-		$this->assertEquals($result, []);
+		$this->assertEquals([], $result);
 	}
 
-	public function testGetFlaggedSearchResultUnexpectedStructure() {
+	public function testGetFlaggedSearchResultUnexpectedStructure(): void {
 		/** @var Horde_Imap_Client_Socket|MockObject $imapClient */
 		$imapClient = $this->createMock(Horde_Imap_Client_Socket::class);
 		$mailbox = new Mailbox();
@@ -650,7 +714,7 @@ class MessageMapperTest extends TestCase {
 			->willReturn($searchResult);
 
 		$result = $this->mapper->getFlagged($imapClient, $mailbox, $flag);
-		$this->assertEquals($result, []);
+		$this->assertEquals([], $result);
 	}
 
 	/**
@@ -745,11 +809,45 @@ class MessageMapperTest extends TestCase {
 		$this->assertEquals($bodyText, $data[$messageId]->getPreviewText());
 	}
 
-	public function isImipMessageProvider(): array {
-		return [
-			'google request' => ['request_google', true],
-			'outlook.com request' => ['request_outlook_com', true],
-		];
+	public static function attachmentStructureProvider(): \Iterator {
+		$multipart = static fn (string $type, string ...$parts): string => "MIME-Version: 1.0\r\nContent-Type: $type; boundary=\"b\"\r\n\r\n"
+			. implode('', array_map(static fn (string $part): string => "--b\r\n$part\r\n", $parts))
+			. "--b--\r\n";
+		$text = "Content-Type: text/plain\r\n\r\nHello";
+		yield 'plain text' => ["Content-Type: text/plain\r\n\r\nHello\r\n", false];
+		yield 'regular attachment' => [$multipart('multipart/mixed', $text, "Content-Type: application/pdf; name=\"a.pdf\"\r\nContent-Disposition: attachment; filename=\"a.pdf\"\r\n\r\nPDF"), true];
+		yield 'forwarded message' => [$multipart('multipart/mixed', $text, "Content-Type: message/rfc822\r\n\r\nSubject: Forwarded\r\n\r\nBody"), true];
+		yield 'named invite without disposition' => [$multipart('multipart/mixed', $text, "Content-Type: text/calendar; method=REQUEST; name=\"invite.ics\"\r\n\r\nBEGIN:VCALENDAR\r\nEND:VCALENDAR"), true];
+		yield 'detached signature' => [$multipart('multipart/signed; protocol="application/pkcs7-signature"', $text, "Content-Type: application/pkcs7-signature; name=\"smime.p7s\"\r\nContent-Disposition: attachment; filename=\"smime.p7s\"\r\n\r\nSIG"), false];
+	}
+
+	/**
+	 * @dataProvider attachmentStructureProvider
+	 */
+	public function testGetBodyStructureFlagsAttachmentsLikeTheAttachmentList(string $mimeText, bool $expected): void {
+		$fetchData = new Horde_Imap_Client_Data_Fetch();
+		$fetchData->setStructure(\Horde_Mime_Part::parseMessage($mimeText));
+		$fetchData->setUid(100);
+		$fetchResult = new Horde_Imap_Client_Fetch_Results();
+		$fetchResult[100] = $fetchData;
+		$imapClient = $this->createMock(Horde_Imap_Client_Socket::class);
+		$imapClient->method('fetch')
+			->willReturn($fetchResult);
+
+		$data = $this->mapper->getBodyStructureData($imapClient, 'INBOX', [100], 'alice@example.org');
+
+		$this->assertSame($expected, $data[100]->hasAttachments());
+	}
+
+	public function isImipMessageProvider(): \Iterator {
+		yield 'google request' => ['request_google', true];
+		yield 'outlook.com request' => ['request_outlook_com', true];
+		// Proton Mail Bridge strips the `method=` parameter from the
+		// text/calendar Content-Type header during E2E re-assembly. The
+		// message is still an iMIP REQUEST — the method lives in the ICS
+		// body. Must still be flagged as iMIP so downstream processing
+		// picks it up.
+		yield 'proton bridge request (method= stripped)' => ['request_proton_bridge', true];
 	}
 
 	public function testGetAttachmentFilenameFromContentDisposition(): void {
@@ -836,6 +934,34 @@ class MessageMapperTest extends TestCase {
 
 		$this->assertEquals('text/calendar', $attachment->getType());
 		$this->assertEquals('calendar.ics', $attachment->getName());
+	}
+
+	public function testGetAttachmentTextCalendarReportsTypeParameters(): void {
+		$messageUid = 1;
+		$attachmentId = '2';
+		$headerText = "Content-Type: text/calendar; method=request; charset=\"utf-8\"; name=\"event.ics\"\r\n"
+			. "Content-Transfer-Encoding: 7bit\r\n";
+		$fetchData = new Horde_Imap_Client_Data_Fetch();
+		$fetchData->setMimeHeader($attachmentId, $headerText);
+		$fetchData->setBodyPart($attachmentId, 'BEGIN:VCALENDAR');
+		$fetchData->setUid($messageUid);
+		$fetchResult = new Horde_Imap_Client_Fetch_Results();
+		$fetchResult[$messageUid] = $fetchData;
+		$imapClient = $this->createMock(Horde_Imap_Client_Base::class);
+		$imapClient->method('fetch')->willReturn($fetchResult);
+		$this->sMimeService->method('isEncrypted')->willReturn(false);
+
+		$attachment = $this->mapper->getAttachment(
+			$imapClient,
+			'INBOX',
+			$messageUid,
+			$attachmentId,
+			'alice',
+		);
+
+		$this->assertEquals('text/calendar', $attachment->getType());
+		$this->assertEquals(['method' => 'request', 'charset' => 'utf-8', 'name' => 'event.ics'], $attachment->getTypeParameters());
+		$this->assertEquals('event.ics', $attachment->getName());
 	}
 
 	public function testGetAttachmentAppliesContentTransferEncoding(): void {

@@ -61,8 +61,8 @@ export function buildRecipients(envelope, ownAddress, replyTo) {
 	const isNotOwnAddress = negate(isOwnAddress)
 
 	// The Reply-To header has higher precedence than the From header.
-	// This re-uses Horde's handling of the reply_to field directly.
-	const from = replyTo !== undefined ? replyTo : envelope.from
+	// This reuses Horde's handling of the reply_to field directly.
+	const from = replyTo?.length > 0 ? replyTo : envelope.from
 
 	// Locate why we received this envelope
 	// Can be in 'to', 'cc' or unknown
@@ -78,8 +78,8 @@ export function buildRecipients(envelope, ownAddress, replyTo) {
 		}
 	}
 
-	let to = []
-	let cc = []
+	let to
+	let cc
 	if (recipientType === RecipientType.To) {
 		// Send to everyone except yourself, plus the original sender if not ourself
 		to = envelope.to.filter(isNotOwnAddress)
@@ -132,15 +132,27 @@ const replyPrepends = [
 	'απ',
 	'σχετ',
 	'השב',
+	'رد',
 	'回复',
 	'回覆',
 ]
+
+/**
+ * @param {string} subject the original subject
+ * @param {string[]} prepends lowercase prefixes without the colon
+ * @return {boolean}
+ */
+function hasPrepend(subject, prepends) {
+	const lowerSubject = subject.toLowerCase()
+	// CJK mail clients write the full-width colon
+	return prepends.some((prepend) => lowerSubject.startsWith(`${prepend}:`) || lowerSubject.startsWith(`${prepend}：`))
+}
 
 /*
  * Ref https://tools.ietf.org/html/rfc5322#section-3.6.5
  */
 export function buildReplySubject(original) {
-	if (replyPrepends.some((prepend) => original.toLowerCase().startsWith(`${prepend}:`))) {
+	if (hasPrepend(original, replyPrepends)) {
 		return original
 	}
 
@@ -166,16 +178,15 @@ const forwardPrepends = [
 	'vs',
 	'wg',
 	'yml',
-	'ΠΡΘ',
+	'πρθ',
 	'הועבר',
 	'إعادة توجيه',
-	'رد',
 	'轉寄',
 	'转发',
 ]
 
 export function buildForwardSubject(original) {
-	if (forwardPrepends.some((prepend) => original.toLowerCase().startsWith(`${prepend}:`))) {
+	if (hasPrepend(original, forwardPrepends)) {
 		return original
 	}
 

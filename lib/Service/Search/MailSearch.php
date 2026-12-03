@@ -20,36 +20,22 @@ use OCA\Mail\Exception\MailboxLockedException;
 use OCA\Mail\Exception\MailboxNotCachedException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\IMAP\PreviewEnhancer;
-use OCA\Mail\IMAP\Search\Provider as ImapSearchProvider;
+use OCA\Mail\Service\MailManager;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IUser;
 
 class MailSearch implements IMailSearch {
-	/** @var FilterStringParser */
-	private $filterStringParser;
-
-	/** @var ImapSearchProvider */
-	private $imapSearchProvider;
-
-	/** @var MessageMapper */
-	private $messageMapper;
-
-	/** @var PreviewEnhancer */
-	private $previewEnhancer;
-
 	/** @var ITimeFactory */
 	private $timeFactory;
 
-	public function __construct(FilterStringParser $filterStringParser,
-		ImapSearchProvider $imapSearchProvider,
-		MessageMapper $messageMapper,
-		PreviewEnhancer $previewEnhancer,
-		ITimeFactory $timeFactory) {
-		$this->filterStringParser = $filterStringParser;
-		$this->imapSearchProvider = $imapSearchProvider;
-		$this->messageMapper = $messageMapper;
-		$this->previewEnhancer = $previewEnhancer;
+	public function __construct(
+		private FilterStringParser $filterStringParser,
+		private MailManager $mailManager,
+		private MessageMapper $messageMapper,
+		private PreviewEnhancer $previewEnhancer,
+		ITimeFactory $timeFactory,
+	) {
 		$this->timeFactory = $timeFactory;
 	}
 
@@ -90,7 +76,8 @@ class MailSearch implements IMailSearch {
 		?int $cursor,
 		?int $limit,
 		?string $userId,
-		?string $view): array {
+		?string $view,
+		bool $matchUnreadThreads = false): array {
 		if ($mailbox->hasLocks($this->timeFactory->getTime())) {
 			throw MailboxLockedException::from($mailbox);
 		}
@@ -114,13 +101,18 @@ class MailSearch implements IMailSearch {
 			$query->addFlag(Flag::not(Flag::DELETED));
 		}
 
+		$messages = $this->messageMapper->findByIds($account->getUserId(),
+			$this->getIdsLocally($account, $mailbox, $query, $sortOrder, $limit, $matchUnreadThreads),
+			$sortOrder,
+		);
+		if ($query->getThreaded() && $matchUnreadThreads) {
+			$messages = $this->messageMapper->findThreadUnreadState($messages);
+		}
+
 		return $this->previewEnhancer->process(
 			$account,
 			$mailbox,
-			$this->messageMapper->findByIds($account->getUserId(),
-				$this->getIdsLocally($account, $mailbox, $query, $sortOrder, $limit),
-				$sortOrder,
-			),
+			$messages,
 			true,
 			$userId
 		);
@@ -149,17 +141,17 @@ class MailSearch implements IMailSearch {
 	 *
 	 * @throws ServiceException
 	 */
-	private function getIdsLocally(Account $account, Mailbox $mailbox, SearchQuery $query, string $sortOrder, ?int $limit): array {
+	private function getIdsLocally(Account $account, Mailbox $mailbox, SearchQuery $query, string $sortOrder, ?int $limit, bool $matchUnreadThreads): array {
 		if (empty($query->getBodies())) {
-			return $this->messageMapper->findIdsByQuery($mailbox, $query, $sortOrder, $limit);
+			return $this->messageMapper->findIdsByQuery($mailbox, $query, $sortOrder, $limit, matchUnreadThreads: $matchUnreadThreads);
 		}
 
-		$fromImap = $this->imapSearchProvider->findMatches(
+		$fromImap = $this->mailManager->findMessages(
 			$account,
 			$mailbox,
 			$query
 		);
-		return $this->messageMapper->findIdsByQuery($mailbox, $query, $sortOrder, $limit, $fromImap);
+		return $this->messageMapper->findIdsByQuery($mailbox, $query, $sortOrder, $limit, $fromImap, matchUnreadThreads: $matchUnreadThreads);
 	}
 
 	/**

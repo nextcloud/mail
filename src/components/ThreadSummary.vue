@@ -31,19 +31,20 @@
 				</div>
 			</div>
 			<div class="summary__body">
-				<LoadingSkeleton v-if="loading" :number-of-lines="1" :with-avatar="false" />
+				<LoadingSkeleton v-if="loading" :numberOfLines="1" :withAvatar="false" />
 				<p v-else>
 					{{ summary }}
 				</p>
 			</div>
 			<div class="summary__notice">
-				{{ t('mail', 'This summary is AI generated and may contain mistakes.') }}
+				{{ t('mail', 'This summary is AI-generated and may contain mistakes.') }}
 			</div>
 		</div>
 	</NcAssistantContent>
 </template>
 
 <script>
+import { getCapabilities } from '@nextcloud/capabilities'
 import NcAssistantContent from '@nextcloud/vue/components/NcAssistantContent'
 import NcAssistantIcon from '@nextcloud/vue/components/NcAssistantIcon'
 import NcButton from '@nextcloud/vue/components/NcButton'
@@ -74,10 +75,8 @@ export default {
 
 	computed: {
 		brand() {
-			if (OCA.Theming) {
-				return t('mail', '{name} Assistant', { name: OCA.Theming.name })
-			}
-			return t('mail', '{name} Assistant', { name: 'Nextcloud' })
+			const name = getCapabilities().theming?.name ?? 'Nextcloud'
+			return t('mail', '{name} Assistant', { name })
 		},
 	},
 

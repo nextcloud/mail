@@ -19,92 +19,104 @@
 			</span>
 			<span class="attachment-size">{{ humanReadable(size) }}</span>
 		</div>
-		<FilePicker
-			v-if="isFilePickerOpen"
-			:name="t('mail', 'Choose a folder to store the attachment in')"
-			:buttons="saveAttachementButtons"
-			:allow-pick-directory="true"
-			:multiselect="false"
-			:mimetype-filter="['httpd/unix-directory']"
-			@close="() => isFilePickerOpen = false" />
-		<Actions :boundaries-element="boundariesElement">
+		<NcActions :boundariesElement="boundariesElement">
 			<template v-if="!showCalendarPopover">
-				<ActionButton
+				<NcActionButton
 					v-if="isCalendarEvent"
 					class="attachment-import calendar"
-					:disabled="loadingCalendars"
-					@click.stop="loadCalendars">
+					@click.stop="openCalendarPopover">
 					<template #icon>
-						<IconAdd v-if="!loadingCalendars" :size="20" />
-						<IconLoading v-else-if="loadingCalendars" :size="20" />
+						<IconAdd :size="20" />
 					</template>
 					{{ t('mail', 'Import into calendar') }}
-				</ActionButton>
-				<ActionButton
+				</NcActionButton>
+				<NcActionButton
 					class="attachment-download"
-					:close-after-click="true"
+					:closeAfterClick="true"
 					@click="download">
 					<template #icon>
 						<IconDownload :size="20" />
 					</template>
 					{{ t('mail', 'Download attachment') }}
-				</ActionButton>
-				<ActionButton
+				</NcActionButton>
+				<NcActionButton
 					class="attachment-save-to-cloud"
 					:disabled="savingToCloud"
-					:close-after-click="true"
-					@click="() => isFilePickerOpen = true">
+					:closeAfterClick="true"
+					@click="saveToCloud">
 					<template #icon>
 						<IconSave v-if="!savingToCloud" :size="20" />
-						<IconLoading v-else-if="savingToCloud" :size="20" />
+						<NcLoadingIcon v-else-if="savingToCloud" :size="20" />
 					</template>
 					{{ t('mail', 'Save to Files') }}
-				</ActionButton>
+				</NcActionButton>
 			</template>
 			<template v-else>
-				<ActionButton @click="closeCalendarPopover">
+				<NcActionButton @click="closeCalendarPopover">
 					<template #icon>
 						<IconArrow :size="20" />
 					</template>
 					{{ t('mail', 'Go back') }}
-				</ActionButton>
-				<ActionButton
+				</NcActionButton>
+				<NcActionButton
 					v-for="entry in calendarMenuEntries"
 					:key="entry.text"
 					@click="entry.action">
 					{{ entry.text }}
-				</ActionButton>
+				</NcActionButton>
+				<NcActionText v-if="calendarMenuEntries.length === 0">
+					{{ t('mail', 'None of your calendars can store events') }}
+				</NcActionText>
 			</template>
-		</Actions>
+		</NcActions>
 	</div>
 </template>
 
 <script>
 
 import { showError, showSuccess } from '@nextcloud/dialogs'
-import { FilePickerVue as FilePicker } from '@nextcloud/dialogs/filepicker.js'
 import { formatFileSize } from '@nextcloud/files'
-import { translate as t } from '@nextcloud/l10n'
+import { t } from '@nextcloud/l10n'
 import { generateUrl } from '@nextcloud/router'
-import { NcActionButton as ActionButton, NcActions as Actions, NcLoadingIcon as IconLoading } from '@nextcloud/vue'
 import escapeHtml from 'escape-html'
+import { mapStores } from 'pinia'
+import NcActionButton from '@nextcloud/vue/components/NcActionButton'
+import NcActions from '@nextcloud/vue/components/NcActions'
+import NcActionText from '@nextcloud/vue/components/NcActionText'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import IconArrow from 'vue-material-design-icons/ArrowLeft.vue'
 import IconSave from 'vue-material-design-icons/FolderOutline.vue'
 import IconAdd from 'vue-material-design-icons/Plus.vue'
 import IconDownload from 'vue-material-design-icons/TrayArrowDown.vue'
 import Logger from '../logger.js'
 import { downloadAttachment, saveAttachmentToFiles } from '../service/AttachmentService.js'
-import { getUserCalendars, importCalendarEvent } from '../service/DAVService.js'
+import { importCalendarEvent } from '../service/DAVService.js'
+import useMainStore from '../store/mainStore.js'
+import { pickFolder } from '../util/filePicker.js'
+
+/**
+ * RFC 4791 section 5.3.2.1, answered by Nextcloud 33.0.7, 34.0.2 and later.
+ * Older servers fail without it and keep the generic error.
+ *
+ * @param {Error} error the error of the failed PUT
+ * @return {boolean}
+ */
+function isUidConflict(error) {
+	const response = error?.response
+	return response?.status === 409
+		&& typeof response.data === 'string'
+		&& response.data.includes('no-uid-conflict')
+}
 
 export default {
 	name: 'MessageAttachment',
 	components: {
-		FilePicker,
-		Actions,
-		ActionButton,
+		NcActions,
+		NcActionButton,
+		NcActionText,
 		IconAdd,
 		IconArrow,
-		IconLoading,
+		NcLoadingIcon,
 		IconSave,
 		IconDownload,
 	},
@@ -112,6 +124,11 @@ export default {
 	props: {
 		id: {
 			type: String,
+			required: true,
+		},
+
+		messageId: {
+			type: Number,
 			required: true,
 		},
 
@@ -157,25 +174,18 @@ export default {
 		},
 	},
 
+	emits: ['open'],
+
 	data() {
 		return {
 			savingToCloud: false,
-			loadingCalendars: false,
-			calendars: [],
 			showCalendarPopover: false,
-			saveAttachementButtons: [
-				{
-					label: t('mail', 'Choose'),
-					callback: this.saveToCloud,
-					type: 'primary',
-				},
-			],
-
-			isFilePickerOpen: false,
 		}
 	},
 
 	computed: {
+		...mapStores(useMainStore),
+
 		name() {
 			if (this.mime === 'message/rfc822') {
 				return t('mail', 'Embedded message')
@@ -191,10 +201,10 @@ export default {
 		},
 
 		calendarMenuEntries() {
-			return this.calendars.map((cal) => {
+			return this.mainStore.getEventCalendarsForCurrentUser.map((cal) => {
 				return {
 					text: cal.displayname,
-					action: this.importCalendar(cal.url),
+					action: this.importCalendar(cal),
 				}
 			})
 		},
@@ -227,13 +237,18 @@ export default {
 			return formatFileSize(size)
 		},
 
-		async saveToCloud(dest) {
-			const path = dest[0].path
-			this.savingToCloud = true
-			const id = this.$route.params.threadId
-
+		async saveToCloud() {
+			let path
 			try {
-				const saved = await saveAttachmentToFiles(id, this.id, path)
+				path = await pickFolder(t('mail', 'Choose a folder to store the attachment in'))
+			} catch (error) {
+				Logger.debug('file picker closed without picking a folder', { error })
+				return
+			}
+
+			this.savingToCloud = true
+			try {
+				const saved = await saveAttachmentToFiles(this.messageId, this.id, path)
 				Logger.info('saved')
 
 				const fileLocationUrl = generateUrl('/apps/files/files/{fileId}?dir={dir}&openfile=true', {
@@ -259,31 +274,30 @@ export default {
 			window.location = this.url
 		},
 
-		loadCalendars() {
-			this.loadingCalendars = true
-			getUserCalendars().then((calendars) => {
-				this.calendars = calendars
-				this.showCalendarPopover = true
-				this.loadingCalendars = false
-			})
+		openCalendarPopover() {
+			this.showCalendarPopover = true
 		},
 
 		closeCalendarPopover() {
 			this.showCalendarPopover = false
 		},
 
-		importCalendar(url) {
-			return () => {
-				downloadAttachment(this.url)
-					.then(importCalendarEvent(url))
-					.then(() => {
-						showSuccess(t('mail', 'calendar imported'))
-					})
-					.catch((error) => {
-						Logger.error('Could not import event', { error })
+		importCalendar(calendar) {
+			return async () => {
+				try {
+					const data = await downloadAttachment(this.url)
+					await importCalendarEvent(calendar.url, data)
+					showSuccess(t('mail', 'calendar imported'))
+				} catch (error) {
+					Logger.error('Could not import event', { error })
+					if (isUidConflict(error)) {
+						showError(t('mail', 'This event is already in the calendar {calendar}', { calendar: calendar.displayname }))
+					} else {
 						showError(t('mail', 'Could not create event'))
-					})
-					.then(() => (this.showCalendarPopover = false))
+					}
+				} finally {
+					this.showCalendarPopover = false
+				}
 			}
 		},
 	},
@@ -364,11 +378,6 @@ export default {
 	border-radius: var(--border-radius);
 }
 
-.attachment-import-popover {
-	inset-inline-end: 32px;
-	top: 42px;
-}
-
 .mail-attached-image:hover {
 	opacity: 0.8;
 }
@@ -398,10 +407,5 @@ export default {
 
 .action-item {
 	transition: 0.4s;
-}
-
-.mail-message-attachments {
-	overflow-x: auto;
-	overflow-y: auto;
 }
 </style>

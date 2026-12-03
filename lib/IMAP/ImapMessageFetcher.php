@@ -22,6 +22,7 @@ use Horde_Mime_Exception;
 use Horde_Mime_Headers;
 use Horde_Mime_Part;
 use OCA\Mail\AddressList;
+use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\IMAP\Charset\Converter;
@@ -37,20 +38,14 @@ use function strtolower;
  * @psalm-import-type IMAPAttachment from IMAPMessage
  */
 class ImapMessageFetcher {
+	private const SIGNATURE_TYPES = ['application/pgp-signature', 'application/pkcs7-signature', 'application/x-pkcs7-signature'];
+
 	/** @var string[] */
 	private array $attachmentsToIgnore = ['signature.asc', 'smime.p7s'];
-
-	private Html $htmlService;
-	private SmimeService $smimeService;
-	private PhishingDetectionService $phishingDetectionService;
-	private string $userId;
 
 	private bool $runPhishingCheck = false;
 	// Conditional fetching/parsing
 	private bool $loadBody = false;
-
-	private int $uid;
-	private Horde_Imap_Client_Base $client;
 	private string $htmlMessage = '';
 	private string $plainMessage = '';
 	/** @var list<IMAPAttachment> */
@@ -60,10 +55,10 @@ class ImapMessageFetcher {
 	private bool $hasAnyAttachment = false;
 	private array $scheduling = [];
 	private bool $hasHtmlMessage = false;
-	private string $mailbox;
 	private string $rawReferences = '';
 	private string $dispositionNotificationTo = '';
 	private bool $hasDkimSignature = false;
+	private bool $hasAiGeneratedHeader = false;
 	private array $phishingDetails = [];
 	private ?string $unsubscribeUrl = null;
 	private bool $isOneClickUnsubscribe = false;
@@ -71,24 +66,16 @@ class ImapMessageFetcher {
 	private bool $isPgpMimeEncrypted = false;
 
 	public function __construct(
-		int $uid,
-		string $mailbox,
-		Horde_Imap_Client_Base $client,
-		string $userId,
-		Html $htmlService,
-		SmimeService $smimeService,
+		private int $uid,
+		private string $mailbox,
+		private Horde_Imap_Client_Base $client,
+		private string $userId,
+		private Html $htmlService,
+		private SmimeService $smimeService,
 		private Converter $converter,
-		PhishingDetectionService $phishingDetectionService,
+		private PhishingDetectionService $phishingDetectionService,
 	) {
-		$this->uid = $uid;
-		$this->mailbox = $mailbox;
-		$this->client = $client;
-		$this->userId = $userId;
-		$this->htmlService = $htmlService;
-		$this->smimeService = $smimeService;
-		$this->phishingDetectionService = $phishingDetectionService;
 	}
-
 
 	/**
 	 * Configure the fetcher to fetch the body of the message.
@@ -166,8 +153,6 @@ class ImapMessageFetcher {
 				}
 			}
 
-			$this->hasAnyAttachment = $this->hasAttachments($structure);
-
 			$isEncrypted = $this->smimeService->isEncrypted($fetch);
 			$isOpaqueSigned = $structure->getContentTypeParameter('smime-type') === 'signed-data'
 				&& ($structure->getType() === 'application/pkcs7-mime'
@@ -185,7 +170,6 @@ class ImapMessageFetcher {
 				if (is_null($fullTextFetch)) {
 					throw new DoesNotExistException("This email ($this->uid) can't be found. Probably it was deleted from the server recently. Please reload.");
 				}
-
 
 				$decryptionResult = $this->smimeService->decryptDataFetch($fullTextFetch, $this->userId);
 				$isSigned = $decryptionResult->isSigned();
@@ -214,25 +198,34 @@ class ImapMessageFetcher {
 
 				// Extract opaque signed content (smime-type="signed-data")
 				if ($isOpaqueSigned) {
-					$signedText = $this->smimeService->extractSignedContent($signedText);
+					$structure = Horde_Mime_Part::parseMessage($this->smimeService->extractSignedContent($signedText), [
+						'forcemime' => true,
+					]);
 				}
-
-				$structure = Horde_Mime_Part::parseMessage($signedText, [
-					'forcemime' => true,
-				]);
+				// Frees the full text before the parts are loaded
+				unset($signedText, $fullTextFetch, $headers);
 			}
 
-			// debugging below
+			// Parts of a detached-signed message are loaded on demand from the IMAP body structure
+			$isFetched = $isEncrypted || $isOpaqueSigned;
+
+			$this->hasAnyAttachment = $this->hasAttachments($structure);
+
 			$structure_type = $structure->getPrimaryType();
 			if ($structure_type === 'multipart') {
 				$i = 1;
 				foreach ($structure->getParts() as $p) {
-					$this->getPart($p, (string)$i++, $isEncrypted || $isSigned);
+					$this->getPart($p, (string)$i++, $isFetched);
 				}
 			} else {
 				$bodyPartId = $structure->findBody();
 				if (!is_null($bodyPartId)) {
-					$this->getPart($structure[$bodyPartId], $bodyPartId, $isEncrypted || $isSigned);
+					$this->getPart($structure[$bodyPartId], $bodyPartId, $isFetched);
+				} else {
+					// This handles the special case of a mail which only
+					// content is an attached file
+					$this->getPart($structure, '1', $isFetched);
+					$this->hasAnyAttachment = true;
 				}
 			}
 		} elseif (is_null($fetch)) {
@@ -280,6 +273,7 @@ class ImapMessageFetcher {
 			$this->rawReferences,
 			$this->dispositionNotificationTo,
 			$this->hasDkimSignature,
+			$this->hasAiGeneratedHeader,
 			$this->phishingDetails,
 			$this->unsubscribeUrl,
 			$this->isOneClickUnsubscribe,
@@ -325,25 +319,36 @@ class ImapMessageFetcher {
 				];
 			}
 
-			// return if this is an event attachment only
-			// the method parameter determines if this is a iMIP message
-			if (!isset($allContentTypeParameters['method'])) {
+			// Try the Content-Type method= parameter first — that's the common
+			// case. If it is missing, fall back to the METHOD: line inside
+			// the ICS body: Proton Mail Bridge strips the parameter during
+			// E2E re-assembly, and requiring it here would mean every
+			// Proton-Bridge user silently loses inbound invitations.
+			$method = $allContentTypeParameters['method'] ?? null;
+			$contents = null;
+			if ($method === null) {
+				$contents = $this->loadBodyData($p, $partNo, $isFetched);
+				if (preg_match('/^METHOD:([A-Z]+)/mi', $contents, $m) === 1) {
+					$method = $m[1];
+				}
+			}
+			if ($method === null) {
 				return;
 			}
 
-			if (in_array(strtoupper($allContentTypeParameters['method']), ['REQUEST', 'REPLY', 'CANCEL'])) {
+			if (in_array(strtoupper($method), ['REQUEST', 'REPLY', 'CANCEL'])) {
 				$this->scheduling[] = [
 					'id' => $p->getMimeId(),
 					'messageId' => $this->uid,
-					'method' => strtoupper($allContentTypeParameters['method']),
-					'contents' => $this->loadBodyData($p, $partNo, $isFetched),
+					'method' => strtoupper($method),
+					'contents' => $contents ?? $this->loadBodyData($p, $partNo, $isFetched),
 				];
 				return;
 			}
 		}
 
 		$isAttachment = ($p->isAttachment() || $p->getType() === 'message/rfc822')
-			&& !in_array($p->getType(), ['application/pgp-signature', 'application/pkcs7-signature', 'application/x-pkcs7-signature']);
+			&& !in_array($p->getType(), self::SIGNATURE_TYPES);
 
 		// Regular attachments
 		if ($isAttachment) {
@@ -360,11 +365,20 @@ class ImapMessageFetcher {
 		}
 
 		// Inline attachments
-		// Horde doesn't consider parts with content-disposition set to inline as
-		// attachment so we need to use another way to get them.
-		// We use these inline attachments to render a message's html body in $this->getHtmlBody()
+		// Horde doesn't consider parts with content-disposition set to inline as attachments,
+		// so we detect them ourselves to render the message's html body in $this->getHtmlBody().
+		// A part qualifies when it has a filename, is an embedded message, or carries a Content-ID.
+		// The Content-ID case covers clients (e.g. IBM Notes/HCL Domino) that reference inline
+		// images solely by Content-ID, without a filename or content-disposition. text/* and
+		// multipart parts are excluded from it so the body parts still reach the handlers below.
 		$filename = $p->getName();
-		if ($p->getType() === 'message/rfc822' || isset($filename)) {
+		$primaryType = $p->getPrimaryType();
+
+		$hasContentId = $p->getContentId() !== null && !in_array($primaryType, ['text', 'multipart'], true);
+		$hasFilename = isset($filename);
+		$isEmbeddedMessage = $p->getType() === 'message/rfc822';
+
+		if ($hasContentId || $hasFilename || $isEmbeddedMessage) {
 			if (in_array($filename, $this->attachmentsToIgnore)) {
 				return;
 			}
@@ -380,7 +394,7 @@ class ImapMessageFetcher {
 			return;
 		}
 
-		if ($p->getPrimaryType() === 'multipart') {
+		if ($primaryType === 'multipart') {
 			$this->handleMultiPartMessage($p, $partNo, $isFetched);
 			return;
 		}
@@ -506,6 +520,15 @@ class ImapMessageFetcher {
 		return $this->converter->convert($p);
 	}
 
+	public static function isVisibleAttachment(Horde_Mime_Part $part): bool {
+		$type = $part->getType();
+		if ($type === 'text/calendar' && $part->getName() !== null) {
+			return true;
+		}
+		return ($part->isAttachment() || $type === 'message/rfc822')
+			&& !in_array($type, self::SIGNATURE_TYPES, true);
+	}
+
 	private function hasAttachments(Horde_Mime_Part $part): bool {
 		foreach ($part->getParts() as $p) {
 			if ($p->isAttachment() || $p->getType() === 'message/rfc822') {
@@ -553,6 +576,9 @@ class ImapMessageFetcher {
 
 		$dkimSignatureHeader = $parsedHeaders->getHeader('dkim-signature');
 		$this->hasDkimSignature = $dkimSignatureHeader !== null;
+
+		$aiGeneratedHeader = $parsedHeaders->getHeader(LocalMessage::HEADER_AI_GENERATED);
+		$this->hasAiGeneratedHeader = $aiGeneratedHeader !== null && trim($aiGeneratedHeader->value_single) === '1';
 
 		if ($this->runPhishingCheck) {
 			$this->phishingDetails = $this->phishingDetectionService->checkHeadersForPhishing($this->userId, $parsedHeaders, $fetch->getFlags(), $this->hasHtmlMessage, $this->htmlMessage);

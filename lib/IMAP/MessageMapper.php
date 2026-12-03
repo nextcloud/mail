@@ -50,21 +50,12 @@ use function OCA\Mail\chunk_uid_sequence;
 use function sprintf;
 
 class MessageMapper {
-	/** @var LoggerInterface */
-	private $logger;
-
-	private SMimeService $smimeService;
-	private ImapMessageFetcherFactory $imapMessageFactory;
-
 	public function __construct(
-		LoggerInterface $logger,
-		SmimeService $smimeService,
-		ImapMessageFetcherFactory $imapMessageFactory,
+		private LoggerInterface $logger,
+		private SMimeService $smimeService,
+		private ImapMessageFetcherFactory $imapMessageFactory,
 		private Converter $converter,
 	) {
-		$this->logger = $logger;
-		$this->smimeService = $smimeService;
-		$this->imapMessageFactory = $imapMessageFactory;
 	}
 
 	/**
@@ -160,7 +151,7 @@ class MessageMapper {
 		// Here we assume somewhat equally distributed UIDs
 		// +1 is added to fetch all messages with the rare case of strictly
 		// continuous UIDs and fractions
-		$estimatedPageSize = (int)((float)($totalRange / $total) * $maxResults) + 1;
+		$estimatedPageSize = (int)((float)($totalRange / $total) * (float)$maxResults) + 1;
 		// Determine min UID to fetch, but don't exceed the known maximum
 		$lower = max(
 			$min,
@@ -187,7 +178,7 @@ class MessageMapper {
 		while ($actualPageSize > $maxResults) {
 			$logger->debug("Range for findAll matches too many messages: min=$min max=$max total=$total estimatedPageSize=$estimatedPageSize actualPageSize=$actualPageSize");
 
-			$estimatedPageSize = (int)($estimatedPageSize / 2.0);
+			$estimatedPageSize = (int)((float)$estimatedPageSize / 2.0);
 
 			$upper = min(
 				$max,
@@ -302,7 +293,7 @@ class MessageMapper {
 			]), false);
 		}
 
-		$fetchResults = array_values(array_filter($fetchResults, static fn (Horde_Imap_Client_Data_Fetch $fetchResult) => $fetchResult->exists(Horde_Imap_Client::FETCH_ENVELOPE)));
+		$fetchResults = array_values(array_filter($fetchResults, static fn (Horde_Imap_Client_Data_Fetch $fetchResult) => $fetchResult->exists(Horde_Imap_Client::FETCH_ENVELOPE) && $fetchResult->getUid() !== null));
 
 		if ($fetchResults === []) {
 			$nIds = count($ids);
@@ -760,8 +751,12 @@ class MessageMapper {
 		// TODO: compare logic and merge with getAttachments()
 
 		$query = new Horde_Imap_Client_Fetch_Query();
-		$query->bodyPart($attachmentId);
-		$query->mimeHeader($attachmentId);
+		$query->bodyPart($attachmentId, [
+			'peek' => true,
+		]);
+		$query->mimeHeader($attachmentId, [
+			'peek' => true,
+		]);
 		$this->smimeService->addEncryptionCheckQueries($query);
 
 		$uids = new Horde_Imap_Client_Ids($messageUid);
@@ -812,6 +807,7 @@ class MessageMapper {
 		$contentDisposition = $mimeHeaders['content-disposition'];
 		if ($contentDisposition instanceof Horde_Mime_Headers_ContentParam_ContentDisposition) {
 			$mimePart->setDisposition($contentDisposition->value_single);
+			/** @psalm-suppress PossiblyNullArgument */
 			$mimePart->setDispositionParameter('filename', $contentDisposition['filename'] ?? null);
 		}
 
@@ -823,12 +819,12 @@ class MessageMapper {
 
 		$contentType = $mimeHeaders['content-type'];
 		if ($contentType instanceof Horde_Mime_Headers_ContentParam_ContentType) {
-			if (str_contains($contentType->value_single, 'text/calendar')) {
-				$mimePart->setType('text/calendar');
-				$mimePart->setContentTypeParameter('name', $contentType['name'] ?? 'calendar.ics');
-			} else {
-				$mimePart->setType($contentType->value_single);
-				$mimePart->setContentTypeParameter('name', $contentType['name'] ?? null);
+			$mimePart->setType($contentType->value_single);
+			foreach ($contentType->params as $label => $data) {
+				$mimePart->setContentTypeParameter($label, $data);
+			}
+			if ($mimePart->getType() === 'text/calendar' && !isset($contentType['name'])) {
+				$mimePart->setContentTypeParameter('name', 'calendar.ics');
 			}
 		}
 
@@ -845,7 +841,7 @@ class MessageMapper {
 	 */
 	private function buildAttachmentsPartsQuery(Horde_Mime_Part $structure, array $attachmentIds) : Horde_Imap_Client_Fetch_Query {
 		$partsQuery = new Horde_Imap_Client_Fetch_Query();
-		$partsQuery->fullText();
+		$partsQuery->fullText(['peek' => true]);
 		foreach ($structure->partIterator() as $part) {
 			/** @var Horde_Mime_Part $part */
 			if ($part->getMimeId() === '0') {
@@ -904,14 +900,20 @@ class MessageMapper {
 
 			/** @var Horde_Mime_Part $part */
 			foreach ($structure->partIterator() as $part) {
-				if ($part->isAttachment()) {
+				if (ImapMessageFetcher::isVisibleAttachment($part)) {
 					$hasAttachments = true;
 				}
 
+				// Flag the message as iMIP when we see a text/calendar part.
+				// Proton Mail Bridge is known to strip the `method=` parameter
+				// from the Content-Type header while re-assembling a message
+				// after E2E-decryption, so requiring the parameter here would
+				// drop every Bridge-delivered invitation. The actual method
+				// (REQUEST/REPLY/CANCEL) is parsed out of the ICS body
+				// downstream in ImapMessageFetcher::getPart() — see the
+				// matching fallback there.
 				if ($part->getType() === 'text/calendar') {
-					if ($part->getContentTypeParameter('method') !== null) {
-						$isImipMessage = true;
-					}
+					$isImipMessage = true;
 				}
 			}
 
@@ -985,7 +987,6 @@ class MessageMapper {
 				$structure->setContents($bodyContent);
 				return $this->converter->convert($structure);
 			};
-
 
 			$htmlBody = ($htmlBodyId !== null) ? $part->getBodyPart($htmlBodyId) : null;
 			if (!empty($htmlBody)) {

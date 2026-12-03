@@ -3,17 +3,13 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { createLocalVue, shallowMount } from '@vue/test-utils'
-import { createPinia, PiniaVuePlugin } from 'pinia'
+import { shallowMount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import AccountForm from '../../../components/AccountForm.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
 import { queryIspdb, queryMx, testConnectivity } from '../../../service/AutoConfigService.js'
 import useMainStore from '../../../store/mainStore.js'
 
-const localVue = createLocalVue()
-
-localVue.mixin(Nextcloud)
-localVue.use(PiniaVuePlugin)
 const pinia = createPinia()
 
 vi.mock('../../../service/AutoConfigService.js')
@@ -27,14 +23,15 @@ describe('AccountForm', () => {
 		save = vi.fn()
 
 		view = shallowMount(AccountForm, {
-			propsData: {
+			props: {
 				displayName: 'Tom Turbo',
 				email: 'tom@tom.turbo',
 				save,
 			},
-			localVue,
-			pinia,
-			store,
+			global: {
+				mixins: [Nextcloud],
+				plugins: [pinia],
+			},
 		})
 
 		store = useMainStore()
@@ -105,7 +102,7 @@ describe('AccountForm', () => {
 
 		expect(queryIspdb).toHaveBeenCalled()
 		expect(queryMx).toHaveBeenCalled()
-		expect(testConnectivity).toHaveBeenCalledTimes(8)
+		expect(testConnectivity).toHaveBeenCalledTimes(4)
 		expect(detected).toBe(true)
 		expect(view.vm.manualConfig.imapUser).toBe('tom@tom.turbo')
 		expect(view.vm.manualConfig.imapHost).toBe('mx.tom.turbo')
@@ -117,5 +114,54 @@ describe('AccountForm', () => {
 		expect(view.vm.manualConfig.smtpPort).toBe(465)
 		expect(view.vm.manualConfig.smtpSslMode).toBe('ssl')
 		expect(view.vm.manualConfig.smtpPassword).toBe('secret')
+	})
+
+	describe('SMTP user of an OAuth account', () => {
+		beforeEach(() => {
+			view.vm.manualConfig.imapHost = 'imap.gmail.com'
+			view.vm.manualConfig.smtpUser = 'tom@tom.turbo'
+		})
+
+		it('follows a changed email address', async () => {
+			view.vm.emailAddress = 'tom@turbo.example'
+			await view.vm.$nextTick()
+
+			expect(view.vm.manualConfig.smtpUser).toBe('tom@turbo.example')
+		})
+
+		it('keeps an explicitly set value when the email address changes', async () => {
+			view.vm.manualConfig.smtpUser = 'delegate@tom.turbo'
+
+			view.vm.emailAddress = 'tom@turbo.example'
+			await view.vm.$nextTick()
+
+			expect(view.vm.manualConfig.smtpUser).toBe('delegate@tom.turbo')
+		})
+
+		it('is not overwritten by the IMAP user', () => {
+			view.vm.manualConfig.imapUser = 'tom'
+
+			view.vm.syncCredentials()
+
+			expect(view.vm.manualConfig.smtpUser).toBe('tom@tom.turbo')
+		})
+	})
+
+	it('copies the IMAP user to the SMTP user of a password account', () => {
+		view.vm.manualConfig.imapHost = 'imap.tom.turbo'
+		view.vm.manualConfig.imapUser = 'tom'
+
+		view.vm.syncCredentials()
+
+		expect(view.vm.manualConfig.smtpUser).toBe('tom')
+	})
+
+	it('prefills a missing SMTP user with the email address', async () => {
+		view.vm.manualConfig.smtpUser = null
+
+		view.vm.mode = 'manual'
+		await view.vm.$nextTick()
+
+		expect(view.vm.manualConfig.smtpUser).toBe('tom@tom.turbo')
 	})
 })

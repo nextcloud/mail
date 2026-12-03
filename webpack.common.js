@@ -27,6 +27,13 @@ const plugins = [
 		excludeAliases: ['console'],
 	}),
 
+	// @haraka/email-address imports node:url, which has no browser build
+	new webpack.NormalModuleReplacementPlugin(/^node:url$/, (resource) => {
+		if (resource.context.includes(path.join('node_modules', '@haraka', 'email-address'))) {
+			resource.request = path.join(__dirname, 'src/util/domainToAscii.js')
+		}
+	}),
+
 	// Fix warning when bundling moment locales
 	new IgnorePlugin({
 		resourceRegExp: /^\.\/locale$/,
@@ -35,6 +42,9 @@ const plugins = [
 	new webpack.DefinePlugin({
 		appName: JSON.stringify(appName),
 		appVersion: JSON.stringify(appVersion),
+		__VUE_OPTIONS_API__: true,
+		__VUE_PROD_DEVTOOLS__: false,
+		__VUE_PROD_HYDRATION_MISMATCH_DETAILS__: false,
 	}),
 ]
 
@@ -84,6 +94,13 @@ module.exports = async () => ({
 				loader: 'babel-loader',
 				include: /node_modules[/\\](@?selderee|parseley)/,
 			},
+			// Allow ESM packages in node_modules to import without file extensions
+			{
+				test: /\.m?js$/,
+				resolve: {
+					fullySpecified: false,
+				},
+			},
 			{
 				test: /\.(png|jpg|gif)$/,
 				loader: 'file-loader',
@@ -99,10 +116,6 @@ module.exports = async () => ({
 					},
 				],
 				exclude: path.join(__dirname, 'node_modules', '@ckeditor'),
-			},
-			{
-				test: /ckeditor5-[^/\\]+[/\\]theme[/\\]icons[/\\][^/\\]+\.svg$/,
-				loader: 'raw-loader',
 			},
 		],
 	},

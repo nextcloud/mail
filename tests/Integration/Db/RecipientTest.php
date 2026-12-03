@@ -12,7 +12,7 @@ namespace OCA\Mail\Tests\Integration\Db;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Db\Recipient;
 
-class RecipientTest extends TestCase {
+final class RecipientTest extends TestCase {
 	protected function setUp(): void {
 	}
 
@@ -23,7 +23,6 @@ class RecipientTest extends TestCase {
 		$recipient->setType(Recipient::TYPE_TO);
 		$recipient->setLabel('Penny');
 		$recipient->setEmail('penny@stardew-library.edu');
-
 
 		$this->assertEquals(1, $recipient->getMessageId());
 		$this->assertEquals(100, $recipient->getLocalMessageId());

@@ -10,23 +10,36 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Unit\Service\Sync;
 
 use OCA\Mail\Account;
+use OCA\Mail\Contracts\IMailboxConnector;
+use OCA\Mail\Contracts\IMessageConnector;
 use OCA\Mail\Db\Mailbox;
+use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
+use OCA\Mail\Exception\MailboxLockedException;
 use OCA\Mail\Exception\MailboxNotCachedException;
-use OCA\Mail\IMAP\IMAPClientFactory;
 use OCA\Mail\IMAP\MailboxStats;
 use OCA\Mail\IMAP\MailboxSync;
 use OCA\Mail\IMAP\PreviewEnhancer;
 use OCA\Mail\IMAP\Sync\Response;
+use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\Search\FilterStringParser;
+use OCA\Mail\Service\Search\SearchQuery;
 use OCA\Mail\Service\Sync\ImapToDbSynchronizer;
 use OCA\Mail\Service\Sync\SyncService;
+use OCP\AppFramework\Utility\ITimeFactory;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
 final class SyncServiceTest extends TestCase {
+	private const NOW = 1_000_000;
 
-	private IMAPClientFactory&MockObject $clientFactory;
+	private ProtocolFactory&MockObject $protocolFactory;
+
+	private IMailboxConnector&MockObject $mailboxConnector;
+
+	private IMessageConnector&MockObject $messageConnector;
+
+	private ITimeFactory&MockObject $timeFactory;
 
 	/** @var ImapToDbSynchronizer */
 	private $synchronizer;
@@ -43,19 +56,28 @@ final class SyncServiceTest extends TestCase {
 	protected function setUp(): void {
 		parent::setUp();
 
-		$this->clientFactory = $this->createMock(IMAPClientFactory::class);
+		$this->protocolFactory = $this->createMock(ProtocolFactory::class);
+		$this->mailboxConnector = $this->createMock(IMailboxConnector::class);
+		$this->messageConnector = $this->createMock(IMessageConnector::class);
 		$this->synchronizer = $this->createMock(ImapToDbSynchronizer::class);
 		$this->messageMapper = $this->createMock(MessageMapper::class);
 		$this->mailboxSync = $this->createMock(MailboxSync::class);
+		$this->timeFactory = $this->createMock(ITimeFactory::class);
+
+		$this->protocolFactory->method('mailboxConnector')
+			->willReturn($this->mailboxConnector);
+		$this->protocolFactory->method('messageConnector')
+			->willReturn($this->messageConnector);
 
 		$this->syncService = new SyncService(
-			$this->clientFactory,
+			$this->protocolFactory,
 			$this->synchronizer,
 			$this->createStub(FilterStringParser::class),
 			$this->messageMapper,
 			$this->createStub(PreviewEnhancer::class),
 			$this->createStub(\Psr\Log\LoggerInterface::class),
-			$this->mailboxSync
+			$this->mailboxSync,
+			$this->timeFactory,
 		);
 	}
 
@@ -78,6 +100,54 @@ final class SyncServiceTest extends TestCase {
 		);
 	}
 
+	public static function lockProvider(): \Iterator {
+		yield 'new messages, initial sync' => ['setSyncNewLock', false];
+		yield 'changed messages, partial sync' => ['setSyncChangedLock', true];
+		yield 'vanished messages, partial sync' => ['setSyncVanishedLock', true];
+	}
+
+	/**
+	 * @dataProvider lockProvider
+	 */
+	public function testSyncLockedMailbox(string $setLock, bool $partialOnly): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = $this->createCachedMailbox();
+		$mailbox->$setLock(self::NOW);
+		$this->timeFactory->method('getTime')->willReturn(self::NOW);
+		$this->mailboxConnector->expects($this->never())->method('syncOne');
+		$this->messageConnector->expects($this->never())->method('syncMailbox');
+		$this->expectException(MailboxLockedException::class);
+
+		$this->syncService->syncMailbox($account, $mailbox, 0, $partialOnly, null);
+	}
+
+	public function testPartialSyncOfALockedUncachedMailbox(): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = new Mailbox();
+		$mailbox->setSyncNewLock(self::NOW);
+		$this->timeFactory->method('getTime')->willReturn(self::NOW);
+		$this->mailboxConnector->expects($this->never())->method('syncOne');
+		$this->expectException(MailboxNotCachedException::class);
+
+		$this->syncService->syncMailbox($account, $mailbox, 0, true, null);
+	}
+
+	public function testSyncMailboxWithAnExpiredLock(): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = $this->createCachedMailbox();
+		$mailbox->setSyncNewLock(self::NOW - Mailbox::LOCK_TIMEOUT);
+		$this->timeFactory->method('getTime')->willReturn(self::NOW);
+		$this->mailboxConnector->expects($this->once())
+			->method('syncOne')
+			->with($account, $mailbox);
+		$this->messageConnector->expects($this->once())
+			->method('syncMailbox')
+			->with($account, $mailbox, $this->isInstanceOf(\Psr\Log\LoggerInterface::class), 0, null, true)
+			->willReturn(new \OCA\Mail\Protocol\SyncResult());
+
+		$this->syncService->syncMailbox($account, $mailbox, 0, false, null);
+	}
+
 	public function testSyncMailboxReturnsFolderStats(): void {
 		$account = $this->createMock(Account::class);
 		$account->method('getUserId')->willReturn('user');
@@ -90,28 +160,24 @@ final class SyncServiceTest extends TestCase {
 			[],
 			new MailboxStats(42, 10, null)
 		);
-		$this->clientFactory
-			->method('getClient')
-			->with($account)
-			->willReturn($this->createStub(\Horde_Imap_Client_Socket::class));
 		$this->messageMapper
 			->method('findUidsForIds')
 			->with($mailbox, [])
 			->willReturn([]);
-		$this->synchronizer->expects($this->once())
-			->method('sync')
+		$this->mailboxConnector->expects($this->once())
+			->method('syncOne')
+			->with($account, $mailbox);
+		$this->messageConnector->expects($this->once())
+			->method('syncMailbox')
 			->with(
 				$account,
-				$this->createStub(\Horde_Imap_Client_Socket::class),
 				$mailbox,
-				$this->createStub(\Psr\Log\LoggerInterface::class),
+				$this->isInstanceOf(\Psr\Log\LoggerInterface::class),
 				0,
 				[],
 				true
-			);
-		$this->mailboxSync->expects($this->once())
-			->method('syncStats')
-			->with($this->createStub(\Horde_Imap_Client_Socket::class), $mailbox);
+			)
+			->willReturn(new \OCA\Mail\Protocol\SyncResult());
 
 		$response = $this->syncService->syncMailbox(
 			$account,
@@ -123,5 +189,159 @@ final class SyncServiceTest extends TestCase {
 		);
 
 		$this->assertEquals($expectedResponse, $response);
+	}
+
+	public function testInitialSyncReturnsNoMessages(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = new Mailbox();
+		$mailbox->setMessages(33000);
+		$mailbox->setUnseen(24000);
+		$this->messageConnector->expects($this->once())
+			->method('syncMailbox')
+			->willReturn(new \OCA\Mail\Protocol\SyncResult());
+		// The client loads the first page itself, so the cache is not read
+		$this->messageMapper->expects($this->never())
+			->method('findAllIds');
+		$this->messageMapper->expects($this->never())
+			->method('findNewIds');
+		$this->messageMapper->expects($this->never())
+			->method('findByMailboxAndIds');
+
+		$response = $this->syncService->syncMailbox(
+			$account,
+			$mailbox,
+			0,
+			false,
+			null,
+			[]
+		);
+
+		$this->assertEquals(new Response([], [], [], new MailboxStats(33000, 24000, null)), $response);
+	}
+
+	public function testPartialSyncReadsTheCache(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = new Mailbox();
+		$mailbox->setMessages(3);
+		$mailbox->setUnseen(1);
+		$mailbox->setSyncNewToken('token');
+		$mailbox->setSyncChangedToken('token');
+		$mailbox->setSyncVanishedToken('token');
+		$this->messageConnector->expects($this->once())
+			->method('syncMailbox')
+			->willReturn(new \OCA\Mail\Protocol\SyncResult());
+		$this->messageMapper->expects($this->once())
+			->method('findNewIds')
+			->with($mailbox, [1, 2], null, 'DESC')
+			->willReturn([3]);
+		$this->messageMapper->method('findByMailboxAndIds')
+			->willReturn([]);
+
+		$this->syncService->syncMailbox(
+			$account,
+			$mailbox,
+			0,
+			true,
+			null,
+			[1, 2]
+		);
+	}
+
+	public static function threadedProvider(): \Iterator {
+		yield 'threaded' => [true];
+		yield 'not threaded' => [false];
+	}
+
+	/**
+	 * @dataProvider threadedProvider
+	 */
+	public function testPartialSyncWithAFilterOnlyMatchesUnreadThreadsWhenThreaded(bool $threaded): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = $this->createCachedMailbox();
+		$this->messageConnector->method('syncMailbox')
+			->willReturn(new \OCA\Mail\Protocol\SyncResult());
+		$this->messageMapper->method('findNewIds')->willReturn([3]);
+		$this->messageMapper->method('findByMailboxAndIds')->willReturn([]);
+		$filterStringParser = $this->createMock(FilterStringParser::class);
+		$filterStringParser->method('parse')->willReturn(new SearchQuery());
+		$this->messageMapper->expects($this->exactly(2))
+			->method('findIdsByQuery')
+			->with($mailbox, $this->anything(), $this->anything(), null, null, $this->anything(), $threaded)
+			->willReturn([]);
+		$this->messageMapper->expects($threaded ? $this->exactly(2) : $this->never())
+			->method('findThreadUnreadState')
+			->willReturn([]);
+		$syncService = new SyncService(
+			$this->protocolFactory,
+			$this->synchronizer,
+			$filterStringParser,
+			$this->messageMapper,
+			$this->createStub(PreviewEnhancer::class),
+			$this->createStub(\Psr\Log\LoggerInterface::class),
+			$this->mailboxSync,
+			$this->timeFactory,
+		);
+
+		$syncService->syncMailbox($account, $mailbox, 0, true, null, [1, 2], 'newest', 'is:unread', $threaded);
+	}
+
+	public function testPartialSyncFlagsThreadsWithUnreadMessages(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = new Mailbox();
+		$mailbox->setMessages(3);
+		$mailbox->setUnseen(1);
+		$mailbox->setSyncNewToken('token');
+		$mailbox->setSyncChangedToken('token');
+		$mailbox->setSyncVanishedToken('token');
+		$this->messageConnector->method('syncMailbox')
+			->willReturn(new \OCA\Mail\Protocol\SyncResult());
+		$this->messageMapper->method('findNewIds')->willReturn([3]);
+		$new = new Message();
+		$new->setId(3);
+		$changed = new Message();
+		$changed->setId(1);
+		$this->messageMapper->method('findByMailboxAndIds')
+			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids) => $ids === [3] ? [$new] : [$changed]);
+		$this->messageMapper->expects($this->exactly(2))
+			->method('findThreadUnreadState')
+			->willReturnCallback(static function (array $messages): array {
+				foreach ($messages as $message) {
+					$message->setThreadHasUnread(true);
+				}
+				return $messages;
+			});
+		$previewEnhancer = $this->createMock(PreviewEnhancer::class);
+		$previewEnhancer->method('process')->willReturnArgument(2);
+		$syncService = new SyncService(
+			$this->protocolFactory,
+			$this->synchronizer,
+			$this->createStub(FilterStringParser::class),
+			$this->messageMapper,
+			$previewEnhancer,
+			$this->createStub(\Psr\Log\LoggerInterface::class),
+			$this->mailboxSync,
+			$this->timeFactory,
+		);
+
+		$response = $syncService->syncMailbox($account, $mailbox, 0, true, null, [1], 'newest', null, true);
+
+		$this->assertSame([$new], $response->getNewMessages());
+		$this->assertSame([$changed], $response->getChangedMessages());
+		$this->assertTrue($new->jsonSerialize()['threadHasUnread']);
+		$this->assertTrue($changed->jsonSerialize()['threadHasUnread']);
+	}
+
+	private function createCachedMailbox(): Mailbox {
+		$mailbox = new Mailbox();
+		$mailbox->setMessages(0);
+		$mailbox->setUnseen(0);
+		$mailbox->setSyncNewToken('abc');
+		$mailbox->setSyncChangedToken('def');
+		$mailbox->setSyncVanishedToken('ghi');
+		return $mailbox;
 	}
 }

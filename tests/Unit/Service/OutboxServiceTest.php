@@ -12,16 +12,18 @@ namespace OCA\Mail\Tests\Unit\Service;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OC\EventDispatcher\EventDispatcher;
 use OCA\Mail\Account;
-use OCA\Mail\Contracts\IMailManager;
 use OCA\Mail\Db\LocalAttachment;
 use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Db\LocalMessageMapper;
+use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Recipient;
 use OCA\Mail\Exception\ClientException;
-use OCA\Mail\IMAP\IMAPClientFactory;
+use OCA\Mail\Exception\ServiceException;
+use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Send\Chain;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\Attachment\AttachmentService;
+use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\OutboxService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -29,7 +31,7 @@ use OCP\DB\Exception;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
-class OutboxServiceTest extends TestCase {
+final class OutboxServiceTest extends TestCase {
 	/** @var LocalMessageMapper|MockObject */
 	private $mapper;
 
@@ -45,10 +47,7 @@ class OutboxServiceTest extends TestCase {
 	/** @var AttachmentService|MockObject */
 	private $attachmentService;
 
-	/** @var IMAPClientFactory|MockObject */
-	private $clientFactory;
-
-	/** @var IMailManager|MockObject */
+	/** @var MailManager|MockObject */
 	private $mailManager;
 
 	/** @var AccountService|MockObject */
@@ -60,28 +59,29 @@ class OutboxServiceTest extends TestCase {
 	/** @var MockObject|LoggerInterface */
 	private $logger;
 	private MockObject|Chain $chain;
+	private ProtocolFactory&MockObject $protocolFactory;
 
 	protected function setUp(): void {
 		parent::setUp();
 
 		$this->mapper = $this->createMock(LocalMessageMapper::class);
 		$this->attachmentService = $this->createMock(AttachmentService::class);
-		$this->clientFactory = $this->createMock(IMAPClientFactory::class);
-		$this->mailManager = $this->createMock(IMailManager::class);
+		$this->mailManager = $this->createMock(MailManager::class);
 		$this->accountService = $this->createMock(AccountService::class);
 		$this->timeFactory = $this->createMock(ITimeFactory::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->chain = $this->createMock(Chain::class);
+		$this->protocolFactory = $this->createMock(ProtocolFactory::class);
 		$this->outboxService = new OutboxService(
 			$this->mapper,
 			$this->attachmentService,
 			$this->createMock(EventDispatcher::class),
-			$this->clientFactory,
 			$this->mailManager,
 			$this->accountService,
 			$this->timeFactory,
 			$this->logger,
 			$this->chain,
+			$this->protocolFactory,
 		);
 		$this->userId = 'linus';
 		$this->time = $this->createMock(ITimeFactory::class);
@@ -211,19 +211,14 @@ class OutboxServiceTest extends TestCase {
 		$account = $this->createConfiguredMock(Account::class, [
 			'getUserId' => $this->userId
 		]);
-		$client = $this->createStub(\Horde_Imap_Client_Socket::class);
 
 		$this->mapper->expects(self::once())
 			->method('saveWithRecipients')
 			->with($message, [$rTo], $cc, $bcc)
 			->willReturn($message2);
-		$this->clientFactory->expects(self::once())
-			->method('getClient')
-			->with($account)
-			->willReturn($client);
 		$this->attachmentService->expects(self::once())
 			->method('handleAttachments')
-			->with($account, $attachments, $client)
+			->with($account, $attachments)
 			->willReturn($attachmentIds);
 		$this->attachmentService->expects(self::once())
 			->method('saveLocalMessageAttachments')
@@ -265,8 +260,6 @@ class OutboxServiceTest extends TestCase {
 			->method('saveWithRecipients')
 			->with($message, [$rTo], $cc, $bcc)
 			->willReturn($message2);
-		$this->clientFactory->expects(self::never())
-			->method('getClient');
 		$this->attachmentService->expects(self::never())
 			->method('handleAttachments');
 		$this->attachmentService->expects(self::never())
@@ -313,19 +306,14 @@ class OutboxServiceTest extends TestCase {
 		$account = $this->createConfiguredMock(Account::class, [
 			'getUserId' => $this->userId
 		]);
-		$client = $this->createStub(\Horde_Imap_Client_Socket::class);
 
 		$this->mapper->expects(self::once())
 			->method('updateWithRecipients')
 			->with($message, [$rTo], $cc, $bcc)
 			->willReturn($message2);
-		$this->clientFactory->expects(self::once())
-			->method('getClient')
-			->with($account)
-			->willReturn($client);
 		$this->attachmentService->expects(self::once())
 			->method('handleAttachments')
-			->with($account, $attachments, $client)
+			->with($account, $attachments)
 			->willReturn($attachmentIds);
 		$this->attachmentService->expects(self::once())
 			->method('updateLocalMessageAttachments')
@@ -377,8 +365,6 @@ class OutboxServiceTest extends TestCase {
 		$this->attachmentService->expects(self::once())
 			->method('updateLocalMessageAttachments')
 			->with($this->userId, $message2, $attachments);
-		$this->clientFactory->expects(self::never())
-			->method('getClient');
 		$this->attachmentService->expects(self::never())
 			->method('handleAttachments');
 
@@ -515,5 +501,68 @@ class OutboxServiceTest extends TestCase {
 
 		$this->expectException(ClientException::class);
 		$this->outboxService->convertDraft($message, $sentAt);
+	}
+
+	public function testFlushReleasesClientsOfEveryAccount(): void {
+		$messageA = new LocalMessage();
+		$messageA->setId(1);
+		$messageA->setAccountId(1);
+		$messageB = new LocalMessage();
+		$messageB->setId(2);
+		$messageB->setAccountId(2);
+		$accountA = new Account(new MailAccount());
+		$accountB = new Account(new MailAccount());
+		$this->timeFactory->method('getTime')
+			->willReturn(123456);
+		$this->mapper->method('findDue')
+			->willReturn([$messageA, $messageB]);
+		$this->accountService->method('findById')
+			->willReturnCallback(fn (int $id) => $id === 1 ? $accountA : $accountB);
+		$this->chain->method('process')
+			->willReturnCallback(function (Account $account, LocalMessage $message) use ($accountB) {
+				if ($account === $accountB) {
+					throw new ServiceException('Could not send');
+				}
+				return $message;
+			});
+		$released = [];
+		$this->protocolFactory->expects(self::exactly(2))
+			->method('releaseClients')
+			->willReturnCallback(function (Account $account) use (&$released): void {
+				$released[] = $account;
+			});
+
+		$this->outboxService->flush();
+
+		self::assertSame([$accountA, $accountB], $released);
+	}
+
+	public function testFlushSkipsReleaseForDeletedAccount(): void {
+		$message = new LocalMessage();
+		$message->setId(1);
+		$message->setAccountId(1);
+		$this->timeFactory->method('getTime')
+			->willReturn(123456);
+		$this->mapper->method('findDue')
+			->willReturn([$message]);
+		$this->accountService->method('findById')
+			->willThrowException(new DoesNotExistException(''));
+		$this->chain->expects(self::never())
+			->method('process');
+		$this->protocolFactory->expects(self::never())
+			->method('releaseClients');
+
+		$this->outboxService->flush();
+	}
+
+	public function testFlushNoMessagesReleasesNothing(): void {
+		$this->timeFactory->method('getTime')
+			->willReturn(123456);
+		$this->mapper->method('findDue')
+			->willReturn([]);
+		$this->protocolFactory->expects(self::never())
+			->method('releaseClients');
+
+		$this->outboxService->flush();
 	}
 }

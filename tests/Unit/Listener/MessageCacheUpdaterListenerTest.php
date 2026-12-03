@@ -19,7 +19,7 @@ use OCA\Mail\Events\MessageFlaggedEvent;
 use OCA\Mail\Listener\MessageCacheUpdaterListener;
 use OCP\EventDispatcher\Event;
 
-class MessageCacheUpdaterListenerTest extends TestCase {
+final class MessageCacheUpdaterListenerTest extends TestCase {
 	/** @var ServiceMockObject */
 	private $serviceMock;
 
@@ -33,7 +33,7 @@ class MessageCacheUpdaterListenerTest extends TestCase {
 		$this->listener = $this->serviceMock->getService();
 	}
 
-	public function testHandleUnrelated() {
+	public function testHandleUnrelated(): void {
 		$event = new Event();
 		$this->serviceMock->getParameter('mapper')
 			->expects($this->never())
@@ -42,44 +42,18 @@ class MessageCacheUpdaterListenerTest extends TestCase {
 		$this->listener->handle($event);
 	}
 
-	public function testHandleMessageFlaggedNotCached() {
+	public function testHandleMessageFlagged(): void {
 		$account = $this->createStub(Account::class);
 		$mailbox = $this->createStub(Mailbox::class);
+		$message = new Message();
+		$message->setUid(123);
 		$event = new MessageFlaggedEvent(
 			$account,
 			$mailbox,
-			123,
-			Tag::LABEL_IMPORTANT,
-			true
-		);
-		$this->serviceMock->getParameter('mapper')
-			->expects($this->once())
-			->method('findByUids')
-			->with($event->getMailbox(), [123])
-			->willReturn([]);
-		$this->serviceMock->getParameter('mapper')
-			->expects($this->never())
-			->method('update');
-
-		$this->listener->handle($event);
-	}
-
-	public function testHandleMessageFlagged() {
-		$account = $this->createStub(Account::class);
-		$mailbox = $this->createStub(Mailbox::class);
-		$event = new MessageFlaggedEvent(
-			$account,
-			$mailbox,
-			123,
+			$message,
 			'$junk',
 			true
 		);
-		$message = new Message();
-		$this->serviceMock->getParameter('mapper')
-			->expects($this->once())
-			->method('findByUids')
-			->with($event->getMailbox(), [123])
-			->willReturn([$message]);
 		$this->serviceMock->getParameter('mapper')
 			->expects($this->once())
 			->method('update')
@@ -88,5 +62,27 @@ class MessageCacheUpdaterListenerTest extends TestCase {
 		$this->listener->handle($event);
 
 		$this->assertTrue($message->getFlagJunk());
+	}
+
+	public function testHandleMessageFlaggedTag(): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = $this->createStub(Mailbox::class);
+		$message = new Message();
+		$message->setUid(123);
+		$event = new MessageFlaggedEvent(
+			$account,
+			$mailbox,
+			$message,
+			Tag::LABEL_IMPORTANT,
+			true
+		);
+		$this->serviceMock->getParameter('mapper')
+			->expects($this->once())
+			->method('update')
+			->with($message);
+
+		$this->listener->handle($event);
+
+		$this->assertTrue($message->getFlagImportant());
 	}
 }

@@ -5,16 +5,25 @@
 
 import { createPinia, setActivePinia } from 'pinia'
 import { curry, range, reverse } from 'ramda'
+import * as AccountService from '../../../service/AccountService.js'
+import * as InternalAddressService from '../../../service/InternalAddressService.js'
 import * as MailboxService from '../../../service/MailboxService.js'
 import * as MessageService from '../../../service/MessageService.js'
 import * as NotificationService from '../../../service/NotificationService.js'
+import * as OutboxService from '../../../service/OutboxService.js'
+import * as PreferenceService from '../../../service/PreferenceService.js'
 import { PAGE_SIZE, UNIFIED_INBOX_ID } from '../../../store/constants.js'
 import useMainStore from '../../../store/mainStore.js'
+import useOutboxStore from '../../../store/outboxStore.js'
 import { normalizedEnvelopeListId } from '../../../util/normalization.js'
 
+vi.mock('../../../service/AccountService.js')
+vi.mock('../../../service/InternalAddressService.js')
 vi.mock('../../../service/MailboxService.js')
 vi.mock('../../../service/MessageService.js')
 vi.mock('../../../service/NotificationService.js')
+vi.mock('../../../service/OutboxService.js')
+vi.mock('../../../service/PreferenceService.js')
 vi.mock('../../../util/normalization.js', () => ({
 	__esModule: true,
 	// Supply a default list id ('') to prevent annoying errors
@@ -61,6 +70,184 @@ describe('Vuex store actions', () => {
 
 		expect(result).toEqual(mailbox)
 		expect(MailboxService.create).toHaveBeenCalledWith(13, 'Important')
+	})
+
+	it('unfolds a folded account when a mailbox is created in it', async () => {
+		const account = {
+			id: 13,
+			personalNamespace: '',
+			mailboxes: [],
+			folded: true,
+		}
+		MailboxService.create.mockResolvedValue({ name: 'Important' })
+		PreferenceService.savePreference.mockResolvedValue(undefined)
+		store.addAccountMutation(account)
+
+		await store.createMailbox({ account: store.accountsUnmapped[13], name: 'Important' })
+
+		expect(store.accountsUnmapped[13].folded).toBe(false)
+		expect(PreferenceService.savePreference).toHaveBeenCalledWith(
+			'account-settings',
+			JSON.stringify([{ accountId: 13, collapsed: false, folded: false }]),
+		)
+	})
+
+	it('still creates the mailbox when saving the unfolded state fails', async () => {
+		const account = {
+			id: 13,
+			personalNamespace: '',
+			mailboxes: [],
+			folded: true,
+		}
+		const mailbox = { name: 'Important' }
+		MailboxService.create.mockResolvedValue(mailbox)
+		PreferenceService.savePreference.mockRejectedValue(new Error('network down'))
+		store.addAccountMutation(account)
+
+		const result = await store.createMailbox({ account: store.accountsUnmapped[13], name: 'Important' })
+
+		expect(result).toEqual(mailbox)
+		expect(store.accountsUnmapped[13].folded).toBe(false)
+	})
+
+	it('does not save the folded state when a mailbox is created in an unfolded account', async () => {
+		const account = {
+			id: 13,
+			personalNamespace: '',
+			mailboxes: [],
+		}
+		MailboxService.create.mockResolvedValue({ name: 'Important' })
+		store.addAccountMutation(account)
+
+		await store.createMailbox({ account: store.accountsUnmapped[13], name: 'Important' })
+
+		expect(PreferenceService.savePreference).not.toHaveBeenCalled()
+	})
+
+	it('saves account settings in order so an older save cannot overwrite a newer one', async () => {
+		store.addAccountMutation({ id: 13, personalNamespace: '', mailboxes: [] })
+		store.addAccountMutation({ id: 14, personalNamespace: '', mailboxes: [] })
+		let finishFirstSave
+		PreferenceService.savePreference
+			.mockImplementationOnce(() => new Promise((resolve) => {
+				finishFirstSave = resolve
+			}))
+			.mockResolvedValue(undefined)
+
+		const first = store.toggleAccountFolded(13)
+		const second = store.toggleAccountFolded(14)
+		await vi.waitFor(() => expect(finishFirstSave).toBeDefined())
+
+		expect(PreferenceService.savePreference).toHaveBeenCalledTimes(1)
+
+		finishFirstSave()
+		await Promise.all([first, second])
+
+		expect(PreferenceService.savePreference).toHaveBeenCalledTimes(2)
+		expect(PreferenceService.savePreference).toHaveBeenLastCalledWith(
+			'account-settings',
+			JSON.stringify([{ accountId: 13, folded: true }, { accountId: 14, folded: true }]),
+		)
+	})
+
+	it('keeps saving account settings after a failed save', async () => {
+		store.addAccountMutation({ id: 13, personalNamespace: '', mailboxes: [] })
+		store.addAccountMutation({ id: 14, personalNamespace: '', mailboxes: [] })
+		PreferenceService.savePreference
+			.mockRejectedValueOnce(new Error('network down'))
+			.mockResolvedValue(undefined)
+
+		await expect(store.toggleAccountFolded(13)).rejects.toThrow('network down')
+		await store.toggleAccountFolded(14)
+
+		expect(store.accountsUnmapped[14].folded).toBe(true)
+		expect(PreferenceService.savePreference).toHaveBeenLastCalledWith(
+			'account-settings',
+			JSON.stringify([{ accountId: 13, folded: false }, { accountId: 14, folded: true }]),
+		)
+	})
+
+	it('does not undo a newer change when an older folded save fails', async () => {
+		store.addAccountMutation({ id: 13, personalNamespace: '', mailboxes: [] })
+		MailboxService.create.mockResolvedValue({ name: 'Important' })
+		let failSave
+		PreferenceService.savePreference
+			.mockImplementationOnce(() => new Promise((resolve, reject) => {
+				failSave = reject
+			}))
+			.mockResolvedValue(undefined)
+
+		const toggle = store.toggleAccountFolded(13)
+		await vi.waitFor(() => expect(failSave).toBeDefined())
+		const unfold = store.createMailbox({ account: store.accountsUnmapped[13], name: 'Important' })
+		await vi.waitFor(() => expect(store.accountsUnmapped[13].folded).toBe(false))
+		failSave(new Error('network down'))
+
+		await expect(toggle).rejects.toThrow('network down')
+		await unfold
+		expect(store.accountsUnmapped[13].folded).toBe(false)
+	})
+
+	it('does not undo a newer change that ends in the same folded state when an older save fails', async () => {
+		store.addAccountMutation({ id: 13, personalNamespace: '', mailboxes: [] })
+		MailboxService.create.mockResolvedValue({ name: 'Important' })
+		let failSave
+		PreferenceService.savePreference
+			.mockImplementationOnce(() => new Promise((resolve, reject) => {
+				failSave = reject
+			}))
+			.mockResolvedValue(undefined)
+
+		const firstToggle = store.toggleAccountFolded(13)
+		await vi.waitFor(() => expect(failSave).toBeDefined())
+		const unfold = store.createMailbox({ account: store.accountsUnmapped[13], name: 'Important' })
+		await vi.waitFor(() => expect(store.accountsUnmapped[13].folded).toBe(false))
+		const secondToggle = store.toggleAccountFolded(13)
+		failSave(new Error('network down'))
+
+		await expect(firstToggle).rejects.toThrow('network down')
+		await Promise.all([unfold, secondToggle])
+		expect(store.accountsUnmapped[13].folded).toBe(true)
+	})
+
+	it('restores the folded state when saving it fails', async () => {
+		store.addAccountMutation({
+			id: 13,
+			personalNamespace: '',
+			mailboxes: [],
+		})
+		const error = new Error('network down')
+		PreferenceService.savePreference.mockRejectedValue(error)
+
+		await expect(store.toggleAccountFolded(13)).rejects.toThrow(error)
+
+		expect(store.accountsUnmapped[13].folded).toBe(false)
+		expect(store.allAccountSettings).toContainEqual({ accountId: 13, folded: false })
+	})
+
+	it('toggles and persists the folded state of an account', async () => {
+		store.addAccountMutation({
+			id: 13,
+			personalNamespace: '',
+			mailboxes: [],
+		})
+		PreferenceService.savePreference.mockResolvedValue(undefined)
+
+		await store.toggleAccountFolded(13)
+
+		expect(store.accountsUnmapped[13].folded).toBe(true)
+		expect(PreferenceService.savePreference).toHaveBeenCalledWith(
+			'account-settings',
+			JSON.stringify([{ accountId: 13, folded: true }]),
+		)
+
+		await store.toggleAccountFolded(13)
+
+		expect(store.accountsUnmapped[13].folded).toBe(false)
+		expect(PreferenceService.savePreference).toHaveBeenLastCalledWith(
+			'account-settings',
+			JSON.stringify([{ accountId: 13, folded: false }]),
+		)
 	})
 
 	it('creates a sub-mailbox', async () => {
@@ -427,6 +614,492 @@ describe('Vuex store actions', () => {
 			.toEqual(msgs2.map(mockEnvelope(21)).map((e) => e.databaseId).toSorted())
 	})
 
+	describe('thread unread state', () => {
+		const envelope = (databaseId, seen, extra = {}) => ({
+			databaseId,
+			accountId: 13,
+			mailboxId: 27,
+			threadRootId: 'root',
+			flags: { seen },
+			...extra,
+		})
+		const controlledWrites = () => {
+			const writes = {}
+			MessageService.setEnvelopeFlags.mockImplementation((id) => new Promise((resolve, reject) => {
+				writes[id] = { resolve, reject }
+			}))
+			return writes
+		}
+
+		beforeEach(() => {
+			store.mailboxes[27] = { databaseId: 27, accountId: 13, unread: 0, envelopeLists: {} }
+			store.preferences['layout-message-view'] = 'threaded'
+		})
+
+		describe('isEnvelopeUnread', () => {
+			it('is unread when the message is unread or the server reports an unread thread', () => {
+				expect(store.isEnvelopeUnread(envelope(3, false))).toBe(true)
+				expect(store.isEnvelopeUnread(envelope(3, true, { threadHasUnread: true }))).toBe(true)
+				expect(store.isEnvelopeUnread(envelope(3, true, { threadHasUnread: false }))).toBe(false)
+				expect(store.isEnvelopeUnread(envelope(3, true))).toBe(false)
+			})
+
+			it('ignores the thread state in the singleton layout', () => {
+				store.preferences['layout-message-view'] = 'singleton'
+
+				expect(store.isEnvelopeUnread(envelope(3, true, { threadHasUnread: true }))).toBe(false)
+			})
+
+			it('follows the server after a sync for a loaded thread', () => {
+				const row = envelope(3, true, { threadHasUnread: false, thread: [1, 3], tags: [] })
+				store.envelopes = { 1: envelope(1, true), 3: row }
+
+				store.updateEnvelopeMutation({ envelope: { ...row, threadHasUnread: true } })
+
+				expect(store.isEnvelopeUnread(row)).toBe(true)
+			})
+
+			it('does not keep a stale local unread message once the server says the thread is read', () => {
+				const row = envelope(3, true, { threadHasUnread: true, thread: [1, 3], tags: [] })
+				store.envelopes = { 1: envelope(1, false), 3: row }
+
+				store.updateEnvelopeMutation({ envelope: { ...row, threadHasUnread: false } })
+
+				expect(store.isEnvelopeUnread(row)).toBe(false)
+			})
+
+			it('does not look at other envelopes', () => {
+				const rows = Array.from({ length: 3000 }, (v, i) => envelope(i + 1, true, { threadRootId: `root-${i % 100}`, threadHasUnread: false }))
+				store.envelopes = Object.fromEntries(rows.map((row) => [row.databaseId, row]))
+				const spy = vi.spyOn(store, 'getEnvelopesByThreadRootId')
+
+				rows.forEach((row) => store.isEnvelopeUnread(row))
+				store.addEnvelopesMutation({ envelopes: [envelope(4000, true, { mailboxId: 27, threadRootId: 'root-1' })], query: undefined })
+				rows.forEach((row) => store.isEnvelopeUnread(row))
+
+				expect(spy).not.toHaveBeenCalled()
+			})
+		})
+
+		describe('updateThreadUnreadMutation', () => {
+			it('flags every message of the thread when one is unread', () => {
+				const row = envelope(3, true, { threadHasUnread: false })
+				const older = envelope(1, false, { threadHasUnread: false })
+				store.envelopes = { 1: older, 3: row }
+
+				store.updateThreadUnreadMutation(row)
+
+				expect(row.threadHasUnread).toBe(true)
+				expect(older.threadHasUnread).toBe(true)
+			})
+
+			it('clears the state when a loaded thread has no unread message left', () => {
+				const row = envelope(3, true, { threadHasUnread: true, thread: [1, 3] })
+				store.envelopes = { 1: envelope(1, true, { threadHasUnread: true }), 3: row }
+
+				store.updateThreadUnreadMutation(row)
+
+				expect(row.threadHasUnread).toBe(false)
+			})
+
+			it('keeps the server value of a thread that is not loaded', () => {
+				const row = envelope(3, true, { threadHasUnread: true })
+				store.envelopes = { 3: row }
+
+				store.updateThreadUnreadMutation(row)
+
+				expect(row.threadHasUnread).toBe(true)
+			})
+
+			it('ignores deleted messages and other mailboxes', () => {
+				const row = envelope(3, true, { threadHasUnread: true, thread: [1, 2, 3] })
+				const sent = envelope(2, false, { mailboxId: 28, threadHasUnread: true })
+				store.envelopes = {
+					1: envelope(1, false, { flags: { seen: false, deleted: true } }),
+					2: sent,
+					3: row,
+				}
+
+				store.updateThreadUnreadMutation(row)
+
+				expect(row.threadHasUnread).toBe(false)
+				expect(sent.threadHasUnread).toBe(true)
+			})
+
+			it('does not group unthreaded messages', () => {
+				const row = envelope(3, true, { threadRootId: null, threadHasUnread: false })
+				const other = envelope(4, false, { threadRootId: null, threadHasUnread: false })
+				store.envelopes = { 3: row, 4: other }
+
+				store.updateThreadUnreadMutation(row)
+
+				expect(row.threadHasUnread).toBe(false)
+				expect(other.threadHasUnread).toBe(false)
+			})
+		})
+
+		describe('toggleEnvelopeSeen', () => {
+			it('only restores the seen flag when a write fails', async () => {
+				const row = envelope(3, true, { threadHasUnread: false })
+				store.envelopes = { 3: row }
+				MessageService.setEnvelopeFlags.mockRejectedValue(new Error('offline'))
+
+				await expect(store.toggleEnvelopeSeen({ envelope: row, seen: false })).rejects.toThrow('offline')
+
+				expect(row.flags.seen).toBe(true)
+				expect(store.isEnvelopeUnread(row)).toBe(false)
+			})
+
+			it('keeps the thread unread when another message became unread while a write was pending', async () => {
+				const a = envelope(1, true, { thread: [1, 3] })
+				const b = envelope(3, true, { thread: [1, 3] })
+				store.envelopes = { 1: a, 3: b }
+				const writes = controlledWrites()
+
+				const pendingA = store.toggleEnvelopeSeen({ envelope: a, seen: false })
+				const pendingB = store.toggleEnvelopeSeen({ envelope: b, seen: false })
+				writes[3].resolve({})
+				await pendingB
+				writes[1].reject(new Error('offline'))
+				await expect(pendingA).rejects.toThrow('offline')
+
+				expect(store.isEnvelopeUnread(b)).toBe(true)
+			})
+
+			it.each([
+				['A then B', [1, 3]],
+				['B then A', [3, 1]],
+			])('clears the thread unread state when two pending writes fail (%s)', async (name, order) => {
+				const a = envelope(1, true, { thread: [1, 3] })
+				const b = envelope(3, true, { thread: [1, 3] })
+				store.envelopes = { 1: a, 3: b }
+				const writes = controlledWrites()
+
+				const pending = {
+					1: store.toggleEnvelopeSeen({ envelope: a, seen: false }).catch(() => {}),
+					3: store.toggleEnvelopeSeen({ envelope: b, seen: false }).catch(() => {}),
+				}
+				for (const id of order) {
+					writes[id].reject(new Error('offline'))
+					await pending[id]
+				}
+
+				expect(store.isEnvelopeUnread(b)).toBe(false)
+			})
+
+			it('clears the dot of a loaded thread before the write is done', async () => {
+				const row = envelope(3, false, { threadHasUnread: true, thread: [3] })
+				store.envelopes = { 3: row }
+				const writes = controlledWrites()
+
+				const pending = store.toggleEnvelopeSeen({ envelope: row, seen: true })
+
+				expect(store.isEnvelopeUnread(row)).toBe(false)
+
+				writes[3].resolve({})
+				await pending
+			})
+
+			it('keeps a successful read when a later write on the thread fails', async () => {
+				const a = envelope(1, false, { threadHasUnread: true, thread: [1, 3] })
+				const b = envelope(3, true, { threadHasUnread: true, thread: [1, 3] })
+				store.envelopes = { 1: a, 3: b }
+				const writes = controlledWrites()
+
+				const pendingB = store.toggleEnvelopeSeen({ envelope: b, seen: false })
+				const pendingA = store.toggleEnvelopeSeen({ envelope: a, seen: true })
+				writes[1].resolve({})
+				await pendingA
+				writes[3].reject(new Error('offline'))
+				await expect(pendingB).rejects.toThrow('offline')
+
+				expect(store.isEnvelopeUnread(b)).toBe(false)
+			})
+		})
+
+		describe('setThreadSeen', () => {
+			beforeEach(() => {
+				MessageService.setEnvelopeFlags.mockResolvedValue({})
+			})
+
+			it('loads the thread and only writes the unread messages when marking a thread read', async () => {
+				const row = envelope(30, true, { threadHasUnread: true })
+				const siblings = Array.from({ length: 29 }, (v, i) => envelope(i + 1, i >= 2))
+				store.envelopes = Object.fromEntries([row, ...siblings].map((message) => [message.databaseId, message]))
+				store.fetchThread = vi.fn().mockResolvedValue([])
+
+				await store.setThreadSeen({ envelope: row, seen: true })
+
+				expect(store.fetchThread).toHaveBeenCalledWith(30)
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledTimes(2)
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledWith(1, { seen: true })
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledWith(2, { seen: true })
+			})
+
+			it('clears the dot at once and writes one message after another', async () => {
+				const row = envelope(3, true, { threadHasUnread: true, thread: [1, 2, 3] })
+				store.envelopes = { 1: envelope(1, false), 2: envelope(2, false), 3: row }
+				store.fetchThread = vi.fn().mockResolvedValue([])
+				const writes = controlledWrites()
+
+				const pending = store.setThreadSeen({ envelope: row, seen: true })
+				await Promise.resolve()
+				await Promise.resolve()
+
+				expect(store.isEnvelopeUnread(row)).toBe(false)
+				expect(Object.keys(writes)).toEqual(['1'])
+
+				writes[1].resolve({})
+				await vi.waitFor(() => expect(Object.keys(writes)).toEqual(['1', '2']))
+				writes[2].resolve({})
+				await pending
+			})
+
+			it('restores the messages that were not written when a write fails', async () => {
+				const row = envelope(3, true, { threadHasUnread: true, thread: [1, 2, 3] })
+				const first = envelope(1, false)
+				const second = envelope(2, false)
+				store.envelopes = { 1: first, 2: second, 3: row }
+				store.fetchThread = vi.fn().mockResolvedValue([])
+				const writes = controlledWrites()
+
+				const pending = store.setThreadSeen({ envelope: row, seen: true })
+				await vi.waitFor(() => expect(writes[1]).toBeDefined())
+				writes[1].reject(new Error('offline'))
+
+				await expect(pending).rejects.toThrow('offline')
+				expect(first.flags.seen).toBe(false)
+				expect(second.flags.seen).toBe(false)
+				expect(store.isEnvelopeUnread(row)).toBe(true)
+				expect(Object.keys(writes)).toEqual(['1'])
+			})
+
+			it('clears the dot when the older message was read elsewhere in the meantime', async () => {
+				const older = envelope(1, false)
+				const row = envelope(3, true, { threadHasUnread: true, thread: [1, 3] })
+				store.envelopes = { 1: older, 3: row }
+				store.fetchThread = vi.fn(async () => {
+					older.flags.seen = true
+					return []
+				})
+
+				await store.setThreadSeen({ envelope: row, seen: true })
+
+				expect(MessageService.setEnvelopeFlags).not.toHaveBeenCalled()
+				expect(store.isEnvelopeUnread(row)).toBe(false)
+			})
+
+			it('marks an unread message with the deleted flag read', async () => {
+				const row = envelope(3, false, { flags: { seen: false, deleted: true }, threadHasUnread: true })
+				store.envelopes = { 3: row }
+				store.fetchThread = vi.fn().mockResolvedValue([])
+
+				await store.setThreadSeen({ envelope: row, seen: true })
+
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledWith(3, { seen: true })
+			})
+
+			it('clears the dot at once and restores it when the write fails', async () => {
+				const row = envelope(3, false, { threadHasUnread: true, thread: [3] })
+				store.envelopes = { 3: row }
+				store.fetchThread = vi.fn().mockResolvedValue([])
+				const writes = controlledWrites()
+
+				const pending = store.setThreadSeen({ envelope: row, seen: true })
+				await vi.waitFor(() => expect(writes[3]).toBeDefined())
+
+				expect(store.isEnvelopeUnread(row)).toBe(false)
+
+				writes[3].reject(new Error('offline'))
+				await expect(pending).rejects.toThrow('offline')
+
+				expect(store.isEnvelopeUnread(row)).toBe(true)
+			})
+
+			it('marks the current envelopes when the thread is opened while it is written', async () => {
+				const row = envelope(3, true, { threadHasUnread: true, thread: [1, 3] })
+				store.envelopes = { 1: envelope(1, false), 3: row }
+				store.fetchThread = vi.fn().mockResolvedValue([])
+				const writes = controlledWrites()
+
+				const pending = store.setThreadSeen({ envelope: row, seen: true })
+				await vi.waitFor(() => expect(writes[1]).toBeDefined())
+				store.envelopes[1] = envelope(1, false, { thread: undefined })
+				writes[1].resolve({})
+				await pending
+
+				expect(store.envelopes[1].flags.seen).toBe(true)
+			})
+
+			it('flips the row and clears the dot before the thread is loaded', async () => {
+				const row = envelope(3, false, { threadHasUnread: true })
+				store.envelopes = { 3: row }
+				store.fetchThread = vi.fn(() => new Promise(() => {}))
+				controlledWrites()
+
+				store.setThreadSeen({ envelope: row, seen: true })
+
+				expect(row.flags.seen).toBe(true)
+				expect(store.isEnvelopeUnread(row)).toBe(false)
+				expect(MessageService.setEnvelopeFlags).not.toHaveBeenCalled()
+			})
+
+			it('flips another row at once while a write of the first one hangs', async () => {
+				const first = envelope(3, false, { threadRootId: 'a', threadHasUnread: false })
+				const second = envelope(4, false, { threadRootId: 'b', threadHasUnread: false })
+				store.envelopes = { 3: first, 4: second }
+				const writes = controlledWrites()
+
+				store.setThreadSeen({ envelope: first, seen: true })
+				store.setThreadSeen({ envelope: second, seen: true })
+
+				expect(second.flags.seen).toBe(true)
+				expect(Object.keys(writes)).toEqual(['3', '4'])
+			})
+
+			it('does not let a hanging request block marking another thread read', async () => {
+				const first = envelope(3, true, { threadRootId: 'a', threadHasUnread: true })
+				const second = envelope(4, false, { threadRootId: 'b', threadHasUnread: false })
+				store.envelopes = { 3: first, 4: second }
+				store.fetchThread = vi.fn(() => new Promise(() => {}))
+				MessageService.setEnvelopeFlags.mockResolvedValue({})
+
+				store.setThreadSeen({ envelope: first, seen: true })
+				await store.setThreadSeen({ envelope: second, seen: true })
+
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledWith(4, { seen: true })
+			})
+
+			it('restores the thread state of the stored envelope when the thread cannot be loaded', async () => {
+				const stale = envelope(3, true, { threadHasUnread: true })
+				store.envelopes = { 3: stale }
+				store.fetchThread = vi.fn(async () => {
+					store.envelopes[3] = { ...stale, flags: { seen: true } }
+					throw new Error('offline')
+				})
+
+				await expect(store.setThreadSeen({ envelope: stale, seen: true })).rejects.toThrow('offline')
+
+				expect(store.envelopes[3].threadHasUnread).toBe(true)
+			})
+
+			it('only restores the messages that were not written when a later write fails', async () => {
+				const row = envelope(3, true, { threadHasUnread: true, thread: [1, 2, 3] })
+				const first = envelope(1, false)
+				const second = envelope(2, false)
+				const third = envelope(4, false)
+				store.envelopes = { 1: first, 2: second, 3: row, 4: third }
+				store.fetchThread = vi.fn().mockResolvedValue([])
+				const writes = controlledWrites()
+
+				const pending = store.setThreadSeen({ envelope: row, seen: true })
+				await vi.waitFor(() => expect(writes[1]).toBeDefined())
+				writes[1].resolve({})
+				await vi.waitFor(() => expect(writes[2]).toBeDefined())
+				writes[2].reject(new Error('offline'))
+
+				await expect(pending).rejects.toThrow('offline')
+				expect(first.flags.seen).toBe(true)
+				expect(second.flags.seen).toBe(false)
+				expect(third.flags.seen).toBe(false)
+			})
+
+			it('counts the clicked message once in the mailbox when the thread load replaces its row', async () => {
+				const row = envelope(3, false, { threadHasUnread: true, thread: [3] })
+				store.envelopes = { 3: row }
+				store.mailboxes = { 27: { databaseId: 27, unread: 5 } }
+				store.fetchThread = vi.fn().mockImplementation(async () => {
+					store.envelopes[3] = { ...row, flags: { seen: false } }
+				})
+
+				await store.setThreadSeen({ envelope: row, seen: true })
+
+				expect(store.mailboxes[27].unread).toBe(4)
+			})
+
+			it('skips a message that left the store while the others are written', async () => {
+				const row = envelope(3, false, { threadHasUnread: true, thread: [1, 2, 3] })
+				store.envelopes = { 1: envelope(1, false), 2: envelope(2, false), 3: row }
+				store.fetchThread = vi.fn().mockResolvedValue([])
+				MessageService.setEnvelopeFlags.mockImplementation(async () => {
+					delete store.envelopes[2]
+					return {}
+				})
+
+				await store.setThreadSeen({ envelope: row, seen: true })
+
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledTimes(2)
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledWith(3, { seen: true })
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledWith(1, { seen: true })
+			})
+
+			it('does not load a thread the server reports as read', async () => {
+				const row = envelope(3, false, { threadHasUnread: false })
+				store.envelopes = { 3: row }
+				store.fetchThread = vi.fn()
+
+				await store.setThreadSeen({ envelope: row, seen: true })
+
+				expect(store.fetchThread).not.toHaveBeenCalled()
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledWith(3, { seen: true })
+			})
+
+			it('marks only the row unread when the thread shows as read', async () => {
+				const row = envelope(3, true, { threadHasUnread: false })
+				store.envelopes = { 1: envelope(1, true), 3: row }
+
+				await store.setThreadSeen({ envelope: row, seen: false })
+
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledTimes(1)
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledWith(3, { seen: false })
+			})
+
+			it('does nothing when the row already is in the requested state', async () => {
+				const unread = envelope(3, true, { threadHasUnread: true })
+				const read = envelope(4, true, { threadHasUnread: false })
+				store.envelopes = { 3: unread, 4: read }
+				store.fetchThread = vi.fn()
+
+				await store.setThreadSeen({ envelope: unread, seen: false })
+				await store.setThreadSeen({ envelope: read, seen: true })
+
+				expect(MessageService.setEnvelopeFlags).not.toHaveBeenCalled()
+				expect(store.fetchThread).not.toHaveBeenCalled()
+			})
+
+			it('writes nothing and rejects when the thread cannot be loaded', async () => {
+				const row = envelope(3, true, { threadHasUnread: true })
+				store.envelopes = { 3: row }
+				store.fetchThread = vi.fn().mockRejectedValue(new Error('offline'))
+
+				await expect(store.setThreadSeen({ envelope: row, seen: true })).rejects.toThrow('offline')
+
+				expect(MessageService.setEnvelopeFlags).not.toHaveBeenCalled()
+			})
+
+			it('only touches the message in the singleton layout', async () => {
+				store.preferences['layout-message-view'] = 'singleton'
+				const row = envelope(3, false)
+				store.envelopes = { 1: envelope(1, false), 3: row }
+				store.fetchThread = vi.fn()
+
+				await store.setThreadSeen({ envelope: row, seen: true })
+
+				expect(store.fetchThread).not.toHaveBeenCalled()
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledTimes(1)
+			})
+		})
+
+		it('sends the layout with the sync request', async () => {
+			store.preferences['layout-message-view'] = 'singleton'
+			MessageService.syncEnvelopes.mockResolvedValue({ newMessages: [], changedMessages: [], vanishedMessages: [], stats: {} })
+
+			await store.syncEnvelopes({ mailboxId: 27, query: 'is:unread' })
+
+			expect(MessageService.syncEnvelopes).toHaveBeenCalledWith(13, 27, expect.anything(), undefined, 'is:unread', false, undefined, 'singleton')
+		})
+	})
+
 	describe('inbox sync', () => {
 		it('fetches the inbox first', async () => {
 			const account13 = {
@@ -634,6 +1307,143 @@ describe('Vuex store actions', () => {
 		expect(removeEnvelope).toBeFalsy()
 	})
 
+	describe('junk state of an envelope', () => {
+		beforeEach(() => {
+			const account = {
+				id: 42,
+				junkMailboxId: 10,
+			}
+			store.addAccountMutation(account)
+			store.addMailboxMutation({
+				account,
+				mailbox: {
+					databaseId: 1,
+					specialRole: 'inbox',
+					name: 'INBOX',
+				},
+			})
+			store.addMailboxMutation({
+				account,
+				mailbox: {
+					databaseId: 5,
+					specialRole: 'junk',
+					name: 'Junk',
+				},
+			})
+		})
+
+		it('should treat a flagged message as junk', () => {
+			const envelope = { accountId: 42, mailboxId: 1, flags: { $junk: true } }
+
+			expect(store.isEnvelopeJunk(envelope)).toBe(true)
+		})
+
+		it('should not treat an unflagged inbox message as junk', () => {
+			const envelope = { accountId: 42, mailboxId: 1, flags: {} }
+
+			expect(store.isEnvelopeJunk(envelope)).toBe(false)
+		})
+
+		it('should treat an unflagged message in a junk-role mailbox as junk', () => {
+			const envelope = { accountId: 42, mailboxId: 5, flags: { $junk: false } }
+
+			expect(store.isEnvelopeJunk(envelope)).toBe(true)
+		})
+
+		it('should treat an unflagged message in the configured junk mailbox as junk', () => {
+			const envelope = { accountId: 42, mailboxId: 10, flags: {} }
+
+			expect(store.isEnvelopeJunk(envelope)).toBe(true)
+		})
+
+		it('should not treat a message marked not junk in a junk mailbox as junk', () => {
+			const envelope = { accountId: 42, mailboxId: 5, flags: { $notjunk: true } }
+
+			expect(store.isEnvelopeJunk(envelope)).toBe(false)
+		})
+
+		it('should treat a message with both junk keywords in a junk mailbox as junk', () => {
+			const envelope = { accountId: 42, mailboxId: 5, flags: { $junk: true, $notjunk: true } }
+
+			expect(store.isEnvelopeJunk(envelope)).toBe(true)
+		})
+
+		it('should not treat an envelope without mailbox as junk when the account has no junk mailbox', () => {
+			store.addAccountMutation({ id: 43 })
+			const envelope = { accountId: 43, flags: {} }
+
+			expect(store.isEnvelopeJunk(envelope)).toBe(false)
+		})
+
+		it('should not treat an envelope with a null mailbox as junk when the junk mailbox is also null', () => {
+			store.addAccountMutation({ id: 44, junkMailboxId: null })
+			const envelope = { accountId: 44, mailboxId: null, flags: {} }
+
+			expect(store.isEnvelopeJunk(envelope)).toBe(false)
+		})
+
+		it('should move an unflagged message in the junk mailbox to the inbox', async () => {
+			const envelope = { accountId: 42, mailboxId: 10, flags: {} }
+
+			const removeEnvelope = await store.moveEnvelopeToJunk(envelope)
+
+			expect(removeEnvelope).toBeTruthy()
+		})
+
+		it('should move an unflagged inbox message to the junk mailbox', async () => {
+			const envelope = { accountId: 42, mailboxId: 1, flags: {} }
+
+			const removeEnvelope = await store.moveEnvelopeToJunk(envelope)
+
+			expect(removeEnvelope).toBeTruthy()
+		})
+
+		it('should mark an unflagged message in a junk mailbox as not junk', async () => {
+			MessageService.setEnvelopeFlags.mockResolvedValue()
+			const envelope = {
+				databaseId: 99,
+				accountId: 42,
+				mailboxId: 5,
+				flags: { $junk: false, $notjunk: false },
+			}
+
+			await store.toggleEnvelopeJunk({ envelope, removeEnvelope: false })
+
+			expect(MessageService.setEnvelopeFlags).toHaveBeenCalledWith(99, { $junk: false, $notjunk: true })
+			expect(envelope.flags.$notjunk).toBe(true)
+		})
+
+		it('should mark an unflagged inbox message as junk', async () => {
+			MessageService.setEnvelopeFlags.mockResolvedValue()
+			const envelope = {
+				databaseId: 98,
+				accountId: 42,
+				mailboxId: 1,
+				flags: { $junk: false, $notjunk: false },
+			}
+
+			await store.toggleEnvelopeJunk({ envelope, removeEnvelope: false })
+
+			expect(MessageService.setEnvelopeFlags).toHaveBeenCalledWith(98, { $junk: true, $notjunk: false })
+		})
+
+		it('should restore the original keywords when marking as not junk fails', async () => {
+			MessageService.setEnvelopeFlags.mockRejectedValue(new Error('request failed'))
+			store.addEnvelopesMutation = vi.fn()
+			const envelope = {
+				databaseId: 97,
+				accountId: 42,
+				mailboxId: 5,
+				flags: { $junk: false, $notjunk: false },
+			}
+
+			await expect(store.toggleEnvelopeJunk({ envelope, removeEnvelope: true })).rejects.toThrow('request failed')
+
+			expect(envelope.flags).toEqual({ $junk: false, $notjunk: false })
+			expect(store.addEnvelopesMutation).toHaveBeenCalledWith([envelope])
+		})
+	})
+
 	it('includes a cache buster if requested', async () => {
 		const account = {
 			id: 13,
@@ -714,6 +1524,236 @@ describe('Vuex store actions', () => {
 
 		it('returns empty array when message has no attachments', () => {
 			expect(store.prepareAttachments({})).toEqual([])
+		})
+	})
+
+	describe('startComposerSession from a template message', () => {
+		beforeEach(() => {
+			vi.spyOn(store, 'startComposerSessionMutation')
+		})
+
+		it('copies the attachments of the template message', async () => {
+			MessageService.fetchMessage.mockResolvedValue({
+				databaseId: 42,
+				mailboxId: 1,
+				hasHtmlBody: false,
+				body: 'Draft body',
+				attachments: [{ id: 'att1', messageId: 7, fileName: 'doc.pdf' }],
+				inlineAttachments: [],
+			})
+
+			await store.startComposerSession({
+				data: {
+					draftId: 42,
+					attachments: [{ id: 'att1', fileName: 'doc.pdf' }],
+				},
+				templateMessageId: 42,
+			})
+
+			expect(store.startComposerSessionMutation).toHaveBeenCalledWith(expect.objectContaining({
+				data: expect.objectContaining({
+					attachments: [expect.objectContaining({
+						id: 'att1',
+						type: 'message-attachment',
+						mailboxId: 1,
+						uid: 7,
+					})],
+				}),
+			}))
+		})
+
+		it('starts without attachments when the template message has none', async () => {
+			MessageService.fetchMessage.mockResolvedValue({
+				databaseId: 43,
+				mailboxId: 1,
+				hasHtmlBody: false,
+				body: 'Draft body',
+				attachments: [],
+				inlineAttachments: [],
+			})
+
+			await store.startComposerSession({
+				data: { draftId: 43 },
+				templateMessageId: 43,
+			})
+
+			expect(store.startComposerSessionMutation).toHaveBeenCalledWith(expect.objectContaining({
+				data: expect.objectContaining({ attachments: [] }),
+			}))
+		})
+	})
+
+	describe('updateAccount', () => {
+		it('clears the error flag and syncs mailboxes after a successful settings update', async () => {
+			const account = {
+				id: 7,
+				personalNamespace: '',
+				mailboxes: [],
+				error: true,
+			}
+			store.addAccountMutation(account)
+
+			const updatedAccount = { id: 7, personalNamespace: '', mailboxes: [] }
+			AccountService.update.mockResolvedValue(updatedAccount)
+			MailboxService.fetchAll.mockResolvedValue([])
+
+			await store.updateAccount({ accountId: 7 })
+
+			expect(store.accountsUnmapped[7].error).toBe(false)
+			expect(MailboxService.fetchAll).toHaveBeenCalledWith(7, true)
+		})
+	})
+
+	describe('addInternalAddress', () => {
+		it('adds the created internal address', async () => {
+			const internalAddress = { id: 3, address: 'example.test', type: 'domain' }
+			InternalAddressService.addInternalAddress.mockResolvedValue(internalAddress)
+
+			await store.addInternalAddress({ address: 'example.test', type: 'domain' })
+
+			expect(InternalAddressService.addInternalAddress).toHaveBeenCalledWith('example.test', 'domain')
+			expect(store.getInternalAddresses).toEqual([internalAddress])
+		})
+
+		it('keeps the internal addresses unchanged if the address already exists', async () => {
+			const internalAddress = { id: 3, address: 'example.test', type: 'domain' }
+			store.addInternalAddressMutation(internalAddress)
+			InternalAddressService.addInternalAddress.mockResolvedValue(null)
+
+			await store.addInternalAddress({ address: 'example.test', type: 'domain' })
+
+			expect(store.getInternalAddresses).toEqual([internalAddress])
+		})
+	})
+
+	describe('startComposerSession reply-to resolution', () => {
+		const account = {
+			id: 1,
+			emailAddress: 'me@example.com',
+			personalNamespace: '',
+			mailboxes: [],
+			name: 'Me',
+		}
+		const from = [{ email: 'sender@example.com', label: 'Sender' }]
+		const to = [{ email: 'me@example.com', label: 'Me' }]
+		const replyTo = [{ email: 'personal-replyto@example.com', label: 'Reply Here' }]
+
+		const makeEnvelope = (overrides = {}) => ({
+			databaseId: 42,
+			accountId: 1,
+			from,
+			to,
+			replyTo: undefined,
+			subject: 'Test subject',
+			...overrides,
+		})
+
+		const makeOriginal = (overrides = {}) => ({
+			databaseId: 42,
+			hasHtmlBody: false,
+			body: 'Message body',
+			replyTo: undefined,
+			unsubscribeUrl: null,
+			unsubscribeMailto: null,
+			...overrides,
+		})
+
+		beforeEach(() => {
+			store.addAccountMutation(account)
+			vi.spyOn(store, 'startComposerSessionMutation')
+		})
+
+		it('uses Reply-To instead of From when available', async () => {
+			MessageService.fetchMessage.mockResolvedValue(makeOriginal({ replyTo }))
+
+			await store.startComposerSession({
+				reply: {
+					mode: 'reply',
+					data: makeEnvelope({ replyTo }),
+				},
+			})
+
+			expect(store.startComposerSessionMutation).toHaveBeenCalledWith(expect.objectContaining({
+				data: expect.objectContaining({ to: replyTo }),
+			}))
+		})
+
+		it('uses From when Reply-To is empty', async () => {
+			MessageService.fetchMessage.mockResolvedValue(makeOriginal({ replyTo: [] }))
+
+			await store.startComposerSession({
+				reply: {
+					mode: 'reply',
+					data: makeEnvelope(),
+				},
+			})
+
+			expect(store.startComposerSessionMutation).toHaveBeenCalledWith(expect.objectContaining({
+				data: expect.objectContaining({ to: from }),
+			}))
+		})
+
+		it('uses To for own sent messages (isOwnMessage follow-up)', async () => {
+			const ownFrom = [{ email: 'me@example.com', label: 'Me' }]
+			MessageService.fetchMessage.mockResolvedValue(makeOriginal())
+
+			await store.startComposerSession({
+				reply: {
+					mode: 'reply',
+					data: makeEnvelope({ from: ownFrom }),
+				},
+			})
+
+			expect(store.startComposerSessionMutation).toHaveBeenCalledWith(expect.objectContaining({
+				data: expect.objectContaining({ to }),
+			}))
+		})
+
+		it('uses To when followUp flag is set', async () => {
+			MessageService.fetchMessage.mockResolvedValue(makeOriginal())
+
+			await store.startComposerSession({
+				reply: {
+					mode: 'reply',
+					data: makeEnvelope(),
+					followUp: true,
+				},
+			})
+
+			expect(store.startComposerSessionMutation).toHaveBeenCalledWith(expect.objectContaining({
+				data: expect.objectContaining({ to }),
+			}))
+		})
+	})
+
+	describe('startComposerSession outbox editing', () => {
+		it('uses the server-updated message when stopping a scheduled outbox message', async () => {
+			vi.spyOn(store, 'startComposerSessionMutation')
+
+			const outboxStore = useOutboxStore()
+			const pastSendAt = Math.floor(Date.now() / 1000) - 3600
+			const message = {
+				id: 42,
+				accountId: 1,
+				sendAt: pastSendAt,
+				to: [],
+				subject: 'Past due',
+			}
+			outboxStore.addMessageMutation({ message })
+			OutboxService.updateMessage.mockResolvedValue({
+				...message,
+				sendAt: undefined,
+			})
+
+			await store.startComposerSession({
+				type: 'outbox',
+				data: { ...message },
+			})
+
+			expect(store.startComposerSessionMutation).toHaveBeenCalledWith(expect.objectContaining({
+				data: expect.objectContaining({ sendAt: undefined }),
+				originalSendAt: pastSendAt,
+			}))
 		})
 	})
 })

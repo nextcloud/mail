@@ -18,7 +18,7 @@ use OCP\IGroupManager;
 use OCP\IUser;
 use OCP\IUserManager;
 
-class ContactsIntegrationTest extends TestCase {
+final class ContactsIntegrationTest extends TestCase {
 	/** @var IManager */
 	private $contactsManager;
 
@@ -47,10 +47,10 @@ class ContactsIntegrationTest extends TestCase {
 			$this->config);
 	}
 
-	public function testDisabledContactsManager() {
+	public function testDisabledContactsManager(): void {
 		$this->contactsManager->expects($this->once())
 			->method('isEnabled')
-			->will($this->returnValue(false));
+			->willReturn(false);
 		$this->contactsManager->expects($this->never())
 			->method('search');
 
@@ -60,7 +60,7 @@ class ContactsIntegrationTest extends TestCase {
 		$this->assertEquals($expected, $actual);
 	}
 
-	public function testGetMatchingRecipient() {
+	public function testGetMatchingRecipient(): void {
 		$term = 'jo'; // searching for: John Doe
 		$searchResult = [
 			[
@@ -116,7 +116,31 @@ class ContactsIntegrationTest extends TestCase {
 		$this->assertEquals($expected, $actual);
 	}
 
-	public function testGetMatchingRecipientRestrictedToGroup() {
+	public function testGetMatchingRecipientContactWithoutUid(): void {
+		$term = 'jo';
+		$searchResult = [
+			[
+				'FN' => 'John Doe',
+				'EMAIL' => 'john@doe.com',
+			],
+		];
+		$this->common($term, $searchResult, false, false, false);
+		$expected = [
+			[
+				'id' => null,
+				'label' => 'John Doe',
+				'email' => 'john@doe.com',
+				'photo' => null,
+				'source' => 'contacts',
+			],
+		];
+
+		$actual = $this->contactsIntegration->getMatchingRecipient('', $term);
+
+		$this->assertSame($expected, $actual);
+	}
+
+	public function testGetMatchingRecipientRestrictedToGroup(): void {
 		$term = 'jo'; // searching for: John Doe
 		$searchResult = [
 			[
@@ -148,10 +172,10 @@ class ContactsIntegrationTest extends TestCase {
 		$this->userManager->expects($this->once())
 			->method('get')
 			->with('auser')
-			->will($this->returnValue($user));
+			->willReturn($user);
 		$this->groupManager->expects($this->once())
 			->method('getUserGroupIds')
-			->will($this->returnValue(['agroup']));
+			->willReturn(['agroup']);
 		$this->groupManager->expects(self::exactly(2))
 			->method('isInGroup')
 			->withConsecutive(['jf', 'agroup'], ['jd', 'agroup'])
@@ -186,7 +210,7 @@ class ContactsIntegrationTest extends TestCase {
 		$this->assertEquals($expected, $actual);
 	}
 
-	public function testGetMatchingRecipientRestrictedToGroupFullMatchUserId() {
+	public function testGetMatchingRecipientRestrictedToGroupFullMatchUserId(): void {
 		$term = 'jf'; // searching for: Jonathan Frakes
 		$searchResult = [
 			[
@@ -203,10 +227,10 @@ class ContactsIntegrationTest extends TestCase {
 		$this->userManager->expects($this->once())
 			->method('get')
 			->with('auser')
-			->will($this->returnValue($user));
+			->willReturn($user);
 		$this->groupManager->expects($this->once())
 			->method('getUserGroupIds')
-			->will($this->returnValue(['agroup']));
+			->willReturn(['agroup']);
 		$this->groupManager->expects(self::exactly(1))
 			->method('isInGroup')
 			->withConsecutive(['jf', 'agroup'])
@@ -227,7 +251,7 @@ class ContactsIntegrationTest extends TestCase {
 		$this->assertEquals($expected, $actual);
 	}
 
-	public function testGetMatchingRecipientRestrictedToGroupFullMatchFullName() {
+	public function testGetMatchingRecipientRestrictedToGroupFullMatchFullName(): void {
 		$term = 'Jonathan Frakes'; // searching for: Jonathan Frakes
 		$searchResult = [
 			[
@@ -244,10 +268,10 @@ class ContactsIntegrationTest extends TestCase {
 		$this->userManager->expects($this->once())
 			->method('get')
 			->with('auser')
-			->will($this->returnValue($user));
+			->willReturn($user);
 		$this->groupManager->expects($this->once())
 			->method('getUserGroupIds')
-			->will($this->returnValue(['agroup']));
+			->willReturn(['agroup']);
 		$this->groupManager->expects(self::exactly(1))
 			->method('isInGroup')
 			->withConsecutive(['jf', 'agroup'])
@@ -268,7 +292,7 @@ class ContactsIntegrationTest extends TestCase {
 		$this->assertEquals($expected, $actual);
 	}
 
-	public function testGetMatchingRecipientRestrictedToGroupFullMatchEmail() {
+	public function testGetMatchingRecipientRestrictedToGroupFullMatchEmail(): void {
 		$term = 'jonathan@frakes.com'; // searching for: Jonathan Frakes
 		$searchResult = [
 			[
@@ -285,10 +309,10 @@ class ContactsIntegrationTest extends TestCase {
 		$this->userManager->expects($this->once())
 			->method('get')
 			->with('auser')
-			->will($this->returnValue($user));
+			->willReturn($user);
 		$this->groupManager->expects($this->once())
 			->method('getUserGroupIds')
-			->will($this->returnValue(['agroup']));
+			->willReturn(['agroup']);
 		$this->groupManager->expects(self::exactly(1))
 			->method('isInGroup')
 			->withConsecutive(['jf', 'agroup'])
@@ -309,7 +333,7 @@ class ContactsIntegrationTest extends TestCase {
 		$this->assertEquals($expected, $actual);
 	}
 
-	public function testGetMatchingRecipientRestrictedToGroupFullMatchFalse() {
+	public function testGetMatchingRecipientRestrictedToGroupFullMatchFalse(): void {
 		$term = 'jf'; // searching for: Jonathan Frakes
 
 		$searchResult = [
@@ -328,10 +352,10 @@ class ContactsIntegrationTest extends TestCase {
 		$this->userManager->expects($this->once())
 			->method('get')
 			->with('auser')
-			->will($this->returnValue($user));
+			->willReturn($user);
 		$this->groupManager->expects($this->once())
 			->method('getUserGroupIds')
-			->will($this->returnValue(['agroup']));
+			->willReturn(['agroup']);
 		$this->groupManager->expects(self::exactly(1))
 			->method('isInGroup')
 			->withConsecutive(['jf', 'agroup'])
@@ -351,7 +375,7 @@ class ContactsIntegrationTest extends TestCase {
 				['core', 'shareapi_restrict_user_enumeration_to_group', 'no'],
 				['core', 'shareapi_restrict_user_enumeration_full_match', 'yes'],
 				['core', 'shareapi_restrict_user_enumeration_full_match_displayname', 'yes'],
-				['core', 'shareapi_restrict_user_enumeration_full_match_userid', 'yes'],
+				['core', 'shareapi_restrict_user_enumeration_full_match_user_id', 'yes'],
 				['core', 'shareapi_restrict_user_enumeration_full_match_email', 'yes'],
 			)
 			->willReturnOnConsecutiveCalls(
@@ -363,7 +387,7 @@ class ContactsIntegrationTest extends TestCase {
 				$shareeEnumerationFullMatchEmail ? 'yes' : ' no');
 		$this->contactsManager->expects($this->once())
 			->method('isEnabled')
-			->will($this->returnValue(true));
+			->willReturn(true);
 		$this->contactsManager->expects($this->once())
 			->method('search')
 			->with(
@@ -374,37 +398,7 @@ class ContactsIntegrationTest extends TestCase {
 					'fullmatch' => $shareeEnumerationFullMatch,
 					'limit' => 20,
 				])
-			->will($this->returnValue($searchResult));
-	}
-
-	public function getPhotoDataProvider() {
-		return [
-			[
-				// Match with photo
-				'john@doe.com',
-				[
-					'id' => 2,
-					'FN' => 'John Doe',
-					'PHOTO' => 'abcdefg'
-				],
-				'abcdefg',
-			],
-			[
-				// Match without photo
-				'doe@john.com',
-				[
-					'id' => 2,
-					'FN' => 'John Doe',
-				],
-				null,
-			],
-			[
-				// No match
-				'abc@def.gh',
-				[],
-				null,
-			],
-		];
+			->willReturn($searchResult);
 	}
 
 	public function testGetContactsWithName(): void {
@@ -579,17 +573,267 @@ class ContactsIntegrationTest extends TestCase {
 		$this->assertEquals($expected, $actual);
 	}
 
-	/**
-	 * @dataProvider getPhotoDataProvider
-	 */
-	public function testGetPhoto($email, $searchResult, $expected) {
+	public function testGetContactsWithNameContactWithoutUid(): void {
+		$name = 'John';
+		$this->contactsManager->expects($this->once())
+			->method('isEnabled')
+			->willReturn(true);
+		$this->config->method('getAppValue')
+			->willReturnMap([
+				['core', 'shareapi_allow_share_dialog_user_enumeration', 'yes', 'yes'],
+				['core', 'shareapi_restrict_user_enumeration_to_group', 'no', 'no'],
+				['core', 'shareapi_restrict_user_enumeration_full_match', 'yes', 'no'],
+			]);
 		$this->contactsManager->expects($this->once())
 			->method('search')
-			->with($email, ['EMAIL'])
-			->will($this->returnValue([$searchResult]));
+			->with($name, ['FN'], [
+				'enumeration' => true,
+				'fullmatch' => false,
+				'strict_search' => false,
+				'limit' => 20,
+			])
+			->willReturn([
+				[
+					'FN' => 'John Doe',
+					'EMAIL' => 'john@doe.com',
+				],
+			]);
+		$expected = [
+			[
+				'id' => null,
+				'label' => 'John Doe',
+				'email' => 'john@doe.com',
+			],
+		];
 
-		$actual = $this->contactsIntegration->getPhoto($email);
+		$actual = $this->contactsIntegration->getContactsWithName('currentUser', $name);
 
-		$this->assertEquals($actual, $actual);
+		$this->assertSame($expected, $actual);
+	}
+
+	public function testGetContactsWithMailContactWithoutName(): void {
+		$mail = 'john@doe.com';
+		$this->contactsManager->expects($this->once())
+			->method('isEnabled')
+			->willReturn(true);
+		$this->config->method('getAppValue')
+			->willReturnMap([
+				['core', 'shareapi_allow_share_dialog_user_enumeration', 'yes', 'yes'],
+				['core', 'shareapi_restrict_user_enumeration_to_group', 'no', 'no'],
+				['core', 'shareapi_restrict_user_enumeration_full_match', 'yes', 'no'],
+			]);
+		$this->contactsManager->expects($this->once())
+			->method('search')
+			->with($mail, ['EMAIL'], [
+				'enumeration' => true,
+				'fullmatch' => false,
+				'strict_search' => true,
+				'limit' => 20,
+			])
+			->willReturn([
+				[
+					'UID' => 'jd',
+					'EMAIL' => 'john@doe.com',
+				],
+			]);
+		$expected = [
+			[
+				'id' => 'jd',
+				'label' => null,
+				'email' => 'john@doe.com',
+			],
+		];
+
+		$actual = $this->contactsIntegration->getContactsWithMail('currentUser', $mail);
+
+		$this->assertSame($expected, $actual);
+	}
+
+	public function testGetPhotoReturnsUri(): void {
+		$email = 'john@doe.com';
+		$this->contactsManager->expects($this->once())
+			->method('isEnabled')
+			->willReturn(true);
+		$this->config->method('getAppValue')
+			->willReturnMap([
+				['core', 'shareapi_allow_share_dialog_user_enumeration', 'yes', 'yes'],
+				['core', 'shareapi_restrict_user_enumeration_to_group', 'no', 'no'],
+				['core', 'shareapi_restrict_user_enumeration_full_match', 'yes', 'no'],
+			]);
+		$this->contactsManager->expects($this->once())
+			->method('search')
+			->with($email, ['EMAIL'], [
+				'enumeration' => true,
+				'fullmatch' => false,
+				'strict_search' => true,
+				'limit' => 20,
+			])
+			->willReturn([
+				[
+					'UID' => 'jd',
+					'FN' => 'John Doe',
+					'PHOTO' => 'VALUE=uri:https://next.cloud/photo.png',
+				],
+			]);
+
+		$actual = $this->contactsIntegration->getPhoto('currentUser', $email);
+
+		$this->assertSame('https://next.cloud/photo.png', $actual);
+	}
+
+	public function testGetPhotoNoMatch(): void {
+		$email = 'nobody@example.com';
+		$this->contactsManager->expects($this->once())
+			->method('isEnabled')
+			->willReturn(true);
+		$this->config->method('getAppValue')
+			->willReturnMap([
+				['core', 'shareapi_allow_share_dialog_user_enumeration', 'yes', 'yes'],
+				['core', 'shareapi_restrict_user_enumeration_to_group', 'no', 'no'],
+				['core', 'shareapi_restrict_user_enumeration_full_match', 'yes', 'no'],
+			]);
+		$this->contactsManager->expects($this->once())
+			->method('search')
+			->willReturn([]);
+
+		$actual = $this->contactsIntegration->getPhoto('currentUser', $email);
+
+		$this->assertNull($actual);
+	}
+
+	public function testGetPhotoContactWithoutPhoto(): void {
+		$email = 'john@doe.com';
+		$this->contactsManager->expects($this->once())
+			->method('isEnabled')
+			->willReturn(true);
+		$this->config->method('getAppValue')
+			->willReturnMap([
+				['core', 'shareapi_allow_share_dialog_user_enumeration', 'yes', 'yes'],
+				['core', 'shareapi_restrict_user_enumeration_to_group', 'no', 'no'],
+				['core', 'shareapi_restrict_user_enumeration_full_match', 'yes', 'no'],
+			]);
+		$this->contactsManager->expects($this->once())
+			->method('search')
+			->willReturn([
+				[
+					'UID' => 'jd',
+					'FN' => 'John Doe',
+				],
+			]);
+
+		$actual = $this->contactsIntegration->getPhoto('currentUser', $email);
+
+		$this->assertNull($actual);
+	}
+
+	public function testGetPhotoDisabledContactsManager(): void {
+		$this->contactsManager->expects($this->once())
+			->method('isEnabled')
+			->willReturn(false);
+		$this->contactsManager->expects($this->never())
+			->method('search');
+
+		$actual = $this->contactsIntegration->getPhoto('currentUser', 'john@doe.com');
+
+		$this->assertNull($actual);
+	}
+
+	public function testGetPhotoFiltersSystemContactOutsideGroup(): void {
+		$email = 'victim@example.com';
+		$this->contactsManager->expects($this->once())
+			->method('isEnabled')
+			->willReturn(true);
+		$this->config->method('getAppValue')
+			->willReturnMap([
+				['core', 'shareapi_allow_share_dialog_user_enumeration', 'yes', 'yes'],
+				['core', 'shareapi_restrict_user_enumeration_to_group', 'no', 'yes'],
+				['core', 'shareapi_restrict_user_enumeration_full_match', 'yes', 'no'],
+			]);
+		$this->contactsManager->expects($this->once())
+			->method('search')
+			->with($email, ['EMAIL'], [
+				'enumeration' => true,
+				'fullmatch' => false,
+				'strict_search' => true,
+				'limit' => 20,
+			])
+			->willReturn([
+				[
+					'UID' => 'victim',
+					'FN' => 'Vic Victim',
+					'PHOTO' => 'VALUE=uri:https://next.cloud/victim.png',
+					'isLocalSystemBook' => true,
+				],
+			]);
+		$attacker = $this->createMock(IUser::class);
+		$this->userManager->expects($this->once())
+			->method('get')
+			->with('attacker')
+			->willReturn($attacker);
+		$this->groupManager->expects($this->once())
+			->method('getUserGroupIds')
+			->with($attacker)
+			->willReturn(['grp-attackers']);
+		$this->groupManager->method('isInGroup')
+			->with('victim', 'grp-attackers')
+			->willReturn(false);
+
+		$actual = $this->contactsIntegration->getPhoto('attacker', $email);
+
+		$this->assertNull($actual);
+	}
+
+	public function testGetPhotoReturnsSystemContactInSameGroup(): void {
+		$email = 'colleague@example.com';
+		$this->contactsManager->expects($this->once())
+			->method('isEnabled')
+			->willReturn(true);
+		$this->config->method('getAppValue')
+			->willReturnMap([
+				['core', 'shareapi_allow_share_dialog_user_enumeration', 'yes', 'yes'],
+				['core', 'shareapi_restrict_user_enumeration_to_group', 'no', 'yes'],
+				['core', 'shareapi_restrict_user_enumeration_full_match', 'yes', 'no'],
+			]);
+		$this->contactsManager->expects($this->once())
+			->method('search')
+			->willReturn([
+				[
+					'UID' => 'colleague',
+					'FN' => 'Col League',
+					'PHOTO' => 'VALUE=uri:https://next.cloud/colleague.png',
+					'isLocalSystemBook' => true,
+				],
+			]);
+		$caller = $this->createMock(IUser::class);
+		$this->userManager->expects($this->once())
+			->method('get')
+			->with('caller')
+			->willReturn($caller);
+		$this->groupManager->expects($this->once())
+			->method('getUserGroupIds')
+			->with($caller)
+			->willReturn(['shared-group']);
+		$this->groupManager->method('isInGroup')
+			->with('colleague', 'shared-group')
+			->willReturn(true);
+
+		$actual = $this->contactsIntegration->getPhoto('caller', $email);
+
+		$this->assertSame('https://next.cloud/colleague.png', $actual);
+	}
+
+	public function testNewContactWithoutAnyAddressBook(): void {
+		$this->contactsManager->expects($this->once())
+			->method('isEnabled')
+			->willReturn(true);
+		$this->contactsManager->expects($this->once())
+			->method('getUserAddressBooks')
+			->willReturn([]);
+		$this->contactsManager->expects($this->never())
+			->method('createOrUpdate');
+
+		$actual = $this->contactsIntegration->newContact('Jane Doe', 'jane@domain.tld');
+
+		$this->assertNull($actual);
 	}
 }

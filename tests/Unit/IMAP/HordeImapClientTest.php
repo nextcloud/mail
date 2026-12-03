@@ -10,7 +10,10 @@ declare(strict_types=1);
 namespace Unit\IMAP;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use Closure;
+use Horde_Imap_Client_Data_Capability_Imap;
 use Horde_Imap_Client_Exception;
+use OC\Memcache\ArrayCache;
 use OCA\Mail\IMAP\HordeImapClient;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IMemcache;
@@ -21,14 +24,44 @@ interface IMemcacheWithTTL extends IMemcache, IMemcacheTTL {
 }
 
 /**
+ * In-memory cache that honors the TTL of set().
+ */
+class ExpiringCache extends ArrayCache {
+	public int $now = 100000;
+	/** @var array<string, int> */
+	private array $expirations = [];
+
+	#[\Override]
+	public function set($key, $value, $ttl = 0) {
+		$this->expirations[$key] = $ttl === 0 ? PHP_INT_MAX : $this->now + $ttl;
+		return parent::set($key, $value, $ttl);
+	}
+
+	#[\Override]
+	public function hasKey($key) {
+		return parent::hasKey($key) && $this->expirations[$key] > $this->now;
+	}
+}
+
+/**
  * Testable subclass that stubs out the real IMAP connection.
  */
 class TestableHordeImapClient extends HordeImapClient {
+	public bool $loginSucceeds = false;
+	public ?Closure $duringLogin = null;
+
 	public function __construct() {
 		// Skip Horde constructor — we only test rate limiter logic.
+		$this->_setInit('capability', new Horde_Imap_Client_Data_Capability_Imap());
 	}
 
 	protected function imapLogin() {
+		if ($this->duringLogin !== null) {
+			($this->duringLogin)();
+		}
+		if ($this->loginSucceeds) {
+			return false;
+		}
 		throw new Horde_Imap_Client_Exception(
 			'Authentication failed.',
 			Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED,
@@ -36,29 +69,129 @@ class TestableHordeImapClient extends HordeImapClient {
 	}
 }
 
-class HordeImapClientTest extends TestCase {
-	private IMemcacheWithTTL|MockObject $cache;
+final class HordeImapClientTest extends TestCase {
+	private const NEXT_WINDOW = 10 * HordeImapClient::RATE_LIMIT_WINDOW;
+
+	private ExpiringCache $cache;
 	private ITimeFactory|MockObject $timeFactory;
-	private TestableHordeImapClient $client;
 
 	protected function setUp(): void {
 		parent::setUp();
 
-		$this->cache = $this->createMock(IMemcacheWithTTL::class);
+		$this->cache = new ExpiringCache();
 		$this->timeFactory = $this->createMock(ITimeFactory::class);
-
-		$this->client = new TestableHordeImapClient();
-		$this->client->enableRateLimiter($this->cache, 'testhash', $this->timeFactory);
+		$this->timeFactory->method('getTime')->willReturnCallback(fn (): int => $this->cache->now);
 	}
 
 	public function testSetsTtlOnAuthFailure(): void {
-		$this->timeFactory->method('getTime')->willReturn(100000);
 		$expectedKey = 'testhash9';
-		$this->cache->method('get')->with($expectedKey)->willReturn(null);
-		$this->cache->expects($this->once())->method('inc')->with($expectedKey);
-		$this->cache->expects($this->once())->method('setTTL')->with($expectedKey, 3 * 60 * 60);
+		$cache = $this->createMock(IMemcacheWithTTL::class);
+		$cache->expects($this->once())->method('inc')->with($expectedKey);
+		$cache->expects($this->once())->method('setTTL')->with($expectedKey, HordeImapClient::RATE_LIMIT_WINDOW);
+		$client = new TestableHordeImapClient();
+		$client->enableRateLimiter($cache, 'testhash', $this->timeFactory);
 
 		$this->expectException(Horde_Imap_Client_Exception::class);
-		$this->client->login();
+		$client->login();
+	}
+
+	public function testBlocksAfterThreeFailures(): void {
+		$this->refusedLogins(3);
+
+		$result = $this->login(true);
+
+		$this->assertSame('Too many auth attempts', $result);
+	}
+
+	public function testForgetsEarlierFailuresAfterASuccessfulLogin(): void {
+		$this->refusedLogins(2);
+		$this->login(true);
+		$this->refusedLogins(2);
+		$this->login(true);
+		$this->refusedLogins(2);
+
+		$result = $this->login(true);
+
+		$this->assertSame('Accepted', $result);
+	}
+
+	public function testBlocksAfterThreeFailuresSinceASuccessfulLogin(): void {
+		$this->login(true);
+		$this->refusedLogins(3);
+
+		$result = $this->login(true);
+
+		$this->assertSame('Too many auth attempts', $result);
+	}
+
+	public function testForgetsFailuresDuringASuccessfulLogin(): void {
+		$this->login(true, fn () => $this->refusedLogins(3));
+
+		$result = $this->login(true);
+
+		$this->assertSame('Accepted', $result);
+	}
+
+	public function earlierLoginsData(): \Iterator {
+		yield 'first login of the window' => [0];
+		yield 'second login of the window' => [1];
+	}
+
+	/**
+	 * @dataProvider earlierLoginsData
+	 */
+	public function testForgetsLateFailuresOfParallelLogins(int $earlierLogins): void {
+		for ($i = 0; $i < $earlierLogins; $i++) {
+			$this->login(true);
+		}
+		$accepted = fn () => $this->login(true);
+		$third = fn () => $this->login(false, $accepted);
+		$second = fn () => $this->login(false, $third);
+		$this->login(false, $second);
+		$this->cache->now = self::NEXT_WINDOW - 1;
+
+		$result = $this->login(true);
+
+		$this->assertSame('Accepted', $result);
+	}
+
+	public function testBlocksForTheWholeNextWindowAfterASuccessfulLogin(): void {
+		$this->login(true);
+		$this->cache->now = self::NEXT_WINDOW;
+		$this->refusedLogins(3);
+		$this->cache->now = self::NEXT_WINDOW + HordeImapClient::RATE_LIMIT_WINDOW - 1;
+
+		$result = $this->login(true);
+
+		$this->assertSame('Too many auth attempts', $result);
+	}
+
+	public function testForgetsEarlierFailuresEvenIfTheCacheLosesTheGeneration(): void {
+		$this->login(true, fn () => $this->refusedLogins(3));
+		$this->cache->remove('testhash9generation');
+		$this->refusedLogins(1);
+
+		$result = $this->login(true);
+
+		$this->assertSame('Accepted', $result);
+	}
+
+	private function refusedLogins(int $count): void {
+		for ($i = 0; $i < $count; $i++) {
+			$this->assertSame('Authentication failed.', $this->login(false));
+		}
+	}
+
+	private function login(bool $accepted, ?Closure $duringLogin = null): string {
+		$client = new TestableHordeImapClient();
+		$client->enableRateLimiter($this->cache, 'testhash', $this->timeFactory);
+		$client->loginSucceeds = $accepted;
+		$client->duringLogin = $duringLogin;
+		try {
+			$client->login();
+		} catch (Horde_Imap_Client_Exception $e) {
+			return $e->getMessage();
+		}
+		return 'Accepted';
 	}
 }

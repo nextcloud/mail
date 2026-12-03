@@ -10,6 +10,7 @@ describe('groupEnvelopesByDate', () => {
 	const makeEnvelope = (date) => ({ dateInt: Math.floor(date.getTime() / 1000) })
 
 	it('groups envelopes into lastHour, yesterday, lastMonth, July, and 2024', () => {
+		const julyLabel = new Date(2025, 6, 1).toLocaleString('default', { month: 'long' })
 		const envelopes = [
 			makeEnvelope(new Date('2025-10-07T11:30:00Z')),
 			makeEnvelope(new Date('2025-10-06T18:00:00Z')),
@@ -24,9 +25,9 @@ describe('groupEnvelopesByDate', () => {
 		expect(result).toHaveLength(5)
 
 		const labels = result.map(([label]) => label)
-		expect(labels).toEqual(expect.arrayContaining(['lastHour', 'yesterday', 'lastMonth', 'July', '2024']))
+		expect(labels).toEqual(expect.arrayContaining(['lastHour', 'yesterday', 'lastMonth', julyLabel, '2024']))
 
-		result.forEach(([label, group]) => {
+		result.forEach(([, group]) => {
 			expect(Array.isArray(group)).toBe(true)
 			expect(group).toHaveLength(1)
 		})
@@ -42,5 +43,18 @@ describe('groupEnvelopesByDate', () => {
 		const lastHourGroup = result[0][1]
 		expect(lastHourGroup[0]).toEqual(older)
 		expect(lastHourGroup[1]).toEqual(newer)
+	})
+
+	it('groups days earlier in the current week into thisWeek and the previous week into lastWeek', () => {
+		const friday = new Date(2026, 10, 20, 12).getTime()
+		const wednesday = makeEnvelope(new Date(2026, 10, 18, 9))
+		const previousFriday = makeEnvelope(new Date(2026, 10, 13, 9))
+
+		const result = groupEnvelopesByDate([wednesday, previousFriday], friday, 'newest')
+
+		expect(result).toEqual([
+			['thisWeek', [wednesday]],
+			['lastWeek', [previousFriday]],
+		])
 	})
 })

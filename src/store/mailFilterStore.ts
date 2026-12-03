@@ -14,6 +14,7 @@ export default defineStore('mailFilter', {
 	state: () => {
 		return {
 			filters: [] as MailFilter[],
+			savedFilters: [] as MailFilter[],
 		}
 	},
 	actions: {
@@ -32,24 +33,17 @@ export default defineStore('mailFilter', {
 					})
 					return filter
 				})
+				state.savedFilters = [...state.filters]
 			})
 		},
 		async store(accountId) {
-			let filters = structuredClone(this.filters)
-			filters = filters.map((filter) => {
-				delete filter.id
-				filter.tests.map((test) => {
-					delete test.id
-					return test
-				})
-				filter.actions.map((action) => {
-					delete action.id
-					return action
-				})
-				return filter
-			})
-
-			await MailFilterService.updateFilters(accountId, filters)
+			try {
+				await MailFilterService.updateFilters(accountId, this.filters)
+				this.savedFilters = [...this.filters]
+			} catch (error) {
+				this.filters = [...this.savedFilters]
+				throw error
+			}
 		},
 		async update(filter: MailFilter) {
 			await this.$patch((state) => {

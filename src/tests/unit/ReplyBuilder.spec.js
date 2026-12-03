@@ -4,6 +4,7 @@
  */
 
 import {
+	buildForwardSubject,
 	buildRecipients,
 	buildReplyBody,
 	buildReplySubject,
@@ -76,6 +77,20 @@ describe('ReplyBuilder', () => {
 		envelope.cc = []
 
 		const reply = buildRecipients(envelope, a)
+
+		assertSameAddressList(reply.from, [a])
+		assertSameAddressList(reply.to, [b])
+		assertSameAddressList(reply.cc, [])
+	})
+
+	it('uses From when Reply-To is empty', () => {
+		const a = createAddress('a@domain.tld')
+		const b = createAddress('b@domain.tld')
+		envelope.from = [b]
+		envelope.to = [a]
+		envelope.cc = []
+
+		const reply = buildRecipients(envelope, a, [])
 
 		assertSameAddressList(reply.from, [a])
 		assertSameAddressList(reply.to, [b])
@@ -163,7 +178,7 @@ describe('ReplyBuilder', () => {
 		assertSameAddressList(reply.cc, [dani])
 	})
 
-	it("handles jan's reply to nina's mesage to a mailing list", () => {
+	it("handles jan's reply to nina's message to a mailing list", () => {
 		const nina = createAddress('nina@nc.com')
 		const list = createAddress('list@nc.com')
 		const jan = createAddress('jan@nc.com')
@@ -237,5 +252,43 @@ describe('ReplyBuilder', () => {
 		const replySubject = buildReplySubject(orig)
 
 		expect(replySubject).toEqual('Re: Hello')
+	})
+
+	it.each([
+		'AW: Hallo',
+		'رد: مرحبا',
+		'回复：你好',
+	])('does not add another reply prefix to %s', (orig) => {
+		const replySubject = buildReplySubject(orig)
+
+		expect(replySubject).toEqual(orig)
+	})
+
+	it('adds a reply prefix to an Arabic forward', () => {
+		const replySubject = buildReplySubject('إعادة توجيه: مرحبا')
+
+		expect(replySubject).toEqual('Re: إعادة توجيه: مرحبا')
+	})
+
+	it('adds fwd: to a forward subject', () => {
+		const forwardSubject = buildForwardSubject('Hello')
+
+		expect(forwardSubject).toEqual('Fwd: Hello')
+	})
+
+	it.each([
+		'WG: Hallo',
+		'ΠΡΘ: Γεια',
+		'转发：你好',
+	])('does not add another forward prefix to %s', (orig) => {
+		const forwardSubject = buildForwardSubject(orig)
+
+		expect(forwardSubject).toEqual(orig)
+	})
+
+	it('adds a forward prefix to an Arabic reply', () => {
+		const forwardSubject = buildForwardSubject('رد: مرحبا')
+
+		expect(forwardSubject).toEqual('Fwd: رد: مرحبا')
 	})
 })

@@ -28,7 +28,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
-class ProxyControllerTest extends TestCase {
+final class ProxyControllerTest extends TestCase {
 	/** @var string */
 	private $appName;
 
@@ -70,7 +70,6 @@ class ProxyControllerTest extends TestCase {
 		$this->mailManager = $this->createMock(MailManager::class);
 		$this->logger = new NullLogger();
 	}
-
 
 	public function testProxyWithoutCookies(): void {
 		$src = 'http://example.com';

@@ -17,7 +17,7 @@
 				variant="tertiary"
 				:aria-label="t('mail', 'Open search modal')"
 				class="search-messages--filter"
-				@click="moreSearchActions = true">
+				@click="openSearchModal">
 				<template #icon>
 					<FilterVariantIcon :size="20" />
 				</template>
@@ -41,8 +41,7 @@
 				:name="t('mail', 'Search parameters')"
 				size="normal"
 				class="search-modal"
-				:buttons="dialogButtons"
-				@closing="closeSearchModal">
+				@closing="dismissSearchModal">
 				<div class="modal-inner--content">
 					<div class="modal-inner--field">
 						<label class="modal-inner--label" for="subjectId">
@@ -71,7 +70,7 @@
 						</div>
 					</div>
 					<div class="modal-inner--field">
-						<label class="modal-inner--label" for="fromId">
+						<label class="modal-inner--label">
 							{{ t('mail', 'Date') }}
 						</label>
 						<div class="modal-inner--container range">
@@ -101,15 +100,15 @@
 								id="fromId"
 								class="modal-inner--container__select"
 								label="label"
-								track-by="email"
+								trackBy="email"
 								:options="autocompleteRecipients"
-								:model-value="searchInFrom"
+								:modelValue="searchInFrom"
 								:placeholder="t('mail', 'Select senders')"
 								:aria-label-combobox="t('mail', 'Select senders')"
 								:multiple="true"
 								:taggable="true"
-								:show-no-options="false"
-								:preserve-search="true"
+								:showNoOptions="false"
+								:preserveSearch="true"
 								:max="1"
 								@option:selecting="addTag($event, 'from')"
 								@option:deselecting="removeTag($event, 'from')"
@@ -126,15 +125,15 @@
 								id="toId"
 								class="modal-inner--container__select"
 								label="label"
-								track-by="email"
+								trackBy="email"
 								:options="autocompleteRecipients"
-								:model-value="searchInTo"
+								:modelValue="searchInTo"
 								:placeholder="t('mail', 'Select recipients')"
 								:aria-label-combobox="t('mail', 'Select recipients')"
 								:multiple="true"
 								:taggable="true"
-								:show-no-options="false"
-								:preserve-search="true"
+								:showNoOptions="false"
+								:preserveSearch="true"
 								@option:selecting="addTag($event, 'to')"
 								@option:deselecting="removeTag($event, 'to')"
 								@search="searchRecipients($event)" />
@@ -150,15 +149,15 @@
 								id="ccId"
 								class="modal-inner--container__select"
 								label="label"
-								track-by="email"
+								trackBy="email"
 								:options="autocompleteRecipients"
-								:model-value="searchInCc"
+								:modelValue="searchInCc"
 								:placeholder="t('mail', 'Select CC recipients')"
 								:aria-label-combobox="t('mail', 'Select CC recipients')"
 								:multiple="true"
 								:taggable="true"
-								:show-no-options="false"
-								:preserve-search="true"
+								:showNoOptions="false"
+								:preserveSearch="true"
 								@option:selecting="addTag($event, 'cc')"
 								@option:deselecting="removeTag($event, 'cc')"
 								@search="searchRecipients($event)" />
@@ -174,15 +173,15 @@
 								id="bccId"
 								class="modal-inner--container__select"
 								label="label"
-								track-by="email"
+								trackBy="email"
 								:options="autocompleteRecipients"
-								:model-value="searchInBcc"
+								:modelValue="searchInBcc"
 								:placeholder="t('mail', 'Select BCC recipients')"
 								:aria-label-combobox="t('mail', 'Select BCC recipients')"
 								:multiple="true"
 								:taggable="true"
-								:show-no-options="false"
-								:preserve-search="true"
+								:showNoOptions="false"
+								:preserveSearch="true"
 								@option:selecting="addTag($event, 'bcc')"
 								@option:deselecting="removeTag($event, 'bcc')"
 								@search="searchRecipients($event)" />
@@ -201,12 +200,12 @@
 								class="multiselect-search-tags "
 								:options="tags"
 								label="displayName"
-								:model-value="selectedTags"
+								:modelValue="selectedTags"
 								:placeholder="t('mail', 'Select tags')"
 								:aria-label-combobox="t('mail', 'Select tags')"
-								track-by="displayName"
+								trackBy="displayName"
 								:multiple="true"
-								:auto-limit="false">
+								:autoLimit="false">
 								<template #selected-option="option">
 									<div class="tag-group__search">
 										<div
@@ -270,66 +269,78 @@
 						</div>
 					</div>
 				</div>
+				<template #actions>
+					<NcButton
+						variant="primary"
+						@click="clearSearchModal">
+						<template #icon>
+							<Close :size="20" />
+						</template>
+						{{ t('mail', 'Clear') }}
+					</NcButton>
+					<NcButton
+						variant="primary"
+						@click="applySearchModal">
+						<template #icon>
+							<MagnifyIcon :size="20" />
+						</template>
+						{{ t('mail', 'Search') }}
+					</NcButton>
+				</template>
 			</NcDialog>
 		</div>
 		<!-- Filter buttons -->
 		<div v-if="showButtons" class="filter-buttons">
-			<NcButton
-				variant="secondary"
-				class="shortcut"
+			<NcChip
+				:text="t('mail', 'Has attachment')"
+				:noClose="true"
+				:variant="hasAttachmentActive ? 'primary' : 'secondary'"
 				:aria-label="t('mail', 'Has attachment')"
-				:title="t('mail', 'Has attachment')"
-				:pressed="hasAttachmentActive"
-				@click="toggleGetAttachments">
-				{{ t('mail', 'Has attachment') }}
-			</NcButton>
-			<NcButton
-				variant="secondary"
-				class="shortcut"
-				:pressed="hasUnreadActive"
+				@click="toggleGetAttachments" />
+			<NcChip
+				:text="t('mail', 'Unread')"
+				:noClose="true"
+				:variant="hasUnreadActive ? 'primary' : 'secondary'"
 				:aria-label="t('mail', 'Unread')"
-				:title="t('mail', 'Unread')"
-				@click="toggleUnread">
-				{{ t('mail', 'Unread') }}
-			</NcButton>
-			<NcButton
-				variant="secondary"
-				class="shortcut"
-				:pressed="hasToMeActive"
+				@click="toggleUnread" />
+			<NcChip
+				:text="t('mail', 'To me')"
+				:noClose="true"
+				:variant="hasToMeActive ? 'primary' : 'secondary'"
 				:aria-label="t('mail', 'To me')"
-				:title="t('mail', 'To me')"
-				@click="toggleCurrentUser">
-				{{ t('mail', 'To me') }}
-			</NcButton>
+				@click="toggleCurrentUser" />
 		</div>
 	</div>
 </template>
 
 <script>
-import IconClose from '@mdi/svg/svg/close.svg'
-import IconMagnify from '@mdi/svg/svg/magnify.svg'
-import { translate as t } from '@nextcloud/l10n'
 import moment from '@nextcloud/moment'
 import debouncePromise from 'debounce-promise'
+import debounce from 'lodash/fp/debounce.js'
 import uniqBy from 'lodash/fp/uniqBy.js'
 import { mapStores } from 'pinia'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch
 	from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
+import NcChip from '@nextcloud/vue/components/NcChip'
 import NcDateTimePickerNative from '@nextcloud/vue/components/NcDateTimePickerNative'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import Close from 'vue-material-design-icons/Close.vue'
 import FilterVariantIcon from 'vue-material-design-icons/FilterVariant.vue'
+import MagnifyIcon from 'vue-material-design-icons/Magnify.vue'
 import { findRecipient } from '../service/AutocompleteService.js'
 import useMainStore from '../store/mainStore.js'
 import { hiddenTags } from './tags.js'
 
 const debouncedSearch = debouncePromise(findRecipient, 500)
 
+const hasNewAddress = (addresses, previous) => addresses.some((address) => !previous.some((item) => item.email === address.email))
+
 export default {
 	name: 'SearchMessages',
 	components: {
+		NcChip,
 		NcDialog,
 		NcSelect,
 		NcDateTimePickerNative,
@@ -337,6 +348,7 @@ export default {
 		NcCheckboxRadioSwitch,
 		FilterVariantIcon,
 		Close,
+		MagnifyIcon,
 	},
 
 	props: {
@@ -351,15 +363,18 @@ export default {
 		},
 	},
 
+	emits: ['searchChanged'],
+
 	data() {
 		return {
 			showButtons: false,
 			match: 'allof',
 			query: '',
-			debouncedSearchQuery: debouncePromise(this.sendQueryEvent, 700),
+			debouncedSearchQuery: debounce(700, this.sendQueryEvent),
 			autocompleteRecipients: [],
 			selectedTags: [],
 			moreSearchActions: false,
+			searchModalSnapshot: null,
 			searchInFrom: [],
 			searchInTo: [],
 			searchInCc: [],
@@ -370,20 +385,6 @@ export default {
 			mentionsMe: false,
 			startDate: null,
 			endDate: null,
-			dialogButtons: [
-				{
-					label: t('mail', 'Clear'),
-					callback: () => this.resetFilter(),
-					type: 'secondary',
-					icon: IconClose,
-				},
-				{
-					label: t('mail', 'Search'),
-					callback: () => this.closeSearchModal(),
-					type: 'primary',
-					icon: IconMagnify,
-				},
-			],
 		}
 	},
 
@@ -478,8 +479,9 @@ export default {
 	},
 
 	watch: {
-		query() {
-			if (this.query.length === 0) {
+		query(newQuery, oldQuery) {
+			if (newQuery.length === 0) {
+				this.clearQueryFilters(oldQuery)
 				return
 			}
 
@@ -562,16 +564,110 @@ export default {
 			return this.endDate !== null ? moment(this.endDate).add(1, 'days').unix().toString() : ''
 		},
 
-		closeSearchModal() {
+		openSearchModal() {
+			this.debouncedSearchQuery.flush()
+			this.searchModalSnapshot = this.copyFilters()
+			if (this.match === 'anyof' && this.query !== '') {
+				this.clearQueryValues(this.query)
+			}
+			this.moreSearchActions = true
+		},
+
+		dismissSearchModal() {
 			this.moreSearchActions = false
-			this.match = 'allof'
-			this.$nextTick(() => {
-				this.sendQueryEvent()
-			})
+			this.restoreFilters(this.searchModalSnapshot)
+			this.searchModalSnapshot = null
+		},
+
+		clearSearchModal() {
+			this.searchModalSnapshot = null
+			this.resetFilter()
+		},
+
+		applySearchModal() {
+			const snapshot = this.searchModalSnapshot
+			this.searchModalSnapshot = null
+			this.moreSearchActions = false
+			const { subject, body } = this.filterData
+			const hasTextCriteria = subject !== '' || body !== ''
+				|| hasNewAddress(this.searchInFrom, snapshot.searchInFrom)
+				|| hasNewAddress(this.searchInTo, snapshot.searchInTo)
+			if (!hasTextCriteria && snapshot.match === 'anyof' && this.query !== '') {
+				this.restoreFilters(snapshot)
+			} else {
+				this.match = 'allof'
+				this.query = ''
+			}
+			this.sendQueryEvent()
+		},
+
+		restoreFilters(snapshot) {
+			this.match = snapshot.match
+			this.searchInFrom = snapshot.searchInFrom
+			this.searchInTo = snapshot.searchInTo
+			this.searchInCc = snapshot.searchInCc
+			this.searchInBcc = snapshot.searchInBcc
+			this.searchInSubject = snapshot.searchInSubject
+			this.searchInMessageBody = snapshot.searchInMessageBody
+			this.selectedTags = snapshot.selectedTags
+			this.searchFlags = snapshot.searchFlags
+			this.mentionsMe = snapshot.mentionsMe
+			this.startDate = snapshot.startDate
+			this.endDate = snapshot.endDate
+		},
+
+		copyFilters() {
+			return {
+				match: this.match,
+				searchInFrom: [...this.searchInFrom],
+				searchInTo: [...this.searchInTo],
+				searchInCc: [...this.searchInCc],
+				searchInBcc: [...this.searchInBcc],
+				searchInSubject: this.searchInSubject,
+				searchInMessageBody: this.searchInMessageBody,
+				selectedTags: [...this.selectedTags],
+				searchFlags: [...this.searchFlags],
+				mentionsMe: this.mentionsMe,
+				startDate: this.startDate,
+				endDate: this.endDate,
+			}
 		},
 
 		sendQueryEvent() {
-			this.$emit('search-changed', this.searchQuery)
+			this.$emit('searchChanged', this.searchQuery)
+		},
+
+		clearQueryFilters(oldQuery) {
+			if (this.match !== 'anyof' || !this.clearQueryValues(oldQuery)) {
+				return
+			}
+
+			this.match = 'allof'
+			this.debouncedSearchQuery()
+		},
+
+		clearQueryValues(value) {
+			const isQueryAddress = (addresses) => addresses.length === 1 && addresses[0].email === value
+			let cleared = false
+
+			if (this.searchInSubject === value) {
+				this.searchInSubject = null
+				cleared = true
+			}
+			if (this.searchInMessageBody === value) {
+				this.searchInMessageBody = null
+				cleared = true
+			}
+			if (isQueryAddress(this.searchInFrom)) {
+				this.searchInFrom = []
+				cleared = true
+			}
+			if (isQueryAddress(this.searchInTo)) {
+				this.searchInTo = []
+				cleared = true
+			}
+
+			return cleared
 		},
 
 		searchRecipients(term) {
@@ -645,7 +741,7 @@ export default {
 }
 </script>
 
-<style lang="scss">
+<style lang="scss" scoped>
 .search-messages {
 	border-bottom: 1px solid var(--color-border);
 	position: sticky;
@@ -665,17 +761,6 @@ export default {
 		input {
 			flex-grow: 1;
 		}
-
-		.action-item--single {
-			border: none;
-			background: none;
-			transition: 0.4s;
-		}
-
-		.action-item--single:hover {
-			transition: 0.4s;
-			background: var(--color-primary-element);
-		}
 	}
 }
 
@@ -683,34 +768,30 @@ export default {
 	width: 100%;
 }
 
-.checkbox-radio-switch__label {
-	background: none !important;
-	padding: 0 !important;
-	margin: 0 !important;
-}
+.tag-group {
+	&__search {
+		box-sizing: border-box;
+		position: relative;
+		margin: 3px 3px;
+		padding: 0 6px;
+	}
 
-.tag-group__search {
-	box-sizing: border-box;
-	position: relative;
-	margin: 3px 3px;
-	padding: 0 6px;
-}
+	&__bg {
+		position: absolute;
+		inset-inline: 0;
+		bottom: 0;
+		top: 0;
+		opacity: 0.4;
+		border-radius: 14px;
+		z-index: 1;
+	}
 
-.tag-group__bg {
-	position: absolute;
-	inset-inline: 0;
-	bottom: 0;
-	top: 0;
-	opacity: 0.4;
-	border-radius: 14px;
-	z-index: 1;
-}
-
-.tag-group__label {
-	font-weight: bold;
-	font-size: 12px;
-	position: relative;
-	z-index: 2;
+	&__label {
+		font-weight: bold;
+		font-size: 12px;
+		position: relative;
+		z-index: 2;
+	}
 }
 
 .search-modal {
@@ -721,7 +802,7 @@ export default {
 
 		.marked-as .modal-inner-inline {
 			display: inline-block;
-			width: 32%;
+			width: 50%;
 
 		}
 		.range {
@@ -757,54 +838,38 @@ export default {
 	width: 100%;
 }
 
-.multiselect-search-tags .multiselect__tags .multiselect__tags-wrap {
-	flex-wrap: wrap !important;
-}
-
-.modal-inner-field--right {
-	display: flex;
-	align-items: center;
-	justify-content: flex-end;
-	padding: 0 33px;
-	margin-top: 15px;
-}
-
-.modal-inner--field {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	justify-content: space-between;
-	margin-bottom: 15px;
-	padding: 0 12px 0 30px;
-
-	.checkbox-radio-switch {
-		margin: 0 8px 0 0;
-	}
-
-	& > label {
-		font-weight: bold;
-		width: 120px;
-	}
-
-	.modal-inner--container {
-		width: calc(100% - 120px);
+.modal-inner {
+	&--field {
 		display: flex;
+		align-items: center;
 		flex-wrap: wrap;
+		justify-content: space-between;
+		margin-bottom: 15px;
+		padding: 0 12px 0 30px;
 
-		.select {
-			width: 100%;
+		.checkbox-radio-switch {
+			margin: 0 8px 0 0;
+		}
+
+		& > label {
+			font-weight: bold;
+			width: 120px;
+		}
+
+		.modal-inner--container {
+			width: calc(100% - 120px);
+			display: flex;
+			flex-wrap: wrap;
+
+			.select {
+				width: 100%;
+			}
 		}
 	}
 }
 
-.modal-wrapper--normal .modal-container {
-	position: relative
-}
-
-.button-vue.search-messages--filter.button-vue--icon-only {
+.button-vue.search-messages--filter {
 	position: absolute;
-	width: auto;
-	height: auto;
 	z-index: 5;
 	inset-inline-end: 7px; /* same spacing to the input border as top/bottom */
 	inset-inline-start: auto;
@@ -814,10 +879,8 @@ export default {
 	padding: 0 !important;
 }
 
-.button-vue.search-messages--close.button-vue--icon-only {
+.button-vue.search-messages--close {
 	position: absolute;
-	width: auto;
-	height: auto;
 	z-index: 5;
 	inset-inline-end: 35px;
 	inset-inline-start: auto;
@@ -827,23 +890,15 @@ export default {
 	padding: 0 !important;
 }
 
-.button-reset-filter {
-	margin-inline-end: 10px;
-}
-
 .filter-changed {
 	width: 6px;
 	height: 6px;
-	background: var(--color-error);
+	background: var(--color-element-error);
 	position: absolute;
 	z-index: 10;
 	inset-inline-end: 12px;
 	border-radius: 50%;
 	top: 12px;
-}
-
-.mx-datepicker {
-	width:100%;
 }
 
 .filter-buttons {
@@ -853,7 +908,6 @@ export default {
 	flex-wrap: nowrap;
 	gap: 4px;
 	overflow: hidden;
-	text-overflow: ellipsis;
 	padding: 0 5px 5px 5px;
 }
 </style>

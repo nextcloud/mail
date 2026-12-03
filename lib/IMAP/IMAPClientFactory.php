@@ -11,7 +11,6 @@ namespace OCA\Mail\IMAP;
 
 use Exception;
 use Horde_Imap_Client_Password_Xoauth2;
-use Horde_Imap_Client_Socket;
 use OCA\Mail\Account;
 use OCA\Mail\Cache\HordeCacheFactory;
 use OCA\Mail\Events\BeforeImapClientCreated;
@@ -43,20 +42,20 @@ class IMAPClientFactory {
 	private $eventDispatcher;
 
 	private ITimeFactory $timeFactory;
-	private HordeCacheFactory $hordeCacheFactory;
 
-	public function __construct(ICrypto $crypto,
+	public function __construct(
+		ICrypto $crypto,
 		IConfig $config,
 		ICacheFactory $cacheFactory,
 		IEventDispatcher $eventDispatcher,
 		ITimeFactory $timeFactory,
-		HordeCacheFactory $hordeCacheFactory) {
+		private HordeCacheFactory $hordeCacheFactory,
+	) {
 		$this->crypto = $crypto;
 		$this->config = $config;
 		$this->cacheFactory = $cacheFactory;
 		$this->eventDispatcher = $eventDispatcher;
 		$this->timeFactory = $timeFactory;
-		$this->hordeCacheFactory = $hordeCacheFactory;
 	}
 
 	/**
@@ -69,10 +68,9 @@ class IMAPClientFactory {
 	 * @param Account $account
 	 * @param bool $useCache
 	 *
-	 * @return Horde_Imap_Client_Socket
 	 * @throws ServiceException
 	 */
-	public function getClient(Account $account, bool $useCache = true): Horde_Imap_Client_Socket {
+	public function getClient(Account $account, bool $useCache = true): HordeImapClient {
 		$this->eventDispatcher->dispatchTyped(
 			new BeforeImapClientCreated($account)
 		);

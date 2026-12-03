@@ -16,9 +16,11 @@ use OCA\Mail\Controller\OutboxController;
 use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Exception\ClientException;
+use OCA\Mail\Exception\DelegationForbiddenException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Http\JsonResponse;
 use OCA\Mail\Service\AccountService;
+use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\OutboxService;
 use OCA\Mail\Service\SmimeService;
@@ -27,7 +29,7 @@ use OCP\DB\Exception;
 use OCP\IRequest;
 use PHPUnit\Framework\MockObject\MockObject;
 
-class OutboxControllerTest extends TestCase {
+final class OutboxControllerTest extends TestCase {
 	private string $appName;
 
 	/** @var OutboxService&MockObject */
@@ -46,6 +48,8 @@ class OutboxControllerTest extends TestCase {
 
 	private DelegationService&MockObject $delegationService;
 
+	private AliasesService&MockObject $aliasesService;
+
 	private OutboxController $controller;
 	protected function setUp(): void {
 		parent::setUp();
@@ -61,6 +65,7 @@ class OutboxControllerTest extends TestCase {
 			->willReturn($this->userId);
 		$this->delegationService->method('resolveLocalMessageUserId')
 			->willReturn($this->userId);
+		$this->aliasesService = $this->createMock(AliasesService::class);
 
 		$this->controller = new OutboxController(
 			$this->appName,
@@ -70,6 +75,7 @@ class OutboxControllerTest extends TestCase {
 			$this->accountService,
 			$this->smimeService,
 			$this->delegationService,
+			$this->aliasesService,
 		);
 	}
 
@@ -195,6 +201,38 @@ class OutboxControllerTest extends TestCase {
 		$this->assertEquals(Http::STATUS_INTERNAL_SERVER_ERROR, $actual->getStatus());
 	}
 
+	public function testSendFailedReturnsRejectedRecipients(): void {
+		$message = new LocalMessage();
+		$message->setId(1);
+		$message->setAccountId(1);
+		$newMessage = new LocalMessage();
+		$newMessage->setId(1);
+		$newMessage->setAccountId(1);
+		$newMessage->setStatus(LocalMessage::STATUS_ERROR);
+		$newMessage->setRecipients([]);
+		$newMessage->setRejectedRecipients(['unknown@example.com']);
+		$account = new Account(new MailAccount());
+
+		$this->service->expects(self::once())
+			->method('getMessage')
+			->with($message->getId(), $this->userId)
+			->willReturn($message);
+		$this->accountService->expects(self::once())
+			->method('find')
+			->with($this->userId, $message->getAccountId())
+			->willReturn($account);
+		$this->service->expects(self::once())
+			->method('sendMessage')
+			->with($message, $account)
+			->willReturn($newMessage);
+
+		$actual = $this->controller->send($message->getId());
+
+		$this->assertEquals(Http::STATUS_INTERNAL_SERVER_ERROR, $actual->getStatus());
+		$data = json_decode(json_encode($actual->getData()), true);
+		$this->assertSame(['unknown@example.com'], $data['data'][0]['rejectedRecipients']);
+	}
+
 	public function testSendNoMessage(): void {
 		$message = new LocalMessage();
 		$message->setId(1);
@@ -315,6 +353,7 @@ class OutboxControllerTest extends TestCase {
 		$message->setType(LocalMessage::TYPE_OUTGOING);
 		$message->setRequestMdn(false);
 		$message->setPgpMime(false);
+		$message->setAiGenerated(false);
 		$to = [['label' => 'Lewis', 'email' => 'tent@stardewvalley.com']];
 		$cc = [['label' => 'Pierre', 'email' => 'generalstore@stardewvalley.com']];
 
@@ -391,6 +430,34 @@ class OutboxControllerTest extends TestCase {
 			null,
 			$message->getAliasId(),
 			$message->getInReplyToMessageId()
+		);
+	}
+
+	public function testCreateWithAliasOfOtherAccount(): void {
+		$account = new Account(new MailAccount());
+		$this->accountService->expects(self::once())
+			->method('find')
+			->with($this->userId, 1)
+			->willReturn($account);
+		$this->aliasesService->expects(self::once())
+			->method('findForAccount')
+			->with(3, 1)
+			->willThrowException(new DoesNotExistException(''));
+		$this->service->expects(self::never())
+			->method('saveMessage');
+
+		$this->expectException(DoesNotExistException::class);
+		$this->controller->create(
+			1,
+			'subject',
+			'message',
+			null,
+			'message',
+			false,
+			false,
+			false,
+			[['label' => 'Lewis', 'email' => 'tent@stardewvalley.com']],
+			aliasId: 3,
 		);
 	}
 
@@ -483,7 +550,6 @@ class OutboxControllerTest extends TestCase {
 			$message->isHtml(),
 			$message->getSmimeSign(),
 			$message->getSmimeEncrypt(),
-			false,
 			$to,
 			$cc,
 			[],
@@ -493,6 +559,37 @@ class OutboxControllerTest extends TestCase {
 		);
 
 		$this->assertEquals($expected, $actual);
+	}
+
+	public function testUpdateAccountNotDelegated(): void {
+		$message = new LocalMessage();
+		$message->setId(1);
+		$message->setAccountId(1);
+		$message->setStatus(LocalMessage::STATUS_RAW);
+		$this->service->expects(self::once())
+			->method('getMessage')
+			->with($message->getId(), $this->userId)
+			->willReturn($message);
+		$this->delegationService->expects(self::once())
+			->method('assertAccountAccess')
+			->with(99, $this->userId)
+			->willThrowException(new DelegationForbiddenException('no access'));
+		$this->service->expects(self::never())
+			->method('updateMessage');
+
+		$this->expectException(DelegationForbiddenException::class);
+
+		$this->controller->update(
+			$message->getId(),
+			99,
+			'subject',
+			null,
+			'<p>message</p>',
+			'<p>message</p>',
+			true,
+			false,
+			false,
+		);
 	}
 
 	public function testUpdateMessageNotFound(): void {
@@ -520,7 +617,6 @@ class OutboxControllerTest extends TestCase {
 		$this->service->expects(self::never())
 			->method('updateMessage');
 
-
 		$this->expectException(DoesNotExistException::class);
 		$expected = JsonResponse::fail('', Http::STATUS_NOT_FOUND);
 		$actual = $this->controller->update(
@@ -533,7 +629,6 @@ class OutboxControllerTest extends TestCase {
 			$message->isHtml(),
 			$message->getSmimeSign(),
 			$message->getSmimeEncrypt(),
-			false,
 			$to,
 			$cc,
 			[],
@@ -588,7 +683,6 @@ class OutboxControllerTest extends TestCase {
 			$message->isHtml(),
 			$message->getSmimeSign(),
 			$message->getSmimeEncrypt(),
-			false,
 			$to,
 			$cc,
 			[],
@@ -613,7 +707,6 @@ class OutboxControllerTest extends TestCase {
 		$message->setType(LocalMessage::TYPE_OUTGOING);
 		$to = [['label' => 'Lewis', 'email' => 'tent@stardewvalley.com']];
 		$cc = [['label' => 'Pierre', 'email' => 'generalstore@stardewvalley.com']];
-
 
 		$this->smimeService
 			->method('findCertificate')
@@ -663,7 +756,6 @@ class OutboxControllerTest extends TestCase {
 		$to = [['label' => 'Lewis', 'email' => 'tent@stardewvalley.com']];
 		$cc = [['label' => 'Pierre', 'email' => 'generalstore@stardewvalley.com']];
 
-
 		$this->smimeService
 			->method('findCertificate')
 			->willThrowException(new DoesNotExistException('No such certificate'));
@@ -688,7 +780,6 @@ class OutboxControllerTest extends TestCase {
 			$message->isHtml(),
 			$message->getSmimeSign(),
 			$message->getSmimeEncrypt(),
-			false,
 			$to,
 			$cc,
 			[],

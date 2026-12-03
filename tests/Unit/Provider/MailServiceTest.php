@@ -6,6 +6,7 @@ declare(strict_types=1);
  * SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
+
 namespace OCA\Mail\Tests\Unit\Provider;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
@@ -13,7 +14,7 @@ use OCA\Mail\Provider\MailService;
 use OCP\Mail\Provider\Address;
 use Psr\Container\ContainerInterface;
 
-class MailServiceTest extends TestCase {
+final class MailServiceTest extends TestCase {
 
 	private MailService $mailService;
 	private Address $primaryAddress;

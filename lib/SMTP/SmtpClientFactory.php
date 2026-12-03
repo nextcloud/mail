@@ -26,15 +26,13 @@ class SmtpClientFactory {
 	/** @var ICrypto */
 	private $crypto;
 
-	/** @var HostNameFactory */
-	private $hostNameFactory;
-
-	public function __construct(IConfig $config,
+	public function __construct(
+		IConfig $config,
 		ICrypto $crypto,
-		HostNameFactory $hostNameFactory) {
+		private HostNameFactory $hostNameFactory,
+	) {
 		$this->config = $config;
 		$this->crypto = $crypto;
-		$this->hostNameFactory = $hostNameFactory;
 	}
 
 	/**
@@ -77,8 +75,9 @@ class SmtpClientFactory {
 			}
 
 			$params['password'] = $decryptedAccessToken; // Not used, but Horde wants this
+			$outboundUser = $mailAccount->getOutboundUser();
 			$params['xoauth2_token'] = new Horde_Smtp_Password_Xoauth2(
-				$account->getEmail(),
+				$outboundUser === null || $outboundUser === '' ? $account->getEmail() : $outboundUser,
 				$decryptedAccessToken,
 			);
 		}

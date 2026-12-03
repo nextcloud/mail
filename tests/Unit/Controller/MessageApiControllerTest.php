@@ -21,7 +21,6 @@ use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Exception\UploadException;
-use OCA\Mail\IMAP\IMAPClientFactory;
 use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Model\SmimeData;
 use OCA\Mail\Service\AccountService;
@@ -43,7 +42,7 @@ use OCP\IURLGenerator;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
-class MessageApiControllerTest extends TestCase {
+final class MessageApiControllerTest extends TestCase {
 	private string $appName = 'mail';
 	private string $userId = 'john';
 	private MockObject|IRequest $request;
@@ -52,7 +51,6 @@ class MessageApiControllerTest extends TestCase {
 	private AttachmentService|MockObject $attachmentService;
 	private OutboxService|MockObject $outboxService;
 	private MailManager|MockObject $mailManager;
-	private IMAPClientFactory|MockObject $imapClientFactory;
 	private LoggerInterface|MockObject $logger;
 	private MockObject|ITimeFactory $time;
 	private MockObject|IURLGenerator $urlGenerator;
@@ -68,8 +66,6 @@ class MessageApiControllerTest extends TestCase {
 	private int $messageId = 100;
 	private int $mailboxId = 42;
 
-
-
 	protected function setUp(): void {
 		parent::setUp();
 
@@ -79,7 +75,6 @@ class MessageApiControllerTest extends TestCase {
 		$this->attachmentService = $this->createMock(AttachmentService::class);
 		$this->outboxService = $this->createMock(OutboxService::class);
 		$this->mailManager = $this->createMock(MailManager::class);
-		$this->imapClientFactory = $this->createMock(IMAPClientFactory::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->time = $this->createMock(ITimeFactory::class);
 		$this->urlGenerator = $this->createMock(IURLGenerator::class);
@@ -98,7 +93,6 @@ class MessageApiControllerTest extends TestCase {
 			$this->attachmentService,
 			$this->outboxService,
 			$this->mailManager,
-			$this->imapClientFactory,
 			$this->logger,
 			$this->time,
 			$this->urlGenerator,
@@ -130,7 +124,6 @@ class MessageApiControllerTest extends TestCase {
 		$message->setUid(1);
 		$mailbox = new Mailbox();
 		$mailbox->setAccountId($this->accountId);
-		$client = $this->createMock(\Horde_Imap_Client_Socket::class);
 		$imapMessage = $this->createMock(IMAPMessage::class);
 
 		$this->logger->expects(self::never())
@@ -149,14 +142,9 @@ class MessageApiControllerTest extends TestCase {
 			->method('find')
 			->with($this->userId, $this->accountId)
 			->willReturn($this->account);
-		$this->imapClientFactory->expects(self::once())
-			->method('getClient')
-			->willReturn($client);
 		$this->mailManager->expects(self::once())
 			->method('getImapMessage')
 			->willReturn($imapMessage);
-		$client->expects(self::once())
-			->method('logout');
 		$imapMessage->expects(self::once())
 			->method('getFullMessage')
 			->with($this->messageId, true)
@@ -244,7 +232,6 @@ class MessageApiControllerTest extends TestCase {
 		$message->setUid(1);
 		$mailbox = new Mailbox();
 		$mailbox->setAccountId($this->accountId);
-		$client = $this->createMock(\Horde_Imap_Client_Socket::class);
 		$imapMessage = $this->createMock(IMAPMessage::class);
 		$smime = new SmimeData();
 		$smime->setIsEncrypted(true);
@@ -272,19 +259,14 @@ class MessageApiControllerTest extends TestCase {
 			->method('find')
 			->with($this->userId, $this->accountId)
 			->willReturn($this->account);
-		$this->imapClientFactory->expects(self::once())
-			->method('getClient')
-			->willReturn($client);
 		$this->mailManager->expects(self::exactly(2))
 			->method('getImapMessage')
-			->willReturnCallback(function ($client, $account, $mailbox, $uid, $loadBody) use ($imapMessage) {
+			->willReturnCallback(function ($account, $mailbox, $message, $loadBody) use ($imapMessage) {
 				if ($loadBody) {
 					throw new SmimeDecryptException();
 				}
 				return $imapMessage;
 			});
-		$client->expects(self::once())
-			->method('logout');
 		$imapMessage->expects(self::once())
 			->method('getFullMessage')
 			->with($this->messageId, false)
@@ -321,7 +303,6 @@ class MessageApiControllerTest extends TestCase {
 		$message->setUid(1);
 		$mailbox = new Mailbox();
 		$mailbox->setAccountId($this->accountId);
-		$client = $this->createMock(\Horde_Imap_Client_Socket::class);
 
 		$this->logger->expects(self::never())
 			->method('warning');
@@ -339,14 +320,9 @@ class MessageApiControllerTest extends TestCase {
 			->method('find')
 			->with($this->userId, $this->accountId)
 			->willReturn($this->account);
-		$this->imapClientFactory->expects(self::once())
-			->method('getClient')
-			->willReturn($client);
 		$this->mailManager->expects(self::once())
 			->method('getImapMessage')
 			->willThrowException(new ServiceException());
-		$client->expects(self::once())
-			->method('logout');
 		$this->itineraryService->expects(self::never())
 			->method('getCached');
 		$this->trustedSenderService->expects(self::never())
@@ -383,8 +359,6 @@ class MessageApiControllerTest extends TestCase {
 			->willThrowException(new ClientException(''));
 		$this->accountService->expects(self::never())
 			->method('find');
-		$this->imapClientFactory->expects(self::never())
-			->method('getClient');
 		$this->mailManager->expects(self::never())
 			->method('getImapMessage');
 		$this->itineraryService->expects(self::never())
@@ -413,7 +387,7 @@ class MessageApiControllerTest extends TestCase {
 			->with($this->userId, $this->account->getId())
 			->willReturn($this->account);
 		$this->aliasesService->expects(self::never())
-			->method('findByAliasAndUserId');
+			->method('findByAliasForAccount');
 		$this->request->expects(self::once())
 			->method('getUploadedFile')
 			->willReturn(null);
@@ -452,7 +426,7 @@ class MessageApiControllerTest extends TestCase {
 			->with($this->userId, $this->account->getId())
 			->willReturn($this->account);
 		$this->aliasesService->expects(self::never())
-			->method('findByAliasAndUserId');
+			->method('findByAliasForAccount');
 		$this->request->expects(self::never())
 			->method('getUploadedFile');
 		$this->attachmentService->expects(self::never())
@@ -478,14 +452,12 @@ class MessageApiControllerTest extends TestCase {
 		$this->assertEquals($expected, $actual);
 	}
 
-	public function mailData() {
-		return [
-			[LocalMessage::STATUS_PROCESSED, new DataResponse('', Http::STATUS_OK), 'john sent a message on behalf of john'],
-			[LocalMessage::STATUS_NO_SENT_MAILBOX, new DataResponse('Configuration error: Cannot send message without sent mailbox.', Http::STATUS_FORBIDDEN), 'john attempted sending a message on behalf of john but no sent mailbox is configured'],
-			[LocalMessage::STATUS_SMPT_SEND_FAIL, new DataResponse('SMTP error: could not send message. Message sending will be retried. Please check the logs.', Http::STATUS_INTERNAL_SERVER_ERROR), 'john attempted sending a message on behalf of john but SMTP sending failed'],
-			[LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL, new DataResponse('Email was sent but could not be copied to sent mailbox. Copying will be retried. Please check the logs.', Http::STATUS_ACCEPTED), 'john sent a message on behalf of john but copying to sent mailbox failed'],
-			[LocalMessage::STATUS_TOO_MANY_RECIPIENTS, new DataResponse('An error occured. Please check the logs.', Http::STATUS_INTERNAL_SERVER_ERROR), 'john attempted sending a message on behalf of john but an unknown error occurred'],
-		];
+	public function mailData(): \Iterator {
+		yield [LocalMessage::STATUS_PROCESSED, new DataResponse('', Http::STATUS_OK), 'john sent a message on behalf of john'];
+		yield [LocalMessage::STATUS_NO_SENT_MAILBOX, new DataResponse('Configuration error: Cannot send message without sent mailbox.', Http::STATUS_FORBIDDEN), 'john attempted sending a message on behalf of john but no sent mailbox is configured'];
+		yield [LocalMessage::STATUS_SMPT_SEND_FAIL, new DataResponse('SMTP error: could not send message. Message sending will be retried. Please check the logs.', Http::STATUS_INTERNAL_SERVER_ERROR), 'john attempted sending a message on behalf of john but SMTP sending failed'];
+		yield [LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL, new DataResponse('Email was sent but could not be copied to sent mailbox. Copying will be retried. Please check the logs.', Http::STATUS_ACCEPTED), 'john sent a message on behalf of john but copying to sent mailbox failed'];
+		yield [LocalMessage::STATUS_TOO_MANY_RECIPIENTS, new DataResponse('An error occurred. Please check the logs.', Http::STATUS_INTERNAL_SERVER_ERROR), 'john attempted sending a message on behalf of john but an unknown error occurred'];
 	}
 
 	/**
@@ -497,7 +469,7 @@ class MessageApiControllerTest extends TestCase {
 			->with($this->userId, $this->account->getId())
 			->willReturn($this->account);
 		$this->aliasesService->expects(self::never())
-			->method('findByAliasAndUserId');
+			->method('findByAliasForAccount');
 		$this->request->expects(self::once())
 			->method('getUploadedFile')
 			->willReturn(null);
@@ -523,11 +495,9 @@ class MessageApiControllerTest extends TestCase {
 		$this->assertEquals($expected, $actual);
 	}
 
-	public function exceptionData() {
-		return [
-			[new ServiceException(), new DataResponse('Processing error: could not send message. Please check the logs', Http::STATUS_BAD_REQUEST)],
-			[new Exception(), new DataResponse('Fatal SMTP error: could not send message, and no resending is possible. Please check the mail server logs.', Http::STATUS_INTERNAL_SERVER_ERROR)],
-		];
+	public function exceptionData(): \Iterator {
+		yield [new ServiceException(), new DataResponse('Processing error: could not send message. Please check the logs', Http::STATUS_BAD_REQUEST)];
+		yield [new Exception(), new DataResponse('Fatal SMTP error: could not send message, and no resending is possible. Please check the mail server logs.', Http::STATUS_INTERNAL_SERVER_ERROR)];
 	}
 
 	public function testWithAttachment(): void {
@@ -562,7 +532,7 @@ class MessageApiControllerTest extends TestCase {
 			->with($this->userId, $this->account->getId())
 			->willReturn($this->account);
 		$this->aliasesService->expects(self::never())
-			->method('findByAliasAndUserId');
+			->method('findByAliasForAccount');
 		$this->request->expects(self::once())
 			->method('getUploadedFile')
 			->willReturn($attachments);
@@ -619,7 +589,7 @@ class MessageApiControllerTest extends TestCase {
 			->with($this->userId, $this->account->getId())
 			->willReturn($this->account);
 		$this->aliasesService->expects(self::never())
-			->method('findByAliasAndUserId');
+			->method('findByAliasForAccount');
 		$this->request->expects(self::once())
 			->method('getUploadedFile')
 			->willReturn($attachments);
@@ -667,7 +637,7 @@ class MessageApiControllerTest extends TestCase {
 			->with($this->userId, $account->getId())
 			->willReturn($account);
 		$this->aliasesService->expects(self::once())
-			->method('findByAliasAndUserId')
+			->method('findByAliasForAccount')
 			->willReturn($alias);
 		$this->request->expects(self::once())
 			->method('getUploadedFile')
@@ -702,7 +672,7 @@ class MessageApiControllerTest extends TestCase {
 			->with($this->userId, $this->account->getId())
 			->willReturn($this->account);
 		$this->aliasesService->expects(self::once())
-			->method('findByAliasAndUserId')
+			->method('findByAliasForAccount')
 			->willThrowException(new DoesNotExistException(''));
 		$this->logger->expects(self::once())
 			->method('error');
@@ -738,7 +708,7 @@ class MessageApiControllerTest extends TestCase {
 		$this->logger->expects(self::once())
 			->method('error');
 		$this->aliasesService->expects(self::never())
-			->method('findByAliasAndUserId');
+			->method('findByAliasForAccount');
 		$this->request->expects(self::never())
 			->method('getUploadedFile');
 		$this->attachmentService->expects(self::never())

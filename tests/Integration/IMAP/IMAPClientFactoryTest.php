@@ -28,8 +28,9 @@ use OCP\Security\ICrypto;
 use OCP\Server;
 use PHPUnit\Framework\MockObject\MockObject;
 use function ltrim;
+use function random_int;
 
-class IMAPClientFactoryTest extends TestCase {
+final class IMAPClientFactoryTest extends TestCase {
 	/** @var ICrypto|MockObject */
 	private $crypto;
 
@@ -80,7 +81,7 @@ class IMAPClientFactoryTest extends TestCase {
 		return new Account($mailAccount);
 	}
 
-	public function testGetClient() {
+	public function testGetClient(): void {
 		$account = $this->getTestAccount();
 		$this->crypto->expects($this->once())
 			->method('decrypt')
@@ -103,7 +104,7 @@ class IMAPClientFactoryTest extends TestCase {
 		$this->factory->getClient($account);
 	}
 
-	public function testClientConnectivity() {
+	public function testClientConnectivity(): void {
 		$account = $this->getTestAccount();
 		$this->crypto->expects($this->once())
 			->method('decrypt')
@@ -124,7 +125,10 @@ class IMAPClientFactoryTest extends TestCase {
 			$this->markTestSkipped('Redis not available. Found ' . $cacheClass);
 		}
 
-		[$imapClientFactory, $cacheFactory] = Caching::getImapClientFactoryAndConfiguredCacheFactory($this->crypto);
+		// A real clock can cross into the next rate limit window between the logins
+		$this->timeFactory->method('getTime')
+			->willReturn(1_700_000_000);
+		[$imapClientFactory, $cacheFactory] = Caching::getImapClientFactoryAndConfiguredCacheFactory($this->crypto, $this->timeFactory);
 		$this->assertInstanceOf(
 			Redis::class,
 			$cacheFactory->createDistributed(),
@@ -132,6 +136,8 @@ class IMAPClientFactoryTest extends TestCase {
 		);
 
 		$account = $this->getTestAccount();
+		// Redis keeps the counter between runs, so every run needs an account of its own
+		$account->getMailAccount()->setId(random_int(1, 2 ** 31 - 1));
 		$this->crypto->expects($this->once())
 			->method('decrypt')
 			->with('encrypted')
@@ -147,6 +153,7 @@ class IMAPClientFactoryTest extends TestCase {
 				if ($e->getCode() !== Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED) {
 					throw $e;
 				}
+				$this->assertNotSame('Too many auth attempts', $e->getMessage(), "Login #$attempts was rate limited");
 
 				// 🔥 This is fine 🔥
 			}

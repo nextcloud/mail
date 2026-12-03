@@ -11,7 +11,7 @@
 						v-if="isAtLeastOneSelectedUnread"
 						variant="tertiary"
 						:title="n('mail', 'Mark {number} read', 'Mark {number} read', selection.length, { number: selection.length })"
-						@click.prevent="markSelectedRead">
+						@click.prevent="markSelectedSeen(true)">
 						<EmailRead :size="20" />
 					</NcButton>
 
@@ -19,7 +19,7 @@
 						v-if="isAtLeastOneSelectedRead"
 						variant="tertiary"
 						:title="n('mail', 'Mark {number} unread', 'Mark {number} unread', selection.length, { number: selection.length })"
-						@click.prevent="markSelectedUnread">
+						@click.prevent="markSelectedSeen(false)">
 						<EmailUnread :size="20" />
 					</NcButton>
 
@@ -58,7 +58,7 @@
 					<NcButton
 						variant="tertiary"
 						:title="n('mail', 'Unselect {number}', 'Unselect {number}', selection.length, { number: selection.length })"
-						:close-after-click="true"
+						:closeAfterClick="true"
 						@click.prevent="unselectAll">
 						<IconSelect :size="20" />
 					</NcButton>
@@ -71,48 +71,48 @@
 							selection.length,
 							{ number: selection.length },
 						)"
-						:close-after-click="true"
+						:closeAfterClick="true"
 						@click.prevent="deleteAllSelected">
 						<IconDelete :size="20" />
 					</NcButton>
 				</div>
 
-				<Actions class="app-content-list-item-menu" menu-align="right">
-					<ActionButton
+				<NcActions class="app-content-list-item-menu" menuAlign="right">
+					<NcActionButton
 						v-if="isAtLeastOneSelectedNotJunk"
 						@click.prevent="markSelectionJunk">
 						<template #icon>
 							<AlertOctagonIcon :size="20" />
 						</template>
 						{{ n('mail', 'Mark {number} as spam', 'Mark {number} as spam', selection.length, { number: selection.length }) }}
-					</ActionButton>
-					<ActionButton
+					</NcActionButton>
+					<NcActionButton
 						v-if="isAtLeastOneSelectedJunk"
 						@click.prevent="markSelectionNotJunk">
 						<template #icon>
 							<AlertOctagonIcon :size="20" />
 						</template>
 						{{ n('mail', 'Mark {number} as not spam', 'Mark {number} as not spam', selection.length, { number: selection.length }) }}
-					</ActionButton>
-					<ActionButton :close-after-click="true" @click.prevent="onOpenTagModal">
+					</NcActionButton>
+					<NcActionButton :closeAfterClick="true" @click.prevent="onOpenTagModal">
 						<template #icon>
 							<TagIcon :size="20" />
 						</template>
 						{{ n('mail', 'Edit tags for {number}', 'Edit tags for {number}', selection.length, { number: selection.length }) }}
-					</ActionButton>
-					<ActionButton v-if="!account.isUnified" :close-after-click="true" @click.prevent="onOpenMoveModal">
+					</NcActionButton>
+					<NcActionButton v-if="!account.isUnified" :closeAfterClick="true" @click.prevent="onOpenMoveModal">
 						<template #icon>
 							<OpenInNewIcon :size="20" />
 						</template>
 						{{ n('mail', 'Move {number} thread', 'Move {number} threads', selection.length, { number: selection.length }) }}
-					</ActionButton>
-					<ActionButton :close-after-click="true" @click.prevent="forwardSelectedAsAttachment">
+					</NcActionButton>
+					<NcActionButton :closeAfterClick="true" @click.prevent="forwardSelectedAsAttachment">
 						<template #icon>
 							<ShareIcon :size="20" />
 						</template>
 						{{ n('mail', 'Forward {number} as attachment', 'Forward {number} as attachment', selection.length, { number: selection.length }) }}
-					</ActionButton>
-				</Actions>
+					</NcActionButton>
+				</NcActions>
 			</div>
 		</transition>
 
@@ -123,19 +123,21 @@
 				:data="env"
 				:mailbox="mailbox"
 				:selected="selection.includes(env.databaseId)"
-				:select-mode="selectMode"
-				:has-multiple-accounts="hasMultipleAccounts"
-				:selected-envelopes="selectedEnvelopes"
-				:compact-mode="compactMode"
+				:selectMode="selectMode"
+				:hasMultipleAccounts="hasMultipleAccounts"
+				:selectedEnvelopes="selectedEnvelopes"
+				:compactMode="compactMode"
+				:dateGrouped="dateGrouped"
 				@delete="$emit('delete', env.databaseId)"
+				@move="(ids) => $emit('move', ids)"
 				@update:selected="onEnvelopeSelectToggle(env, index, $event)"
-				@select-multiple="onEnvelopeSelectMultiple(env, index)"
-				@open:quick-actions-settings="showQuickActionsSettings = true" />
+				@selectMultiple="onEnvelopeSelectMultiple(env, index)"
+				@open:quickActionsSettings="showQuickActionsSettings = true" />
 			<div
 				v-if="loadMoreButton && !loadingMore"
 				:key="'list-collapse-' + searchQuery"
 				class="load-more"
-				@click="$emit('load-more')">
+				@click="$emit('loadMore')">
 				<AddIcon :size="16" />
 				{{ loadMoreLabel }}
 			</div>
@@ -152,7 +154,8 @@
 			v-if="showMoveModal"
 			:account="account"
 			:envelopes="selectedEnvelopes"
-			:move-thread="true"
+			:moveThread="true"
+			@move="(ids) => $emit('move', ids)"
 			@close="onCloseMoveModal" />
 
 		<NcDialog
@@ -166,9 +169,12 @@
 
 <script>
 import { showError } from '@nextcloud/dialogs'
-import { NcActionButton as ActionButton, NcActions as Actions, NcButton, NcDialog } from '@nextcloud/vue'
 import { mapStores } from 'pinia'
 import { differenceWith } from 'ramda'
+import NcActionButton from '@nextcloud/vue/components/NcActionButton'
+import NcActions from '@nextcloud/vue/components/NcActions'
+import NcButton from '@nextcloud/vue/components/NcButton'
+import NcDialog from '@nextcloud/vue/components/NcDialog'
 import AlertOctagonIcon from 'vue-material-design-icons/AlertOctagonOutline.vue'
 import IconSelect from 'vue-material-design-icons/CloseThick.vue'
 import EmailRead from 'vue-material-design-icons/EmailOpenOutline.vue'
@@ -199,11 +205,11 @@ export default {
 		IconUnFavorite,
 		EmailUnread,
 		EmailRead,
-		Actions,
+		NcActions,
 		AddIcon,
 		NcButton,
 		NcDialog,
-		ActionButton,
+		NcActionButton,
 		Envelope,
 		IconDelete,
 		ImportantIcon,
@@ -266,7 +272,14 @@ export default {
 			type: Boolean,
 			default: false,
 		},
+
+		dateGrouped: {
+			type: Boolean,
+			default: false,
+		},
 	},
+
+	emits: ['delete', 'loadMore', 'move'],
 
 	data() {
 		return {
@@ -300,11 +313,11 @@ export default {
 		},
 
 		isAtLeastOneSelectedRead() {
-			return this.selectedEnvelopes.some((env) => env.flags.seen === true)
+			return this.selectedEnvelopes.some((env) => !this.mainStore.isEnvelopeUnread(env))
 		},
 
 		isAtLeastOneSelectedUnread() {
-			return this.selectedEnvelopes.some((env) => env.flags.seen === false)
+			return this.selectedEnvelopes.some((env) => this.mainStore.isEnvelopeUnread(env))
 		},
 
 		isAtLeastOneSelectedImportant() {
@@ -328,14 +341,14 @@ export default {
 		isAtLeastOneSelectedJunk() {
 			// returns true if at least one selected message is marked as junk
 			return this.selectedEnvelopes.some((env) => {
-				return env.flags.$junk
+				return this.mainStore.isEnvelopeJunk(env)
 			})
 		},
 
 		isAtLeastOneSelectedNotJunk() {
 			// returns true if at least one selected message is not marked as not junk
 			return this.selectedEnvelopes.some((env) => {
-				return !env.flags.$junk
+				return !this.mainStore.isEnvelopeJunk(env)
 			})
 		},
 
@@ -390,24 +403,15 @@ export default {
 			return this.selection.includes(idx)
 		},
 
-		markSelectedRead() {
-			this.selectedEnvelopes.forEach((envelope) => {
-				this.mainStore.toggleEnvelopeSeen({
-					envelope,
-					seen: true,
-				})
-			})
+		async markSelectedSeen(seen) {
+			const selected = [...this.selectedEnvelopes]
 			this.unselectAll()
-		},
-
-		markSelectedUnread() {
-			this.selectedEnvelopes.forEach((envelope) => {
-				this.mainStore.toggleEnvelopeSeen({
-					envelope,
-					seen: false,
-				})
-			})
-			this.unselectAll()
+			const results = await Promise.allSettled(selected.map((envelope) => this.mainStore.setThreadSeen({ envelope, seen })))
+			const failed = results.filter((result) => result.status === 'rejected')
+			failed.forEach(({ reason }) => logger.error('could not change the read state of a selected message', { error: reason }))
+			if (failed.length > 0) {
+				showError(t('mail', 'Could not change the read state'))
+			}
 		},
 
 		markSelectionImportant() {
@@ -432,7 +436,7 @@ export default {
 
 		async markSelectionJunk() {
 			for (const envelope of this.selectedEnvelopes) {
-				if (!envelope.flags.$junk) {
+				if (!this.mainStore.isEnvelopeJunk(envelope)) {
 					await this.mainStore.toggleEnvelopeJunk({
 						envelope,
 						removeEnvelope: await this.mainStore.moveEnvelopeToJunk(envelope),
@@ -444,7 +448,7 @@ export default {
 
 		async markSelectionNotJunk() {
 			for (const envelope of this.selectedEnvelopes) {
-				if (envelope.flags.$junk) {
+				if (this.mainStore.isEnvelopeJunk(envelope)) {
 					await this.mainStore.toggleEnvelopeJunk({
 						envelope,
 						removeEnvelope: await this.mainStore.moveEnvelopeToJunk(envelope),
@@ -481,7 +485,7 @@ export default {
 			if (this.selectedEnvelopes.length === this.sortedEnvelops.length) {
 				isAllSelected = true
 			} else {
-				const indexSelectedEnvelope = this.selectedEnvelopes.findIndex((selectedEnvelope) => selectedEnvelope.databaseId === this.$route.params.threadId)
+				const indexSelectedEnvelope = this.selectedEnvelopes.findIndex((selectedEnvelope) => selectedEnvelope.databaseId === parseInt(this.$route.params.threadId, 10))
 
 				// one of threads is selected
 				if (indexSelectedEnvelope !== -1) {
@@ -492,12 +496,14 @@ export default {
 				}
 			}
 
-			await Promise.all(this.selectedEnvelopes.map(async (envelope) => {
-				logger.info(`deleting thread ${envelope.threadRootId}`)
-				await this.mainStore.deleteThread({
-					envelope,
-				})
-			})).catch(async (error) => {
+			try {
+				for (const envelope of this.selectedEnvelopes) {
+					logger.info(`deleting thread ${envelope.threadRootId}`)
+					await this.mainStore.deleteThread({
+						envelope,
+					})
+				}
+			} catch (error) {
 				showError(await matchError(error, {
 					[NoTrashMailboxConfiguredError.getName()]() {
 						return t('mail', 'No trash folder configured')
@@ -507,7 +513,7 @@ export default {
 						return t('mail', 'Could not delete message')
 					},
 				}))
-			})
+			}
 			if (nextEnvelopeToNavigate) {
 				await this.$router.push({
 					name: 'message',
@@ -662,25 +668,12 @@ div {
 	transition: all calc(var(--animation-slow) / 2);
 }
 
-.multiselect-header-enter,
+.multiselect-header-enter-from,
 .multiselect-header-leave-to,
-.list-enter,
+.list-enter-from,
 .list-leave-to {
 	opacity: 0;
 	height: 0;
 	transform: scaleY(0);
-}
-
-#action-label {
-	vertical-align: middle;
-}
-@media only screen and (min-width: 600px) {
-	#action-label {
-		display: block;
-	}
-}
-
-:deep(.button-vue--text-only) {
-	padding: 0 !important;
 }
 </style>

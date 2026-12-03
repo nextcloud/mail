@@ -19,7 +19,8 @@ use OCA\Mail\Account;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\TagMapper;
 use OCA\Mail\Exception\CouldNotConnectException;
-use OCA\Mail\IMAP\IMAPClientFactory;
+use OCA\Mail\Exception\DuplicateEmailAddress;
+use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\SetupService;
 use OCA\Mail\SMTP\SmtpClientFactory;
@@ -27,7 +28,7 @@ use OCP\Security\ICrypto;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
-class SetupServiceTest extends TestCase {
+final class SetupServiceTest extends TestCase {
 	private const ACCOUNT_NAME = 'Test Account';
 	private const EMAIL_ADDRESS = 'test@example.com';
 	private const IMAP_HOST = 'imap.example.com';
@@ -47,7 +48,7 @@ class SetupServiceTest extends TestCase {
 	private AccountService&MockObject $accountService;
 	private ICrypto&MockObject $crypto;
 	private SmtpClientFactory&MockObject $smtpClientFactory;
-	private IMAPClientFactory&MockObject $imapClientFactory;
+	private ProtocolFactory&MockObject $protocolFactory;
 	private LoggerInterface&MockObject $logger;
 	private TagMapper&MockObject $tagMapper;
 	private SetupService $setupService;
@@ -58,7 +59,7 @@ class SetupServiceTest extends TestCase {
 		$this->accountService = $this->createMock(AccountService::class);
 		$this->crypto = $this->createMock(ICrypto::class);
 		$this->smtpClientFactory = $this->createMock(SmtpClientFactory::class);
-		$this->imapClientFactory = $this->createMock(IMAPClientFactory::class);
+		$this->protocolFactory = $this->createMock(ProtocolFactory::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->tagMapper = $this->createMock(TagMapper::class);
 
@@ -66,7 +67,7 @@ class SetupServiceTest extends TestCase {
 			$this->accountService,
 			$this->crypto,
 			$this->smtpClientFactory,
-			$this->imapClientFactory,
+			$this->protocolFactory,
 			$this->logger,
 			$this->tagMapper
 		);
@@ -77,8 +78,8 @@ class SetupServiceTest extends TestCase {
 		$imapClient->expects(self::once())->method('login');
 		$imapClient->expects(self::once())->method('logout');
 
-		$this->imapClientFactory->expects(self::once())
-			->method('getClient')
+		$this->protocolFactory->expects(self::once())
+			->method('newImapClient')
 			->willReturn($imapClient);
 
 		return $imapClient;
@@ -165,8 +166,13 @@ class SetupServiceTest extends TestCase {
 					self::USER_ID,
 					self::AUTH_METHOD_PASSWORD
 				);
+				$account->setId(42);
 				return true;
 			}));
+
+		$this->accountService->expects(self::once())
+			->method('findById')
+			->with(42);
 
 		$this->tagMapper->expects(self::once())
 			->method('createDefaultTags')
@@ -209,12 +215,16 @@ class SetupServiceTest extends TestCase {
 			->method('debug')
 			->with(self::stringContains('account created '));
 
-		$this->imapClientFactory->expects(self::never())->method('getClient');
+		$this->protocolFactory->expects(self::never())->method('newImapClient');
 		$this->smtpClientFactory->expects(self::never())->method('create');
 
 		$this->accountService->expects(self::once())
 			->method('save')
-			->with(self::callback(fn (MailAccount $account): bool => $account->getAuthMethod() === self::AUTH_METHOD_OAUTH2));
+			->with(self::callback(function (MailAccount $account): bool {
+				$this->assertSame(self::AUTH_METHOD_OAUTH2, $account->getAuthMethod());
+				$account->setId(42);
+				return true;
+			}));
 
 		$this->tagMapper->expects(self::once())->method('createDefaultTags');
 
@@ -272,8 +282,8 @@ class SetupServiceTest extends TestCase {
 		$imapClient->expects(self::once())
 			->method('logout');
 
-		$this->imapClientFactory->expects(self::once())
-			->method('getClient')
+		$this->protocolFactory->expects(self::once())
+			->method('newImapClient')
 			->willReturn($imapClient);
 
 		$this->setupService->createNewAccount(
@@ -324,6 +334,72 @@ class SetupServiceTest extends TestCase {
 			self::SMTP_PASSWORD,
 			self::USER_ID,
 			self::AUTH_METHOD_PASSWORD
+		);
+	}
+
+	public function testUpdatingExistingAccount(): void {
+		$account = $this->createStub(Account::class);
+		$account->expects(self::once())
+			->method('getId')
+			->willReturn(42);
+
+		$this->accountService->expects(self::once())
+			->method('findByUserIdAndAddress')
+			->with(self::USER_ID, self::EMAIL_ADDRESS)
+			->willReturn([
+				$account
+			]);
+
+		$this->setupService->createNewAccount(
+			self::ACCOUNT_NAME,
+			self::EMAIL_ADDRESS,
+			self::IMAP_HOST,
+			self::IMAP_PORT,
+			self::IMAP_SSL_MODE,
+			self::IMAP_USER,
+			self::IMAP_PASSWORD,
+			self::SMTP_HOST,
+			self::SMTP_PORT,
+			self::SMTP_SSL_MODE,
+			self::SMTP_USER,
+			self::SMTP_PASSWORD,
+			self::USER_ID,
+			self::AUTH_METHOD_PASSWORD,
+			42
+		);
+	}
+
+	public function testCreatingDuplicatedAccount(): void {
+		$this->expectException(DuplicateEmailAddress::class);
+
+		$account = $this->createStub(Account::class);
+		$account->expects(self::once())
+			->method('getId')
+			->willReturn(24);
+
+		$this->accountService->expects(self::once())
+			->method('findByUserIdAndAddress')
+			->with(self::USER_ID, self::EMAIL_ADDRESS)
+			->willReturn([
+				$account
+			]);
+
+		$this->setupService->createNewAccount(
+			self::ACCOUNT_NAME,
+			self::EMAIL_ADDRESS,
+			self::IMAP_HOST,
+			self::IMAP_PORT,
+			self::IMAP_SSL_MODE,
+			self::IMAP_USER,
+			self::IMAP_PASSWORD,
+			self::SMTP_HOST,
+			self::SMTP_PORT,
+			self::SMTP_SSL_MODE,
+			self::SMTP_USER,
+			self::SMTP_PASSWORD,
+			self::USER_ID,
+			self::AUTH_METHOD_PASSWORD,
+			42
 		);
 	}
 }

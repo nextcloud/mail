@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { getLabelAndAddress, parseEmailList } from '../../../util/emailAddress.js'
+import { getLabelAndAddress, isValidEmail, parseEmailList, sortAliases } from '../../../util/emailAddress.js'
 
 describe('getLabelAndAddress', () => {
 	it('parses a plain email address', () => {
@@ -43,6 +43,10 @@ describe('getLabelAndAddress', () => {
 
 	it('returns null for invalid input', () => {
 		expect(getLabelAndAddress('not an email')).toBeNull()
+	})
+
+	it('returns null for partially invalid input', () => {
+		expect(getLabelAndAddress('alice@example')).toBeNull()
 	})
 
 	it('returns null for empty string', () => {
@@ -146,6 +150,12 @@ describe('parseEmailList', () => {
 		])
 	})
 
+	it('ignores broken email entries in a list', () => {
+		expect(parseEmailList('bob@example, alice@example.com')).toEqual([
+			{ label: 'alice@example.com', email: 'alice@example.com' },
+		])
+	})
+
 	it('skips entries without any email address', () => {
 		expect(parseEmailList('just-text')).toEqual([])
 	})
@@ -173,7 +183,7 @@ describe('parseEmailList', () => {
 	})
 
 	it('handles quoted display names containing commas', () => {
-		// address-rfc2822 normalizes "Last, First" to "First Last" per RFC 2822
+		// The parser normalizes "Last, First" to "First Last" per RFC 2822
 		expect(parseEmailList('"Smith, Alice" <alice@example.com>, "Jones, Bob" <bob@example.com>')).toEqual([
 			{ label: 'Alice Smith', email: 'alice@example.com' },
 			{ label: 'Bob Jones', email: 'bob@example.com' },
@@ -209,5 +219,58 @@ describe('parseEmailList', () => {
 		expect(emails).toContain('ian@example.ac.uk')
 		expect(emails).toContain('test@test.com')
 		expect(emails).toContain('testaaaa@aasd.com')
+	})
+})
+
+describe('isValidEmail', () => {
+	it('tests email validation', () => {
+		expect(isValidEmail('test@test.com')).toBe(true)
+		expect(isValidEmail('test+aaaaa@test.com')).toBe(true)
+		expect(isValidEmail('test')).toBe(false)
+		expect(isValidEmail('test@test')).toBe(false)
+	})
+})
+
+describe('sortAliases', () => {
+	it('sorts aliases first by domain and then by localpart alphabetically', () => {
+		const input = [
+			{ alias: 'bob@zebra.com' },
+			{ alias: 'charlie@alpha.org' },
+			{ alias: 'alice@alpha.org' },
+			{ alias: 'admin@zebra.com' },
+		]
+		const sorted = sortAliases(input)
+		expect(sorted).toEqual([
+			{ alias: 'alice@alpha.org' },
+			{ alias: 'charlie@alpha.org' },
+			{ alias: 'admin@zebra.com' },
+			{ alias: 'bob@zebra.com' },
+		])
+	})
+
+	it('handles objects with emailAddress property', () => {
+		const input = [
+			{ emailAddress: 'info@domain.com' },
+			{ emailAddress: 'contact@alpha.com' },
+		]
+		const sorted = sortAliases(input)
+		expect(sorted).toEqual([
+			{ emailAddress: 'contact@alpha.com' },
+			{ emailAddress: 'info@domain.com' },
+		])
+	})
+
+	it('handles raw email strings', () => {
+		const input = ['user2@b.com', 'user1@b.com', 'user1@a.com']
+		expect(sortAliases(input)).toEqual([
+			'user1@a.com',
+			'user1@b.com',
+			'user2@b.com',
+		])
+	})
+
+	it('returns empty array for invalid input', () => {
+		expect(sortAliases(null)).toEqual([])
+		expect(sortAliases(undefined)).toEqual([])
 	})
 })
