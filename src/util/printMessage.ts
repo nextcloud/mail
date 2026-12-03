@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { t } from '@nextcloud/l10n'
+import { n, t } from '@nextcloud/l10n'
 import { formatDateTimeFromUnix } from './formatDateTime.js'
 
 export interface PrintRecipient {
@@ -11,7 +11,12 @@ export interface PrintRecipient {
 	label?: string
 }
 
+export interface PrintAttachment {
+	fileName: string | null
+}
+
 export interface PrintEnvelope {
+	attachments?: PrintAttachment[]
 	bcc?: PrintRecipient[]
 	cc?: PrintRecipient[]
 	dateInt?: number
@@ -172,8 +177,8 @@ function formatRecipients(recipients?: PrintRecipient[]): string {
 
 /**
  * Build a single, self-contained print header for a message: Subject, From,
- * To, Cc, Bcc and Date/time. Empty fields are omitted so a plain message
- * doesn't show blank lines.
+ * To, Cc, Bcc, Date/time and attachment names. Empty fields are omitted so a
+ * plain message doesn't show blank lines.
  *
  * All values are inserted as text, never as HTML, so a crafted subject or
  * display name can only ever appear as literal text. The header takes its looks
@@ -215,6 +220,12 @@ export function buildMessageHeader(doc: Document, envelope: PrintEnvelope): HTML
 	addLine(t('mail', 'Cc:'), formatRecipients(envelope.cc))
 	addLine(t('mail', 'Bcc:'), formatRecipients(envelope.bcc))
 	addLine(t('mail', 'Date:'), envelope.dateInt ? formatDateTimeFromUnix(envelope.dateInt) : '')
+
+	const attachments = envelope.attachments ?? []
+	addLine(
+		n('mail', 'Attachment (%n):', 'Attachments (%n):', attachments.length),
+		attachments.map(({ fileName }) => fileName || t('mail', 'Unnamed')).join(', '),
+	)
 
 	return header
 }
