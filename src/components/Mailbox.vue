@@ -150,6 +150,7 @@ export default {
 			endReached: false,
 			syncedMailboxes: new Set(),
 			skipListTransition: false,
+			loadId: 0,
 		}
 	},
 
@@ -216,6 +217,9 @@ export default {
 
 	async mounted() {
 		if (this.mainStore.hasFetchedInitialEnvelopes) {
+			if (this.envelopes.length === 0) {
+				await this.loadCachedEnvelopes()
+			}
 			return
 		}
 
@@ -264,6 +268,7 @@ export default {
 		},
 
 		async loadEnvelopes() {
+			this.loadId++
 			logger.debug(`Fetching envelopes for folder ${this.mailbox.databaseId} (${this.searchQuery})`, this.mailbox)
 			this.endReached = false
 			if (!this.syncedMailboxes.has(this.mailbox.databaseId + (this.searchQuery ?? ''))) {
@@ -315,6 +320,24 @@ export default {
 						this.error = error
 					},
 				})
+			}
+		},
+
+		async loadCachedEnvelopes() {
+			const loadId = ++this.loadId
+			this.loadingEnvelopes = true
+			try {
+				await this.mainStore.fetchEnvelopes({
+					mailboxId: this.mailbox.databaseId,
+					query: this.searchQuery,
+					limit: this.initialPageSize,
+				})
+			} catch (error) {
+				logger.info('Could not load the cached messages of a list that mounted later, waiting for the next sync', { error })
+			} finally {
+				if (loadId === this.loadId) {
+					this.loadingEnvelopes = false
+				}
 			}
 		},
 
