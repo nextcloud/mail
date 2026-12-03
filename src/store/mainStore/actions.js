@@ -86,6 +86,7 @@ import {
 	fetchThread,
 	moveMessage,
 	removeEnvelopeTag,
+	sendMdn,
 	setEnvelopeFlags,
 	setEnvelopeTag,
 	snoozeMessage,
@@ -1334,6 +1335,16 @@ export default function mainStoreActions() {
 					result,
 				})
 				return result
+			})
+		},
+		async sendMdn({ id }) {
+			return handleHttpAuthErrors(async () => {
+				await sendMdn(id)
+				for (const envelope of [this.getEnvelope(id), this.getMessage(id)]) {
+					if (envelope) {
+						this.flagEnvelopeMutation({ envelope, flag: '$mdnsent', value: true })
+					}
+				}
 			})
 		},
 		async addInternalAddress({
