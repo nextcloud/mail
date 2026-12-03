@@ -14,6 +14,7 @@ use Closure;
 use Horde_Imap_Client_Data_Capability_Imap;
 use Horde_Imap_Client_Exception;
 use OC\Memcache\ArrayCache;
+use OCA\Mail\Exception\LoginRateLimitedException;
 use OCA\Mail\IMAP\HordeImapClient;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IMemcache;
@@ -90,6 +91,7 @@ final class HordeImapClientTest extends TestCase {
 		$cache = $this->createMock(IMemcacheWithTTL::class);
 		$cache->expects($this->once())->method('inc')->with($expectedKey);
 		$cache->expects($this->once())->method('setTTL')->with($expectedKey, HordeImapClient::RATE_LIMIT_WINDOW);
+		$cache->expects($this->once())->method('set')->with($expectedKey . 'refusal', 'Authentication failed.', HordeImapClient::RATE_LIMIT_WINDOW);
 		$client = new TestableHordeImapClient();
 		$client->enableRateLimiter($cache, 'testhash', $this->timeFactory);
 
@@ -103,6 +105,38 @@ final class HordeImapClientTest extends TestCase {
 		$result = $this->login(true);
 
 		$this->assertSame('Too many auth attempts', $result);
+	}
+
+	public function refusalsData(): \Iterator {
+		yield 'wrong password' => [['Authentication failed.', 'Authentication failed.', 'Authentication failed.'], 'Authentication failed.'];
+		yield 'denied' => [['Mail server denied authentication.', 'Mail server denied authentication.', 'Mail server denied authentication.'], 'Mail server denied authentication.'];
+		yield 'denied after wrong passwords' => [['Authentication failed.', 'Authentication failed.', 'Mail server denied authentication.'], 'Mail server denied authentication.'];
+	}
+
+	/**
+	 * @dataProvider refusalsData
+	 */
+	public function testBlockedLoginKeepsTheLatestRefusal(array $refusals, string $kept): void {
+		foreach ($refusals as $refusal) {
+			$client = $this->client();
+			$client->errorMessage = $refusal;
+			$this->failingLogin($client);
+		}
+
+		$blocked = $this->failingLogin($this->client());
+
+		$this->assertInstanceOf(LoginRateLimitedException::class, $blocked);
+		$this->assertSame($kept, $blocked->refusal);
+	}
+
+	public function testBlockedLoginWithoutTheRefusal(): void {
+		$this->refusedLogins(3);
+		$this->cache->remove('testhash9refusal');
+
+		$blocked = $this->failingLogin($this->client());
+
+		$this->assertInstanceOf(LoginRateLimitedException::class, $blocked);
+		$this->assertNull($blocked->refusal);
 	}
 
 	public function testForgetsEarlierFailuresAfterASuccessfulLogin(): void {
