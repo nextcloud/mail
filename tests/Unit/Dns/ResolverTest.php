@@ -35,4 +35,19 @@ final class ResolverTest extends TestCase {
 
 		self::assertSame($expectedResult, $result);
 	}
+
+	public function registrableDomainData(): \Iterator {
+		yield 'MX host of a hosted domain' => ['aspmx.l.google.com', 'google.com'];
+		yield 'multi-label public suffix' => ['mx.example.co.uk', 'example.co.uk'];
+		yield 'registrable domain itself' => ['example.com', 'example.com'];
+		yield 'public suffix' => ['co.uk', null];
+		yield 'invalid hostname' => ['not a host', null];
+	}
+
+	/**
+	 * @dataProvider registrableDomainData
+	 */
+	public function testRegistrableDomain(string $hostname, ?string $expected): void {
+		self::assertSame($expected, $this->resolver->registrableDomain($hostname));
+	}
 }
