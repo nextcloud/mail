@@ -92,7 +92,8 @@ the same things — but the author should not need the bot to learn them.
 - **The commit type must match the change** (see `.github/CONTRIBUTING.md`): moving code
   with no behavior change is `refactor:`, not `feat:`. Scopes stay broad (`imap`, `ui`).
 - **Reuse before reinventing.** Grep for an existing helper, mapper, constant or pattern
-  and mirror it instead of writing a parallel implementation.
+  and mirror it instead of writing a parallel implementation. Switching the code you fix
+  to an existing helper is part of the fix, not a drive-by refactor.
 
 ### PHP backend
 - **Types over PHPDoc.** Prefer native param/return/property types; drop PHPDoc that only
@@ -139,6 +140,9 @@ the same things — but the author should not need the bot to learn them.
 - Let mappers propagate `DoesNotExistException` / `OCP\DB\Exception` to the caller — don't
   catch not-found inside the mapper. Reuse the `QBMapper` `insert`/`update`/`find` helpers
   instead of hand-writing queries.
+- Run writes that must succeed together through `TTransactional::atomic()` instead of
+  hand-written `beginTransaction()`/`commit()`/`rollBack()` (see the
+  [developer manual](https://docs.nextcloud.com/server/latest/developer_manual/basics/storage/database.html#transactions)).
 - Name accessors `findX`/`getX` (not `store`); keep entity `@method` annotations accurate,
   including `int|null` for nullable columns; register column types with `addType` in the
   constructor.
