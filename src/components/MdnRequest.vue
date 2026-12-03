@@ -25,7 +25,6 @@ import { showError } from '@nextcloud/dialogs'
 import { NcButton } from '@nextcloud/vue'
 import { mapStores } from 'pinia'
 import logger from '../logger.js'
-import { sendMdn } from '../service/MessageService.js'
 import useMainStore from '../store/mainStore.js'
 
 export default {
@@ -51,7 +50,7 @@ export default {
 	computed: {
 		...mapStores(useMainStore),
 		mdnSent() {
-			return this.message.flags.$mdnsent
+			return this.message.flags.$mdnsent || this.mainStore.getEnvelope(this.message.databaseId)?.flags.$mdnsent
 		},
 	},
 
@@ -61,8 +60,7 @@ export default {
 			logger.debug('send return receipt')
 
 			try {
-				await sendMdn(this.message.databaseId)
-				this.mainStore.flagEnvelopeMutation({ envelope: this.message, flag: '$mdnsent', value: true })
+				await this.mainStore.sendMdn({ id: this.message.databaseId })
 			} catch (error) {
 				logger.error('could not send mdn', error)
 				showError(t('mail', 'Could not send mdn'))
