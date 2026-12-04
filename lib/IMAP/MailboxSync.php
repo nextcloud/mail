@@ -106,7 +106,7 @@ class MailboxSync {
 				$e
 			);
 		}
-		$this->folderMapper->detectFolderSpecialUse($folders);
+		$this->folderMapper->detectFolderSpecialUse($folders, $personalNamespace);
 
 		$mailboxes = $this->atomic(function () use ($account, $folders, $namespaces) {
 			$old = $this->mailboxMapper->findAll($account);

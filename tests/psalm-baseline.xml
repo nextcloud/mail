@@ -53,14 +53,6 @@
       <code><![CDATA[self::serializeException($error)]]></code>
     </PossiblyNullArgument>
   </file>
-  <file src="lib/IMAP/FolderMapper.php">
-    <ArgumentTypeCoercion>
-      <code><![CDATA[$folder->getDelimiter()]]></code>
-    </ArgumentTypeCoercion>
-    <PossiblyNullArgument>
-      <code><![CDATA[$folder->getDelimiter()]]></code>
-    </PossiblyNullArgument>
-  </file>
   <file src="lib/IMAP/HordeImapClient.php">
     <PossiblyNullReference>
       <code><![CDATA[getTime]]></code>
