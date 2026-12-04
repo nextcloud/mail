@@ -319,6 +319,45 @@ final class MailboxSyncTest extends TestCase {
 		$this->sync->sync($account, new NullLogger(), false, $client);
 	}
 
+	public static function provideNonSelectableMailboxData(): \Iterator {
+		yield 'INBOX' => ['INBOX', false];
+		yield 'mailbox synced in background' => ['Projects', true];
+	}
+
+	/** @dataProvider provideNonSelectableMailboxData */
+	public function testSyncSkipsStatusOfNonSelectableMailbox(string $name, bool $syncInBackground): void {
+		$account = $this->createMock(Account::class);
+		$mailAccount = new MailAccount();
+		$mailAccount->setLastMailboxSync(0);
+		$account->method('getMailAccount')->willReturn($mailAccount);
+		$this->timeFactory->method('getTime')->willReturn(100000);
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$personal = new Horde_Imap_Client_Data_Namespace();
+		$personal->name = '';
+		$personal->type = Horde_Imap_Client_Data_Namespace::NS_PERSONAL;
+		$client->method('getNamespaces')
+			->willReturn(new Horde_Imap_Client_Namespace_List([$personal]));
+		$folder = $this->createMock(Folder::class);
+		$folder->method('getMailbox')->willReturn($name);
+		$folder->method('getAttributes')->willReturn(['\\noselect']);
+		$this->folderMapper->method('getFolders')
+			->with($account, $client)
+			->willReturn([$folder]);
+		$mailbox = new Mailbox();
+		$mailbox->setId(101);
+		$mailbox->setName($name);
+		$mailbox->setSyncInBackground($syncInBackground);
+		$this->mailboxMapper->method('findAll')
+			->with($account)
+			->willReturn([$mailbox]);
+		$this->mailboxMapper->method('update')
+			->willReturnArgument(0);
+		$this->folderMapper->expects(self::never())
+			->method('getFolderStatus');
+
+		$this->sync->sync($account, new NullLogger(), false, $client);
+	}
+
 	public function testSyncWithoutClient(): void {
 		$account = $this->createMock(Account::class);
 		$mailAccount = new MailAccount();

@@ -36,6 +36,10 @@ class ImapMailboxConnector implements IMailboxConnector {
 
 	#[\Override]
 	public function syncOne(Account $account, Mailbox $mailbox): void {
+		if ($mailbox->getSelectable() === false) {
+			return;
+		}
+
 		$client = $this->protocolFactory->imapClient($account);
 		$this->mailboxSync->syncStats($client, $mailbox);
 	}
