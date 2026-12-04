@@ -221,10 +221,10 @@ class MessagesController extends Controller {
 		);
 
 		if ($imapMessage->hasHtmlMessage()) {
-			$cacheInstance->set($imapMessageCacheKey, $imapMessage->getHtmlBody($id, absoluteUrls: false), 600);
+			$cacheInstance->set($imapMessageCacheKey, $imapMessage->getHtmlBody($id), 600);
 		}
 
-		$json = $imapMessage->getFullMessage($id, absoluteUrls: false);
+		$json = $imapMessage->getFullMessage($id);
 
 		$itineraries = $this->itineraryService->getCached($account, $mailbox, $message->getId());
 		if ($itineraries) {
@@ -677,7 +677,7 @@ class MessagesController extends Controller {
 					$message,
 					true
 				);
-				$html = $imapMessage->getHtmlBody($id, absoluteUrls: false);
+				$html = $imapMessage->getHtmlBody($id);
 				if ($imapMessage->hasHtmlMessage()) {
 					$cacheInstance->set($imapMessageCacheKey, $html, 600);
 				}
