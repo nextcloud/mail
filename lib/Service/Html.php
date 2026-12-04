@@ -26,7 +26,6 @@ use OCA\Mail\Service\HtmlPurify\TransformImageSrc;
 use OCA\Mail\Service\HtmlPurify\TransformNoReferrer;
 use OCA\Mail\Service\HtmlPurify\TransformStyleURLs;
 use OCA\Mail\Service\HtmlPurify\TransformURLScheme;
-use OCP\IRequest;
 use OCP\IURLGenerator;
 use OCP\Util;
 use Psr\Log\LoggerInterface;
@@ -48,7 +47,6 @@ class Html {
 
 	public function __construct(
 		IURLGenerator $urlGenerator,
-		private IRequest $request,
 		private ProxyHmacGenerator $hmacGenerator,
 		private LoggerInterface $logger,
 	) {
@@ -128,12 +126,14 @@ class Html {
 	 * @param list<IMAPAttachment> $inlineAttachments
 	 * @return list<array{id: string|null, messageId: int, fileName: string|null, mime: string, size: int, cid: string|null, disposition: string, url: string}>
 	 */
-	private function addAttachmentUrl(int $messageId, array $inlineAttachments, bool $absoluteUrls): array {
-		return array_map(function (array $inlineAttachment) use ($messageId, $absoluteUrls) {
-			$arguments = ['id' => $messageId, 'attachmentId' => $inlineAttachment['id']];
-			$inlineAttachment['url'] = $absoluteUrls
-				? $this->urlGenerator->linkToRouteAbsolute('mail.messages.downloadAttachment', $arguments)
-				: $this->urlGenerator->linkToRoute('mail.messages.downloadAttachment', $arguments);
+	private function addAttachmentUrl(int $messageId, array $inlineAttachments): array {
+		return array_map(function (array $inlineAttachment) use ($messageId) {
+			$inlineAttachment['url'] = $this->urlGenerator->linkToRoute(
+				'mail.messages.downloadAttachment', [
+					'id' => $messageId,
+					'attachmentId' => $inlineAttachment['id']
+				]
+			);
 			return $inlineAttachment;
 		}, $inlineAttachments);
 	}
@@ -141,8 +141,8 @@ class Html {
 	/**
 	 * @param list<IMAPAttachment> $inlineAttachments
 	 */
-	public function sanitizeHtmlMailBody(int $messageId, string $mailBody, array $inlineAttachments, bool $absoluteUrls = true): string {
-		$inlineAttachments = $this->addAttachmentUrl($messageId, $inlineAttachments, $absoluteUrls);
+	public function sanitizeHtmlMailBody(int $messageId, string $mailBody, array $inlineAttachments): string {
+		$inlineAttachments = $this->addAttachmentUrl($messageId, $inlineAttachments);
 
 		$config = HTMLPurifier_Config::createDefault();
 
@@ -187,7 +187,6 @@ class Html {
 				$inlineAttachments,
 				$this->urlGenerator,
 				$this->hmacGenerator,
-				$absoluteUrls ? $this->request : null,
 			),
 			$config
 		);

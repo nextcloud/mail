@@ -151,7 +151,7 @@ final class MessageApiControllerTest extends TestCase {
 			->willReturn($imapMessage);
 		$imapMessage->expects(self::once())
 			->method('getFullMessage')
-			->with($this->messageId, true, true)
+			->with($this->messageId, true)
 			->willReturn(['id' => $this->messageId, 'attachments' => []]);
 		$this->itineraryService->expects(self::once())
 			->method('getCached')
@@ -273,7 +273,7 @@ final class MessageApiControllerTest extends TestCase {
 			});
 		$imapMessage->expects(self::once())
 			->method('getFullMessage')
-			->with($this->messageId, false, true)
+			->with($this->messageId, false)
 			->willReturn(['id' => $this->messageId, 'attachments' => []]);
 		$this->itineraryService->expects(self::once())
 			->method('getCached')

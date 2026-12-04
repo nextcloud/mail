@@ -16,7 +16,6 @@ use HTMLPurifier_URI;
 use HTMLPurifier_URIFilter;
 use HTMLPurifier_URIParser;
 use OCA\Mail\Html\ProxyHmacGenerator;
-use OCP\IRequest;
 use OCP\IURLGenerator;
 
 class TransformURLScheme extends HTMLPurifier_URIFilter {
@@ -25,7 +24,6 @@ class TransformURLScheme extends HTMLPurifier_URIFilter {
 		private array $inlineAttachments,
 		private IURLGenerator $urlGenerator,
 		private ProxyHmacGenerator $hmacGenerator,
-		private ?IRequest $absoluteUrlRequest = null,
 	) {
 		$this->name = 'TransformURLScheme';
 		$this->post = true;
@@ -91,14 +89,14 @@ class TransformURLScheme extends HTMLPurifier_URIFilter {
 		$parsedProxyUrl = parse_url($proxyUrl);
 		/** @var array{path: string, query: string} $parsedProxyUrl */
 		$query = $parsedProxyUrl['query'] . '&src=' . rawurlencode($originalURL);
-		// A null scheme and host give a relative URL; HTMLPurifier_URI handles null
-		// although its docblock only declares string. Drop the suppression once
-		// https://github.com/ezyang/htmlpurifier/pull/455 is released.
-		/** @psalm-suppress PossiblyNullArgument */
+		// HTMLPurifier_URI takes null for missing components (no scheme and host give
+		// a root-relative URL) although its docblock declares string and int. Drop the
+		// suppression once https://github.com/ezyang/htmlpurifier/pull/455 is released.
+		/** @psalm-suppress NullArgument */
 		return new \HTMLPurifier_URI(
-			$this->absoluteUrlRequest?->getServerProtocol(),
 			null,
-			$this->absoluteUrlRequest?->getServerHost(),
+			null,
+			null,
 			null,
 			$parsedProxyUrl['path'],
 			$query,

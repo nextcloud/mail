@@ -398,7 +398,7 @@ final class MessagesControllerTest extends TestCase {
 		$imapMessage->method('hasHtmlMessage')
 			->willReturn($hasHtmlMessage);
 		$imapMessage->method('getHtmlBody')
-			->with($messageId, false)
+			->with($messageId)
 			->willReturn($html);
 		$this->mailManager->expects($this->exactly($expectedImapFetches))
 			->method('getImapMessage')
@@ -481,8 +481,8 @@ final class MessagesControllerTest extends TestCase {
 
 		$imapMessageA = $this->createStub(IMAPMessage::class);
 		$imapMessageA->method('hasHtmlMessage')->willReturn(true);
-		$imapMessageA->method('getHtmlBody')->with($messageId, false)->willReturn($htmlA);
-		$imapMessageA->method('getFullMessage')->with($messageId, true, false)->willReturn([
+		$imapMessageA->method('getHtmlBody')->with($messageId)->willReturn($htmlA);
+		$imapMessageA->method('getFullMessage')->with($messageId)->willReturn([
 			'attachments' => [],
 			'inlineAttachments' => [],
 		]);
@@ -490,7 +490,7 @@ final class MessagesControllerTest extends TestCase {
 		$imapMessages = [$imapMessageA];
 		if ($prefixA !== $prefixB) {
 			$imapMessageB = $this->createStub(IMAPMessage::class);
-			$imapMessageB->method('getHtmlBody')->with($messageId, false)->willReturn($htmlB);
+			$imapMessageB->method('getHtmlBody')->with($messageId)->willReturn($htmlB);
 			$imapMessages[] = $imapMessageB;
 		}
 

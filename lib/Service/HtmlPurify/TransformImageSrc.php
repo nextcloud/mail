@@ -15,7 +15,6 @@ use HTMLPurifier_Config;
 use HTMLPurifier_Context;
 use HTMLPurifier_URIParser;
 use OCP\IURLGenerator;
-use OCP\Util;
 
 /**
  * Adds copies src to data-src on all img tags.
@@ -56,8 +55,7 @@ class TransformImageSrc extends HTMLPurifier_AttrTransform {
 
 		// Do not block images attached to the email
 		$url = $this->parser->parse($attr['src']);
-		if ((($url->scheme === null && $url->host === null) || $url->host === Util::getServerHostName())
-			&& $url->path === $this->urlGenerator->linkToRoute('mail.proxy.proxy')) {
+		if ($url->path === $this->urlGenerator->linkToRoute('mail.proxy.proxy')) {
 			$attr['data-original-src'] = $attr['src'];
 			if (isset($attr['style'])) {
 				$attr['data-original-style'] = $attr['style'];
