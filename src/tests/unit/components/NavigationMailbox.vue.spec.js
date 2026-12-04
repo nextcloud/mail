@@ -4,13 +4,14 @@
  */
 
 import { createTestingPinia } from '@pinia/testing'
-import { shallowMount } from '@vue/test-utils'
+import { flushPromises, shallowMount } from '@vue/test-utils'
 import { setActivePinia } from 'pinia'
 import NcAppNavigationItem from '@nextcloud/vue/components/NcAppNavigationItem'
 import NcCounterBubble from '@nextcloud/vue/components/NcCounterBubble'
 import NavigationMailbox from '../../../components/NavigationMailbox.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
 import { getMailboxStatus } from '../../../service/MailboxService.js'
+import { PRIORITY_INBOX_ID, UNIFIED_INBOX_ID } from '../../../store/constants.js'
 import useMainStore from '../../../store/mainStore.js'
 
 vi.mock('../../../service/MailboxService.js')
@@ -477,6 +478,52 @@ describe('NavigationMailbox', () => {
 		})
 
 		expect(view.vm.hasDeleteAcl).toBe(true)
+	})
+
+	describe('deleting the open folder', () => {
+		const deleteOpenMailbox = async (priorityInboxShown) => {
+			const push = vi.fn()
+			OC.dialogs = { confirmDestructive: vi.fn((text, title, buttons, callback) => callback(true)), YES_NO_BUTTONS: 70 }
+			store.deleteMailbox = vi.fn().mockResolvedValue()
+			store.isPriorityInboxShown = vi.fn().mockReturnValue(priorityInboxShown)
+			const view = shallowMount(NavigationMailbox, {
+				global: {
+					mixins: [Nextcloud],
+					mocks: {
+						$route: { name: 'mailbox', params: { mailboxId: '7' } },
+						$router: { push },
+					},
+				},
+				props: {
+					account: {},
+					mailbox: {
+						databaseId: 7,
+						displayName: 'Old',
+					},
+				},
+			})
+
+			view.vm.deleteMailbox()
+			await flushPromises()
+
+			return push
+		}
+
+		afterEach(() => {
+			delete OC.dialogs
+		})
+
+		it('opens the priority inbox', async () => {
+			const push = await deleteOpenMailbox(true)
+
+			expect(push).toHaveBeenCalledWith({ name: 'mailbox', params: { mailboxId: PRIORITY_INBOX_ID } })
+		})
+
+		it('opens the unified inbox when the priority inbox is hidden', async () => {
+			const push = await deleteOpenMailbox(false)
+
+			expect(push).toHaveBeenCalledWith({ name: 'mailbox', params: { mailboxId: UNIFIED_INBOX_ID } })
+		})
 	})
 
 	describe('dragging an envelope', () => {
