@@ -103,7 +103,7 @@
 				{{ t('mail', 'Unsnooze') }}
 			</NcActionButton>
 			<NcActionButton
-				v-if="(isTranslationEnabled ?? false) && mainStore.isAiEnabled()"
+				v-if="(isTranslationEnabled ?? false) && mainStore.isAiEnabled(account?.id)"
 				:closeAfterClick="true"
 				@click.prevent="$emit('openTranslationModal')">
 				<template #icon>

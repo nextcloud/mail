@@ -163,6 +163,7 @@ class PageController extends Controller {
 			$json['isDelegated'] = true;
 			$json['aliases'] = $this->aliasesService->findAll($delegatedAccount->getId(),
 				$delegatedAccount->getUserId());
+			$json['ownerAiFeatures'] = $this->aiIntegrationsService->isLlmProcessingEnabledForUser($delegatedAccount->getUserId());
 			try {
 				$mailboxes = $this->mailManager->getMailboxes($delegatedAccount);
 				$json['mailboxes'] = $mailboxes;

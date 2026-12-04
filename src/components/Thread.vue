@@ -111,7 +111,7 @@ export default {
 		...mapStores(useMainStore),
 
 		enabledThreadSummary() {
-			return this.threadSummaryAvailable && this.mainStore.isAiEnabled()
+			return this.threadSummaryAvailable && this.mainStore.isAiEnabled(this.thread[0]?.accountId)
 		},
 
 		threadId() {

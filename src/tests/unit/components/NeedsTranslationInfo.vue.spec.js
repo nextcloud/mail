@@ -12,12 +12,13 @@ import useMainStore from '../../../store/mainStore.js'
 describe('NeedsTranslationInfo', () => {
 	let store
 
-	const mountInfo = () => shallowMount(NeedsTranslationInfo, {
+	const mountInfo = (accountId) => shallowMount(NeedsTranslationInfo, {
 		global: {
 			mixins: [Nextcloud],
 		},
 		props: {
 			isHtml: false,
+			accountId,
 		},
 	})
 
@@ -37,6 +38,14 @@ describe('NeedsTranslationInfo', () => {
 		store.savePreferenceMutation({ key: 'ai-features', value: 'false' })
 
 		const view = mountInfo()
+
+		expect(view.find('.needs-translation-info').exists()).toBe(false)
+	})
+
+	it('offers no translation for a delegated account whose owner turned AI features off', () => {
+		store.accountsUnmapped[3] = { id: 3, isDelegated: true, ownerAiFeatures: false }
+
+		const view = mountInfo(3)
 
 		expect(view.find('.needs-translation-info').exists()).toBe(false)
 	})
