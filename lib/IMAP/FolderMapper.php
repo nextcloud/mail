@@ -20,6 +20,10 @@ use function array_filter;
 use function array_map;
 use function in_array;
 use function reset;
+use function str_contains;
+use function str_starts_with;
+use function strlen;
+use function substr;
 
 class FolderMapper {
 
@@ -146,12 +150,11 @@ class FolderMapper {
 
 	/**
 	 * @param Folder[] $folders
-	 *
-	 * @return void
+	 * @param string|null $personalNamespace prefix of the personal namespace including the delimiter, e.g. "INBOX."
 	 */
-	public function detectFolderSpecialUse(array $folders): void {
+	public function detectFolderSpecialUse(array $folders, ?string $personalNamespace): void {
 		foreach ($folders as $folder) {
-			$this->detectSpecialUse($folder);
+			$this->detectSpecialUse($folder, $personalNamespace);
 		}
 	}
 
@@ -164,7 +167,7 @@ class FolderMapper {
 	 *
 	 * @return void
 	 */
-	protected function detectSpecialUse(Folder $folder): void {
+	protected function detectSpecialUse(Folder $folder, ?string $personalNamespace): void {
 		/*
 		 * @todo: support multiple attributes on same folder
 		 * "any given server or  message store may support
@@ -193,18 +196,21 @@ class FolderMapper {
 		}
 
 		if (empty($folder->getSpecialUse())) {
-			$this->guessSpecialUse($folder);
+			$this->guessSpecialUse($folder, $personalNamespace);
 		}
 	}
 
 	/**
 	 * Assign a special use based on the name
 	 *
+	 * Only top-level mailboxes are considered; the personal namespace prefix is not counted as a level.
+	 *
 	 * @param Folder $folder
+	 * @param string|null $personalNamespace
 	 *
 	 * @return void
 	 */
-	protected function guessSpecialUse(Folder $folder): void {
+	protected function guessSpecialUse(Folder $folder, ?string $personalNamespace): void {
 		$specialFoldersDict = [
 			'inbox' => ['inbox'],
 			'sent' => ['sent', 'sent items', 'sent messages', 'sent-mail', 'sentmail'],
@@ -214,12 +220,15 @@ class FolderMapper {
 			'junk' => ['junk', 'spam', 'bulk mail'],
 		];
 
-		if ($folder->getDelimiter() === null) {
-			$lowercaseExplode = [$folder->getMailbox()];
-		} else {
-			$lowercaseExplode = explode($folder->getDelimiter(), $folder->getMailbox(), 2);
+		$name = $folder->getMailbox();
+		if ($personalNamespace !== null && str_starts_with($name, $personalNamespace)) {
+			$name = substr($name, strlen($personalNamespace));
 		}
-		$lowercaseId = strtolower(array_pop($lowercaseExplode));
+		$delimiter = $folder->getDelimiter();
+		if ($delimiter !== null && $delimiter !== '' && str_contains($name, $delimiter)) {
+			return;
+		}
+		$lowercaseId = strtolower($name);
 
 		foreach ($specialFoldersDict as $specialRole => $specialNames) {
 			if (in_array($lowercaseId, $specialNames)) {
