@@ -134,7 +134,7 @@ class MailboxSyncTest extends TestCase {
 			});
 		$this->folderMapper->expects($this->once())
 			->method('detectFolderSpecialUse')
-			->with($folders);
+			->with($folders, null);
 		$this->mailboxMapper->expects(self::exactly(3))
 			->method('insert')
 			->willReturnArgument(0);
@@ -206,6 +206,44 @@ class MailboxSyncTest extends TestCase {
 			]);
 		$this->mailboxMapper->expects(self::exactly(4))
 			->method('update')
+			->willReturnArgument(0);
+
+		$this->sync->sync($account, new NullLogger());
+	}
+
+	public function testSyncPassesPersonalNamespaceToSpecialUseDetection(): void {
+		$account = $this->createMock(Account::class);
+		$mailAccount = new MailAccount();
+		$mailAccount->setLastMailboxSync(0);
+		$account->method('getMailAccount')->willReturn($mailAccount);
+		$this->timeFactory->method('getTime')->willReturn(100000);
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$this->imapClientFactory->method('getClient')
+			->with($account)
+			->willReturn($client);
+		$personal = new Horde_Imap_Client_Data_Namespace();
+		$personal->name = 'INBOX.';
+		$personal->type = Horde_Imap_Client_Data_Namespace::NS_PERSONAL;
+		$client->method('getNamespaces')
+			->willReturn(new Horde_Imap_Client_Namespace_List([$personal]));
+		$folder = $this->createMock(Folder::class);
+		$folder->method('getMailbox')->willReturn('INBOX.Sent');
+		$folder->method('getStatus')->willReturn(['unseen' => 10, 'messages' => 42]);
+		$folders = [$folder];
+		$this->folderMapper->method('getFolders')
+			->with($account, $client)
+			->willReturn($folders);
+		$this->folderMapper->expects(self::once())
+			->method('detectFolderSpecialUse')
+			->with($folders, 'INBOX.');
+		$this->folderMapper->method('getFolderStatus')
+			->willReturn(new MailboxStats(1, 2));
+		$this->mailboxMapper->method('findAll')
+			->with($account)
+			->willReturn([]);
+		$this->mailboxMapper->method('insert')
+			->willReturnArgument(0);
+		$this->mailboxMapper->method('update')
 			->willReturnArgument(0);
 
 		$this->sync->sync($account, new NullLogger());

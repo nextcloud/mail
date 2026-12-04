@@ -143,7 +143,7 @@ class MailManagerTest extends TestCase {
 			->with($this->equalTo([$folder]));
 		$this->folderMapper->expects($this->once())
 			->method('detectFolderSpecialUse')
-			->with($this->equalTo([$folder]));
+			->with($this->equalTo([$folder]), null);
 		$mailbox = new Mailbox();
 		$this->mailboxMapper->expects($this->once())
 			->method('find')
