@@ -573,7 +573,7 @@ export default {
 		...mapStores(useOutboxStore, useMainStore),
 
 		enabledFreePrompt() {
-			return this.freePromptAvailable && this.mainStore.isAiEnabled()
+			return this.freePromptAvailable && this.mainStore.isAiEnabled(this.envelope.accountId)
 		},
 
 		senderEmail() {

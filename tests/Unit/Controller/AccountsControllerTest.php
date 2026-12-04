@@ -19,6 +19,7 @@ use OCA\Mail\Exception\DelegationForbiddenException;
 use OCA\Mail\Exception\DuplicateEmailAddress;
 use OCA\Mail\IMAP\MailboxSync;
 use OCA\Mail\Service\AccountService;
+use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\MailManager;
@@ -83,6 +84,7 @@ final class AccountsControllerTest extends TestCase {
 
 	/** @var IAppConfig|MockObject */
 	private IAppConfig|MockObject $appConfig;
+	private AiIntegrationsService&MockObject $aiIntegrationsService;
 
 	/** @var DelegationService|MockObject */
 	private $delegationService;
@@ -108,6 +110,7 @@ final class AccountsControllerTest extends TestCase {
 		$this->hostValidator->method('isValid')->willReturn(true);
 		$this->timeFactory = $this->createMock(ITimeFactory::class);
 		$this->delegationService = $this->createMock(DelegationService::class);
+		$this->aiIntegrationsService = $this->createMock(AiIntegrationsService::class);
 		$this->delegationService->method('resolveAccountUserId')
 			->willReturn($this->userId);
 
@@ -127,6 +130,7 @@ final class AccountsControllerTest extends TestCase {
 			$this->timeFactory,
 			$this->delegationService,
 			$this->appConfig,
+			$this->aiIntegrationsService,
 		);
 		$this->account = $this->createMock(Account::class);
 		$this->accountId = 123;
@@ -164,6 +168,39 @@ final class AccountsControllerTest extends TestCase {
 			]
 		]);
 		self::assertEquals($expectedResponse, $response);
+	}
+
+	public function testIndexTellsWhetherTheOwnerOfADelegatedAccountUsesAiFeatures(): void {
+		$delegatedAccount = $this->createMock(Account::class);
+		$delegatedAccount->method('jsonSerialize')
+			->willReturn([
+				'accountId' => 456,
+			]);
+		$delegatedAccount->method('getUserId')
+			->willReturn('owner');
+		$this->accountService->method('findByUserId')
+			->willReturn([]);
+		$this->accountService->method('findDelegatedAccounts')
+			->with($this->userId)
+			->willReturn([$delegatedAccount]);
+		$this->aliasesService->method('findAll')
+			->with(456, 'owner')
+			->willReturn([]);
+		$this->aiIntegrationsService->expects(self::once())
+			->method('isLlmProcessingEnabledForUser')
+			->with('owner')
+			->willReturn(false);
+
+		$response = $this->controller->index();
+
+		self::assertEquals(new JSONResponse([
+			[
+				'accountId' => 456,
+				'isDelegated' => true,
+				'aliases' => [],
+				'ownerAiFeatures' => false,
+			],
+		]), $response);
 	}
 
 	public function testShow(): void {
@@ -254,6 +291,7 @@ final class AccountsControllerTest extends TestCase {
 			$this->timeFactory,
 			$delegationService,
 			$this->appConfig,
+			$this->aiIntegrationsService,
 		);
 		$this->accountService->expects(self::once())
 			->method('delete')

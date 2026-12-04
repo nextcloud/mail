@@ -260,7 +260,7 @@
 						v-model="useAiFeatures"
 						:label="t('mail', 'Use AI features')"
 						:disabled="hasLoadingState('ai-features')"
-						:description="t('mail', 'Summaries, smart replies, translation, event suggestions and follow-up reminders. When off, none of your messages are sent to the assistant.')" />
+						:description="t('mail', 'Summaries, smart replies, translation, event suggestions and follow-up reminders. When off, these features do not send your messages to the assistant. Context Chat has its own setting.')" />
 				</NcFormBox>
 				<NcFormBox v-if="followUpFeatureAvailable && useAiFeatures">
 					<NcFormBoxSwitch

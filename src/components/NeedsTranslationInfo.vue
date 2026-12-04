@@ -34,6 +34,12 @@ export default {
 			type: Boolean,
 			required: true,
 		},
+
+		accountId: {
+			type: Number,
+			required: false,
+			default: undefined,
+		},
 	},
 
 	emits: ['translate'],
@@ -45,7 +51,7 @@ export default {
 		}),
 
 		translationAvailable() {
-			return this.availableOutputLanguages.length > 0 && this.mainStore.isAiEnabled()
+			return this.availableOutputLanguages.length > 0 && this.mainStore.isAiEnabled(this.accountId)
 		},
 
 		localLanguage() {

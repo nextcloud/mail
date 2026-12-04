@@ -2484,8 +2484,11 @@ export default function mainStoreActions() {
 		getPreference(key, def) {
 			return defaultTo(def, this.preferences[key])
 		},
-		isAiEnabled() {
-			return this.getPreference('ai-features', 'true') !== 'false'
+		isAiEnabled(accountId) {
+			if (this.getPreference('ai-features', 'true') === 'false') {
+				return false
+			}
+			return this.accountsUnmapped[accountId]?.ownerAiFeatures !== false
 		},
 		getAccount(id) {
 			return this.accountsUnmapped[id]

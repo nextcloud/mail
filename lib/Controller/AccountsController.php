@@ -21,6 +21,7 @@ use OCA\Mail\Http\JsonResponse as MailJsonResponse;
 use OCA\Mail\Http\TrapError;
 use OCA\Mail\IMAP\MailboxSync;
 use OCA\Mail\Service\AccountService;
+use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\MailManager;
@@ -61,6 +62,7 @@ class AccountsController extends Controller {
 		private ITimeFactory $timeFactory,
 		private DelegationService $delegationService,
 		private IAppConfig $appConfig,
+		private AiIntegrationsService $aiIntegrationsService,
 	) {
 		parent::__construct($appName, $request);
 		$this->l10n = $l10n;
@@ -90,6 +92,7 @@ class AccountsController extends Controller {
 			$conf = $delegatedAccount->jsonSerialize();
 			$conf['isDelegated'] = true;
 			$conf['aliases'] = $this->aliasesService->findAll($conf['accountId'], $delegatedAccount->getUserId());
+			$conf['ownerAiFeatures'] = $this->aiIntegrationsService->isLlmProcessingEnabledForUser($delegatedAccount->getUserId());
 			$json[] = $conf;
 		}
 		return new JSONResponse($json);

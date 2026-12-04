@@ -622,6 +622,16 @@ describe('Vuex store actions', () => {
 			expect(before).toBe(true)
 			expect(store.isAiEnabled()).toBe(false)
 		})
+
+		it('uses no AI features for a delegated account whose owner turned them off', () => {
+			store.accountsUnmapped[3] = { id: 3, isDelegated: true, ownerAiFeatures: false }
+			store.accountsUnmapped[4] = { id: 4, isDelegated: true, ownerAiFeatures: true }
+			store.accountsUnmapped[5] = { id: 5, isDelegated: false }
+
+			expect(store.isAiEnabled(3)).toBe(false)
+			expect(store.isAiEnabled(4)).toBe(true)
+			expect(store.isAiEnabled(5)).toBe(true)
+		})
 	})
 
 	describe('inbox sync', () => {
