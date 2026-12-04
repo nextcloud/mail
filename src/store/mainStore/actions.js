@@ -8,6 +8,7 @@ import { t } from '@nextcloud/l10n'
 import DOMPurify from 'dompurify'
 import escapeRegExp from 'lodash/fp/escapeRegExp.js'
 import flatMapDeep from 'lodash/fp/flatMapDeep.js'
+import isEqual from 'lodash/fp/isEqual.js'
 import orderBy from 'lodash/fp/orderBy.js'
 import uniq from 'lodash/fp/uniq.js'
 import {
@@ -2257,8 +2258,12 @@ export default function mainStoreActions() {
 				return
 			}
 			this.normalizeTags(envelope)
-			existing.flags = envelope.flags
-			existing.tags = envelope.tags
+			if (!isEqual(existing.flags, envelope.flags)) {
+				existing.flags = envelope.flags
+			}
+			if (!isEqual(existing.tags, envelope.tags)) {
+				existing.tags = envelope.tags
+			}
 			if (envelope.threadHasUnread !== undefined) {
 				existing.threadHasUnread = envelope.threadHasUnread
 			}
