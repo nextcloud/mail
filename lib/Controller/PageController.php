@@ -52,7 +52,6 @@ use OCP\IUserManager;
 use OCP\IUserSession;
 use OCP\TaskProcessing\TaskTypes\TextToText;
 use OCP\TaskProcessing\TaskTypes\TextToTextSummary;
-use OCP\TaskProcessing\TaskTypes\TextToTextTranslate;
 use OCP\User\IAvailabilityCoordinator;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -343,8 +342,7 @@ class PageController extends Controller {
 			$this->aiIntegrationsService->isLlmProcessingEnabled() && $this->aiIntegrationsService->isLlmAvailable(TextToTextSummary::ID)
 		);
 
-		$llmTranslationEnabled = $this->aiIntegrationsService->isLlmProcessingEnabled()
-			&& $this->aiIntegrationsService->isTaskAvailable(TextToTextTranslate::ID);
+		$llmTranslationEnabled = $this->aiIntegrationsService->isTranslationAvailable();
 		$this->initialStateService->provideInitialState(
 			'llm_translation_enabled',
 			$llmTranslationEnabled

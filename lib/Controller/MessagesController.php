@@ -19,6 +19,7 @@ use OCA\Mail\Contracts\ITrustedSenderService;
 use OCA\Mail\Contracts\IUserPreferences;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\ServiceException;
+use OCA\Mail\Exception\TranslationException;
 use OCA\Mail\Http\AttachmentDownloadResponse;
 use OCA\Mail\Http\HtmlResponse;
 use OCA\Mail\Http\TrapError;
@@ -1070,11 +1071,25 @@ class MessagesController extends Controller {
 		}
 		try {
 			$translation = $this->aiIntegrationService->translateMessage($account, $mailbox, $message, $fromLanguage, $toLanguage, $effectiveUserId);
+		} catch (TranslationException $e) {
+			$this->logger->debug('Translation unavailable', ['reason' => $e->reason]);
+			$message = match ($e->reason) {
+				TranslationException::UNAVAILABLE => $this->l10n->t('Translation is currently unavailable. Please try again later.'),
+				TranslationException::UNSUPPORTED_LANGUAGE => $this->l10n->t('The selected languages are not supported for translation.'),
+				TranslationException::ENCRYPTED => $this->l10n->t('Encrypted messages cannot be translated.'),
+				TranslationException::EMPTY_BODY => $this->l10n->t('This message has no text to translate.'),
+			};
+			$status = $e->reason === TranslationException::UNAVAILABLE
+				? Http::STATUS_SERVICE_UNAVAILABLE
+				: Http::STATUS_UNPROCESSABLE_ENTITY;
+			return new JSONResponse(['message' => $message], $status);
 		} catch (ServiceException $e) {
-			$this->logger->error('Translation failed: ' . $e->getMessage(), [
+			$this->logger->warning('Translation failed', [
 				'exception' => $e,
 			]);
-			return new JSONResponse([], Http::STATUS_NO_CONTENT);
+			return new JSONResponse([
+				'message' => $this->l10n->t('The message could not be translated. Please try again later.'),
+			], Http::STATUS_SERVICE_UNAVAILABLE);
 		}
 		return new JSONResponse(['data' => $translation]);
 	}

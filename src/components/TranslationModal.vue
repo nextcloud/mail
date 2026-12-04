@@ -81,7 +81,7 @@
 
 <script>
 import { showError, showSuccess } from '@nextcloud/dialogs'
-import { getLanguage } from '@nextcloud/l10n'
+import { getLanguage, t } from '@nextcloud/l10n'
 import { mapState } from 'pinia'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
@@ -211,7 +211,7 @@ export default {
 				this.translatedMessage = response
 			} catch (error) {
 				logger.error('could not translate message', { error })
-				showError(t('mail', 'The message could not be translated'))
+				showError(error.response?.data?.message ?? t('mail', 'The message could not be translated'))
 			} finally {
 				this.isLoading = false
 			}

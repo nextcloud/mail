@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Service\AiIntegrations;
 
-use Html2Text\Html2Text;
 use JsonException;
 use OCA\Mail\Account;
 use OCA\Mail\AppInfo\Application;
@@ -18,14 +17,17 @@ use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Exception\PotentialPromptInjectionException;
 use OCA\Mail\Exception\ServiceException;
+use OCA\Mail\Exception\TranslationException;
 use OCA\Mail\Model\EventData;
 use OCA\Mail\Model\IMAPMessage;
+use OCA\Mail\Service\Html;
 use OCA\Mail\Service\MailManager;
 use OCP\IAppConfig;
 use OCP\IUserManager;
 use OCP\L10N\IFactory;
 use OCP\TaskProcessing\Exception\Exception as TaskProcessingException;
 use OCP\TaskProcessing\IManager as TaskProcessingManager;
+use OCP\TaskProcessing\ISynchronousProvider;
 use OCP\TaskProcessing\ShapeEnumValue;
 use OCP\TaskProcessing\Task as TaskProcessingTask;
 use OCP\TaskProcessing\TaskTypes\TextToText;
@@ -369,8 +371,6 @@ class AiIntegrationsService {
 	}
 
 	/**
-	 * Languages offered by the translation provider, as `{name, value}` pairs
-	 *
 	 * @return array{input: list<array{name: string, value: string}>, output: list<array{name: string, value: string}>}
 	 */
 	public function getTranslationLanguages(): array {
@@ -397,41 +397,42 @@ class AiIntegrationsService {
 		string $toLanguage,
 		string $currentUserId,
 	): string {
-		if (!$this->isLlmProcessingEnabled() || !$this->isTaskAvailable(TextToTextTranslate::ID)) {
-			throw new ServiceException('No translation provider available');
+		if (!$this->isTranslationAvailable()) {
+			throw new TranslationException(TranslationException::UNAVAILABLE);
 		}
 		$languages = $this->getTranslationLanguages();
 		if (!in_array($fromLanguage, array_column($languages['input'], 'value'), true)
 			|| !in_array($toLanguage, array_column($languages['output'], 'value'), true)) {
-			throw new ServiceException('Unsupported translation language');
+			throw new TranslationException(TranslationException::UNSUPPORTED_LANGUAGE);
 		}
-		$cacheKey = 'translation_' . $this->cache->buildUrlKey([$message->getId(), $fromLanguage, $toLanguage]);
-		$cachedTranslation = $this->cache->getValue($cacheKey);
-		if ($cachedTranslation === Cache::FAILURE_MARKER) {
-			throw new ServiceException('Translation recently failed, retry later');
-		}
-		if (is_string($cachedTranslation)) {
-			return $cachedTranslation;
-		}
-
 		$imapMessage = $this->mailManager->getImapMessage(
 			$account,
 			$mailbox,
 			$message,
 			true,
 		);
-		if ($imapMessage->isEncrypted() || $imapMessage->isPgpMimeEncrypted()) {
-			throw new ServiceException('Encrypted messages can not be translated');
+		if ($imapMessage->isPgpMimeEncrypted()) {
+			throw new TranslationException(TranslationException::ENCRYPTED);
 		}
-		$text = trim($imapMessage->getPlainBody());
-		if ($text === '' && $imapMessage->hasHtmlMessage()) {
-			$text = trim((new Html2Text($imapMessage->htmlMessage, ['do_links' => 'none', 'alt_image' => 'hide']))->getText());
-		}
-		if (str_starts_with($text, '-----BEGIN PGP MESSAGE-----')) {
-			throw new ServiceException('Encrypted messages can not be translated');
+		$plainBody = $imapMessage->getPlainBody();
+		$text = trim($imapMessage->hasHtmlMessage()
+			? Html::convertToPlainText($imapMessage->htmlMessage)
+			: $plainBody);
+		if (str_contains($plainBody, '-----BEGIN PGP MESSAGE-----')
+			|| str_contains($text, '-----BEGIN PGP MESSAGE-----')) {
+			throw new TranslationException(TranslationException::ENCRYPTED);
 		}
 		if ($text === '') {
-			throw new ServiceException('Message has no text to translate');
+			throw new TranslationException(TranslationException::EMPTY_BODY);
+		}
+
+		$cacheKey = null;
+		if (!$imapMessage->isEncrypted()) {
+			$cacheKey = 'translation_v2_' . $this->cache->buildUrlKey([$message->getId(), $fromLanguage, $toLanguage]);
+			$cachedTranslation = $this->cache->getValue($cacheKey);
+			if (is_string($cachedTranslation)) {
+				return $cachedTranslation;
+			}
 		}
 
 		$task = new TaskProcessingTask(
@@ -445,22 +446,30 @@ class AiIntegrationsService {
 			$currentUserId,
 			'translation:' . $message->getId(),
 		);
-		try {
-			$task = $this->runTask($task);
-		} catch (ServiceException $e) {
-			$this->cache->addFailure($cacheKey);
-			throw $e;
-		}
+		$task = $this->runTask($task);
 		$output = $task->getOutput()['output'] ?? null;
-		if (!is_string($output) || trim($output) === '') {
-			$this->logger->warning('Translation task returned no output', ['status' => $task->getStatus(), 'errorMessage' => $task->getErrorMessage()]);
-			$this->cache->addFailure($cacheKey);
-			throw new ServiceException('Translation task returned no output');
+		if ($task->getStatus() !== TaskProcessingTask::STATUS_SUCCESSFUL || !is_string($output) || trim($output) === '') {
+			$this->logger->warning('Translation task returned no usable output', ['status' => $task->getStatus(), 'errorMessage' => $task->getErrorMessage()]);
+			throw new ServiceException('Translation task returned no usable output');
 		}
 
-		$this->cache->addValue($cacheKey, $output);
-		$this->cache->resetFailures($cacheKey);
+		if ($cacheKey !== null) {
+			$this->cache->addValue($cacheKey, $output);
+		}
 		return $output;
+	}
+
+	public function isTranslationAvailable(): bool {
+		if (!$this->isLlmProcessingEnabled() || !$this->isTaskAvailable(TextToTextTranslate::ID)) {
+			return false;
+		}
+
+		try {
+			return $this->taskProcessingManager->getPreferredProvider(TextToTextTranslate::ID) instanceof ISynchronousProvider;
+		} catch (TaskProcessingException $e) {
+			$this->logger->debug('Translation provider is unavailable', ['exception' => $e]);
+			return false;
+		}
 	}
 
 	public function isLlmAvailable(string $taskType): bool {

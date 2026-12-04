@@ -3,10 +3,12 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { showError } from '@nextcloud/dialogs'
 import { shallowMount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import TranslationModal from '../../../components/TranslationModal.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
+import { translateMessage } from '../../../service/AiIntergrationsService.js'
 import useMainStore from '../../../store/mainStore.js'
 
 const { getLanguage } = vi.hoisted(() => ({ getLanguage: vi.fn() }))
@@ -14,6 +16,15 @@ const { getLanguage } = vi.hoisted(() => ({ getLanguage: vi.fn() }))
 vi.mock('@nextcloud/l10n', async () => ({
 	...await vi.importActual('@nextcloud/l10n'),
 	getLanguage,
+}))
+
+vi.mock('@nextcloud/dialogs', async () => ({
+	...await vi.importActual('@nextcloud/dialogs'),
+	showError: vi.fn(),
+	showSuccess: vi.fn(),
+}))
+vi.mock('../../../service/AiIntergrationsService.js', () => ({
+	translateMessage: vi.fn(),
 }))
 
 describe('TranslationModal', () => {
@@ -40,6 +51,30 @@ describe('TranslationModal', () => {
 	beforeEach(() => {
 		setActivePinia(createPinia())
 		getLanguage.mockReturnValue('en')
+		vi.clearAllMocks()
+	})
+
+	describe('translation errors', () => {
+		it.each([
+			['backend message', { response: { data: { message: 'Encrypted messages cannot be translated.' } } }, 'Encrypted messages cannot be translated.'],
+			['missing backend message', { response: { data: {} } }, 'The message could not be translated'],
+			['network failure', new Error('Network error'), 'The message could not be translated'],
+		])('shows the %s and resets loading', async (_, error, expectedMessage) => {
+			const wrapper = mountModal({ input: ['detect_language'], output: ['en'] })
+			let rejectTranslation
+			translateMessage.mockReturnValueOnce(new Promise((resolve, reject) => {
+				rejectTranslation = reject
+			}))
+
+			const request = wrapper.vm.translateMessage()
+			expect(wrapper.vm.isLoading).toBe(true)
+			rejectTranslation(error)
+			await request
+
+			expect(showError).toHaveBeenCalledWith(expectedMessage)
+			expect(wrapper.vm.isLoading).toBe(false)
+			expect(wrapper.vm.translatedMessage).toBe('')
+		})
 	})
 
 	describe('target language', () => {
