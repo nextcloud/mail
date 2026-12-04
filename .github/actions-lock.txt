@@ -9,10 +9,10 @@ f6872b1c1bc4b11e1c8e3387032e9ea9 block-unconventional-commits.yml
 4c8f561064a4c5401b533ff1999841c7 lint-php-cs.yml
 4cc11b792c378c4bf40c6027616a8913 lint-php.yml
 df75785affe8b307069ba65b610bbc9f lint-stylelint.yml
-c9388deea36b4b96bbf5d1b599972299 npm-audit-fix.yml
+e8a4c36c0ff7e841e42446755de030c6 npm-audit-fix.yml
 6ad1e487c37d0659c3f7c7473d3c7ce2 openapi.yml
 6c0a6e9c7ea7e567d30669f96b387e17 pr-feedback.yml
 af5c2be42514e4f1fe82ea6f651ed0bb psalm-matrix.yml
 3e3f2e8c60b239e731d4ebe4508aca65 release-relay.yml
 221cebeb13a95c8091aa717a63990be8 reuse.yml
-9cd7a228b701fc50652806ab1e62c68c sync-workflow-templates.yml
+b80caa55ba1b5c2e290781536246b098 sync-workflow-templates.yml
