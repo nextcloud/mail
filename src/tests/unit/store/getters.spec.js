@@ -228,6 +228,40 @@ describe('Pinia main store getters', () => {
 		})
 	})
 
+	describe('a hierarchy of mailboxes', () => {
+		beforeEach(() => {
+			store.$patch({
+				accountsUnmapped: {
+					13: { accountId: 13, mailboxes: [1, 5] },
+				},
+				mailboxes: {
+					1: { databaseId: 1, accountId: 13, name: 'shared', mailboxes: [2] },
+					2: { databaseId: 2, accountId: 13, name: 'shared/bob', mailboxes: [3] },
+					3: { databaseId: 3, accountId: 13, name: 'shared/bob/INBOX', mailboxes: [4] },
+					4: { databaseId: 4, accountId: 13, name: 'shared/bob/INBOX/Projects', mailboxes: [] },
+					5: { databaseId: 5, accountId: 13, name: 'INBOX', mailboxes: [] },
+				},
+			})
+		})
+
+		it('iterates over mailboxes at any depth', () => {
+			const ids = [...store.getRecursiveMailboxIterator(13)].map((mailbox) => mailbox.databaseId)
+
+			expect(ids).toEqual([1, 2, 3, 4, 5])
+		})
+
+		it.each([
+			[4, 3],
+			[3, 2],
+			[2, 1],
+			[1, undefined],
+		])('finds the parent of mailbox %s', (id, parentId) => {
+			const parent = store.getParentMailbox(id)
+
+			expect(parent?.databaseId).toBe(parentId)
+		})
+	})
+
 	it('find mailbox by special role: undefined', () => {
 		store.getMailboxes = vi.fn().mockReturnValue([
 			{
