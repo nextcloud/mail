@@ -17,6 +17,7 @@ use OCA\Mail\Contracts\IMailManager;
 use OCA\Mail\Contracts\IUserPreferences;
 use OCA\Mail\Db\SmimeCertificate;
 use OCA\Mail\Db\TagMapper;
+use OCA\Mail\Integration\MicrosoftIntegration;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\AliasesService;
@@ -94,6 +95,7 @@ class PageController extends Controller {
 		private ContextChatSettingsService $contextChatSettingsService,
 		private ClassificationSettingsService $classificationSettingsService,
 		private IAppConfig $appConfig,
+		private MicrosoftIntegration $microsoftIntegration,
 	) {
 		parent::__construct($appName, $request);
 
@@ -281,8 +283,8 @@ class PageController extends Controller {
 			);
 		}
 		$microsoftOauthClientId = $this->appConfig->getValueString(Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_CLIENT_ID);
-		$microsoftOauthTenantId = $this->appConfig->getValueString(Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_TENANT_ID, 'common');
-		if (!empty($microsoftOauthClientId) && !empty($microsoftOauthTenantId)) {
+		if (!empty($microsoftOauthClientId)) {
+			$microsoftOauthTenantId = $this->microsoftIntegration->getTenantId();
 			$this->initialStateService->provideInitialState(
 				'microsoft-oauth-url',
 				"https://login.microsoftonline.com/$microsoftOauthTenantId/oauth2/v2.0/authorize?" . http_build_query([

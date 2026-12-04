@@ -18,6 +18,7 @@ use OCA\Mail\Contracts\IUserPreferences;
 use OCA\Mail\Controller\PageController;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\TagMapper;
+use OCA\Mail\Integration\MicrosoftIntegration;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\AliasesService;
@@ -122,6 +123,8 @@ class PageControllerTest extends TestCase {
 	private ContextChatSettingsService $contextChatSettingsService;
 
 	private ClassificationSettingsService|MockObject $classificationSettingsService;
+
+	private MicrosoftIntegration&MockObject $microsoftIntegration;
 	protected function setUp(): void {
 		parent::setUp();
 
@@ -154,6 +157,7 @@ class PageControllerTest extends TestCase {
 		$this->contextChatSettingsService->method('isIndexingEnabled')->willReturn(true);
 
 		$this->classificationSettingsService = $this->createMock(ClassificationSettingsService::class);
+		$this->microsoftIntegration = $this->createMock(MicrosoftIntegration::class);
 		$this->controller = new PageController(
 			$this->appName,
 			$this->request,
@@ -180,7 +184,8 @@ class PageControllerTest extends TestCase {
 			$this->appManager,
 			$this->contextChatSettingsService,
 			$this->classificationSettingsService,
-			$this->appConfig
+			$this->appConfig,
+			$this->microsoftIntegration
 		);
 	}
 
@@ -293,16 +298,14 @@ class PageControllerTest extends TestCase {
 				'1.2.3',
 				'cron',
 			);
-		$this->appConfig->expects($this->exactly(4))
+		$this->appConfig->expects($this->exactly(3))
 			->method('getValueString')
 			->withConsecutive(
 				[Application::APP_ID, ConfigLexicon::LAYOUT_MESSAGE_VIEW, 'threaded'],
 				[Application::APP_ID, ConfigLexicon::GOOGLE_OAUTH_CLIENT_ID],
 				[Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_CLIENT_ID],
-				[Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_TENANT_ID, 'common'],
 			)->willReturnOnConsecutiveCalls(
 				'threaded',
-				'',
 				'',
 				'',
 			);
@@ -402,6 +405,38 @@ class PageControllerTest extends TestCase {
 		$response = $this->controller->index();
 
 		$this->assertEquals($expected, $response);
+	}
+
+	public function testIndexProvidesMicrosoftOauthUrlWithTenantFromIntegration(): void {
+		$states = [];
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn($this->userId);
+		$this->userSession->method('getUser')->willReturn($user);
+		$this->preferences->method('getPreference')
+			->willReturnCallback(static fn (string $userId, string $key, $default = null) => $default);
+		$this->config->method('getSystemValue')
+			->willReturnCallback(static fn (string $key, $default = '') => $default);
+		$this->config->method('getAppValue')
+			->willReturnCallback(static fn (string $app, string $key, string $default = ''): string => $default);
+		$this->appConfig->method('getValueString')
+			->willReturnCallback(static fn (string $app, string $key, string $default = ''): string => match ($key) {
+				ConfigLexicon::MICROSOFT_OAUTH_CLIENT_ID => 'client-id',
+				default => $default,
+			});
+		$this->microsoftIntegration->expects($this->once())
+			->method('getTenantId')
+			->willReturn('my-tenant');
+		$this->initialState->method('provideInitialState')
+			->willReturnCallback(static function (string $key, $data) use (&$states): void {
+				$states[$key] = $data;
+			});
+
+		$this->controller->index();
+
+		$url = $states['microsoft-oauth-url'] ?? null;
+		$this->assertIsString($url);
+		$this->assertStringStartsWith('https://login.microsoftonline.com/my-tenant/oauth2/v2.0/authorize?', $url);
+		$this->assertStringContainsString('client_id=client-id', $url);
 	}
 
 	public function testComposeSimple() {
