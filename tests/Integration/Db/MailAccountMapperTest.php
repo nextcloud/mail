@@ -105,4 +105,18 @@ final class MailAccountMapperTest extends TestCase {
 		$this->expectException(DoesNotExistException::class);
 		$this->mapper->findById($this->account->getId());
 	}
+
+	public function testStoresLoginNamesUpToRfcMaximum(): void {
+		$login = str_repeat('a', 244) . '@domain.tld';
+		$this->account->setInboundUser($login);
+		$this->account->setOutboundUser($login);
+		$this->account->setSieveUser($login);
+
+		$this->mapper->insert($this->account);
+		$found = $this->mapper->findById($this->account->getId());
+
+		$this->assertSame($login, $found->getInboundUser());
+		$this->assertSame($login, $found->getOutboundUser());
+		$this->assertSame($login, $found->getSieveUser());
+	}
 }
