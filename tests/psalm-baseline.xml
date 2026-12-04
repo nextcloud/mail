@@ -292,11 +292,6 @@
       <code><![CDATA[$message->getRecipients()]]></code>
     </PossiblyNullArgument>
   </file>
-  <file src="lib/Settings/AdminSettings.php">
-    <PossiblyNullArgument>
-      <code><![CDATA[$this->microsoftIntegration->getTenantId()]]></code>
-    </PossiblyNullArgument>
-  </file>
   <file src="lib/Sieve/SieveClientFactory.php">
     <PossiblyNullArgument>
       <code><![CDATA[$account->getMailAccount()->getSieveHost()]]></code>
