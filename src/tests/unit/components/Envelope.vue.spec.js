@@ -663,4 +663,37 @@ describe('Envelope junk state', () => {
 		await vi.waitFor(() => expect(store.toggleEnvelopeJunk).toHaveBeenCalledWith({ envelope: sibling, removeEnvelope: true }))
 		expect(store.toggleEnvelopeJunk).toHaveBeenCalledTimes(1)
 	})
+
+	it('selects a range on shift click of the compact checkbox', async () => {
+		store.preferences['compact-mode'] = 'true'
+
+		const view = shallowMount(Envelope, {
+			mocks: {
+				$route,
+			},
+			stubs: {
+				EnvelopeSkeleton: {
+					template: '<div><slot name="icon" /></div>',
+				},
+				NcCheckboxRadioSwitch: true,
+			},
+			propsData: {
+				mailbox: {
+					specialRole: '',
+					databaseId: '3',
+					myAcls: undefined,
+				},
+				data: {
+					accountId: 123,
+					from: [{ email: 'info@test.com' }],
+					flags: { seen: false, flagged: false, $junk: false, answered: false, hasAttachments: false, draft: false },
+				},
+			},
+		})
+
+		await view.find('.compact-checkbox-wrapper').trigger('click', { shiftKey: true })
+
+		expect(view.emitted('select-multiple')).toHaveLength(1)
+		expect(view.emitted('update:selected')).toBeUndefined()
+	})
 })
