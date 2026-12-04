@@ -74,4 +74,31 @@ final class ImapMailboxConnectorTest extends TestCase {
 
 		$this->assertSame($mailbox, $result);
 	}
+
+	public function testSyncOneSyncsStatsOfSelectableMailbox(): void {
+		$account = new Account(new MailAccount());
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$mailbox = new Mailbox();
+		$mailbox->setSelectable(true);
+		$this->protocolFactory->method('imapClient')
+			->with($account)
+			->willReturn($client);
+		$this->mailboxSync->expects(self::once())
+			->method('syncStats')
+			->with($client, $mailbox);
+
+		$this->connector->syncOne($account, $mailbox);
+	}
+
+	public function testSyncOneSkipsNonSelectableMailbox(): void {
+		$account = new Account(new MailAccount());
+		$mailbox = new Mailbox();
+		$mailbox->setSelectable(false);
+		$this->protocolFactory->expects(self::never())
+			->method('imapClient');
+		$this->mailboxSync->expects(self::never())
+			->method('syncStats');
+
+		$this->connector->syncOne($account, $mailbox);
+	}
 }
