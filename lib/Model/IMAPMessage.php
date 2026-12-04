@@ -47,7 +47,6 @@ use function trim;
 class IMAPMessage implements IMessage, JsonSerializable {
 	private ?string $sanitizedHtmlBody = null;
 	private ?int $sanitizedHtmlBodyId = null;
-	private bool $sanitizedHtmlBodyUsesAbsoluteUrls = true;
 
 	/**
 	 * @param list<IMAPAttachment> $inlineAttachments
@@ -247,12 +246,12 @@ class IMAPMessage implements IMessage, JsonSerializable {
 	 *
 	 * @return MailIMAPFullMessage
 	 */
-	public function getFullMessage(int $id, bool $loadBody = true, bool $absoluteUrls = true): array {
+	public function getFullMessage(int $id, bool $loadBody = true): array {
 		$mailBody = $this->plainMessage;
 		$data = $this->jsonSerialize();
 
 		if ($this->hasHtmlMessage && $loadBody) {
-			$data['body'] = $this->getHtmlBody($id, $absoluteUrls);
+			$data['body'] = $this->getHtmlBody($id);
 		}
 
 		if ($this->hasHtmlMessage) {
@@ -305,9 +304,8 @@ class IMAPMessage implements IMessage, JsonSerializable {
 	 *
 	 * @return string
 	 */
-	public function getHtmlBody(int $id, bool $absoluteUrls = true): string {
-		if ($this->sanitizedHtmlBody !== null && $this->sanitizedHtmlBodyId === $id
-			&& $this->sanitizedHtmlBodyUsesAbsoluteUrls === $absoluteUrls) {
+	public function getHtmlBody(int $id): string {
+		if ($this->sanitizedHtmlBody !== null && $this->sanitizedHtmlBodyId === $id) {
 			return $this->sanitizedHtmlBody;
 		}
 
@@ -315,10 +313,8 @@ class IMAPMessage implements IMessage, JsonSerializable {
 			$id,
 			$this->htmlMessage,
 			$this->inlineAttachments,
-			$absoluteUrls,
 		);
 		$this->sanitizedHtmlBodyId = $id;
-		$this->sanitizedHtmlBodyUsesAbsoluteUrls = $absoluteUrls;
 
 		return $this->sanitizedHtmlBody;
 	}

@@ -20,7 +20,6 @@ use OCA\Mail\Db\Tag;
 use OCA\Mail\Html\ProxyHmacGenerator;
 use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Service\Html;
-use OCP\IRequest;
 use OCP\IURLGenerator;
 use RuntimeException;
 
@@ -40,11 +39,8 @@ final class IMAPMessageTest extends TestCase {
 		$urlGenerator->expects($this->any())
 			->method('linkToRoute')
 			->willReturnCallback(fn ($url) => "https://docs.example.com/server/go.php?to=$url");
-		$request = $this->getMockBuilder(IRequest::class)
-			->disableOriginalConstructor()
-			->getMock();
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
-		$htmlService = new Html($urlGenerator, $request, $hmacGenerator);
+		$htmlService = new Html($urlGenerator, $hmacGenerator);
 
 		$part = Horde_Mime_Part::parseMessage(file_get_contents(__DIR__ . '/../../data/mail-message-123.txt'),
 			['level' => 1]);
@@ -142,20 +138,6 @@ final class IMAPMessageTest extends TestCase {
 		$this->assertSame('<p>123</p>', $first);
 		$this->assertSame('<p>123</p>', $second);
 		$this->assertSame('<p>456</p>', $other);
-	}
-
-	public function testGetHtmlBodyCacheDistinguishesUrlModes(): void {
-		$this->htmlService->expects($this->exactly(3))
-			->method('sanitizeHtmlMailBody')
-			->willReturnCallback(static fn (int $id, string $body, array $attachments, bool $absoluteUrls): string
-				=> $absoluteUrls ? '<img src="https://cloud.example.test/attachment">' : '<img src="/attachment">',
-			);
-		$message = $this->createHtmlMessage();
-
-		$this->assertSame('<img src="https://cloud.example.test/attachment">', $message->getFullMessage(123)['body']);
-		$this->assertSame('<img src="/attachment">', $message->getHtmlBody(123, absoluteUrls: false));
-		$this->assertSame('<img src="/attachment">', $message->getFullMessage(123, absoluteUrls: false)['body']);
-		$this->assertSame('<img src="https://cloud.example.test/attachment">', $message->getFullMessage(123)['body']);
 	}
 
 	public function testGetHtmlBodyIsNotMemoizedWhenSanitizingFails(): void {

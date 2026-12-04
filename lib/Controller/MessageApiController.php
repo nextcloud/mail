@@ -222,6 +222,8 @@ class MessageApiController extends OCSController {
 	/**
 	 * Get a mail message with its metadata
 	 *
+	 * Image and attachment URLs in "body" are root-relative; resolve them against the server URL.
+	 *
 	 * @param int $id the message id
 	 * @return DataResponse<Http::STATUS_OK|Http::STATUS_PARTIAL_CONTENT, MailMessageApiResponse, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, string, array{}>
 	 *
@@ -270,7 +272,7 @@ class MessageApiController extends OCSController {
 			);
 		}
 
-		$json = $imapMessage->getFullMessage($id, $loadBody, absoluteUrls: true);
+		$json = $imapMessage->getFullMessage($id, $loadBody);
 		$itineraries = $this->itineraryService->getCached($account, $mailbox, $message->getUid());
 		if ($itineraries) {
 			$json['itineraries'] = $itineraries->jsonSerialize();
