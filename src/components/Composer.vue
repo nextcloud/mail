@@ -1897,7 +1897,6 @@ export default {
 	flex-wrap: wrap;
 	align-items: flex-start;
 	padding: 0 calc(var(--default-grid-baseline) * 2);
-	min-height: calc(var(--default-clickable-area) + calc(var(--default-grid-baseline) * 2));
 
 	&.mail-account {
 		border-top: none;
@@ -1918,7 +1917,6 @@ export default {
 		display: flex;
 		align-items: flex-start;
 		justify-content: space-between;
-		padding: calc(var(--default-grid-baseline) * 1.5) 0;
 
 		button {
 			margin-top: 0;
@@ -1995,7 +1993,7 @@ export default {
 .bcc-label {
 	width: calc(var(--default-grid-baseline) * 12);
 	flex-shrink: 0;
-	padding-top: calc(var(--default-grid-baseline) * 4 + 1px);
+	padding-top: calc(var(--default-grid-baseline) * 3);
 	color: var(--color-text-maxcontrast);
 	white-space: nowrap;
 	overflow: hidden;
