@@ -81,6 +81,7 @@ class MimeMessage {
 			$doc = Parser::parseToDomDocument($source);
 			array_push($inlineAttachments, ...$this->extractDataUriImages($doc));
 			$this->rewriteSrcToCid($doc);
+			$this->declareUtf8Charset($doc);
 			$htmlContent = $doc->saveHTML();
 
 			$htmlPart = new Horde_Mime_Part();
@@ -202,6 +203,27 @@ class MimeMessage {
 
 			$image->setAttribute('src', 'cid:' . $cid);
 			$image->removeAttribute('data-cid');
+		}
+	}
+
+	/**
+	 * saveHTML() encodes the document in the charset it declares, but the
+	 * part is sent as UTF-8
+	 */
+	private function declareUtf8Charset(DOMDocument $doc): void {
+		foreach ($doc->getElementsByTagName('meta') as $meta) {
+			if (!($meta instanceof DOMElement)) {
+				continue;
+			}
+
+			if ($meta->hasAttribute('charset')) {
+				if (strcasecmp(trim($meta->getAttribute('charset')), 'utf-8') !== 0) {
+					$meta->setAttribute('charset', 'UTF-8');
+				}
+			} elseif (strcasecmp($meta->getAttribute('http-equiv'), 'content-type') === 0
+				&& preg_match('/charset\s*=\s*["\']?utf-8\b/i', $meta->getAttribute('content')) !== 1) {
+				$meta->setAttribute('content', 'text/html; charset=UTF-8');
+			}
 		}
 	}
 
