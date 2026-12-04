@@ -13,7 +13,7 @@ namespace OCA\Mail\Tests\Unit\Controller;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use Horde_Imap_Client_Socket;
 use OC\AppFramework\Http\Request;
-use OC\Memcache\NullCache;
+use OC\Memcache\ArrayCache;
 use OC\Security\CSP\ContentSecurityPolicyNonceManager;
 use OCA\Mail\Account;
 use OCA\Mail\Attachment;
@@ -53,6 +53,7 @@ use OCP\AppFramework\Http\ZipResponse;
 use OCP\Files\Folder;
 use OCP\Files\IFilenameValidator;
 use OCP\Files\IMimeTypeDetector;
+use OCP\ICache;
 use OCP\ICacheFactory;
 use OCP\IL10N;
 use OCP\IRequest;
@@ -135,6 +136,8 @@ class MessagesControllerTest extends TestCase {
 
 	private ICacheFactory&MockObject $cacheFactory;
 
+	private ICache $cache;
+
 	private DelegationService|MockObject $delegationService;
 
 	private IAppManager&MockObject $appManager;
@@ -166,8 +169,9 @@ class MessagesControllerTest extends TestCase {
 		$this->aiIntegrationsService = $this->createMock(AiIntegrationsService::class);
 		$this->cacheFactory = $this->createMock(ICacheFactory::class);
 
+		$this->cache = new ArrayCache();
 		$this->cacheFactory->method('createDistributed')
-			->willReturn(new NullCache());
+			->willReturnCallback(fn () => $this->cache);
 
 		$this->delegationService = $this->createMock(DelegationService::class);
 		$this->delegationService->method('resolveMessageUserId')->willReturn($this->userId);
@@ -346,6 +350,79 @@ class MessagesControllerTest extends TestCase {
 		$this->assertSame($messageId, $response->getData()['databaseId']);
 		$this->assertArrayNotHasKey('isSenderTrusted', $response->getData());
 		$this->assertCachedFor($response, 60 * 60);
+	}
+
+	private function mockImapMessageForHtmlBody(int $accountId,
+		int $mailboxId,
+		string $folderId,
+		int $messageId,
+		string $html,
+		bool $hasHtmlMessage,
+		int $expectedImapFetches): void {
+		$this->account->method('getId')->willReturn($accountId);
+		$mailbox = new Mailbox();
+		$message = new DbMessage();
+		$message->setMailboxId($mailboxId);
+		$message->setUid(123);
+		$mailbox->setAccountId($accountId);
+		$mailbox->setName($folderId);
+		$this->mailManager->method('getMessage')
+			->with($this->userId, $messageId)
+			->willReturn($message);
+		$this->mailManager->method('getMailbox')
+			->with($this->userId, $mailboxId)
+			->willReturn($mailbox);
+		$this->accountService->method('find')
+			->with($this->userId, $accountId)
+			->willReturn($this->account);
+		$imapMessage = $this->createMock(IMAPMessage::class);
+		$imapMessage->method('hasHtmlMessage')
+			->willReturn($hasHtmlMessage);
+		$imapMessage->method('getHtmlBody')
+			->with($messageId)
+			->willReturn($html);
+		$this->mailManager->expects($this->exactly($expectedImapFetches))
+			->method('getImapMessage')
+			->with($this->account, $mailbox, $message, true)
+			->willReturn($imapMessage);
+	}
+
+	public function testGetHtmlBodyCachesSanitizedHtmlOnMiss(): void {
+		$messageId = 4321;
+		$html = '<p>hello</p>';
+		$this->mockImapMessageForHtmlBody(17, 13, 'testfolder', $messageId, $html, true, 1);
+
+		$firstResponse = $this->controller->getHtmlBody($messageId, true);
+		$secondResponse = $this->controller->getHtmlBody($messageId, true);
+
+		$this->assertSame($html, $this->cache->get("message_$messageId"));
+		$this->assertSame($html, $firstResponse->render());
+		$this->assertSame($firstResponse->render(), $secondResponse->render());
+	}
+
+	public function testGetHtmlBodyCachesWithTenMinuteTtl(): void {
+		$messageId = 4321;
+		$html = '<p>hello</p>';
+		$this->mockImapMessageForHtmlBody(17, 13, 'testfolder', $messageId, $html, true, 1);
+		$cache = $this->createMock(ICache::class);
+		$cache->method('get')->willReturn(null);
+		$cache->expects($this->once())
+			->method('set')
+			->with("message_$messageId", $html, 600)
+			->willReturn(true);
+		$this->cache = $cache;
+
+		$this->controller->getHtmlBody($messageId, true);
+	}
+
+	public function testGetHtmlBodyDoesNotCachePlainTextMessage(): void {
+		$messageId = 4321;
+		$this->mockImapMessageForHtmlBody(17, 13, 'testfolder', $messageId, '', false, 2);
+
+		$this->controller->getHtmlBody($messageId, true);
+		$this->controller->getHtmlBody($messageId, true);
+
+		$this->assertNull($this->cache->get("message_$messageId"));
 	}
 
 	private function mockAttachmentDownload(int $id, string $attachmentId, string $contents, ?string $name, string $type): void {
