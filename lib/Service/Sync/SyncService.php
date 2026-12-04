@@ -116,7 +116,9 @@ class SyncService {
 			!$partialOnly
 		);
 
-		$this->mailboxSync->syncStats($client, $mailbox);
+		if ($mailbox->getSelectable() !== false) {
+			$this->mailboxSync->syncStats($client, $mailbox);
+		}
 
 		$client->logout();
 

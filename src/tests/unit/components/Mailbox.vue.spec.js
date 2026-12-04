@@ -74,6 +74,21 @@ describe('Mailbox', () => {
 		})
 	}
 
+	it('prefetches no envelopes of a non-selectable mailbox', async () => {
+		store.hasFetchedInitialEnvelopes = false
+		store.getRecursiveMailboxIterator = vi.fn().mockReturnValue([
+			{ databaseId: 23, isSubscribed: true, attributes: [] },
+			{ databaseId: 24, isSubscribed: true, attributes: ['\\noselect'] },
+		])
+
+		const view = mountMailbox()
+		await flushPromises()
+
+		expect(store.fetchEnvelopes).toHaveBeenCalledWith(expect.objectContaining({ mailboxId: 23 }))
+		expect(store.fetchEnvelopes).not.toHaveBeenCalledWith(expect.objectContaining({ mailboxId: 24 }))
+		view.destroy()
+	})
+
 	it.each([
 		[undefined, 1],
 		[true, 0],
