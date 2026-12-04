@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Service\Sync;
 
+use Horde_Imap_Client;
 use OCA\Mail\Account;
 use OCA\Mail\Contracts\IMailSearch;
 use OCA\Mail\Db\Mailbox;
@@ -27,7 +28,9 @@ use OCA\Mail\Service\Search\SearchQuery;
 use OCP\AppFramework\Utility\ITimeFactory;
 use Psr\Log\LoggerInterface;
 use function array_diff;
+use function array_filter;
 use function array_map;
+use function array_values;
 
 class SyncService {
 	// Matches PAGE_SIZE in src/store/constants.js, so a sync returns as many messages as a page of the list
@@ -187,6 +190,10 @@ class SyncService {
 			$changedIds = $knownIds;
 		}
 		$changed = $this->messageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $changedIds);
+		if (!$mailbox->isSpecialUse(Horde_Imap_Client::SPECIALUSE_TRASH)) {
+			$new = $this->withoutDeleted($new);
+			$changed = $this->withoutDeleted($changed);
+		}
 		if ($threaded) {
 			$new = $this->messageMapper->findThreadUnreadState($new);
 			$changed = $this->messageMapper->findThreadUnreadState($changed);
@@ -201,5 +208,16 @@ class SyncService {
 			$vanished,
 			$mailbox->getStats()
 		);
+	}
+
+	/**
+	 * @param Message[] $messages
+	 * @return Message[]
+	 */
+	private function withoutDeleted(array $messages): array {
+		return array_values(array_filter(
+			$messages,
+			static fn (Message $message): bool => $message->getFlagDeleted() !== true,
+		));
 	}
 }
