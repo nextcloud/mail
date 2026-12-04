@@ -2122,6 +2122,14 @@ export default function mainStoreActions() {
 		},
 		updateMailboxMutation({ mailbox }) {
 			const account = this.accountsUnmapped[mailbox.accountId]
+			const existing = this.mailboxes[mailbox.databaseId]
+			// The mailbox was removed while the request ran
+			if (existing === undefined) {
+				return
+			}
+			// Only the store knows the sub-mailboxes and loaded envelopes, the server always sends an empty list of sub-mailboxes
+			mailbox.mailboxes = existing.mailboxes
+			mailbox.envelopeLists = existing.envelopeLists
 			transformMailboxName(account, mailbox)
 			Object.defineProperty(mailbox, 'isSubscribed', {
 				get() {
