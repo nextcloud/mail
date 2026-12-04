@@ -77,6 +77,8 @@
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { formatFileSize } from '@nextcloud/files'
 import { t } from '@nextcloud/l10n'
+import { generateUrl } from '@nextcloud/router'
+import escapeHtml from 'escape-html'
 import { mapStores } from 'pinia'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActions from '@nextcloud/vue/components/NcActions'
@@ -246,9 +248,28 @@ export default {
 
 			this.savingToCloud = true
 			try {
-				await saveAttachmentToFiles(this.messageId, this.id, path)
+				const saved = await saveAttachmentToFiles(this.messageId, this.id, path)
 				Logger.info('saved')
-				showSuccess(t('mail', 'Attachment saved to Files'))
+
+				const savedText = t('mail', 'Attachment saved to Files')
+				const savedFiles = Array.isArray(saved) ? saved.filter((file) => file?.fileId !== null && file?.fileId !== undefined) : []
+				if (savedFiles.length === 0) {
+					showSuccess(savedText)
+					return
+				}
+
+				const goToFilesText = t('mail', 'Go to Files')
+				const links = savedFiles.map((file) => {
+					const fileLocationUrl = generateUrl('/apps/files/files/{fileId}?dir={dir}&openfile=true', {
+						fileId: file.fileId,
+						dir: file.path,
+					})
+					return `<p><a href="${escapeHtml(fileLocationUrl)}" target="_blank" rel="noopener noreferrer"><strong><u>${escapeHtml(goToFilesText)}</u></strong></a></p>`
+				})
+
+				showSuccess(`<div><p>${escapeHtml(savedText)}</p>${links.join('')}</div>`, {
+					isHTML: true,
+				})
 			} catch (e) {
 				Logger.error('not saved', { error: e })
 				showError(t('mail', 'Attachment could not be saved'))

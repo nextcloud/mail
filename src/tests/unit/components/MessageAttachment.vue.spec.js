@@ -61,6 +61,24 @@ function mountAttachment() {
 	})
 }
 
+function mountSavableAttachment() {
+	return shallowMount(MessageAttachment, {
+		global: {
+			mixins: [Nextcloud],
+			mocks: { $route: { params: { threadId: 40 } } },
+		},
+		props: {
+			id: '2',
+			messageId: 41,
+			fileName: 'price list.pdf',
+			url: '/apps/mail/api/messages/41/attachment/2',
+			size: 100,
+			mime: 'application/pdf',
+			mimeUrl: '',
+		},
+	})
+}
+
 function httpError(status, data) {
 	return Object.assign(new Error(`Request failed with status code ${status}`), {
 		response: { status, data },
@@ -124,24 +142,29 @@ describe('MessageAttachment', () => {
 	})
 
 	it('saves the attachment of its own message, not of the message in the route', async () => {
-		const view = shallowMount(MessageAttachment, {
-			props: {
-				id: '2',
-				messageId: 41,
-				fileName: 'price list.pdf',
-				url: '/apps/mail/api/messages/41/attachment/2',
-				size: 100,
-				mime: 'application/pdf',
-				mimeUrl: '',
-			},
-			global: {
-				mixins: [Nextcloud],
-				mocks: { $route: { params: { threadId: 40 } } },
-			},
-		})
+		saveAttachmentToFiles.mockResolvedValueOnce([{ fileId: 7, path: '/Documents' }])
 
-		await view.vm.saveToCloud()
+		await mountSavableAttachment().vm.saveToCloud()
 
 		expect(saveAttachmentToFiles).toHaveBeenCalledWith(41, '2', '/Documents')
+	})
+
+	it('shows a link to the saved file', async () => {
+		saveAttachmentToFiles.mockResolvedValueOnce([{ fileId: 7, path: '/Documents' }])
+
+		await mountSavableAttachment().vm.saveToCloud()
+
+		expect(showSuccess).toHaveBeenCalledWith(
+			expect.stringContaining('/apps/files/files/7'),
+			expect.objectContaining({ isHTML: true }),
+		)
+	})
+
+	it('does not show a link when no file was saved', async () => {
+		saveAttachmentToFiles.mockResolvedValueOnce([])
+
+		await mountSavableAttachment().vm.saveToCloud()
+
+		expect(showSuccess).toHaveBeenCalledWith('Attachment saved to Files')
 	})
 })
