@@ -68,21 +68,53 @@ describe('NavigationMailbox', () => {
 		subMailboxes.push({
 			unread: 0,
 		})
-		store.getSubMailboxes = vi.fn().mockReturnValue(subMailboxes)
+		store.getSubMailboxes = vi.fn((id) => (id === 1 ? subMailboxes : []))
 		const view = shallowMount(NavigationMailbox, {
 			global: {
 				mixins: [Nextcloud],
+				mocks: { $route: { params: {} } },
 			},
 			props: {
-				account: {},
+				account: { showSubscribedOnly: false },
 				mailbox: {
+					databaseId: 1,
 					unread: 0,
+					specialUse: [],
 				},
 			},
 		})
 
 		expect(view.vm.showUnreadCounter).toBe(true)
 		expect(view.vm.subCounter).toBe(7)
+	})
+
+	it('counts unread messages below non-selectable sub-folders', () => {
+		const subMailboxesById = {
+			1: [
+				{ databaseId: 2, unread: 0, attributes: ['\\nonexistent', '\\noselect'] },
+				{ databaseId: 4, unread: 1, attributes: [] },
+			],
+			2: [{ databaseId: 3, unread: 5, attributes: [] }],
+			4: [{ databaseId: 5, unread: 3, attributes: [] }],
+		}
+		store.getSubMailboxes = vi.fn((id) => subMailboxesById[id] ?? [])
+		const view = shallowMount(NavigationMailbox, {
+			global: {
+				mixins: [Nextcloud],
+				mocks: { $route: { params: {} } },
+			},
+			props: {
+				account: { showSubscribedOnly: false },
+				mailbox: {
+					databaseId: 1,
+					unread: 0,
+					specialUse: [],
+				},
+			},
+		})
+
+		expect(view.vm.showUnreadCounter).toBe(true)
+		expect(view.vm.subCounter).toBe(6)
 	})
 
 	it('allows rename with no ACLs set', () => {
@@ -281,6 +313,27 @@ describe('NavigationMailbox', () => {
 		expect(view.vm.hasSubmailboxActionAcl).toBe(true)
 	})
 
+	it.each([
+		['allows adding sub-folders to a personal level without a mailbox of its own', ['\\nonexistent', '\\noselect'], false, true],
+		['disallows adding sub-folders to a shared level without a mailbox of its own', ['\\nonexistent', '\\noselect'], true, false],
+	])('%s', (_, attributes, shared, expected) => {
+		const view = shallowMount(NavigationMailbox, {
+			global: {
+				mixins: [Nextcloud],
+			},
+			props: {
+				account: {},
+				mailbox: {
+					attributes,
+					myAcls: null,
+					shared,
+				},
+			},
+		})
+
+		expect(view.vm.hasSubmailboxActionAcl).toBe(expected)
+	})
+
 	it('allows toggling delete action without ACLs', () => {
 		const view = shallowMount(NavigationMailbox, {
 			global: {
@@ -373,6 +426,99 @@ describe('NavigationMailbox', () => {
 
 			expect(store.expandAccountMutation).not.toHaveBeenCalled()
 			expect(store.collapseAccountMutation).not.toHaveBeenCalled()
+		})
+	})
+
+	describe('showing only subscribed folders', () => {
+		/**
+		 * @param {object} subMailboxesById the sub-folders of each folder, by database ID
+		 * @return {object} the mounted wrapper of the folder with database ID 1
+		 */
+		function mountMailbox(subMailboxesById) {
+			store.getSubMailboxes = vi.fn((id) => subMailboxesById[id] ?? [])
+			return shallowMount(NavigationMailbox, {
+				global: {
+					mixins: [Nextcloud],
+					mocks: { $route: { params: {} } },
+				},
+				props: {
+					account: { showSubscribedOnly: true },
+					mailbox: { databaseId: 1, isSubscribed: false, specialUse: [] },
+				},
+			})
+		}
+
+		it('shows an unsubscribed folder on the path to a subscribed one', () => {
+			const view = mountMailbox({
+				1: [{ databaseId: 2, isSubscribed: false }],
+				2: [{ databaseId: 3, isSubscribed: true }],
+			})
+
+			expect(view.vm.visible).toBe(true)
+		})
+
+		it('hides an unsubscribed folder without subscribed sub-folders', () => {
+			const view = mountMailbox({
+				1: [{ databaseId: 2, isSubscribed: false }],
+			})
+
+			expect(view.vm.visible).toBe(false)
+		})
+
+		it('counts only unread messages of shown sub-folders', () => {
+			const view = mountMailbox({
+				1: [
+					{ databaseId: 2, isSubscribed: true, unread: 0, attributes: ['\\nonexistent', '\\noselect'] },
+					{ databaseId: 4, isSubscribed: false, unread: 7, attributes: [] },
+				],
+				2: [
+					{ databaseId: 3, isSubscribed: false, unread: 300, attributes: [] },
+					{ databaseId: 5, isSubscribed: true, unread: 2, attributes: [] },
+				],
+			})
+
+			expect(view.vm.subCounter).toBe(2)
+		})
+	})
+
+	it.each([
+		['allows renaming and deleting a folder', [], [], true],
+		['disallows renaming and deleting a folder with sub-folders', [], [{ databaseId: 2 }], false],
+		['disallows renaming and deleting a level without a mailbox of its own', ['\\nonexistent', '\\noselect'], [], false],
+	])('%s', (_, attributes, subMailboxes, expected) => {
+		store.getSubMailboxes = vi.fn().mockReturnValue(subMailboxes)
+		const view = shallowMount(NavigationMailbox, {
+			global: {
+				mixins: [Nextcloud],
+				mocks: { $route: { params: {} } },
+			},
+			props: {
+				account: { showSubscribedOnly: false },
+				mailbox: { databaseId: 1, attributes, specialUse: [] },
+			},
+		})
+
+		expect(view.vm.canRenameOrDelete).toBe(expected)
+	})
+
+	describe('changing the subscription', () => {
+		it.each([
+			['is offered for a mailbox', [], false, true],
+			['is not offered for a level without a mailbox of its own', ['\\nonexistent', '\\noselect'], false, false],
+			['is offered to unsubscribe from a level without a mailbox of its own', ['\\nonexistent', '\\noselect'], true, true],
+		])('%s', (_, attributes, isSubscribed, expected) => {
+			const view = shallowMount(NavigationMailbox, {
+				global: {
+					mixins: [Nextcloud],
+					mocks: { $route: { params: {} } },
+				},
+				props: {
+					account: { showSubscribedOnly: false },
+					mailbox: { databaseId: 1, attributes, isSubscribed, specialUse: [] },
+				},
+			})
+
+			expect(view.vm.canChangeSubscription).toBe(expected)
 		})
 	})
 })

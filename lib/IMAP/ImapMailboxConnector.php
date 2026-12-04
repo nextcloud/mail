@@ -17,6 +17,7 @@ use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\DB\Exception;
 use Psr\Log\LoggerInterface;
 
 class ImapMailboxConnector implements IMailboxConnector {
@@ -86,6 +87,14 @@ class ImapMailboxConnector implements IMailboxConnector {
 		$this->folderMapper->delete($client, $mailbox->getName());
 
 		$this->mailboxMapper->delete($mailbox);
+		try {
+			// The deleted mailbox may have been the last one below a level without a mailbox of its own
+			$this->mailboxSync->sync($account, $this->logger, true, $client);
+		} catch (ServiceException|Exception $e) {
+			$this->logger->info('Could not sync the mailboxes of account ' . $account->getId() . ' after deleting a mailbox', [
+				'exception' => $e,
+			]);
+		}
 	}
 
 	#[\Override]
