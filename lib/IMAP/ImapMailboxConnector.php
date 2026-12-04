@@ -46,7 +46,7 @@ class ImapMailboxConnector implements IMailboxConnector {
 		try {
 			$folder = $this->folderMapper->createFolder($client, $name, $this->toImapSpecialUse($specialUse));
 			$this->folderMapper->fetchFolderAcls([$folder], $client);
-			$this->folderMapper->detectFolderSpecialUse([$folder]);
+			$this->folderMapper->detectFolderSpecialUse([$folder], $account->getMailAccount()->getPersonalNamespace());
 			$this->mailboxSync->sync($account, $this->logger, true, $client);
 		} catch (Horde_Imap_Client_Exception $e) {
 			throw new ServiceException(
