@@ -40,6 +40,7 @@ use OCA\Mail\IMAP\MailboxSync;
 use OCA\Mail\IMAP\MessageMapper as ImapMessageMapper;
 use OCA\Mail\Model\IMAPMessage;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\DB\Exception;
 use OCP\EventDispatcher\IEventDispatcher;
 use Psr\Log\LoggerInterface;
 use function array_map;
@@ -616,10 +617,19 @@ class MailManager implements IMailManager {
 		$client = $this->imapClientFactory->getClient($account);
 		try {
 			$this->folderMapper->delete($client, $mailbox->getName());
+
+			$this->mailboxMapper->delete($mailbox);
+			try {
+				// The deleted mailbox may have been the last one below a level without a mailbox of its own
+				$this->mailboxSync->sync($account, $this->logger, true, $client);
+			} catch (ServiceException|Exception $e) {
+				$this->logger->info('Could not sync the mailboxes of account ' . $account->getId() . ' after deleting a mailbox', [
+					'exception' => $e,
+				]);
+			}
 		} finally {
 			$client->logout();
 		}
-		$this->mailboxMapper->delete($mailbox);
 	}
 
 	/**
