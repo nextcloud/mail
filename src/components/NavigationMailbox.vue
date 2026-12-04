@@ -77,7 +77,7 @@
 				{{ t('mail', 'Saving') }}
 			</NcActionText>
 			<NcActionButton
-				v-if="renameLabel && notVirtual && !hasSubMailboxes && hasRenameAcl"
+				v-if="renameLabel && notVirtual && canRenameOrDelete && hasRenameAcl"
 				@click.prevent.stop="openRenameInput">
 				<template #icon>
 					<IconEdit :size="20" />
@@ -101,7 +101,7 @@
 				{{ t('mail', 'Saving') }}
 			</NcActionText>
 			<NcActionButton
-				v-if="notVirtualOrSpecial && hasDelimiter && !hasSubMailboxes && hasDeleteAcl"
+				v-if="notVirtualOrSpecial && hasDelimiter && canRenameOrDelete && hasDeleteAcl"
 				:id="genId(mailbox)"
 				:closeAfterClick="true"
 				@click.prevent="onOpenMoveModal">
@@ -131,7 +131,7 @@
 			</NcActionButton>
 
 			<NcActionCheckbox
-				v-if="notVirtual"
+				v-if="canChangeSubscription"
 				:modelValue="mailbox.isSubscribed"
 				:disabled="changeSubscription"
 				@update:modelValue="changeFolderSubscription">
@@ -157,7 +157,7 @@
 			</NcActionButton>
 
 			<NcActionButton
-				v-if="notVirtualOrSpecial && !hasSubMailboxes && hasDeleteAcl"
+				v-if="notVirtualOrSpecial && canRenameOrDelete && hasDeleteAcl"
 				@click="deleteMailbox">
 				<template #icon>
 					<IconDeleteOutline :size="20" />
@@ -290,10 +290,10 @@ export default {
 	computed: {
 		...mapStores(useMainStore),
 		visible() {
-			return (
-				(this.account.showSubscribedOnly === false
-					|| (this.mailbox.attributes && this.mailbox.attributes.includes('\\subscribed'))) && this.isUnifiedButOnlyInbox
-			)
+			if (!this.isUnifiedButOnlyInbox) {
+				return false
+			}
+			return this.isShown(this.mailbox)
 		},
 
 		notInbox() {
@@ -302,6 +302,20 @@ export default {
 
 		notVirtual() {
 			return !this.account.isUnified && this.mailbox.specialRole !== 'flagged' && !this.filter
+		},
+
+		isNonExistent() {
+			return this.mailbox.attributes?.includes('\\nonexistent') ?? false
+		},
+
+		canRenameOrDelete() {
+			// The server can neither rename nor delete a level without a mailbox of its own
+			return !this.hasSubMailboxes && !this.isNonExistent
+		},
+
+		canChangeSubscription() {
+			// Servers may refuse to subscribe to a level without a mailbox of its own, but an old subscription can still be removed
+			return this.notVirtual && (this.mailbox.isSubscribed || !this.isNonExistent)
 		},
 
 		notVirtualOrSpecial() {
@@ -411,7 +425,7 @@ export default {
 		},
 
 		subCounter() {
-			return this.subMailboxes.reduce((carry, mb) => carry + mb.unread, 0)
+			return this.countUnreadBelow(this.mailbox)
 		},
 
 		unreadWithSubCounter() {
@@ -443,6 +457,10 @@ export default {
 		},
 
 		hasSubmailboxActionAcl() {
+			// Someone else's level without a mailbox of its own has no rights that could allow sub-folders
+			if (this.mailbox.shared && this.isNonExistent) {
+				return false
+			}
 			return mailboxHasRights(this.mailbox, 'k')
 		},
 
@@ -485,6 +503,37 @@ export default {
 				return
 			}
 			this.showSubMailboxes = !this.showSubMailboxes
+		},
+
+		/**
+		 * @param {object} mailbox the mailbox to check
+		 * @return {boolean}
+		 */
+		isShown(mailbox) {
+			return this.account.showSubscribedOnly === false || this.isOrContainsSubscribed(mailbox)
+		},
+
+		/**
+		 * Sub-folders are only shown inside their parent, so a parent stays visible while it leads to a subscribed folder
+		 *
+		 * @param {object} mailbox the mailbox to check
+		 * @return {boolean}
+		 */
+		isOrContainsSubscribed(mailbox) {
+			return mailbox.isSubscribed
+				|| this.mainStore.getSubMailboxes(mailbox.databaseId).some(this.isOrContainsSubscribed)
+		},
+
+		/**
+		 * A non-selectable sub-folder passes on the unread messages below it, e.g. of a shared INBOX below shared/user@example.com
+		 *
+		 * @param {object} mailbox the mailbox whose sub-folders to count
+		 * @return {number}
+		 */
+		countUnreadBelow(mailbox) {
+			return this.mainStore.getSubMailboxes(mailbox.databaseId)
+				.filter(this.isShown)
+				.reduce((carry, subMailbox) => carry + (subMailbox.attributes?.includes('\\noselect') ? this.countUnreadBelow(subMailbox) : subMailbox.unread), 0)
 		},
 
 		/**

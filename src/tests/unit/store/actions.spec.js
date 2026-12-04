@@ -1756,6 +1756,90 @@ describe('Vuex store actions', () => {
 		})
 	})
 
+	describe('folders below a level without a mailbox of its own', () => {
+		beforeEach(() => {
+			store.addAccountMutation({
+				id: 13,
+				personalNamespace: '',
+				mailboxes: [
+					{ databaseId: 27, name: 'Projects', delimiter: '/', attributes: ['\\nonexistent', '\\noselect'], specialUse: [] },
+					{ databaseId: 28, name: 'Projects/Alpha', delimiter: '/', attributes: [], specialUse: [] },
+				],
+			})
+		})
+
+		it('removes the level together with its last folder', async () => {
+			MailboxService.deleteMailbox.mockResolvedValue()
+
+			await store.deleteMailbox({ mailbox: store.getMailbox(28) })
+
+			expect(store.getMailbox(27)).toBeUndefined()
+			expect(store.accountsUnmapped[13].mailboxes).toEqual([])
+		})
+
+		it('keeps the level when its last folder is renamed within it', async () => {
+			MailboxService.patchMailbox.mockResolvedValue({ databaseId: 29, name: 'Projects/Beta', delimiter: '/', attributes: [], specialUse: [] })
+
+			await store.renameMailbox({ account: store.accountsUnmapped[13], mailbox: store.getMailbox(28), newName: 'Projects/Beta' })
+
+			expect(store.accountsUnmapped[13].mailboxes).toEqual([27])
+			expect(store.getMailbox(27).mailboxes).toEqual([29])
+		})
+
+		it('keeps the level when its last folder is renamed to a deeper level below it', async () => {
+			MailboxService.patchMailbox.mockResolvedValue({ databaseId: 29, name: 'Projects/2026/Beta', delimiter: '/', attributes: [], specialUse: [] })
+
+			await store.renameMailbox({ account: store.accountsUnmapped[13], mailbox: store.getMailbox(28), newName: 'Projects/2026/Beta' })
+
+			expect(store.getMailbox(27)).toBeDefined()
+		})
+
+		it('removes only a deleted top-level folder', async () => {
+			store.addMailboxMutation({
+				account: store.accountsUnmapped[13],
+				mailbox: { databaseId: 30, name: 'Old', delimiter: '/', attributes: [], specialUse: [] },
+			})
+			MailboxService.deleteMailbox.mockResolvedValue()
+
+			await store.deleteMailbox({ mailbox: store.getMailbox(30) })
+
+			expect(store.accountsUnmapped[13].mailboxes).toEqual([27])
+			expect(store.getMailbox(27).mailboxes).toEqual([28])
+		})
+
+		it('renames only a top-level folder', async () => {
+			store.addMailboxMutation({
+				account: store.accountsUnmapped[13],
+				mailbox: { databaseId: 30, name: 'Old', delimiter: '/', attributes: [], specialUse: [] },
+			})
+			MailboxService.patchMailbox.mockResolvedValue({ databaseId: 31, name: 'New', delimiter: '/', attributes: [], specialUse: [] })
+
+			await store.renameMailbox({ account: store.accountsUnmapped[13], mailbox: store.getMailbox(30), newName: 'New' })
+
+			expect(store.accountsUnmapped[13].mailboxes).toEqual([27, 31])
+			expect(store.getMailbox(27).mailboxes).toEqual([28])
+		})
+
+		it('turns the level into a created folder of the same name', async () => {
+			MailboxService.create.mockResolvedValue({ databaseId: 27, accountId: 13, name: 'Projects', delimiter: '/', attributes: [], specialUse: [], mailboxes: [] })
+
+			await store.createMailbox({ account: store.accountsUnmapped[13], name: 'Projects' })
+
+			expect(store.accountsUnmapped[13].mailboxes).toEqual([27])
+			expect(store.getMailbox(27).attributes).toEqual([])
+			expect(store.getMailbox(27).mailboxes).toEqual([28])
+		})
+
+		it('removes the level when its last folder is moved out of it', async () => {
+			MailboxService.patchMailbox.mockResolvedValue({ databaseId: 29, name: 'Alpha', delimiter: '/', attributes: [], specialUse: [] })
+
+			await store.renameMailbox({ account: store.accountsUnmapped[13], mailbox: store.getMailbox(28), newName: 'Alpha' })
+
+			expect(store.getMailbox(27)).toBeUndefined()
+			expect(store.accountsUnmapped[13].mailboxes).toEqual([29])
+		})
+	})
+
 	describe('updateAccount', () => {
 		it('clears the error flag and syncs mailboxes after a successful settings update', async () => {
 			const account = {
