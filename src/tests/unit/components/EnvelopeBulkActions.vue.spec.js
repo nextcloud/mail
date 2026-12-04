@@ -7,7 +7,7 @@ import { showError } from '@nextcloud/dialogs'
 import { flushPromises } from '@vue/test-utils'
 import { readFileSync } from 'node:fs'
 import { createPinia, setActivePinia } from 'pinia'
-import EnvelopeList from '../../../components/EnvelopeList.vue'
+import EnvelopeBulkActions from '../../../components/EnvelopeBulkActions.vue'
 import NoTrashMailboxConfiguredError from '../../../errors/NoTrashMailboxConfiguredError.js'
 import useMainStore from '../../../store/mainStore.js'
 
@@ -24,15 +24,16 @@ function createContext(deleteThread) {
 	]
 	return {
 		selectedEnvelopes: envelopes.slice(0, 2),
-		sortedEnvelops: envelopes,
+		envelopes,
 		$route: { params: { mailboxId: 10, threadId: 99 } },
 		$router: { push: vi.fn() },
 		mainStore: { deleteThread },
 		unselectAll: vi.fn(),
+		$emit: vi.fn(),
 	}
 }
 
-describe('EnvelopeList', () => {
+describe('EnvelopeBulkActions', () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
 	})
@@ -42,7 +43,7 @@ describe('EnvelopeList', () => {
 		const deleteThread = vi.fn(() => new Promise((resolve) => pending.push(resolve)))
 		const context = createContext(deleteThread)
 
-		const done = EnvelopeList.methods.deleteAllSelected.call(context)
+		const done = EnvelopeBulkActions.methods.deleteAllSelected.call(context)
 		await flushPromises()
 		const callsBeforeFirstResolve = deleteThread.mock.calls.length
 		pending[0]()
@@ -54,13 +55,14 @@ describe('EnvelopeList', () => {
 		expect(deleteThread).toHaveBeenCalledTimes(2)
 		expect(deleteThread).toHaveBeenNthCalledWith(2, { envelope: context.selectedEnvelopes[1] })
 		expect(context.unselectAll).toHaveBeenCalled()
+		expect(context.$emit).toHaveBeenCalledWith('removed')
 	})
 
 	it('stops at the first failed thread', async () => {
 		const deleteThread = vi.fn().mockRejectedValue(new Error('denied'))
 		const context = createContext(deleteThread)
 
-		await EnvelopeList.methods.deleteAllSelected.call(context)
+		await EnvelopeBulkActions.methods.deleteAllSelected.call(context)
 
 		expect(deleteThread).toHaveBeenCalledTimes(1)
 		expect(showError).toHaveBeenCalledTimes(1)
@@ -71,7 +73,7 @@ describe('EnvelopeList', () => {
 		const deleteThread = vi.fn().mockRejectedValue(new NoTrashMailboxConfiguredError())
 		const context = createContext(deleteThread)
 
-		await EnvelopeList.methods.deleteAllSelected.call(context)
+		await EnvelopeBulkActions.methods.deleteAllSelected.call(context)
 
 		expect(deleteThread).toHaveBeenCalledTimes(1)
 		expect(showError).toHaveBeenCalledTimes(1)
@@ -79,7 +81,61 @@ describe('EnvelopeList', () => {
 	})
 })
 
-describe('EnvelopeList junk selection', () => {
+describe('EnvelopeBulkActions flag selection', () => {
+	function createFlagContext(markEnvelopeImportantOrUnimportant) {
+		return {
+			selectedEnvelopes: [{ databaseId: 1 }, { databaseId: 2 }],
+			mainStore: { markEnvelopeImportantOrUnimportant },
+			updatingSelection: false,
+			applyToSelection: EnvelopeBulkActions.methods.applyToSelection,
+			unselectAll: vi.fn(),
+		}
+	}
+
+	it('marks the selected messages as important one after another', async () => {
+		const pending = []
+		const markEnvelopeImportantOrUnimportant = vi.fn(() => new Promise((resolve) => pending.push(resolve)))
+		const context = createFlagContext(markEnvelopeImportantOrUnimportant)
+
+		const done = EnvelopeBulkActions.methods.markSelectionImportant.call(context)
+		await flushPromises()
+		const callsBeforeFirstResolve = markEnvelopeImportantOrUnimportant.mock.calls.length
+		pending[0]()
+		await flushPromises()
+		pending[1]()
+		await done
+
+		expect(callsBeforeFirstResolve).toBe(1)
+		expect(markEnvelopeImportantOrUnimportant).toHaveBeenNthCalledWith(1, { envelope: context.selectedEnvelopes[0], addTag: true })
+		expect(markEnvelopeImportantOrUnimportant).toHaveBeenNthCalledWith(2, { envelope: context.selectedEnvelopes[1], addTag: true })
+		expect(context.unselectAll).toHaveBeenCalled()
+		expect(context.updatingSelection).toBe(false)
+	})
+
+	it('stops at the first message that cannot be marked', async () => {
+		const markEnvelopeImportantOrUnimportant = vi.fn().mockRejectedValue(new Error('denied'))
+		const context = createFlagContext(markEnvelopeImportantOrUnimportant)
+
+		await EnvelopeBulkActions.methods.markSelectionUnimportant.call(context)
+
+		expect(markEnvelopeImportantOrUnimportant).toHaveBeenCalledTimes(1)
+		expect(context.unselectAll).toHaveBeenCalled()
+		expect(context.updatingSelection).toBe(false)
+	})
+
+	it('ignores a second run while one is in progress', async () => {
+		const markEnvelopeImportantOrUnimportant = vi.fn()
+		const context = createFlagContext(markEnvelopeImportantOrUnimportant)
+		context.updatingSelection = true
+
+		await EnvelopeBulkActions.methods.markSelectionImportant.call(context)
+
+		expect(markEnvelopeImportantOrUnimportant).not.toHaveBeenCalled()
+		expect(context.unselectAll).not.toHaveBeenCalled()
+	})
+})
+
+describe('EnvelopeBulkActions junk selection', () => {
 	let store
 	let ctx
 
@@ -95,6 +151,7 @@ describe('EnvelopeList junk selection', () => {
 			mainStore: store,
 			selectedEnvelopes: [],
 			unselectAll: vi.fn(),
+			$emit: vi.fn(),
 		}
 	})
 
@@ -102,15 +159,15 @@ describe('EnvelopeList junk selection', () => {
 		const envelope = { accountId: 42, mailboxId: 5, flags: {} }
 		ctx.selectedEnvelopes = [envelope]
 
-		expect(EnvelopeList.computed.isAtLeastOneSelectedJunk.call(ctx)).toBe(true)
-		expect(EnvelopeList.computed.isAtLeastOneSelectedNotJunk.call(ctx)).toBe(false)
+		expect(EnvelopeBulkActions.computed.isAtLeastOneSelectedJunk.call(ctx)).toBe(true)
+		expect(EnvelopeBulkActions.computed.isAtLeastOneSelectedNotJunk.call(ctx)).toBe(false)
 	})
 
 	it('marks unflagged messages in the junk mailbox as not junk', async () => {
 		const envelope = { accountId: 42, mailboxId: 5, flags: {} }
 		ctx.selectedEnvelopes = [envelope]
 
-		await EnvelopeList.methods.markSelectionNotJunk.call(ctx)
+		await EnvelopeBulkActions.methods.markSelectionNotJunk.call(ctx)
 
 		expect(store.toggleEnvelopeJunk).toHaveBeenCalledTimes(1)
 		expect(store.toggleEnvelopeJunk).toHaveBeenCalledWith({ envelope, removeEnvelope: true })
@@ -120,7 +177,7 @@ describe('EnvelopeList junk selection', () => {
 		const envelope = { accountId: 42, mailboxId: 1, flags: {} }
 		ctx.selectedEnvelopes = [envelope]
 
-		await EnvelopeList.methods.markSelectionNotJunk.call(ctx)
+		await EnvelopeBulkActions.methods.markSelectionNotJunk.call(ctx)
 
 		expect(store.toggleEnvelopeJunk).not.toHaveBeenCalled()
 	})
@@ -134,27 +191,27 @@ describe('EnvelopeList junk selection', () => {
 			const store = useMainStore()
 			store.preferences['layout-message-view'] = 'threaded'
 			store.setThreadSeen = vi.fn()
-			return { selectedEnvelopes: selected, mainStore: store, unselectAll: vi.fn(), markSelectedSeen: EnvelopeList.methods.markSelectedSeen }
+			return { selectedEnvelopes: selected, mainStore: store, unselectAll: vi.fn(), markSelectedSeen: EnvelopeBulkActions.methods.markSelectedSeen }
 		}
 
 		it('offers to mark a thread with an unread message read, not unread', () => {
 			const context = contextFor(unreadThread)
 
-			expect(EnvelopeList.computed.isAtLeastOneSelectedUnread.call(context)).toBe(true)
-			expect(EnvelopeList.computed.isAtLeastOneSelectedRead.call(context)).toBe(false)
+			expect(EnvelopeBulkActions.computed.isAtLeastOneSelectedUnread.call(context)).toBe(true)
+			expect(EnvelopeBulkActions.computed.isAtLeastOneSelectedRead.call(context)).toBe(false)
 		})
 
 		it('offers both actions for a mixed selection', () => {
 			const context = contextFor(unreadThread, readMessage)
 
-			expect(EnvelopeList.computed.isAtLeastOneSelectedUnread.call(context)).toBe(true)
-			expect(EnvelopeList.computed.isAtLeastOneSelectedRead.call(context)).toBe(true)
+			expect(EnvelopeBulkActions.computed.isAtLeastOneSelectedUnread.call(context)).toBe(true)
+			expect(EnvelopeBulkActions.computed.isAtLeastOneSelectedRead.call(context)).toBe(true)
 		})
 
 		it('marks the selected threads read through the store', async () => {
 			const context = contextFor(unreadThread, readMessage)
 
-			await EnvelopeList.methods.markSelectedSeen.call(context, true)
+			await EnvelopeBulkActions.methods.markSelectedSeen.call(context, true)
 
 			expect(context.mainStore.setThreadSeen).toHaveBeenCalledWith({ envelope: unreadThread, seen: true })
 			expect(context.mainStore.setThreadSeen).toHaveBeenCalledWith({ envelope: readMessage, seen: true })
@@ -164,7 +221,7 @@ describe('EnvelopeList junk selection', () => {
 		it('marks the selected threads unread through the store', async () => {
 			const context = contextFor(readMessage)
 
-			await EnvelopeList.methods.markSelectedSeen.call(context, false)
+			await EnvelopeBulkActions.methods.markSelectedSeen.call(context, false)
 
 			expect(context.mainStore.setThreadSeen).toHaveBeenCalledWith({ envelope: readMessage, seen: false })
 		})
@@ -172,7 +229,7 @@ describe('EnvelopeList junk selection', () => {
 			const context = contextFor(unreadThread, readMessage)
 			context.mainStore.setThreadSeen = vi.fn(() => new Promise(() => {}))
 
-			EnvelopeList.methods.markSelectedSeen.call(context, true)
+			EnvelopeBulkActions.methods.markSelectedSeen.call(context, true)
 			await flushPromises()
 
 			expect(context.mainStore.setThreadSeen).toHaveBeenCalledTimes(2)
@@ -182,7 +239,7 @@ describe('EnvelopeList junk selection', () => {
 			const context = contextFor(unreadThread, readMessage)
 			context.mainStore.setThreadSeen = vi.fn().mockRejectedValue(new Error('offline'))
 
-			await EnvelopeList.methods.markSelectedSeen.call(context, true)
+			await EnvelopeBulkActions.methods.markSelectedSeen.call(context, true)
 
 			expect(context.mainStore.setThreadSeen).toHaveBeenCalledTimes(2)
 			expect(showError).toHaveBeenCalledTimes(1)
@@ -194,13 +251,13 @@ describe('EnvelopeList junk selection', () => {
 				context.selectedEnvelopes.length = 0
 			})
 
-			await EnvelopeList.methods.markSelectedSeen.call(context, true)
+			await EnvelopeBulkActions.methods.markSelectedSeen.call(context, true)
 
 			expect(context.mainStore.setThreadSeen).toHaveBeenCalledTimes(2)
 		})
 
 		it('uses the right button for each action', () => {
-			const source = readFileSync(`${process.cwd()}/src/components/EnvelopeList.vue`, 'utf8')
+			const source = readFileSync(`${process.cwd()}/src/components/EnvelopeBulkActions.vue`, 'utf8')
 
 			expect(source).toMatch(/v-if="isAtLeastOneSelectedUnread"[^>]*?:title="n\('mail', 'Mark \{number\} read'[^>]*?@click\.prevent="markSelectedSeen\(true\)"/s)
 			expect(source).toMatch(/v-if="isAtLeastOneSelectedRead"[^>]*?:title="n\('mail', 'Mark \{number\} unread'[^>]*?@click\.prevent="markSelectedSeen\(false\)"/s)
