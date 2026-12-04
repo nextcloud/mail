@@ -100,6 +100,10 @@
 						</span>
 					</div>
 					<div class="tagline">
+						<span v-if="otherMailbox" class="envelope__mailbox">
+							<IconFolder :size="14" />
+							{{ otherMailbox.displayName }}
+						</span>
 						<div
 							v-for="tag in tags"
 							:key="tag.id"
@@ -406,6 +410,7 @@ import ChevronDownIcon from 'vue-material-design-icons/ChevronDown.vue'
 import ChevronUpIcon from 'vue-material-design-icons/ChevronUp.vue'
 import EmailRead from 'vue-material-design-icons/EmailOpenOutline.vue'
 import EmailUnread from 'vue-material-design-icons/EmailOutline.vue'
+import IconFolder from 'vue-material-design-icons/FolderOutline.vue'
 import LockOffIcon from 'vue-material-design-icons/LockOffOutline.vue'
 import LockIcon from 'vue-material-design-icons/LockOutline.vue'
 import LockPlusIcon from 'vue-material-design-icons/LockPlusOutline.vue'
@@ -470,6 +475,7 @@ export default {
 		NcButton,
 		Error,
 		IconFavorite,
+		IconFolder,
 		JunkIcon,
 		MessageLoadingSkeleton,
 		MenuEnvelope,
@@ -737,6 +743,14 @@ export default {
 
 		mailbox() {
 			return this.mainStore.getMailbox(this.mailboxId)
+		},
+
+		otherMailbox() {
+			if (String(this.envelope.mailboxId) === String(this.mailboxId)) {
+				return undefined
+			}
+
+			return this.mainStore.getMailbox(this.envelope.mailboxId)
 		},
 
 		archiveMailbox() {
@@ -1482,6 +1496,14 @@ export default {
 		display: flex;
 		text-overflow: ellipsis;
 		overflow: hidden;
+	}
+
+	.envelope__mailbox {
+		display: inline-flex;
+		align-items: center;
+		gap: calc(var(--default-grid-baseline) / 2);
+		color: var(--color-text-maxcontrast);
+		white-space: nowrap;
 	}
 
 	.tag-group {
