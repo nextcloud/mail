@@ -19,6 +19,7 @@ use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\DelegationExistsException;
 use OCA\Mail\Exception\DelegationForbiddenException;
+use OCA\Mail\Exception\ServiceException;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\EventDispatcher\IEventDispatcher;
@@ -225,5 +226,46 @@ class DelegationService {
 		} catch (IncompleteNotificationException $e) {
 			$this->logger->warning('Failed to send delegation notification to {userId}', ['userId' => $userId,'exception' => $e]);
 		}
+	}
+
+	/**
+	 * @throws DelegationForbiddenException
+	 * @throws ClientException
+	 */
+	public function getEffectiveSignature(Account $account, string $currentUserId): ?string {
+		if ($account->getUserId() === $currentUserId) {
+			return $account->getMailAccount()->getSignature();
+		}
+
+		try {
+			$delegation = $this->delegationMapper->find($account->getId(), $currentUserId);
+		} catch (DoesNotExistException $e) {
+			throw new DelegationForbiddenException("No delegation found for account <{$account->getId()}> and user <{$currentUserId}>", 0, $e);
+		}
+
+		return $delegation->getSignature() ?? $account->getMailAccount()->getSignature();
+	}
+
+	/**
+	 * @throws DelegationForbiddenException
+	 * @throws ClientException
+	 * @throws ServiceException
+	 */
+	public function updateSignature(int $accountId, string $currentUserId, ?string $signature): string {
+		$effectiveUserId = $this->resolveAccountUserId($accountId, $currentUserId);
+		if ($effectiveUserId === $currentUserId) {
+			$this->accountService->updateSignature($accountId, $effectiveUserId, $signature);
+			return $effectiveUserId;
+		}
+
+		try {
+			$delegation = $this->delegationMapper->find($accountId, $currentUserId);
+		} catch (DoesNotExistException $e) {
+			throw new DelegationForbiddenException("No delegation found for account <{$accountId}> and user <{$currentUserId}>", 0, $e);
+		}
+
+		$delegation->setSignature($signature ?? '');
+		$this->delegationMapper->update($delegation);
+		return $effectiveUserId;
 	}
 }
