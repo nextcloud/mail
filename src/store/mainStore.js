@@ -4,6 +4,7 @@
  */
 
 import { defineStore } from 'pinia'
+import { markRaw } from 'vue'
 import {
 	FOLLOW_UP_MAILBOX_ID,
 	PRIORITY_INBOX_ID,
@@ -17,6 +18,7 @@ export default defineStore('main', {
 	state: () => {
 		return {
 			syncTimestamp: Date.now(),
+			runningInitialSyncs: markRaw(new Map()),
 			isExpiredSession: false,
 			preferences: {},
 			accountsUnmapped: {
