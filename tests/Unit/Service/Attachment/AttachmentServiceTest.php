@@ -11,6 +11,7 @@ namespace OCA\Mail\Tests\Unit\Service\Attachment;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OC\Files\Node\File;
+use OC\Memcache\ArrayCache;
 use OCA\Mail\Account;
 use OCA\Mail\Attachment;
 use OCA\Mail\Db\LocalAttachment;
@@ -814,6 +815,62 @@ final class AttachmentServiceTest extends TestCase {
 
 		// Assert
 		$this->assertSame([], $result);
+	}
+
+	public function testGetAttachmentNamesCacheIsScopedByOrigin(): void {
+		$account = $this->createConfiguredMock(Account::class, ['getUserId' => 'user1', 'getId' => 1]);
+		$mailbox = new Mailbox();
+		$mailbox->setId(2);
+		$message = new Message();
+		$message->setUid(3);
+		$message->setId(99);
+
+		$imapMessage = $this->createStub(IMAPMessage::class);
+		$imapMessage->method('getAttachments')
+			->willReturn([['id' => '1.2', 'fileName' => 'file.pdf', 'mime' => 'application/pdf']]);
+
+		// Origin A populates the cache; origin B must miss and build URLs for origin B;
+		// a subsequent call for origin A must hit the cache.
+		$this->mailManager->expects(self::exactly(2))
+			->method('getImapMessage')
+			->with($account, $mailbox, $message, true)
+			->willReturn($imapMessage);
+
+		$cache = new ArrayCache();
+		$cacheFactory = $this->createStub(ICacheFactory::class);
+		$cacheFactory->method('createDistributed')->willReturn($cache);
+		$this->mimeTypeDetector->method('mimeTypeIcon')->willReturn('/core/img/filetypes/application-pdf.svg');
+
+		$createServiceForOrigin = function (string $origin) use ($cacheFactory): AttachmentService {
+			$urlGenerator = $this->createStub(IURLGenerator::class);
+			$urlGenerator->method('getAbsoluteURL')
+				->with('/')
+				->willReturn($origin . '/');
+			$urlGenerator->method('linkToRouteAbsolute')
+				->willReturn($origin . '/apps/mail/api/messages/99/attachment/1.2');
+			return new AttachmentService(
+				$this->userFolder,
+				$this->mapper,
+				$this->storage,
+				$this->mailManager,
+				$cacheFactory,
+				$urlGenerator,
+				$this->mimeTypeDetector,
+				$this->logger,
+				$this->timeFactory,
+			);
+		};
+
+		$serviceA = $createServiceForOrigin('https://cloud-a.example.test');
+		$serviceB = $createServiceForOrigin('https://cloud-b.example.test');
+
+		$firstA = $serviceA->getAttachmentNames($account, $mailbox, $message);
+		$firstB = $serviceB->getAttachmentNames($account, $mailbox, $message);
+		$secondA = $serviceA->getAttachmentNames($account, $mailbox, $message);
+
+		$this->assertSame('https://cloud-a.example.test/apps/mail/api/messages/99/attachment/1.2', $firstA[0]['downloadUrl']);
+		$this->assertSame('https://cloud-b.example.test/apps/mail/api/messages/99/attachment/1.2', $firstB[0]['downloadUrl']);
+		$this->assertSame($firstA, $secondA);
 	}
 
 	public function testUpdateLocalMessageAttachmentsDiffAttachments(): void {
