@@ -219,6 +219,8 @@ of the developer manual.
 
 ## Testing
 
+- **Every test for new or changed behavior must fail without the change**; for a bug fix, this is the regression test. A test that also passes on the old code proves nothing. Check this by running the tests with the production change reverted, or, for new code, with the relevant logic removed or broken. Make sure they fail on the assertion, not on setup or syntax errors
+
 ### Unit Tests
 Located in `tests/Unit/` with structure mirroring `lib/`.
 
