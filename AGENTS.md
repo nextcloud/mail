@@ -219,6 +219,8 @@ of the developer manual.
 
 ## Testing
 
+- **Every test for new or changed behavior must fail without the change**; for a bug fix, this is the regression test. A test that also passes on the old code proves nothing. Check this by running the tests with the production change reverted, or, for new code, with the relevant logic removed or broken. Make sure they fail on the assertion, not on setup or syntax errors
+
 ### Unit Tests
 Located in `tests/Unit/` with structure mirroring `lib/`.
 
@@ -227,7 +229,6 @@ Located in `tests/Unit/` with structure mirroring `lib/`.
 - Mock dependencies via `$this->createMock(Interface::class)`
 - Setup mocks in `setUp()` for common fixtures
 - **Cover the error and edge paths**, not just the happy path (empty input, the throwing branch, both sort orders); new classes and changed logic need tests
-- **Every new or changed test must fail without the change**; for a bug fix, this is the regression test. A test that also passes on the old code proves nothing. Check this by running the tests with the production change reverted, and make sure they fail on the assertion, not on setup or syntax errors
 - Declare typed fixture properties (`private Foo&MockObject $foo;`) to avoid dynamic-property deprecation warnings; test methods return `void`
 - Only mock external collaborators, never the class under test; assert arguments with `->with(...)` and, instead of the removed `withConsecutive`, branch on the argument with `match`/`if` so behavior depends on input, not call order
 - Use the same constants in tests as in production code (don't hard-code their values)
