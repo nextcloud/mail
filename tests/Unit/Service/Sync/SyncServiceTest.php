@@ -334,6 +334,181 @@ final class SyncServiceTest extends TestCase {
 		$this->assertTrue($changed->jsonSerialize()['threadHasUnread']);
 	}
 
+	public function testPartialSyncReportsKnownDeletedMessagesAsVanished(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = $this->createCachedMailbox();
+		$kept = $this->createMessage(1, false);
+		$deleted = $this->createMessage(2, true);
+		$this->clientFactory->method('getClient')
+			->willReturn($this->createStub(\Horde_Imap_Client_Socket::class));
+		$this->messageMapper->method('findUidsForIds')->willReturn([10, 20]);
+		$this->messageMapper->method('findNewIds')->willReturn([]);
+		$this->messageMapper->method('findByMailboxAndIds')
+			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids) => $ids === [1, 2] ? [$kept, $deleted] : []);
+
+		$response = $this->createSyncService()->syncMailbox($account, $mailbox, 0, true, null, [1, 2]);
+
+		$this->assertSame([$kept], $response->getChangedMessages());
+		$this->assertSame([2], $response->getVanishedMessageUids());
+	}
+
+	public function testPartialSyncSkipsNewDeletedMessages(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = $this->createCachedMailbox();
+		$deleted = $this->createMessage(3, true);
+		$kept = $this->createMessage(4, false);
+		$this->clientFactory->method('getClient')
+			->willReturn($this->createStub(\Horde_Imap_Client_Socket::class));
+		$this->messageMapper->method('findUidsForIds')->willReturn([10]);
+		$this->messageMapper->method('findNewIds')->willReturn([3, 4]);
+		$this->messageMapper->method('findByMailboxAndIds')
+			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids) => $ids === [3, 4] ? [$deleted, $kept] : []);
+		$previewEnhancer = $this->createMock(PreviewEnhancer::class);
+		$previewEnhancer->expects($this->once())
+			->method('process')
+			->with($account, $mailbox, [$kept])
+			->willReturnArgument(2);
+
+		$response = $this->createSyncService($previewEnhancer)->syncMailbox($account, $mailbox, 0, true, null, [1]);
+
+		$this->assertSame([$kept], $response->getNewMessages());
+	}
+
+	public function testPartialSyncWithoutKnownIdsSkipsDeletedMessages(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = $this->createCachedMailbox();
+		$deleted = $this->createMessage(3, true);
+		$kept = $this->createMessage(4, false);
+		$this->clientFactory->method('getClient')
+			->willReturn($this->createStub(\Horde_Imap_Client_Socket::class));
+		$this->messageMapper->method('findAllIds')->willReturn([3, 4]);
+		$this->messageMapper->method('findByMailboxAndIds')
+			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids) => $ids === [3, 4] ? [$deleted, $kept] : []);
+
+		$response = $this->createSyncService()->syncMailbox($account, $mailbox, 0, true, null, []);
+
+		$this->assertSame([$kept], $response->getNewMessages());
+	}
+
+	public function testPartialSyncKeepsDeletedMessagesInTrash(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = $this->createCachedMailbox();
+		$mailbox->setSpecialUse('["trash"]');
+		$newDeleted = $this->createMessage(3, true);
+		$changedDeleted = $this->createMessage(2, true);
+		$this->clientFactory->method('getClient')
+			->willReturn($this->createStub(\Horde_Imap_Client_Socket::class));
+		$this->messageMapper->method('findUidsForIds')->willReturn([20]);
+		$this->messageMapper->method('findNewIds')->willReturn([3]);
+		$this->messageMapper->method('findByMailboxAndIds')
+			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids) => $ids === [3] ? [$newDeleted] : [$changedDeleted]);
+
+		$response = $this->createSyncService()->syncMailbox($account, $mailbox, 0, true, null, [2]);
+
+		$this->assertSame([$newDeleted], $response->getNewMessages());
+		$this->assertSame([$changedDeleted], $response->getChangedMessages());
+		$this->assertSame([], $response->getVanishedMessageUids());
+	}
+
+	public function testPartialSyncWithAFilterSkipsDeletedMessages(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = $this->createCachedMailbox();
+		$kept = $this->createMessage(1, false);
+		$deleted = $this->createMessage(2, true);
+		$this->clientFactory->method('getClient')
+			->willReturn($this->createStub(\Horde_Imap_Client_Socket::class));
+		$this->messageMapper->method('findUidsForIds')->willReturn([10, 20]);
+		$this->messageMapper->method('findNewIds')->willReturn([]);
+		$this->messageMapper->method('findIdsByQuery')->willReturnArgument(5);
+		$this->messageMapper->method('findByMailboxAndIds')
+			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids) => $ids === [1, 2] ? [$kept, $deleted] : []);
+		$filterStringParser = $this->createMock(FilterStringParser::class);
+		$filterStringParser->method('parse')->willReturn(new SearchQuery());
+
+		$response = $this->createSyncService(null, $filterStringParser)
+			->syncMailbox($account, $mailbox, 0, true, null, [1, 2], 'newest', 'is:unread');
+
+		$this->assertSame([$kept], $response->getChangedMessages());
+		$this->assertSame([2], $response->getVanishedMessageUids());
+	}
+
+	public function testPartialSyncComputesThreadUnreadStateWithoutDeletedMessages(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = $this->createCachedMailbox();
+		$newKept = $this->createMessage(4, false);
+		$changedKept = $this->createMessage(1, false);
+		$this->clientFactory->method('getClient')
+			->willReturn($this->createStub(\Horde_Imap_Client_Socket::class));
+		$this->messageMapper->method('findUidsForIds')->willReturn([10, 20]);
+		$this->messageMapper->method('findNewIds')->willReturn([3, 4]);
+		$this->messageMapper->method('findByMailboxAndIds')
+			->willReturnCallback(fn (Mailbox $mailbox, string $userId, array $ids) => match ($ids) {
+				[3, 4] => [$this->createMessage(3, true), $newKept],
+				[1, 2] => [$changedKept, $this->createMessage(2, true)],
+				default => [],
+			});
+		$unreadStateInputs = [];
+		$this->messageMapper->expects($this->exactly(2))
+			->method('findThreadUnreadState')
+			->willReturnCallback(static function (array $messages) use (&$unreadStateInputs): array {
+				$unreadStateInputs[] = $messages;
+				return $messages;
+			});
+
+		$response = $this->createSyncService()->syncMailbox($account, $mailbox, 0, true, null, [1, 2], 'newest', null, true);
+
+		$this->assertSame([[$newKept], [$changedKept]], $unreadStateInputs);
+		$this->assertSame([2], $response->getVanishedMessageUids());
+	}
+
+	public function testPartialSyncKeepsMessagesWithoutAKnownDeletedFlag(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = $this->createCachedMailbox();
+		$unflagged = $this->createMessage(1, null);
+		$this->clientFactory->method('getClient')
+			->willReturn($this->createStub(\Horde_Imap_Client_Socket::class));
+		$this->messageMapper->method('findUidsForIds')->willReturn([10]);
+		$this->messageMapper->method('findNewIds')->willReturn([]);
+		$this->messageMapper->method('findByMailboxAndIds')->willReturn([$unflagged]);
+
+		$response = $this->createSyncService()->syncMailbox($account, $mailbox, 0, true, null, [1]);
+
+		$this->assertSame([$unflagged], $response->getChangedMessages());
+		$this->assertSame([], $response->getVanishedMessageUids());
+	}
+
+	private function createMessage(int $id, ?bool $deleted): Message {
+		$message = new Message();
+		$message->setId($id);
+		$message->setFlagDeleted($deleted);
+		return $message;
+	}
+
+	private function createSyncService(?PreviewEnhancer $previewEnhancer = null, ?FilterStringParser $filterStringParser = null): SyncService {
+		if ($previewEnhancer === null) {
+			$previewEnhancer = $this->createMock(PreviewEnhancer::class);
+			$previewEnhancer->method('process')->willReturnArgument(2);
+		}
+
+		return new SyncService(
+			$this->clientFactory,
+			$this->synchronizer,
+			$filterStringParser ?? $this->createStub(FilterStringParser::class),
+			$this->messageMapper,
+			$previewEnhancer,
+			$this->createStub(\Psr\Log\LoggerInterface::class),
+			$this->mailboxSync,
+			$this->timeFactory,
+		);
+	}
+
 	private function createCachedMailbox(): Mailbox {
 		$mailbox = new Mailbox();
 		$mailbox->setMessages(0);
