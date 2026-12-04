@@ -178,6 +178,34 @@ class LocalMessageMapperTest extends TestCase {
 		$this->assertCount(2, $results[0]->getRecipients());
 	}
 
+	public function testFindDueSkipsFailedMessages(): void {
+		$failed = new LocalMessage();
+		$failed->setType(LocalMessage::TYPE_OUTGOING);
+		$failed->setAccountId($this->account->getId());
+		$failed->setSendAt(123);
+		$failed->setSubject('subject');
+		$failed->setBodyHtml('message');
+		$failed->setHtml(true);
+		$failed->setFailed(true);
+		$this->mapper->insert($failed);
+		$notFailed = new LocalMessage();
+		$notFailed->setType(LocalMessage::TYPE_OUTGOING);
+		$notFailed->setAccountId($this->account->getId());
+		$notFailed->setSendAt(123);
+		$notFailed->setSubject('subject');
+		$notFailed->setBodyHtml('message');
+		$notFailed->setHtml(true);
+		$notFailed->setFailed(false);
+		$notFailed = $this->mapper->insert($notFailed);
+
+		$result = $this->mapper->findDue(1000);
+
+		$this->assertEqualsCanonicalizing(
+			[$this->entity->getId(), $notFailed->getId()],
+			array_map(static fn (LocalMessage $message) => $message->getId(), $result),
+		);
+	}
+
 	public function testUpdateWithRecipientOnlyOne(): void {
 		$message = new LocalMessage();
 		$message->setType(LocalMessage::TYPE_OUTGOING);

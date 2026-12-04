@@ -182,6 +182,35 @@ class CopySendMessageHandlerTest extends TestCase {
 		$this->handler->process($account, $mock, $client);
 	}
 
+	public function testProcessCouldNotCopyOnRetryIsLoggedAsInfo(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setSentMailboxId(1);
+		$mailAccount->setUserId('bob');
+		$account = new Account($mailAccount);
+		$localMessage = new LocalMessage();
+		$localMessage->setStatus(LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL);
+		$localMessage->setRaw('123 Content');
+		$client = $this->createStub(Horde_Imap_Client_Socket::class);
+
+		$this->mailboxMapper->expects(self::once())
+			->method('findById')
+			->willReturn(new Mailbox());
+		$this->messageMapper->expects(self::once())
+			->method('save')
+			->willThrowException(new Horde_Imap_Client_Exception());
+		$this->loggerInterface->expects(self::once())
+			->method('info')
+			->with('Could not copy message to sent mailbox', self::anything());
+		$this->loggerInterface->expects(self::never())
+			->method('error');
+		$this->flagRepliedMessageHandler->expects(self::never())
+			->method('process');
+
+		$result = $this->handler->process($account, $localMessage, $client);
+
+		$this->assertSame(LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL, $result->getStatus());
+	}
+
 	public function testProcessAlreadyProcessed(): void {
 		$mailAccount = new MailAccount();
 		$mailAccount->setUserId('bob');
