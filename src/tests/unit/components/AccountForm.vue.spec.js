@@ -73,6 +73,39 @@ describe('AccountForm', () => {
 		})
 	})
 
+	describe('auto setup without a password', () => {
+		afterEach(() => {
+			store.googleOauthUrl = 'https://google.oauth'
+			store.microsoftOauthUrl = null
+		})
+
+		it.each([
+			['Google', 'https://google.oauth', null],
+			['Microsoft', null, 'https://microsoft.oauth'],
+			['Google and Microsoft', 'https://google.oauth', 'https://microsoft.oauth'],
+		])('can be submitted when %s OAuth is configured', (provider, googleOauthUrl, microsoftOauthUrl) => {
+			store.googleOauthUrl = googleOauthUrl
+			store.microsoftOauthUrl = microsoftOauthUrl
+
+			expect(view.vm.isDisabledAuto).toBe(false)
+		})
+
+		it('needs a password when no OAuth provider is configured', () => {
+			store.googleOauthUrl = null
+			store.microsoftOauthUrl = null
+
+			expect(view.vm.isDisabledAuto).toBe(true)
+		})
+
+		it('can be submitted for an OIDC account when no OAuth provider is configured', () => {
+			store.googleOauthUrl = null
+			store.microsoftOauthUrl = null
+			view.vm.oidcProviders = [{ name: 'IdP', emailDomain: 'tom.turbo' }]
+
+			expect(view.vm.isDisabledAuto).toBe(false)
+		})
+	})
+
 	it('prefills a missing SMTP user with the email address', async () => {
 		view.vm.imapConfig.smtpUser = null
 
