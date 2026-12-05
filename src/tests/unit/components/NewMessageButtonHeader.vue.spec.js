@@ -4,7 +4,7 @@
  */
 
 import { createTestingPinia } from '@pinia/testing'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { setActivePinia } from 'pinia'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NewMessageButtonHeader from '../../../components/NewMessageButtonHeader.vue'
@@ -41,6 +41,21 @@ describe('NewMessageButtonHeader', () => {
 		expect(store.syncEnvelopes).toHaveBeenCalledWith({ mailboxId: 5 })
 		expect(view.findComponent(NcLoadingIcon).exists()).toBe(true)
 		expect(view.find('.refresh__button').attributes('disabled')).toBeDefined()
+	})
+
+	it.each([
+		[false, 1],
+		[true, 0],
+	])('refreshes the folders only if the account can connect (error: %s)', async (error, calls) => {
+		store.syncEnvelopes = vi.fn().mockResolvedValue([])
+		store.syncMailboxesForAccount = vi.fn().mockResolvedValue(undefined)
+		store.getAccount = vi.fn().mockReturnValue({ id: 1, error })
+		const view = mountHeader()
+
+		await view.find('.refresh__button').trigger('shortkey')
+		await flushPromises()
+
+		expect(store.syncMailboxesForAccount).toHaveBeenCalledTimes(calls)
 	})
 
 	it('starts a blank message on the C shortcut', async () => {

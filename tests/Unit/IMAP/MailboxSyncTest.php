@@ -21,6 +21,7 @@ use OCA\Mail\Db\MailAccountMapper;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Events\MailboxesSynchronizedEvent;
+use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Folder;
 use OCA\Mail\IMAP\FolderMapper;
 use OCA\Mail\IMAP\MailboxStats;
@@ -346,6 +347,39 @@ final class MailboxSyncTest extends TestCase {
 			->method('logout');
 
 		$this->sync->sync($account, new NullLogger(), false);
+	}
+
+	public function testSyncReportsAFailedLogin(): void {
+		$account = $this->createMock(Account::class);
+		$mailAccount = new MailAccount();
+		$mailAccount->setLastMailboxSync(0);
+		$mailAccount->setInboundHost('imap.mail.test');
+		$mailAccount->setInboundPort(993);
+		$account->method('getMailAccount')->willReturn($mailAccount);
+		$this->timeFactory->method('getTime')->willReturn(100000);
+		$loginError = new Horde_Imap_Client_Exception(
+			'Authentication failed.',
+			Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED,
+		);
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->method('login')->willThrowException($loginError);
+		$this->protocolFactory->method('imapClient')
+			->with($account)
+			->willReturn($client);
+		$this->folderMapper->expects($this->never())
+			->method('getFolders');
+
+		$exception = null;
+		try {
+			$this->sync->sync($account, new NullLogger());
+		} catch (CouldNotConnectException $e) {
+			$exception = $e;
+		}
+
+		$this->assertInstanceOf(CouldNotConnectException::class, $exception);
+		$this->assertSame('imap.mail.test', $exception->getHost());
+		$this->assertSame(993, $exception->getPort());
+		$this->assertSame($loginError, $exception->getPrevious());
 	}
 
 	public function testSyncStats(): void {

@@ -81,6 +81,42 @@ describe('Mailbox', () => {
 		expect(bus.off.mock.calls).toEqual(bus.on.mock.calls)
 	})
 
+	it.each([
+		[undefined, 1],
+		[true, 0],
+	])('prefetches the other folders only if the account can connect (error: %s)', async (error, calls) => {
+		const account = { id: 4, error, mailboxes: [22] }
+		store.hasFetchedInitialEnvelopes = false
+		store.fetchEnvelopes = vi.fn().mockResolvedValue([])
+		store.syncEnvelopes.mockResolvedValue([])
+		const view = mountMailbox({ account })
+		await flushPromises()
+
+		expect(store.getRecursiveMailboxIterator).toHaveBeenCalledTimes(calls)
+		expect(store.setHasFetchedInitialEnvelopesMutation).toHaveBeenCalledWith(true)
+		view.unmount()
+	})
+
+	it.each([
+		[undefined, 1],
+		[true, 0],
+	])('prefetches the other folders of the unified account only if every account can connect (error: %s)', async (error, calls) => {
+		store.hasFetchedInitialEnvelopes = false
+		store.fetchEnvelopes = vi.fn().mockResolvedValue([])
+		store.syncEnvelopes.mockResolvedValue([])
+		store.accountsUnmapped = {
+			1: { id: 1, error, mailboxes: [5] },
+			4: { id: 4, mailboxes: [6] },
+			7: { id: 7, error: true, mailboxes: [] },
+		}
+		store.accountList = [1, 4, 7]
+		const view = mountMailbox({ account: { id: 'unified', isUnified: true } })
+		await flushPromises()
+
+		expect(store.getRecursiveMailboxIterator).toHaveBeenCalledTimes(calls)
+		view.unmount()
+	})
+
 	it('initializes an uncached folder and then loads its messages', async () => {
 		store.syncEnvelopes.mockResolvedValue([])
 		const view = mountMailbox()
