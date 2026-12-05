@@ -29,6 +29,7 @@ use OCA\Mail\Db\Tag;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\DelegationForbiddenException;
 use OCA\Mail\Exception\ServiceException;
+use OCA\Mail\Exception\TranslationException;
 use OCA\Mail\Http\AttachmentDownloadResponse;
 use OCA\Mail\Http\HtmlResponse;
 use OCA\Mail\Model\IMAPMessage;
@@ -1709,6 +1710,121 @@ final class MessagesControllerTest extends TestCase {
 		$actualResponse = $this->controller->smartReply(100);
 		$expectedResponse = new JSONResponse(array_values($replies));
 		$this->assertEquals($expectedResponse, $actualResponse);
+	}
+
+	public function testTranslateNoMessage(): void {
+		$this->mailManager->expects($this->once())
+			->method('getMessage')
+			->with($this->userId, 100)
+			->willThrowException(new DoesNotExistException(''));
+		$this->aiIntegrationsService->expects($this->never())
+			->method('translateMessage');
+
+		$actualResponse = $this->controller->translate(100, 'de', 'en');
+
+		$this->assertEquals(new JSONResponse([], Http::STATUS_FORBIDDEN), $actualResponse);
+	}
+
+	public static function translationFailures(): array {
+		return [
+			'unavailable' => [
+				TranslationException::UNAVAILABLE,
+				Http::STATUS_SERVICE_UNAVAILABLE,
+				'Translation is currently unavailable. Please try again later.',
+			],
+			'unsupported language' => [
+				TranslationException::UNSUPPORTED_LANGUAGE,
+				Http::STATUS_UNPROCESSABLE_ENTITY,
+				'The selected languages are not supported for translation.',
+			],
+			'encrypted message' => [
+				TranslationException::ENCRYPTED,
+				Http::STATUS_UNPROCESSABLE_ENTITY,
+				'Encrypted messages cannot be translated.',
+			],
+			'empty body' => [
+				TranslationException::EMPTY_BODY,
+				Http::STATUS_UNPROCESSABLE_ENTITY,
+				'This message has no text to translate.',
+			],
+		];
+	}
+
+	/** @dataProvider translationFailures */
+	public function testTranslateExpectedFailure(string $reason, int $status, string $errorMessage): void {
+		$message = new \OCA\Mail\Db\Message();
+		$message->setId(100);
+		$message->setMailboxId(1);
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$mailbox->setAccountId(1);
+		$this->mailManager->method('getMessage')->willReturn($message);
+		$this->mailManager->method('getMailbox')->willReturn($mailbox);
+		$this->accountService->method('find')->willReturn(new Account(new MailAccount()));
+		$this->aiIntegrationsService->expects($this->once())
+			->method('translateMessage')
+			->willThrowException(new TranslationException($reason));
+		$this->l10n->expects($this->once())
+			->method('t')
+			->with($errorMessage)
+			->willReturn('Localized: ' . $errorMessage);
+		$this->logger->expects($this->once())
+			->method('debug')
+			->with('Translation unavailable', ['reason' => $reason]);
+		$this->logger->expects($this->never())->method('warning');
+		$this->logger->expects($this->never())->method('error');
+
+		$actualResponse = $this->controller->translate(100, 'de', 'en');
+
+		$this->assertEquals(new JSONResponse(['message' => 'Localized: ' . $errorMessage], $status), $actualResponse);
+	}
+
+	public function testTranslateServiceException(): void {
+		$message = new \OCA\Mail\Db\Message();
+		$message->setId(100);
+		$message->setMailboxId(1);
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$mailbox->setAccountId(1);
+		$this->mailManager->method('getMessage')->willReturn($message);
+		$this->mailManager->method('getMailbox')->willReturn($mailbox);
+		$this->accountService->method('find')->willReturn(new Account(new MailAccount()));
+		$exception = new ServiceException('Private provider response with internal details');
+		$this->aiIntegrationsService->expects($this->once())
+			->method('translateMessage')
+			->willThrowException($exception);
+		$this->logger->expects($this->once())
+			->method('warning')
+			->with('Translation failed', ['exception' => $exception]);
+		$this->l10n->expects($this->once())
+			->method('t')
+			->with('The message could not be translated. Please try again later.')
+			->willReturn('Localized retry message');
+
+		$actualResponse = $this->controller->translate(100, 'de', 'en');
+
+		$this->assertEquals(new JSONResponse(['message' => 'Localized retry message'], Http::STATUS_SERVICE_UNAVAILABLE), $actualResponse);
+	}
+
+	public function testTranslateSuccessful(): void {
+		$message = new \OCA\Mail\Db\Message();
+		$message->setId(100);
+		$message->setMailboxId(1);
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$mailbox->setAccountId(1);
+		$account = new Account(new MailAccount());
+		$this->mailManager->method('getMessage')->with($this->userId, 100)->willReturn($message);
+		$this->mailManager->method('getMailbox')->with($this->userId, 1)->willReturn($mailbox);
+		$this->accountService->method('find')->with($this->userId, 1)->willReturn($account);
+		$this->aiIntegrationsService->expects($this->once())
+			->method('translateMessage')
+			->with($account, $mailbox, $message, 'de', 'en', $this->userId)
+			->willReturn('Hello world');
+
+		$actualResponse = $this->controller->translate(100, 'de', 'en');
+
+		$this->assertEquals(new JSONResponse(['data' => 'Hello world']), $actualResponse);
 	}
 
 	public function testSmartReplyEmptyReplies(): void {

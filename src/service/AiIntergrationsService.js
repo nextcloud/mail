@@ -50,3 +50,12 @@ export async function smartReply(messageId) {
 		throw convertAxiosError(e)
 	}
 }
+
+export async function translateMessage(messageId, fromLanguage, toLanguage) {
+	const url = generateUrl('/apps/mail/api/messages/{messageId}/translate', {
+		messageId,
+	})
+
+	const resp = await axios.post(url, { fromLanguage, toLanguage })
+	return resp.data.data
+}
