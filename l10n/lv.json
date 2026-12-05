@@ -22,12 +22,15 @@
     "Name" : "Nosaukums",
     "Mail address" : "E-pasta adrese",
     "Password" : "Parole",
-    "IMAP Settings" : "IMAP iestatījumi",
-    "IMAP Host" : "IMAP serveris",
-    "IMAP Security" : "IMAP drošība",
+    "Not found" : "Nav atrasts",
+    "Recommended" : "Rekomendēts",
+    "Continue" : "Turpināt",
     "None" : "Neviens",
     "SSL/TLS" : "SSL/TLS",
     "STARTTLS" : "STARTTLS",
+    "IMAP Settings" : "IMAP iestatījumi",
+    "IMAP Host" : "IMAP serveris",
+    "IMAP Security" : "IMAP drošība",
     "IMAP Port" : "IMAP Port",
     "IMAP User" : "IMAP lietotājs",
     "IMAP Password" : "IMAP parole",
@@ -131,7 +134,6 @@
     "Draft" : "Melnraksts",
     "Exit full screen" : "Iziet no pilnekrāna",
     "Retry" : "Mēģināt vēlreiz",
-    "Autoresponder follows system settings" : "Automātiskais atbildētājs ievēro sistēmas iestatījumus",
     "Message" : "Ziņojums",
     "Could not open outbox" : "Nevarēja atvērt izsūtni",
     "Copy to clipboard" : "Kopēt starpliktuvē",
@@ -148,7 +150,6 @@
     "Red" : "Sarkans",
     "Yellow" : "Dzeltens",
     "Green" : "Zaļš",
-    "Not found" : "Nav atrasts",
     "From:" : "No:",
     "To:" : "Kam:",
     "Untitled event" : "Nenosaukts notikums",
@@ -194,6 +195,7 @@
     "Date:" : "Datums:",
     "Tag name is a hidden system tag" : "Birkas nosaukums ir slēpta sistēmas birka",
     "Tag already exists" : "Birka jau pastāv",
-    "Error loading message" : "Kļūda ielādējot vēstuli"
+    "Error loading message" : "Kļūda ielādējot vēstuli",
+    "Autoresponder follows system settings" : "Automātiskais atbildētājs ievēro sistēmas iestatījumus"
 },"pluralForm" :"nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n != 0 ? 1 : 2);"
 }
