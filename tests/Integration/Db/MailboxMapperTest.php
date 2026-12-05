@@ -259,6 +259,20 @@ final class MailboxMapperTest extends TestCase {
 		$this->assertNull($this->mapper->findById($mailbox->getId())->getSyncNewLock());
 	}
 
+	public function testClearSyncTokensOfAStaleEntityWithoutTokens(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getId')->willReturn(13);
+		$this->insertCachedMailbox('INBOX');
+		$this->insertCachedMailbox('Sent');
+		$stale = new Mailbox();
+		$stale->setId($this->mapper->find($account, 'INBOX')->getId());
+
+		$this->mapper->clearSyncTokens($stale);
+
+		$this->assertFalse($this->mapper->find($account, 'INBOX')->isCached());
+		$this->assertTrue($this->mapper->find($account, 'Sent')->isCached());
+	}
+
 	private function insertMailbox(): Mailbox {
 		$mailbox = new Mailbox();
 		$mailbox->setName('INBOX');
@@ -269,5 +283,23 @@ final class MailboxMapperTest extends TestCase {
 		$mailbox->setUnseen(0);
 		$mailbox->setSelectable(true);
 		return $this->mapper->insert($mailbox);
+	}
+
+	private function insertCachedMailbox(string $name): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->insert($this->mapper->getTableName())
+			->values([
+				'name' => $qb->createNamedParameter($name),
+				'account_id' => $qb->createNamedParameter(13, IQueryBuilder::PARAM_INT),
+				'sync_new_token' => $qb->createNamedParameter('VTEsVjE0Mjg1OTkxNDk='),
+				'sync_changed_token' => $qb->createNamedParameter('VTEsVjE0Mjg1OTkxNDk='),
+				'sync_vanished_token' => $qb->createNamedParameter('VTEsVjE0Mjg1OTkxNDk='),
+				'delimiter' => $qb->createNamedParameter('.'),
+				'messages' => $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT),
+				'unseen' => $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT),
+				'selectable' => $qb->createNamedParameter(true, IQueryBuilder::PARAM_BOOL),
+				'name_hash' => $qb->createNamedParameter(md5($name)),
+			])
+			->executeStatement();
 	}
 }
