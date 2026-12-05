@@ -1685,6 +1685,99 @@ describe('Vuex store actions', () => {
 
 			expect(store.getInternalAddresses).toEqual([internalAddress])
 		})
+
+		it('lists an address another device added already', async () => {
+			const internalAddress = { id: 3, address: 'example.test', type: 'domain' }
+			InternalAddressService.addInternalAddress.mockResolvedValueOnce(null)
+			InternalAddressService.fetchInternalAddresses.mockResolvedValueOnce([internalAddress])
+
+			await store.addInternalAddress({ address: 'example.test', type: 'domain' })
+
+			expect(store.getInternalAddresses).toEqual([internalAddress])
+		})
+	})
+
+	describe('refreshInternalAddresses', () => {
+		const exampleDomain = { id: 3, address: 'example.test', type: 'domain' }
+		const bob = { id: 7, address: 'bob@other.test', type: 'individual' }
+
+		it('applies changes from other devices', async () => {
+			store.addInternalAddressMutation(bob)
+			InternalAddressService.fetchInternalAddresses.mockResolvedValueOnce([exampleDomain])
+
+			await store.refreshInternalAddresses()
+
+			expect(store.getInternalAddresses).toEqual([exampleDomain])
+			expect(store.isInternalAddress('bob@other.test')).toBe(false)
+		})
+
+		it('keeps an address added while the response was on its way', async () => {
+			InternalAddressService.addInternalAddress.mockResolvedValueOnce(exampleDomain)
+			InternalAddressService.fetchInternalAddresses.mockImplementationOnce(async () => {
+				await store.addInternalAddress({ address: 'example.test', type: 'domain' })
+				return []
+			})
+
+			await store.refreshInternalAddresses()
+
+			expect(store.getInternalAddresses).toEqual([exampleDomain])
+		})
+
+		it('keeps an address removed while the response was on its way', async () => {
+			store.addInternalAddressMutation(exampleDomain)
+			InternalAddressService.fetchInternalAddresses.mockImplementationOnce(async () => {
+				await store.removeInternalAddress(exampleDomain)
+				return [exampleDomain]
+			})
+
+			await store.refreshInternalAddresses()
+
+			expect(store.getInternalAddresses).toEqual([])
+		})
+
+		it('ignores a response that arrives after a newer one', async () => {
+			const { promise, resolve: answerEarlier } = Promise.withResolvers()
+			InternalAddressService.fetchInternalAddresses
+				.mockReturnValueOnce(promise)
+				.mockResolvedValueOnce([bob])
+
+			const earlier = store.refreshInternalAddresses()
+			await store.refreshInternalAddresses()
+			answerEarlier([exampleDomain])
+			await earlier
+
+			expect(store.getInternalAddresses).toEqual([bob])
+		})
+
+		it('lists an address once if the refresh brings it before it was added here', async () => {
+			InternalAddressService.fetchInternalAddresses.mockResolvedValueOnce([exampleDomain])
+			InternalAddressService.addInternalAddress.mockImplementationOnce(async () => {
+				await store.refreshInternalAddresses()
+				return exampleDomain
+			})
+
+			await store.addInternalAddress({ address: 'example.test', type: 'domain' })
+
+			expect(store.getInternalAddresses).toEqual([exampleDomain])
+		})
+
+		it('keeps the known addresses if the response is not a list', async () => {
+			store.addInternalAddressMutation(exampleDomain)
+			InternalAddressService.fetchInternalAddresses.mockResolvedValueOnce(undefined)
+
+			await store.refreshInternalAddresses()
+
+			expect(store.getInternalAddresses).toEqual([exampleDomain])
+		})
+
+		it('keeps the known addresses if the refresh fails', async () => {
+			store.addInternalAddressMutation(exampleDomain)
+			InternalAddressService.fetchInternalAddresses.mockRejectedValueOnce(new Error('Network Error'))
+
+			await store.refreshInternalAddresses()
+
+			expect(store.getInternalAddresses).toEqual([exampleDomain])
+		})
 	})
 
 	describe('startComposerSession reply-to resolution', () => {

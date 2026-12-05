@@ -223,6 +223,10 @@ export default {
 	},
 
 	async mounted() {
+		if (this.mainStore.highlightExternalAddresses) {
+			this.mainStore.refreshInternalAddresses()
+		}
+
 		this.calendars = (await getUserCalendars()).filter((c) => c.writable)
 
 		if (this.calendars.length) {
