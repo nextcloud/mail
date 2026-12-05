@@ -11,6 +11,7 @@ OC.L10N.register(
     "Connect" : "Verbannen",
     "Name" : "Numm",
     "Password" : "Passwuert",
+    "Continue" : "Weider",
     "None" : "Keng",
     "STARTTLS" : "STARTTLS",
     "Signature" : "Signatur",
