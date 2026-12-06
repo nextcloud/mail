@@ -32,6 +32,7 @@ import {
 	tap,
 	where,
 } from 'ramda'
+import CouldNotConnectError from '../../errors/CouldNotConnectError.js'
 import MailboxLockedError from '../../errors/MailboxLockedError.js'
 import { matchError } from '../../errors/match.js'
 import SyncIncompleteError from '../../errors/SyncIncompleteError.js'
@@ -273,6 +274,8 @@ export default function mainStoreActions() {
 			const mailboxes = sortMailboxes(account.mailboxes || [], account)
 			account.mailboxes = []
 			addMailboxesToState(this.mailboxes, account, mailboxes)
+			// The refresh logged in, unlike saving the account settings
+			this.setAccountErrorMutation({ accountId: account.id, error: false, errorReason: undefined })
 		},
 		async finishAccountSetup({ account }) {
 			logger.debug(`Fetching mailboxes for account ${account.id},  …`, { account })
@@ -288,7 +291,7 @@ export default function mainStoreActions() {
 			return handleHttpAuthErrors(async () => {
 				const account = await updateAccount(config)
 				logger.debug('account updated', { account })
-				this.editAccountMutation({ ...account, error: false })
+				this.editAccountMutation(account)
 				await this.syncMailboxesForAccount(this.accountsUnmapped[account.id])
 				return account
 			})
@@ -1018,6 +1021,8 @@ export default function mainStoreActions() {
 					.then((syncData) => {
 						logger.debug(`mailbox ${mailboxId} (${query}) synchronized, ${syncData.newMessages.length} new, ${syncData.changedMessages.length} changed and ${syncData.vanishedMessages.length} vanished messages`)
 
+						this.setAccountErrorMutation({ accountId: mailbox.accountId, error: false, errorReason: undefined })
+
 						const unifiedMailbox = this.getUnifiedMailbox(mailbox.specialRole)
 
 						this.addEnvelopesMutation({
@@ -1060,6 +1065,15 @@ export default function mainStoreActions() {
 									query,
 									init,
 								})
+							},
+							[CouldNotConnectError.getName()]: (error) => {
+								logger.info(`Sync failed because account ${mailbox.accountId} cannot connect`, { error })
+								this.setAccountErrorMutation({ accountId: mailbox.accountId, error: true, errorReason: error.reason })
+
+								if (init) {
+									throw error
+								}
+								return []
 							},
 							[MailboxLockedError.getName()]: (error) => {
 								if (init) {
@@ -2087,6 +2101,14 @@ export default function mainStoreActions() {
 			this.accountList = this
 				.sortAccounts(this.accountList.map((id) => this.accountsUnmapped[id]))
 				.map((a) => a.id)
+		},
+		setAccountErrorMutation({
+			accountId,
+			error,
+			errorReason,
+		}) {
+			this.accountsUnmapped[accountId].error = error
+			this.accountsUnmapped[accountId].errorReason = errorReason
 		},
 		toggleAccountCollapsedMutation(accountId) {
 			this.accountsUnmapped[accountId].collapsed = !this.accountsUnmapped[accountId].collapsed

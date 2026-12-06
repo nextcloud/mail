@@ -4,6 +4,7 @@
  */
 
 import { convertAxiosError } from '../../../errors/convert.js'
+import CouldNotConnectError from '../../../errors/CouldNotConnectError.js'
 
 describe('convert error', () => {
 	it('ignores errors without a response', () => {
@@ -49,5 +50,30 @@ describe('convert error', () => {
 		const result = convertAxiosError(error)
 
 		expect(result instanceof Error).toEqual(true)
+	})
+
+	it('keeps the reason why an account could not connect', () => {
+		const error = {
+			response: {
+				headers: {
+					'x-mail-response': '1',
+				},
+				status: 503,
+				data: {
+					status: 'fail',
+					data: {
+						message: 'Connection to IMAP at imap.mail.test:993 failed.',
+						type: 'OCA\\Mail\\Exception\\CouldNotConnectException',
+						reason: 'CONNECTION_ERROR',
+					},
+				},
+			},
+		}
+
+		const result = convertAxiosError(error)
+
+		expect(result).toBeInstanceOf(CouldNotConnectError)
+		expect(result.message).toBe('Connection to IMAP at imap.mail.test:993 failed.')
+		expect(result.reason).toBe('CONNECTION_ERROR')
 	})
 })
