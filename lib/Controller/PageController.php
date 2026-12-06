@@ -342,9 +342,14 @@ class PageController extends Controller {
 			$this->aiIntegrationsService->isLlmProcessingEnabled() && $this->aiIntegrationsService->isLlmAvailable(TextToTextSummary::ID)
 		);
 
+		$llmTranslationEnabled = $this->aiIntegrationsService->isTranslationAvailable();
 		$this->initialStateService->provideInitialState(
 			'llm_translation_enabled',
-			$this->aiIntegrationsService->isLlmProcessingEnabled() && $this->aiIntegrationsService->isTaskAvailable('core:text2text:translate')
+			$llmTranslationEnabled
+		);
+		$this->initialStateService->provideInitialState(
+			'llm_translation_languages',
+			$llmTranslationEnabled ? $this->aiIntegrationsService->getTranslationLanguages() : ['input' => [], 'output' => []]
 		);
 
 		$this->initialStateService->provideInitialState(

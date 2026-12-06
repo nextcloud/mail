@@ -19,6 +19,7 @@ use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Exception\ServiceException;
+use OCA\Mail\Exception\TranslationException;
 use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\AiIntegrations\Cache;
@@ -31,9 +32,12 @@ use OCP\L10N\IFactory;
 use OCP\TaskProcessing\Exception\ValidationException;
 use OCP\TaskProcessing\IManager as TaskProcessingManager;
 use OCP\TaskProcessing\IProvider as TaskProcessingProvider;
+use OCP\TaskProcessing\ISynchronousProvider;
+use OCP\TaskProcessing\ShapeEnumValue;
 use OCP\TaskProcessing\Task as TaskProcessingTask;
 use OCP\TaskProcessing\TaskTypes\TextToText;
 use OCP\TaskProcessing\TaskTypes\TextToTextSummary;
+use OCP\TaskProcessing\TaskTypes\TextToTextTranslate;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\NullLogger;
 
@@ -941,6 +945,349 @@ final class AiIntegrationsServiceTest extends TestCase {
 		$result = $this->aiIntegrationsService->summarizeThread($account, 'thread-id', [$message], 'user');
 
 		self::assertSame('a summary', $result);
+	}
+
+	public function testGetTranslationLanguages(): void {
+		$this->taskProcessingManager
+			->method('getAvailableTaskTypes')
+			->willReturn([TextToTextTranslate::ID => [
+				'inputShapeEnumValues' => [
+					'origin_language' => [new ShapeEnumValue('Detect language', 'detect_language'), new ShapeEnumValue('German', 'de')],
+					'target_language' => [new ShapeEnumValue('English', 'en')],
+				],
+			]]);
+
+		self::assertSame([
+			'input' => [['name' => 'Detect language', 'value' => 'detect_language'], ['name' => 'German', 'value' => 'de']],
+			'output' => [['name' => 'English', 'value' => 'en']],
+		], $this->aiIntegrationsService->getTranslationLanguages());
+	}
+
+	public function testGetTranslationLanguagesNoProvider(): void {
+		$this->taskProcessingManager->method('getAvailableTaskTypes')->willReturn([]);
+
+		self::assertSame(['input' => [], 'output' => []], $this->aiIntegrationsService->getTranslationLanguages());
+	}
+
+	private function translationTaskTypes(): array {
+		return [TextToTextTranslate::ID => [
+			'inputShapeEnumValues' => [
+				'origin_language' => [new ShapeEnumValue('Detect language', 'detect_language'), new ShapeEnumValue('German', 'de')],
+				'target_language' => [new ShapeEnumValue('English', 'en')],
+			],
+		]];
+	}
+
+	private function enableTranslation(): void {
+		$this->appConfig->method('getValueBool')->willReturn(true);
+		$this->taskProcessingManager->method('getAvailableTaskTypes')->willReturn($this->translationTaskTypes());
+		$this->taskProcessingManager->method('getPreferredProvider')
+			->with(TextToTextTranslate::ID)
+			->willReturn($this->createMock(ISynchronousProvider::class));
+		$this->cache->expects(self::never())->method('addFailure');
+		$this->cache->expects(self::never())->method('resetFailures');
+	}
+
+	public static function provideTranslationAvailability(): array {
+		return [
+			'disabled' => [false, true, true, false, false],
+			'no task type' => [true, false, true, false, false],
+			'asynchronous provider' => [true, true, false, false, false],
+			'provider lookup failure' => [true, true, true, true, false],
+			'synchronous provider' => [true, true, true, false, true],
+		];
+	}
+
+	/**
+	 * @dataProvider provideTranslationAvailability
+	 */
+	public function testIsTranslationAvailable(bool $enabled, bool $taskAvailable, bool $synchronous, bool $lookupFails, bool $expected): void {
+		$this->appConfig->method('getValueBool')->with(Application::APP_ID, ConfigLexicon::LLM_PROCESSING, false)->willReturn($enabled);
+		$this->taskProcessingManager->method('getAvailableTaskTypes')->willReturn($taskAvailable ? $this->translationTaskTypes() : []);
+		$lookup = $this->taskProcessingManager->expects($enabled && $taskAvailable ? self::once() : self::never())
+			->method('getPreferredProvider')
+			->with(TextToTextTranslate::ID);
+		if ($lookupFails) {
+			$lookup->willThrowException(new ValidationException('Provider unavailable'));
+		} else {
+			$lookup->willReturn($synchronous ? $this->createMock(ISynchronousProvider::class) : $this->taskProcessingProvider);
+		}
+
+		self::assertSame($expected, $this->aiIntegrationsService->isTranslationAvailable());
+	}
+
+	public static function provideUnavailableTranslation(): array {
+		return [
+			'disabled' => [false, true, false],
+			'no task type' => [true, false, false],
+			'asynchronous provider' => [true, true, false],
+			'provider lookup failure' => [true, true, true],
+		];
+	}
+
+	/**
+	 * @dataProvider provideUnavailableTranslation
+	 */
+	public function testTranslateMessageUnavailable(bool $enabled, bool $taskAvailable, bool $lookupFails): void {
+		$this->appConfig->method('getValueBool')->willReturn($enabled);
+		$this->taskProcessingManager->method('getAvailableTaskTypes')->willReturn($taskAvailable ? $this->translationTaskTypes() : []);
+		$lookup = $this->taskProcessingManager->method('getPreferredProvider');
+		if ($lookupFails) {
+			$lookup->willThrowException(new ValidationException('Provider unavailable'));
+		} else {
+			$lookup->willReturn($this->taskProcessingProvider);
+		}
+		$this->taskProcessingManager->expects(self::never())->method('runTask');
+		$this->taskProcessingManager->expects(self::never())->method('scheduleTask');
+		$this->mailManager->expects(self::never())->method('getImapMessage');
+
+		$this->expectException(TranslationException::class);
+		$this->expectExceptionMessage(TranslationException::UNAVAILABLE);
+
+		$this->aiIntegrationsService->translateMessage(new Account(new MailAccount()), new Mailbox(), new Message(), 'de', 'en', 'user');
+	}
+
+	public static function provideUnsupportedTranslationLanguages(): array {
+		return [
+			'unknown origin' => ['xx', 'en'],
+			'unknown target' => ['de', 'xx'],
+			'origin only valid as target' => ['en', 'en'],
+			'auto-detect is not a target' => ['de', 'detect_language'],
+		];
+	}
+
+	/**
+	 * @dataProvider provideUnsupportedTranslationLanguages
+	 */
+	public function testTranslateMessageUnsupportedLanguage(string $fromLanguage, string $toLanguage): void {
+		$this->enableTranslation();
+		$this->cache->expects(self::never())->method('getValue');
+		$this->mailManager->expects(self::never())->method('getImapMessage');
+		$this->taskProcessingManager->expects(self::never())->method('runTask');
+
+		$this->expectException(TranslationException::class);
+		$this->expectExceptionMessage(TranslationException::UNSUPPORTED_LANGUAGE);
+
+		$this->aiIntegrationsService->translateMessage(new Account(new MailAccount()), new Mailbox(), new Message(), $fromLanguage, $toLanguage, 'user');
+	}
+
+	public function testTranslateMessagePlainBodyAndCache(): void {
+		$this->enableTranslation();
+		$message = new Message();
+		$message->setId(42);
+		$imapMessage = $this->createMock(IMAPMessage::class);
+		$imapMessage->method('getPlainBody')->willReturn("  Hallo Welt\n");
+		$this->mailManager->method('getImapMessage')->willReturn($imapMessage);
+		$this->cache->method('buildUrlKey')->with([42, 'de', 'en'])->willReturn('key');
+		$values = ['translation_key' => 'stale translation'];
+		$this->cache->method('getValue')->willReturnCallback(static function (string $key) use (&$values) {
+			return $values[$key] ?? false;
+		});
+		$this->cache->expects(self::once())->method('addValue')
+			->with('translation_v2_key', 'Hello world')
+			->willReturnCallback(static function (string $key, string $value) use (&$values): void {
+				$values[$key] = $value;
+			});
+		$this->taskProcessingManager->expects(self::once())
+			->method('runTask')
+			->willReturnCallback(function (TaskProcessingTask $task) {
+				self::assertSame(TextToTextTranslate::ID, $task->getTaskTypeId());
+				self::assertSame(['origin_language' => 'de', 'input' => 'Hallo Welt', 'target_language' => 'en'], $task->getInput());
+				self::assertSame('user', $task->getUserId());
+				$task->setStatus(TaskProcessingTask::STATUS_SUCCESSFUL);
+				$task->setOutput(['output' => 'Hello world']);
+				return $task;
+			});
+
+		$result = $this->aiIntegrationsService->translateMessage(new Account(new MailAccount()), new Mailbox(), $message, 'de', 'en', 'user');
+		$cached = $this->aiIntegrationsService->translateMessage(new Account(new MailAccount()), new Mailbox(), $message, 'de', 'en', 'user');
+
+		self::assertSame('Hello world', $result);
+		self::assertSame($result, $cached);
+	}
+
+	public function testTranslateMessageImmediatelyRetriesProviderFailure(): void {
+		$this->enableTranslation();
+		$imapMessage = $this->createMock(IMAPMessage::class);
+		$imapMessage->method('getPlainBody')->willReturn('Hallo');
+		$this->mailManager->method('getImapMessage')->willReturn($imapMessage);
+		$values = ['translation_key' => Cache::FAILURE_MARKER];
+		$this->cache->method('buildUrlKey')->willReturn('key');
+		$this->cache->method('getValue')->willReturnCallback(static function (string $key) use (&$values) {
+			return $values[$key] ?? false;
+		});
+		$this->cache->method('addValue')->willReturnCallback(static function (string $key, string $value) use (&$values): void {
+			$values[$key] = $value;
+		});
+		$failure = new ValidationException('Provider failed');
+		$failed = false;
+		$this->taskProcessingManager->expects(self::exactly(2))->method('runTask')
+			->willReturnCallback(static function (TaskProcessingTask $task) use (&$failed, $failure) {
+				if (!$failed) {
+					$failed = true;
+					throw $failure;
+				}
+				$task->setStatus(TaskProcessingTask::STATUS_SUCCESSFUL);
+				$task->setOutput(['output' => 'Hello']);
+				return $task;
+			});
+
+		try {
+			$this->aiIntegrationsService->translateMessage(new Account(new MailAccount()), new Mailbox(), new Message(), 'de', 'en', 'user');
+			self::fail('Expected provider failure');
+		} catch (ServiceException $e) {
+			self::assertNotInstanceOf(TranslationException::class, $e);
+			self::assertSame($failure, $e->getPrevious());
+		}
+		$result = $this->aiIntegrationsService->translateMessage(new Account(new MailAccount()), new Mailbox(), new Message(), 'de', 'en', 'user');
+
+		self::assertSame('Hello', $result);
+	}
+
+	public static function provideHtmlTranslationBodies(): array {
+		return [
+			'HTML only' => [''],
+			'plain part stub' => ['Please view the HTML version of this message'],
+		];
+	}
+
+	/**
+	 * @dataProvider provideHtmlTranslationBodies
+	 */
+	public function testTranslateMessagePrefersHtml(string $plainBody): void {
+		$this->enableTranslation();
+		$imapMessage = $this->createMock(IMAPMessage::class);
+		$imapMessage->method('getPlainBody')->willReturn($plainBody);
+		$imapMessage->method('hasHtmlMessage')->willReturn(true);
+		$imapMessage->htmlMessage = '<p>Hallo <b>Welt</b></p>';
+		$this->cache->method('getValue')->willReturn(false);
+		$this->mailManager->method('getImapMessage')->willReturn($imapMessage);
+		$this->taskProcessingManager->expects(self::once())->method('runTask')
+			->willReturnCallback(function (TaskProcessingTask $task) {
+				self::assertSame('Hallo WELT', $task->getInput()['input']);
+				$task->setStatus(TaskProcessingTask::STATUS_SUCCESSFUL);
+				$task->setOutput(['output' => 'Hello world']);
+				return $task;
+			});
+
+		$result = $this->aiIntegrationsService->translateMessage(new Account(new MailAccount()), new Mailbox(), new Message(), 'de', 'en', 'user');
+
+		self::assertSame('Hello world', $result);
+	}
+
+	public function testTranslateMessageDecryptedSmimeIsNotCached(): void {
+		$this->enableTranslation();
+		$imapMessage = $this->createMock(IMAPMessage::class);
+		$imapMessage->method('isEncrypted')->willReturn(true);
+		$imapMessage->method('getPlainBody')->willReturn('Vertraulich');
+		$this->mailManager->method('getImapMessage')->willReturn($imapMessage);
+		$this->cache->expects(self::never())->method('getValue');
+		$this->cache->expects(self::never())->method('addValue');
+		$this->taskProcessingManager->expects(self::exactly(2))->method('runTask')
+			->willReturnCallback(function (TaskProcessingTask $task) {
+				self::assertSame('Vertraulich', $task->getInput()['input']);
+				$task->setStatus(TaskProcessingTask::STATUS_SUCCESSFUL);
+				$task->setOutput(['output' => 'Confidential']);
+				return $task;
+			});
+
+		$result = $this->aiIntegrationsService->translateMessage(new Account(new MailAccount()), new Mailbox(), new Message(), 'de', 'en', 'user');
+		$retried = $this->aiIntegrationsService->translateMessage(new Account(new MailAccount()), new Mailbox(), new Message(), 'de', 'en', 'user');
+
+		self::assertSame('Confidential', $result);
+		self::assertSame($result, $retried);
+	}
+
+	public static function provideEncryptedMessages(): array {
+		return [
+			'PGP/MIME' => [true, 'Encrypted message', null],
+			'inline PGP' => [false, "\n-----BEGIN PGP MESSAGE-----\nabc", null],
+			'inline PGP after introduction' => [false, "Encrypted message:\n-----BEGIN PGP MESSAGE-----\nabc", null],
+			'plain PGP with HTML fallback' => [false, "-----BEGIN PGP MESSAGE-----\nabc", '<p>View the encrypted message</p>'],
+			'PGP in HTML' => [false, 'View HTML', '<p>-----BEGIN PGP MESSAGE-----</p><p>abc</p>'],
+		];
+	}
+
+	/**
+	 * @dataProvider provideEncryptedMessages
+	 */
+	public function testTranslateMessageEncrypted(bool $pgpMime, string $plainBody, ?string $html): void {
+		$this->enableTranslation();
+		$imapMessage = $this->createMock(IMAPMessage::class);
+		$imapMessage->method('isPgpMimeEncrypted')->willReturn($pgpMime);
+		$imapMessage->method('getPlainBody')->willReturn($plainBody);
+		$imapMessage->method('hasHtmlMessage')->willReturn($html !== null);
+		$imapMessage->htmlMessage = $html ?? '';
+		$this->mailManager->method('getImapMessage')->willReturn($imapMessage);
+		$this->taskProcessingManager->expects(self::never())->method('runTask');
+		$this->cache->expects(self::never())->method('getValue');
+		$this->cache->expects(self::never())->method('addValue');
+
+		$this->expectException(TranslationException::class);
+		$this->expectExceptionMessage(TranslationException::ENCRYPTED);
+
+		$this->aiIntegrationsService->translateMessage(new Account(new MailAccount()), new Mailbox(), new Message(), 'de', 'en', 'user');
+	}
+
+	public static function provideMessagesWithoutText(): array {
+		return [
+			'blank plain body, no HTML' => [" \n", false, ''],
+			'blank plain body, blank HTML' => ['', true, '<p> </p>'],
+			'plain stub with blank HTML' => ['View the HTML version', true, '<p> </p>'],
+		];
+	}
+
+	/**
+	 * @dataProvider provideMessagesWithoutText
+	 */
+	public function testTranslateMessageNoText(string $plainBody, bool $hasHtml, string $html): void {
+		$this->enableTranslation();
+		$imapMessage = $this->createMock(IMAPMessage::class);
+		$imapMessage->method('getPlainBody')->willReturn($plainBody);
+		$imapMessage->method('hasHtmlMessage')->willReturn($hasHtml);
+		$imapMessage->htmlMessage = $html;
+		$this->mailManager->method('getImapMessage')->willReturn($imapMessage);
+		$this->taskProcessingManager->expects(self::never())->method('runTask');
+		$this->cache->expects(self::never())->method('getValue');
+		$this->cache->expects(self::never())->method('addValue');
+
+		$this->expectException(TranslationException::class);
+		$this->expectExceptionMessage(TranslationException::EMPTY_BODY);
+
+		$this->aiIntegrationsService->translateMessage(new Account(new MailAccount()), new Mailbox(), new Message(), 'de', 'en', 'user');
+	}
+
+	public static function provideUnusableTranslationOutput(): array {
+		return [
+			'whitespace' => [['output' => '  '], TaskProcessingTask::STATUS_SUCCESSFUL],
+			'missing key' => [[], TaskProcessingTask::STATUS_SUCCESSFUL],
+			'null output' => [null, TaskProcessingTask::STATUS_SUCCESSFUL],
+			'failed with output' => [['output' => 'Hello'], TaskProcessingTask::STATUS_FAILED],
+			'cancelled with output' => [['output' => 'Hello'], TaskProcessingTask::STATUS_CANCELLED],
+		];
+	}
+
+	/**
+	 * @dataProvider provideUnusableTranslationOutput
+	 */
+	public function testTranslateMessageUnusableOutput(?array $output, int $status): void {
+		$this->enableTranslation();
+		$imapMessage = $this->createMock(IMAPMessage::class);
+		$imapMessage->method('getPlainBody')->willReturn('Hallo');
+		$this->cache->method('getValue')->willReturn(false);
+		$this->mailManager->method('getImapMessage')->willReturn($imapMessage);
+		$this->taskProcessingManager->method('runTask')
+			->willReturnCallback(function (TaskProcessingTask $task) use ($output, $status) {
+				$task->setStatus($status);
+				$task->setOutput($output);
+				return $task;
+			});
+		$this->cache->expects(self::never())->method('addValue');
+
+		$this->expectException(ServiceException::class);
+		$this->expectExceptionMessage('Translation task returned no usable output');
+
+		$this->aiIntegrationsService->translateMessage(new Account(new MailAccount()), new Mailbox(), new Message(), 'de', 'en', 'user');
 	}
 
 }
