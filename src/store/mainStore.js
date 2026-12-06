@@ -101,6 +101,7 @@ export default defineStore('main', {
 			followUpFeatureAvailable: false,
 			contextChatFeatureAvailable: false,
 			internalAddress: [],
+			internalAddressesRevision: 0,
 			hasCurrentUserPrincipalAndCollections: false,
 			showAccountSettings: null,
 			isTranslationEnabled: false,

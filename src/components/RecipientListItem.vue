@@ -3,7 +3,7 @@
   - SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <template>
-	<div :class="isInternal ? 'ncselect__tag--recipient' : 'ncselect__tag--recipient external'" :title="option.email">
+	<div class="ncselect__tag--recipient" :class="{ external: isExternal }" :title="option.email">
 		<NcListItemIcon
 			:noMargin="true"
 			:name="option.label || option.displayName || option.email"
@@ -38,20 +38,14 @@ export default {
 
 	emits: ['removeRecipient'],
 
-	data() {
-		return {
-			isInternal: true,
-		}
-	},
-
 	computed: {
 		...mapStores(useMainStore),
-	},
 
-	async mounted() {
-		if (this.mainStore.getPreference('internal-addresses', 'false') === 'true') {
-			this.isInternal = this.mainStore.isInternalAddress(this.option.email)
-		}
+		isExternal() {
+			return this.mainStore.highlightExternalAddresses
+				&& !!this.option.email
+				&& !this.mainStore.isInternalAddress(this.option.email)
+		},
 	},
 
 	methods: {
