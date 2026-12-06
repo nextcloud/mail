@@ -361,6 +361,9 @@ final class MessagesControllerTest extends TestCase {
 		$this->accountService->method('find')
 			->with($this->userId, $accountId)
 			->willReturn($this->account);
+		$this->urlGenerator->method('linkToRoute')
+			->with('mail.proxy.proxy')
+			->willReturn('/apps/mail/proxy');
 		$imapMessage = $this->createMock(IMAPMessage::class);
 		$imapMessage->method('hasHtmlMessage')
 			->willReturn($hasHtmlMessage);
@@ -373,6 +376,10 @@ final class MessagesControllerTest extends TestCase {
 			->willReturn($imapMessage);
 	}
 
+	private static function htmlBodyCacheKey(int $messageId): string {
+		return "message_html_{$messageId}_" . hash('xxh128', '/apps/mail/proxy');
+	}
+
 	public function testGetHtmlBodyCachesSanitizedHtmlOnMiss(): void {
 		$messageId = 4321;
 		$html = '<p>hello</p>';
@@ -381,7 +388,7 @@ final class MessagesControllerTest extends TestCase {
 		$firstResponse = $this->controller->getHtmlBody($messageId, true);
 		$secondResponse = $this->controller->getHtmlBody($messageId, true);
 
-		$this->assertSame($html, $this->cache->get("message_$messageId"));
+		$this->assertSame($html, $this->cache->get(self::htmlBodyCacheKey($messageId)));
 		$this->assertSame($html, $firstResponse->render());
 		$this->assertSame($firstResponse->render(), $secondResponse->render());
 	}
@@ -394,7 +401,7 @@ final class MessagesControllerTest extends TestCase {
 		$cache->method('get')->willReturn(null);
 		$cache->expects($this->once())
 			->method('set')
-			->with("message_$messageId", $html, 600)
+			->with(self::htmlBodyCacheKey($messageId), $html, 600)
 			->willReturn(true);
 		$this->cache = $cache;
 
@@ -408,7 +415,112 @@ final class MessagesControllerTest extends TestCase {
 		$this->controller->getHtmlBody($messageId, true);
 		$this->controller->getHtmlBody($messageId, true);
 
-		$this->assertNull($this->cache->get("message_$messageId"));
+		$this->assertNull($this->cache->get(self::htmlBodyCacheKey($messageId)));
+	}
+
+	/**
+	 * @dataProvider htmlBodyCachePaths
+	 */
+	public function testHtmlBodyCacheAcrossOrigins(string $prefixA, string $prefixB): void {
+		$accountId = 17;
+		$mailboxId = 13;
+		$messageId = 4321;
+		$this->account
+			->method('getId')
+			->willReturn($accountId);
+		$mailbox = new Mailbox();
+		$mailbox->setAccountId($accountId);
+		$mailbox->setName('INBOX');
+		$message = new DbMessage();
+		$message->setId($messageId);
+		$message->setMailboxId($mailboxId);
+		$message->setUid(123);
+
+		$this->mailManager->method('getMessage')
+			->with($this->userId, $messageId)
+			->willReturn($message);
+		$this->mailManager->method('getMailbox')
+			->with($this->userId, $mailboxId)
+			->willReturn($mailbox);
+		$this->accountService->method('find')
+			->with($this->userId, $accountId)
+			->willReturn($this->account);
+
+		$htmlA = '<img src="' . $prefixA . '/apps/mail/api/messages/4321/attachment/2">';
+		$htmlB = '<img src="' . $prefixB . '/apps/mail/api/messages/4321/attachment/2">';
+
+		$imapMessageA = $this->createStub(IMAPMessage::class);
+		$imapMessageA->method('hasHtmlMessage')->willReturn(true);
+		$imapMessageA->method('getHtmlBody')->with($messageId)->willReturn($htmlA);
+		$imapMessageA->method('getFullMessage')->with($messageId)->willReturn([
+			'attachments' => [],
+			'inlineAttachments' => [],
+		]);
+
+		$imapMessages = [$imapMessageA];
+		if ($prefixA !== $prefixB) {
+			$imapMessageB = $this->createStub(IMAPMessage::class);
+			$imapMessageB->method('getHtmlBody')->with($messageId)->willReturn($htmlB);
+			$imapMessages[] = $imapMessageB;
+		}
+
+		$this->mailManager->expects($this->exactly(count($imapMessages)))
+			->method('getImapMessage')
+			->with($this->account, $mailbox, $message, true)
+			->willReturnOnConsecutiveCalls(...$imapMessages);
+
+		$cache = new ArrayCache();
+		$cacheFactory = $this->createStub(ICacheFactory::class);
+		$cacheFactory->method('createDistributed')->willReturn($cache);
+
+		$createControllerForOrigin = function (string $origin, string $prefix) use ($cacheFactory): MessagesController {
+			$urlGenerator = $this->createStub(IURLGenerator::class);
+			$urlGenerator->method('getBaseUrl')->willReturn($origin . $prefix);
+			$urlGenerator->method('linkToRoute')->with('mail.proxy.proxy')->willReturn($prefix . '/apps/mail/proxy');
+			return new MessagesController(
+				$this->appName,
+				$this->request,
+				$this->accountService,
+				$this->mailManager,
+				$this->mailSearch,
+				$this->itineraryService,
+				$this->userId,
+				$this->userFolder,
+				$this->filenameValidator,
+				$this->logger,
+				$this->l10n,
+				$this->mimeTypeDetector,
+				$urlGenerator,
+				$this->nonceManager,
+				$this->trustedSenderService,
+				$this->protocolFactory,
+				$this->smimeService,
+				$this->dkimService,
+				$this->userPreferences,
+				$this->snoozeService,
+				$this->aiIntegrationsService,
+				$cacheFactory,
+				$this->delegationService,
+				$this->appManager,
+			);
+		};
+
+		$controllerA = $createControllerForOrigin('https://cloud-a.example.test', $prefixA);
+		$controllerB = $createControllerForOrigin('https://cloud-b.example.test', $prefixB);
+
+		$controllerA->getBody($messageId);
+		$responseB = $controllerB->getHtmlBody($messageId, true);
+		$responseA = $controllerA->getHtmlBody($messageId, true);
+
+		$this->assertSame($htmlB, $responseB->render());
+		$this->assertSame($htmlA, $responseA->render());
+	}
+
+	public static function htmlBodyCachePaths(): \Iterator {
+		yield 'same prefix' => ['/nextcloud', '/nextcloud'];
+		yield 'both at root' => ['', ''];
+		yield 'root and subdirectory' => ['', '/nextcloud'];
+		yield 'different front controller paths' => ['/nextcloud', '/nextcloud/index.php'];
 	}
 
 	private function mockAttachmentDownload(int $id, string $attachmentId, string $contents, ?string $name, string $type): void {

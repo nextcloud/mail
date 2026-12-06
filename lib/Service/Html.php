@@ -24,7 +24,6 @@ use OCA\Mail\Service\HtmlPurify\TransformImageSrc;
 use OCA\Mail\Service\HtmlPurify\TransformNoReferrer;
 use OCA\Mail\Service\HtmlPurify\TransformStyleURLs;
 use OCA\Mail\Service\HtmlPurify\TransformURLScheme;
-use OCP\IRequest;
 use OCP\IURLGenerator;
 use OCP\Util;
 use Sabberworm\CSS\OutputFormat;
@@ -42,16 +41,11 @@ class Html {
 	/** @var IURLGenerator */
 	private $urlGenerator;
 
-	/** @var IRequest */
-	private $request;
-
 	public function __construct(
 		IURLGenerator $urlGenerator,
-		IRequest $request,
 		private ProxyHmacGenerator $hmacGenerator,
 	) {
 		$this->urlGenerator = $urlGenerator;
-		$this->request = $request;
 	}
 
 	/**
@@ -129,7 +123,7 @@ class Html {
 	 */
 	private function addAttachmentUrl(int $messageId, array $inlineAttachments): array {
 		return array_map(function (array $inlineAttachment) use ($messageId) {
-			$inlineAttachment['url'] = $this->urlGenerator->linkToRouteAbsolute(
+			$inlineAttachment['url'] = $this->urlGenerator->linkToRoute(
 				'mail.messages.downloadAttachment', [
 					'id' => $messageId,
 					'attachmentId' => $inlineAttachment['id']
@@ -186,7 +180,6 @@ class Html {
 				$messageId,
 				$inlineAttachments,
 				$this->urlGenerator,
-				$this->request,
 				$this->hmacGenerator,
 			),
 			$config

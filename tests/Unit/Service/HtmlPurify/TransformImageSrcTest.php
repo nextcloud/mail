@@ -15,7 +15,6 @@ use HTMLPurifier_Context;
 use HTMLPurifier_Token_Start;
 use OCA\Mail\Service\HtmlPurify\TransformImageSrc;
 use OCP\IURLGenerator;
-use OCP\Util;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class TransformImageSrcTest extends TestCase {
@@ -220,6 +219,6 @@ final class TransformImageSrcTest extends TestCase {
 			->with('mail', 'blocked-image.png')
 			->willReturn('/apps/mail/img/blocked-image.png');
 
-		return 'https://' . Util::getServerHostName() . '/index.php/apps/mail/proxy?id=1&src=x';
+		return '/index.php/apps/mail/proxy?id=1&src=x';
 	}
 }
