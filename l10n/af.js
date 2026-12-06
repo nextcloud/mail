@@ -18,6 +18,7 @@ OC.L10N.register(
     "Name" : "Naam",
     "Mail address" : "Posadres",
     "Password" : "Wagwoord",
+    "Continue" : "Gaan voort",
     "None" : "Geen",
     "SSL/TLS" : "SSL/TLS",
     "STARTTLS" : "STARTTLS",

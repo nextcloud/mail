@@ -29,6 +29,8 @@ OC.L10N.register(
     "name@example.org" : "nombre@ejemplo.org",
     "Please enter an email of the format name@example.com" : "Por favor ingresa un correo en el formato nombre@ejemplo.com",
     "Password" : "Contraseña",
+    "Setting up your account" : "Configura tu cuenta",
+    "Continue" : "Continuar",
     "None" : "Ninguno",
     "SSL/TLS" : "SSL/TLS",
     "STARTTLS" : "STARTTLS",

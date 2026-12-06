@@ -12,6 +12,7 @@ OC.L10N.register(
     "Password required" : "Ger-tremen ret",
     "Name" : "Anv",
     "Password" : "Ger-tremen",
+    "Continue" : "Kendec'hel",
     "None" : "Hini ebet",
     "SSL/TLS" : "SSL/TLS",
     "STARTTLS" : "STARTTLS",
