@@ -19,6 +19,7 @@ OC.L10N.register(
     "Password" : "Pasvorto",
     "Not found" : "Ne trovita",
     "Recommended" : "Rekomendata",
+    "Continue" : "Daŭrigi",
     "None" : "Nenio",
     "SSL/TLS" : "SSL/TLS",
     "STARTTLS" : "STARTTLS",

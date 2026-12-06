@@ -14,6 +14,8 @@ OC.L10N.register(
     "Mail address" : "Dirección de correo",
     "Password" : "Contraseña",
     "Not found" : "No encontrado",
+    "Setting up your account" : "Configurando tu cuenta",
+    "Continue" : "Continuar",
     "None" : "Ninguno",
     "SSL/TLS" : "SSL/TLS",
     "STARTTLS" : "STARTTLS",

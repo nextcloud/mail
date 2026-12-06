@@ -10,6 +10,8 @@ OC.L10N.register(
     "Name" : "Ad",
     "Password" : "Şifrə",
     "Not found" : "Tapılmadı",
+    "Recommended" : "Məsləhətlidir",
+    "Continue" : "Davam et",
     "None" : "Heç bir",
     "SSL/TLS" : "SSL/TLS",
     "STARTTLS" : "STARTTLS",

@@ -65,6 +65,7 @@ OC.L10N.register(
     "Please enter an email of the format name@example.com" : "Por favor, ingresa un correo electrónico en el formato nombre@ejemplo.com",
     "Password" : "Contraseña",
     "Not found" : "No encontrado",
+    "Setting up your account" : "Configura tu cuenta",
     "Continue" : "Continuar",
     "None" : "Ninguno",
     "SSL/TLS" : "SSL/TLS",
