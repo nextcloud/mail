@@ -733,6 +733,8 @@ export default {
 
 			this.bus.on('append-to-body-at-cursor', this.appendToBodyAtCursor)
 			this.bus.on('insert-text-block', this.insertTextBlock)
+			// Keeps the wrapper from setting the initial text back into the editor, which resets the cursor
+			this.$refs.ckeditor.lastEditorData = editor.data.get()
 			this.$emit('ready', editor)
 		},
 
