@@ -10,8 +10,11 @@ declare(strict_types=1);
 namespace OCA\Mail\Service;
 
 use OCA\Mail\Account;
+use OCA\Mail\Db\Alias;
 use OCA\Mail\Db\AliasMapper;
 use OCA\Mail\Db\Delegation;
+use OCA\Mail\Db\DelegationAliasSignature;
+use OCA\Mail\Db\DelegationAliasSignatureMapper;
 use OCA\Mail\Db\DelegationMapper;
 use OCA\Mail\Db\LocalMessageMapper;
 use OCA\Mail\Db\MailboxMapper;
@@ -37,7 +40,9 @@ class DelegationService {
 		private MailboxMapper $mailboxMapper,
 		private MessageMapper $messageMapper,
 		private AliasMapper $aliasMapper,
+		private DelegationAliasSignatureMapper $delegationAliasSignatureMapper,
 		private LocalMessageMapper $localMessageMapper,
+		private AliasesService $aliasesService,
 		private IUserManager $userManager,
 		private IManager $notificationManager,
 		private ITimeFactory $time,
@@ -230,20 +235,29 @@ class DelegationService {
 
 	/**
 	 * @throws DelegationForbiddenException
-	 * @throws ClientException
+	 */
+	private function findDelegationOrThrow(int $accountId, string $currentUserId): Delegation {
+		try {
+			return $this->delegationMapper->find($accountId, $currentUserId);
+		} catch (DoesNotExistException $e) {
+			throw new DelegationForbiddenException("No delegation found for account <{$accountId}> and user <{$currentUserId}>", 0, $e);
+		}
+	}
+
+	/**
+	 * @throws DelegationForbiddenException
 	 */
 	public function getEffectiveSignature(Account $account, string $currentUserId): ?string {
 		if ($account->getUserId() === $currentUserId) {
 			return $account->getMailAccount()->getSignature();
 		}
 
-		try {
-			$delegation = $this->delegationMapper->find($account->getId(), $currentUserId);
-		} catch (DoesNotExistException $e) {
-			throw new DelegationForbiddenException("No delegation found for account <{$account->getId()}> and user <{$currentUserId}>", 0, $e);
+		$delegation = $this->findDelegationOrThrow($account->getId(), $currentUserId);
+		if (!$delegation->hasSignatureOverride()) {
+			return $account->getMailAccount()->getSignature();
 		}
 
-		return $delegation->getSignature() ?? $account->getMailAccount()->getSignature();
+		return $delegation->getSignature();
 	}
 
 	/**
@@ -258,14 +272,75 @@ class DelegationService {
 			return $effectiveUserId;
 		}
 
-		try {
-			$delegation = $this->delegationMapper->find($accountId, $currentUserId);
-		} catch (DoesNotExistException $e) {
-			throw new DelegationForbiddenException("No delegation found for account <{$accountId}> and user <{$currentUserId}>", 0, $e);
-		}
-
-		$delegation->setSignature($signature ?? '');
+		$delegation = $this->findDelegationOrThrow($accountId, $currentUserId);
+		$delegation->setSignature($signature);
+		$delegation->setSignatureOverride(true);
 		$this->delegationMapper->update($delegation);
 		return $effectiveUserId;
+	}
+
+	/**
+	 * @param list<Alias> $aliases
+	 * @return list<Alias>
+	 * @throws DelegationForbiddenException
+	 */
+	public function withEffectiveAliasSignatures(array $aliases, int $accountId, string $currentUserId, string $effectiveUserId): array {
+		if ($effectiveUserId === $currentUserId) {
+			return $aliases;
+		}
+
+		$delegation = $this->findDelegationOrThrow($accountId, $currentUserId);
+		$overrides = [];
+		foreach ($this->delegationAliasSignatureMapper->findByDelegationId($delegation->getId()) as $override) {
+			$overrides[$override->getAliasId()] = $override->getSignature();
+		}
+
+		foreach ($aliases as $alias) {
+			$aliasId = $alias->getId();
+			if ($aliasId !== null && array_key_exists($aliasId, $overrides)) {
+				$alias->setSignature($overrides[$aliasId]);
+			}
+		}
+
+		return $aliases;
+	}
+
+	/**
+	 * @return array{effectiveUserId: string, alias: Alias}
+	 * @throws DelegationForbiddenException
+	 * @throws ClientException
+	 * @throws DoesNotExistException
+	 */
+	public function updateAliasSignature(int $aliasId, string $currentUserId, ?string $signature): array {
+		$accountId = $this->aliasMapper->findAccountIdForAlias($aliasId);
+		$effectiveUserId = $this->resolveAccountUserId($accountId, $currentUserId);
+
+		if ($effectiveUserId === $currentUserId) {
+			return [
+				'effectiveUserId' => $effectiveUserId,
+				'alias' => $this->aliasesService->updateSignature($effectiveUserId, $aliasId, $signature),
+			];
+		}
+
+		$delegation = $this->findDelegationOrThrow($accountId, $currentUserId);
+		try {
+			$override = $this->delegationAliasSignatureMapper->findForDelegationAndAlias($delegation->getId(), $aliasId);
+			$override->setSignature($signature);
+			$this->delegationAliasSignatureMapper->update($override);
+		} catch (DoesNotExistException) {
+			$override = new DelegationAliasSignature();
+			$override->setDelegationId($delegation->getId());
+			$override->setAliasId($aliasId);
+			$override->setSignature($signature);
+			$this->delegationAliasSignatureMapper->insert($override);
+		}
+
+		$alias = $this->aliasesService->find($aliasId, $effectiveUserId);
+		$alias->setSignature($signature);
+
+		return [
+			'effectiveUserId' => $effectiveUserId,
+			'alias' => $alias,
+		];
 	}
 }

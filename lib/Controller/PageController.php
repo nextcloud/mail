@@ -175,8 +175,9 @@ class PageController extends Controller {
 			$json = $delegatedAccount->jsonSerialize();
 			$json['isDelegated'] = true;
 			$json['signature'] = $this->delegationService->getEffectiveSignature($delegatedAccount, $this->userId);
-			$json['aliases'] = $this->aliasesService->findAll($delegatedAccount->getId(),
+			$aliases = $this->aliasesService->findAll($delegatedAccount->getId(),
 				$delegatedAccount->getUserId());
+			$json['aliases'] = $this->delegationService->withEffectiveAliasSignatures($aliases, $delegatedAccount->getId(), $this->userId, $delegatedAccount->getUserId());
 			try {
 				$mailboxes = $this->mailManager->getMailboxes($delegatedAccount);
 				$json['mailboxes'] = $mailboxes;

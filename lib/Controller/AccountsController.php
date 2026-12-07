@@ -91,7 +91,8 @@ class AccountsController extends Controller {
 			$conf = $delegatedAccount->jsonSerialize();
 			$conf['isDelegated'] = true;
 			$conf['signature'] = $this->delegationService->getEffectiveSignature($delegatedAccount, $this->userId);
-			$conf['aliases'] = $this->aliasesService->findAll($conf['accountId'], $delegatedAccount->getUserId());
+			$aliases = $this->aliasesService->findAll($delegatedAccount->getId(), $delegatedAccount->getUserId());
+			$conf['aliases'] = $this->delegationService->withEffectiveAliasSignatures($aliases, $delegatedAccount->getId(), $this->userId, $delegatedAccount->getUserId());
 			$json[] = $conf;
 		}
 		return new JSONResponse($json);

@@ -14,6 +14,7 @@ use ChristophWurst\Nextcloud\Testing\TestCase;
 use Horde_Imap_Client_Exception;
 use OCA\Mail\Account;
 use OCA\Mail\Controller\AccountsController;
+use OCA\Mail\Db\Alias;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\CouldNotConnectException;
@@ -181,6 +182,8 @@ final class AccountsControllerTest extends TestCase {
 		$delegatedAccount = $this->createMock(Account::class);
 		$delegatedAccount->method('jsonSerialize')
 			->willReturn(['accountId' => 42]);
+		$delegatedAccount->method('getId')
+			->willReturn(42);
 		$delegatedAccount->method('getUserId')
 			->willReturn('owner');
 		$this->accountService->expects(self::once())
@@ -196,6 +199,10 @@ final class AccountsControllerTest extends TestCase {
 			->method('findAll')
 			->with(42, 'owner')
 			->willReturn([]);
+		$this->delegationService->expects(self::once())
+			->method('withEffectiveAliasSignatures')
+			->with([], 42, $this->userId, 'owner')
+			->willReturn([]);
 
 		$response = $this->controller->index();
 
@@ -205,6 +212,54 @@ final class AccountsControllerTest extends TestCase {
 				'isDelegated' => true,
 				'signature' => 'delegate signature',
 				'aliases' => [],
+			]
+		]);
+		self::assertEquals($expectedResponse, $response);
+	}
+
+	public function testIndexIncludesDelegatedAliasSignatures(): void {
+		$this->accountService->expects(self::once())
+			->method('findByUserId')
+			->with(self::equalTo($this->userId))
+			->willReturn([]);
+
+		$delegatedAccount = $this->createMock(Account::class);
+		$delegatedAccount->method('jsonSerialize')
+			->willReturn(['accountId' => 42]);
+		$delegatedAccount->method('getId')
+			->willReturn(42);
+		$delegatedAccount->method('getUserId')
+			->willReturn('owner');
+		$this->accountService->expects(self::once())
+			->method('findDelegatedAccounts')
+			->with(self::equalTo($this->userId))
+			->willReturn([$delegatedAccount]);
+
+		$this->delegationService->method('getEffectiveSignature')
+			->willReturn('owner signature');
+
+		$alias = new Alias();
+		$alias->setId(7);
+		$alias->setAccountId(42);
+		$alias->setAlias('alias@example.com');
+		$alias->setSignature('delegate alias signature');
+		$this->aliasesService->expects(self::once())
+			->method('findAll')
+			->with(42, 'owner')
+			->willReturn([$alias]);
+		$this->delegationService->expects(self::once())
+			->method('withEffectiveAliasSignatures')
+			->with([$alias], 42, $this->userId, 'owner')
+			->willReturn([$alias]);
+
+		$response = $this->controller->index();
+
+		$expectedResponse = new JSONResponse([
+			[
+				'accountId' => 42,
+				'isDelegated' => true,
+				'signature' => 'owner signature',
+				'aliases' => [$alias],
 			]
 		]);
 		self::assertEquals($expectedResponse, $response);
