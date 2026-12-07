@@ -434,6 +434,124 @@ describe('Mailbox', () => {
 		})
 	})
 
+	describe('next and previous shortcuts', () => {
+		const mountWithRows = async (threadId, rowIds = [1, 2, 3, 4, 5]) => {
+			const view = mountMailbox({ threadId, envelopeList: envelopes })
+			await flushPromises()
+			const rows = {}
+			for (const id of rowIds) {
+				const row = document.createElement('li')
+				row.setAttribute('data-envelope-id', String(id))
+				row.scrollIntoView = vi.fn()
+				view.element.appendChild(row)
+				rows[id] = row
+			}
+
+			return { view, rows }
+		}
+		const scrolled = (rows) => Object.keys(rows).filter((id) => rows[id].scrollIntoView.mock.calls.length > 0)
+
+		it('opens the next envelope and scrolls its row into view', async () => {
+			const { view, rows } = await mountWithRows('2')
+
+			await view.vm.handleShortcut({ srcKey: 'next' })
+
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 3 }),
+			}))
+			expect(rows[3].scrollIntoView).toHaveBeenCalledTimes(1)
+			expect(rows[3].scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', container: 'nearest' })
+			expect(scrolled(rows)).toEqual(['3'])
+		})
+
+		it('opens the previous envelope and scrolls its row into view', async () => {
+			const { view, rows } = await mountWithRows('2')
+
+			await view.vm.handleShortcut({ srcKey: 'prev' })
+
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 1 }),
+			}))
+			expect(scrolled(rows)).toEqual(['1'])
+		})
+
+		it('does nothing at the tail of the list', async () => {
+			const { view, rows } = await mountWithRows('5')
+
+			await view.vm.handleShortcut({ srcKey: 'next' })
+
+			expect(view.vm.$router.push).not.toHaveBeenCalled()
+			expect(scrolled(rows)).toEqual([])
+		})
+
+		it('does nothing at the head of the list', async () => {
+			const { view, rows } = await mountWithRows('1')
+
+			await view.vm.handleShortcut({ srcKey: 'prev' })
+
+			expect(view.vm.$router.push).not.toHaveBeenCalled()
+			expect(scrolled(rows)).toEqual([])
+		})
+
+		it('still opens the envelope when its row is not rendered', async () => {
+			const { view, rows } = await mountWithRows('2', [1, 2, 4, 5])
+
+			await view.vm.handleShortcut({ srcKey: 'next' })
+
+			expect(view.vm.$router.push).toHaveBeenCalledTimes(1)
+			expect(scrolled(rows)).toEqual([])
+		})
+
+		it('ignores the shortcut when the current envelope is not in this list', async () => {
+			const { view, rows } = await mountWithRows('99')
+
+			await view.vm.handleShortcut({ srcKey: 'next' })
+
+			expect(view.vm.$router.push).not.toHaveBeenCalled()
+			expect(scrolled(rows)).toEqual([])
+		})
+	})
+
+	describe('loadMore', () => {
+		const mountForLoadMore = async () => {
+			const view = mountMailbox({ envelopeList: [{ databaseId: 1 }] })
+			await flushPromises()
+
+			return view
+		}
+
+		it('disables the list transition while the next page loads and restores it afterwards', async () => {
+			let resolveFetch
+			store.fetchNextEnvelopePage = vi.fn().mockReturnValue(new Promise((resolve) => {
+				resolveFetch = resolve
+			}))
+			const view = await mountForLoadMore()
+
+			const loading = view.vm.loadMore()
+
+			expect(store.fetchNextEnvelopePage).toHaveBeenCalledTimes(1)
+			expect(view.vm.skipListTransition).toBe(true)
+
+			resolveFetch([{ databaseId: 2 }])
+			await loading
+			await view.vm.$nextTick()
+
+			expect(view.vm.skipListTransition).toBe(false)
+			expect(view.vm.loadingMore).toBe(false)
+		})
+
+		it('restores the list transition when fetching the next page fails', async () => {
+			store.fetchNextEnvelopePage = vi.fn().mockRejectedValue(new Error('offline'))
+			const view = await mountForLoadMore()
+
+			await view.vm.loadMore()
+			await view.vm.$nextTick()
+
+			expect(view.vm.skipListTransition).toBe(false)
+			expect(view.vm.loadingMore).toBe(false)
+		})
+	})
+
 	describe('unseen shortcut', () => {
 		const handleUnseen = async (envelope) => {
 			store.preferences['layout-message-view'] = 'threaded'
