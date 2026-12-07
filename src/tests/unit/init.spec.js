@@ -16,15 +16,18 @@ describe('initAfterAppCreation', () => {
 		setActivePinia(createPinia())
 	})
 
-	it('restores the saved composer size', () => {
+	it.each([
+		['modalSize', 'large'],
+		['reply-mode', 'bottom'],
+	])('restores the saved preference %s', (preference, value) => {
 		const state = {
 			'outbox-messages': [],
-			preferences: { modalSize: 'large' },
+			preferences: { [preference]: value },
 		}
 		loadState.mockImplementation((app, key, fallback) => state[key] ?? fallback)
 
 		initAfterAppCreation()
 
-		expect(useMainStore().getPreference('modalSize')).toBe('large')
+		expect(useMainStore().getPreference(preference)).toBe(value)
 	})
 })
