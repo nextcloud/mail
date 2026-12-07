@@ -297,4 +297,240 @@ class HtmlTest extends TestCase {
 		$this->assertStringContainsString('<figure class="image image-style-align-center">', $result);
 		$this->assertStringContainsString('<figcaption>Caption</figcaption>', $result);
 	}
+
+	private function sanitizeMailBody(string $body): string {
+		$urlGenerator = $this->createStub(IURLGenerator::class);
+		$urlGenerator->method('linkToRoute')->willReturn('/apps/mail/proxy?id=42&hmac=abc');
+		$request = $this->createStub(IRequest::class);
+		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
+
+		$html = new Html($urlGenerator, $request, $hmacGenerator);
+
+		return $html->sanitizeHtmlMailBody(42, $body, []);
+	}
+
+	public function testSanitizeHtmlMailBodyKeepsTextOfNestedLinks(): void {
+		$result = $this->sanitizeMailBody(
+			'<p><a href=""><h1><a href="">123456</a></h1></a></p><p><a href=""><p><a href="">Use the code below to sign in.</a></p></a></p>'
+		);
+
+		$this->assertStringContainsString('123456', $result);
+		$this->assertStringContainsString('Use the code below to sign in.', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyKeepsInnerLinkOfNestedLinks(): void {
+		$result = $this->sanitizeMailBody(
+			'<a href="https://outer.example"><h1><a href="https://inner.example" title="Code">654321</a></h1></a>'
+		);
+
+		$this->assertStringContainsString('title="Code"', $result);
+		$this->assertMatchesRegularExpression('#<a href="https://inner\.example"[^>]*>654321</a>#', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyKeepsTextOfNestedLinkInInlineElement(): void {
+		$result = $this->sanitizeMailBody(
+			'<a href="https://o.example"><span>before <a href="https://i.example">inner</a> after</span></a>'
+			. '<a href="https://o.example"><b><a href="https://i.example">bold</a></b></a>'
+		);
+
+		$this->assertStringContainsString('inner', $result);
+		$this->assertStringContainsString('after', $result);
+		$this->assertMatchesRegularExpression('#<a href="https://i\.example"[^>]*>bold</a>#', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyKeepsTextOfDeeplyNestedLinks(): void {
+		$result = $this->sanitizeMailBody(
+			'<a href="https://o.example"><div><a href="https://i.example"><div><a href="https://j.example">deep</a></div></a></div></a>'
+		);
+
+		$this->assertMatchesRegularExpression('#<a href="https://j\.example"[^>]*>deep</a>#', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyTerminatesOnVeryDeepNestedLinks(): void {
+		$depth = 50;
+
+		$result = $this->sanitizeMailBody(
+			str_repeat('<a href="https://x.example"><div>', $depth)
+			. '<a href="https://y.example">bottom</a>'
+			. str_repeat('</div></a>', $depth)
+		);
+
+		$this->assertMatchesRegularExpression('#<a href="https://y\.example"[^>]*>bottom</a>#', $result);
+		$this->assertDoesNotMatchRegularExpression('#<a[^>]*>(?:(?!</a>).)*<a[ >]#s', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyNeverNestsLinks(): void {
+		$result = $this->sanitizeMailBody(
+			'<a href="https://o.example">a<b>b<a href="https://i.example">c<i><a href="https://j.example">d</a></i></a></b></a>'
+		);
+
+		$this->assertDoesNotMatchRegularExpression('#<a[^>]*>(?:(?!</a>).)*<a[ >]#s', $result);
+		$this->assertStringContainsString('>d</a>', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyKeepsUnclosedNestedLink(): void {
+		$result = $this->sanitizeMailBody('<a href="https://u.example"><div>text<a href="https://v.example">unclosed<div>more');
+
+		$this->assertStringContainsString('unclosed', $result);
+		$this->assertStringContainsString('more', $result);
+		$this->assertDoesNotMatchRegularExpression('#<a[^>]*>(?:(?!</a>).)*<a[ >]#s', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyNeutralisesScriptInNestedLink(): void {
+		$result = $this->sanitizeMailBody(
+			'<a href="https://o.example"><h1><a href="javascript:alert(1)" onclick="alert(2)">Click me</a></h1></a>'
+			. '<a href="https://o.example"><h2><a href="data:text/html,x" onmouseover="alert(3)">Data link</a></h2></a>'
+			. '<a href="https://o.example"><h2><a href="vbscript:x" onfocus="alert(4)">Vbs link</a></h2></a>'
+		);
+
+		$this->assertStringContainsString('Click me', $result);
+		$this->assertStringContainsString('Data link', $result);
+		$this->assertStringContainsString('Vbs link', $result);
+		$this->assertStringNotContainsString('javascript:', $result);
+		$this->assertStringNotContainsString('data:', $result);
+		$this->assertStringNotContainsString('vbscript:', $result);
+		$this->assertStringNotContainsString('onclick', $result);
+		$this->assertStringNotContainsString('onmouseover', $result);
+		$this->assertStringNotContainsString('onfocus', $result);
+		$this->assertStringNotContainsString('alert(', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyNestedLinkKeepsItsOwnHref(): void {
+		$result = $this->sanitizeMailBody(
+			'<a href="https://evil.example"><div><a href="https://bank.example">https://bank.example</a></div></a>'
+		);
+
+		$this->assertMatchesRegularExpression(
+			'#<a href="https://bank\.example" target="_blank" rel="[^"]*noreferrer[^"]*">https://bank\.example</a>#',
+			$result
+		);
+		preg_match_all('#href="([^"]*)"#', $result, $matches);
+		foreach ($matches[1] as $href) {
+			$this->assertContains($href, ['https://evil.example', 'https://bank.example']);
+		}
+	}
+
+	public function testSanitizeHtmlMailBodyKeepsNestedLinkWithoutHref(): void {
+		$result = $this->sanitizeMailBody('<a><div><a>no href</a></div></a><a href="https://z.example"><div><a name="n">anchor</a></div></a>');
+
+		$this->assertStringContainsString('no href', $result);
+		$this->assertStringContainsString('anchor', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyProxiesImageInNestedLink(): void {
+		$result = $this->sanitizeMailBody(
+			'<a href="https://o.example"><div><a href="https://i.example"><img src="https://tracker.example/p.png" alt="pix">text</a></div></a>'
+		);
+
+		$this->assertStringContainsString('text', $result);
+		$this->assertStringNotContainsString('src="https://tracker.example', $result);
+		$this->assertStringContainsString('/apps/mail/proxy?id=42', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyLeavesSiblingLinksUnchanged(): void {
+		$result = $this->sanitizeMailBody('<p><a href="https://a.example">one</a> and <a href="https://b.example">two</a></p>');
+
+		$this->assertSame(
+			'<p><a href="https://a.example" target="_blank" rel="external noopener noreferrer">one</a> and <a href="https://b.example" target="_blank" rel="external noopener noreferrer">two</a></p>',
+			$result
+		);
+	}
+
+	public static function nestedLinkMarkupProvider(): \Iterator {
+		yield 'svg' => ['<a href="https://x"><svg><a href="https://y">t</a></svg></a>'];
+		yield 'noscript with markup in an attribute' => ['<a href="https://x"><noscript><a title="</noscript><img src=x onerror=alert(1)>">t</a></noscript></a>'];
+		yield 'template' => ['<a><template><a>t</a></template></a>'];
+		yield 'math' => ['<a><math><a>t</a></math></a>'];
+	}
+
+	/**
+	 * @dataProvider nestedLinkMarkupProvider
+	 */
+	public function testSanitizeHtmlMailBodyNeutralisesForeignContentInNestedLink(string $body): void {
+		$result = $this->sanitizeMailBody($body);
+
+		$this->assertStringContainsString('>t</a>', $result);
+		$this->assertStringNotContainsString('<script', $result);
+		$this->assertStringNotContainsString('<svg', $result);
+		$this->assertStringNotContainsString('<math', $result);
+		$this->assertStringNotContainsString('<template', $result);
+		$this->assertStringNotContainsString('<noscript', $result);
+		$this->assertStringNotContainsString('<img', $result);
+		$withoutAttributeValues = preg_replace('#"[^"]*"#', '""', $result);
+		$this->assertStringNotContainsString('onerror=', (string)$withoutAttributeValues);
+		$this->assertDoesNotMatchRegularExpression('#<a[^>]*>(?:(?!</a>).)*<a[ >]#s', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyEscapesMarkupInTitleOfNestedLink(): void {
+		$result = $this->sanitizeMailBody(
+			'<a href="https://x"><noscript><a title="</noscript><img src=x onerror=alert(1)>">t</a></noscript></a>'
+		);
+
+		$this->assertStringContainsString('title="&lt;/noscript&gt;&lt;img src=x onerror=alert(1)&gt;"', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyNeutralisesObfuscatedSchemeInNestedLink(): void {
+		$result = $this->sanitizeMailBody(
+			'<A HREF="https://x"><div><A HREF="jav&#x09;ascript:alert(1)" ONCLICK="alert(1)">t</A></div></A>'
+		);
+
+		$this->assertStringContainsString('>t</a>', $result);
+		$this->assertStringNotContainsStringIgnoringCase('javascript', $result);
+		$this->assertStringNotContainsStringIgnoringCase('script:', $result);
+		$this->assertStringNotContainsStringIgnoringCase('onclick', $result);
+		$this->assertDoesNotMatchRegularExpression('#<a[^>]*>(?:(?!</a>).)*<a[ >]#s', $result);
+	}
+
+	public static function nestedLinkEdgeCaseProvider(): \Iterator {
+		yield 'empty inner link' => ['<a href="https://x"><div><a href="https://y"/>t</div></a>'];
+		yield 'inner link in object' => ['<a href="https://x"><object><a href="https://y">t</a></object></a>'];
+		yield 'inner link in iframe' => ['<a href="https://x"><iframe><a href="https://y">t</a></iframe></a>'];
+	}
+
+	/**
+	 * @dataProvider nestedLinkEdgeCaseProvider
+	 */
+	public function testSanitizeHtmlMailBodyNeverNestsLinksInEdgeCases(string $body): void {
+		$result = $this->sanitizeMailBody($body);
+
+		$this->assertStringContainsString('t', $result);
+		$this->assertStringContainsString('href="https://y"', $result);
+		$this->assertStringNotContainsString('<object', $result);
+		$this->assertStringNotContainsString('<iframe', $result);
+		$this->assertDoesNotMatchRegularExpression('#<a[^>]*>(?:(?!</a>).)*<a[ >]#s', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyForcesTargetAndRelOnNestedLink(): void {
+		$result = $this->sanitizeMailBody(
+			'<a href="https://x"><div><a href="https://y" target=_top rel=opener>t</a></div></a>'
+		);
+
+		$this->assertStringContainsString(
+			'<a href="https://y" target="_blank" rel="external noopener noreferrer">t</a>',
+			$result
+		);
+		$this->assertStringNotContainsString('_top', $result);
+		$this->assertStringNotContainsString('rel="opener', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyLeavesTextAfterNestedLinkOutsideAnyLink(): void {
+		$result = $this->sanitizeMailBody('<a href=o><b><a href=i></b>after</a></a>');
+
+		$this->assertStringContainsString('</b>after', $result);
+		$this->assertStringNotContainsString('after</a>', $result);
+		$this->assertDoesNotMatchRegularExpression('#<a[^>]*>(?:(?!</a>).)*<a[ >]#s', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyTerminatesOn2000FlatNestedLinks(): void {
+		$depth = 2000;
+
+		$start = microtime(true);
+		$result = $this->sanitizeMailBody(str_repeat('<a href="https://x.example">t', $depth));
+		$elapsed = microtime(true) - $start;
+
+		$this->assertLessThan(5.0, $elapsed);
+		$this->assertSame($depth, substr_count($result, '<a '));
+		$this->assertSame($depth, substr_count($result, '</a>'));
+		$this->assertDoesNotMatchRegularExpression('#<a[^>]*>(?:(?!</a>).)*<a[ >]#s', $result);
+	}
 }
