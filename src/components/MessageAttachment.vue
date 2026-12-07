@@ -77,8 +77,6 @@
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { formatFileSize } from '@nextcloud/files'
 import { t } from '@nextcloud/l10n'
-import { generateUrl } from '@nextcloud/router'
-import escapeHtml from 'escape-html'
 import { mapStores } from 'pinia'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActions from '@nextcloud/vue/components/NcActions'
@@ -93,6 +91,7 @@ import { downloadAttachment, saveAttachmentToFiles } from '../service/Attachment
 import { importCalendarEvent } from '../service/DAVService.js'
 import useMainStore from '../store/mainStore.js'
 import { pickFolder } from '../util/filePicker.js'
+import { buildSavedMessage, fileLocationUrl } from '../util/savedAttachmentMessage.js'
 
 /**
  * RFC 4791 section 5.3.2.1, answered by Nextcloud 33.0.7, 34.0.2 and later.
@@ -258,16 +257,8 @@ export default {
 					return
 				}
 
-				const goToFilesText = t('mail', 'Go to Files')
-				const links = savedFiles.map((file) => {
-					const fileLocationUrl = generateUrl('/apps/files/files/{fileId}?dir={dir}&openfile=true', {
-						fileId: file.fileId,
-						dir: file.path,
-					})
-					return `<p><a href="${escapeHtml(fileLocationUrl)}" target="_blank" rel="noopener noreferrer"><strong><u>${escapeHtml(goToFilesText)}</u></strong></a></p>`
-				})
-
-				showSuccess(`<div><p>${escapeHtml(savedText)}</p>${links.join('')}</div>`, {
+				const urls = savedFiles.map((file) => fileLocationUrl(file.fileId, file.path))
+				showSuccess(buildSavedMessage(savedText, t('mail', 'Go to Files'), urls), {
 					isHTML: true,
 				})
 			} catch (e) {
