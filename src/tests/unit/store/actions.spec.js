@@ -15,7 +15,7 @@ import * as MessageService from '../../../service/MessageService.js'
 import * as NotificationService from '../../../service/NotificationService.js'
 import * as OutboxService from '../../../service/OutboxService.js'
 import * as PreferenceService from '../../../service/PreferenceService.js'
-import { PAGE_SIZE, UNIFIED_INBOX_ID } from '../../../store/constants.js'
+import { PAGE_SIZE, PRIORITY_INBOX_ID, UNIFIED_INBOX_ID } from '../../../store/constants.js'
 import useMainStore from '../../../store/mainStore.js'
 import useOutboxStore from '../../../store/outboxStore.js'
 import { normalizedEnvelopeListId } from '../../../util/normalization.js'
@@ -1110,6 +1110,48 @@ describe('Vuex store actions', () => {
 	})
 
 	describe('inbox sync', () => {
+		it.each([
+			['unified', UNIFIED_INBOX_ID],
+			['priority', PRIORITY_INBOX_ID],
+		])('syncs a provisioned account through the %s inbox in a session without a password', async (name, mailboxId) => {
+			store.savePreferenceMutation({ key: 'password-is-unavailable', value: true })
+			const account = { id: 15, provisioningId: 1 }
+			store.addAccountMutation(account)
+			store.addMailboxMutation({
+				account,
+				mailbox: {
+					name: 'INBOX',
+					databaseId: 16,
+					specialRole: 'inbox',
+				},
+			})
+			MessageService.syncEnvelopes.mockResolvedValue({ newMessages: [], changedMessages: [], vanishedMessages: [], stats: {} })
+
+			await store.syncEnvelopes({ mailboxId })
+
+			expect(MessageService.syncEnvelopes.mock.calls.map(([accountId, id]) => [accountId, id])).toContainEqual([15, 16])
+		})
+
+		it('syncs the inbox of a provisioned account in a session without a password', async () => {
+			store.savePreferenceMutation({ key: 'password-is-unavailable', value: true })
+			const account = { id: 13, provisioningId: 1 }
+			store.addAccountMutation(account)
+			store.addMailboxMutation({
+				account,
+				mailbox: {
+					name: 'INBOX',
+					databaseId: 11,
+					specialRole: 'inbox',
+				},
+			})
+			store.fetchEnvelopes = vi.fn(async () => {})
+			store.syncEnvelopes = vi.fn(async () => {})
+
+			await store.syncInboxes()
+
+			expect(store.fetchEnvelopes).toHaveBeenCalledWith({ mailboxId: 11 })
+		})
+
 		it('fetches the inbox first', async () => {
 			const account13 = {
 				id: 13,

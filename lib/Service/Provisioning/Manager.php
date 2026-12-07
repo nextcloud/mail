@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Mail\Service\Provisioning;
 
 use Horde_Mail_Rfc822_Address;
+use OCA\Mail\Account;
 use OCA\Mail\AppInfo\Application;
 use OCA\Mail\Db\Alias;
 use OCA\Mail\Db\AliasMapper;
@@ -72,6 +73,36 @@ class Manager {
 
 	public function getConfigById(int $provisioningId): ?Provisioning {
 		return $this->provisioningMapper->get($provisioningId);
+	}
+
+	/**
+	 * A provisioned account gets its password from the login or the master password
+	 */
+	public function isMissingPassword(Account $account): bool {
+		$mailAccount = $account->getMailAccount();
+		if ($mailAccount->getProvisioningId() === null || $mailAccount->getAuthMethod() === 'xoauth2') {
+			return false;
+		}
+
+		return $this->decryptPassword($mailAccount, $mailAccount->getInboundPassword()) === '';
+	}
+
+	/**
+	 * @return string empty if there is no password or it can't be decrypted
+	 */
+	private function decryptPassword(MailAccount $account, ?string $encrypted): string {
+		if ($encrypted === null || $encrypted === '') {
+			return '';
+		}
+
+		try {
+			return $this->crypto->decrypt($encrypted);
+		} catch (\Exception $e) {
+			$this->logger->warning('Could not decrypt the password of provisioned account ' . $account->getId(), [
+				'exception' => $e,
+			]);
+			return '';
+		}
 	}
 
 	public function getConfigs(): array {
@@ -401,31 +432,25 @@ class Manager {
 	 * @param Provisioning[] $provisionings
 	 */
 	public function updatePassword(IUser $user, ?string $password, array $provisionings): void {
+		$provisioning = $this->findMatchingConfig($provisionings, $user);
+		if ($provisioning === null) {
+			return;
+		}
+
+		if ($provisioning->getMasterPasswordEnabled() === true && ($provisioning->getMasterPassword() ?? '') !== '') {
+			$password = $provisioning->getMasterPassword();
+			$this->logger->debug('Password set to master password for ' . $user->getUID());
+		} elseif ($password === null || $password === '') {
+			// The password is empty instead of null for a WebAuthn login
+			$this->logger->debug('No password set for ' . $user->getUID());
+			return;
+		}
+
 		try {
 			$account = $this->mailAccountMapper->findProvisionedAccount($user);
 
-			$provisioning = $this->findMatchingConfig($provisionings, $user);
-			if ($provisioning === null) {
-				return;
-			}
-
-			// FIXME: Need to check for an empty string here too?
-			// The password is empty (and not null) when using WebAuthn passwordless login.
-			// Maybe research other providers as well.
-			// Ref \OCA\Mail\Controller\PageController::index()
-			//     -> initial state for password-is-unavailable
-			if ($provisioning->getMasterPasswordEnabled() === true && ($provisioning->getMasterPassword() ?? '') !== '') {
-				$password = $provisioning->getMasterPassword();
-				$this->logger->debug('Password set to master password for ' . $user->getUID());
-			} elseif ($password === null) {
-				$this->logger->debug('No password set for ' . $user->getUID());
-				return;
-			}
-
-			if (!empty($account->getInboundPassword())
-				&& $this->crypto->decrypt($account->getInboundPassword()) === $password
-				&& !empty($account->getOutboundPassword())
-				&& $this->crypto->decrypt($account->getOutboundPassword()) === $password) {
+			if ($this->decryptPassword($account, $account->getInboundPassword()) === $password
+				&& $this->decryptPassword($account, $account->getOutboundPassword()) === $password) {
 				$this->logger->debug('Password of provisioned account is up to date');
 				return;
 			}
@@ -434,8 +459,8 @@ class Manager {
 			$account->setOutboundPassword($this->crypto->encrypt($password));
 			$this->mailAccountMapper->update($account);
 
-			$this->logger->debug('Provisioned account password udpated');
-		} catch (DoesNotExistException $e) {
+			$this->logger->debug('Provisioned account password updated');
+		} catch (DoesNotExistException|MultipleObjectsReturnedException $e) {
 			// Nothing to update
 		}
 	}

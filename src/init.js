@@ -74,10 +74,6 @@ export default function initAfterAppCreation() {
 		value: loadState('mail', 'allow-new-accounts', true),
 	})
 	mainStore.savePreferenceMutation({
-		key: 'password-is-unavailable',
-		value: loadState('mail', 'password-is-unavailable', false),
-	})
-	mainStore.savePreferenceMutation({
 		key: 'layout-mode',
 		value: preferences['layout-mode'],
 	})

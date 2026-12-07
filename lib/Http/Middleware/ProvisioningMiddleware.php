@@ -43,17 +43,12 @@ class ProvisioningMiddleware extends Middleware {
 		if ($configs === []) {
 			return;
 		}
+		$this->provisioningManager->provisionSingleUser($configs, $user);
 		try {
-			$this->provisioningManager->provisionSingleUser($configs, $user);
 			$password = $this->credentialStore->getLoginCredentials()->getPassword();
-			$this->provisioningManager->updatePassword(
-				$user,
-				$password,
-				$configs
-			);
 		} catch (CredentialsUnavailableException|PasswordUnavailableException $e) {
-			// Nothing to update
-			return;
+			$password = null;
 		}
+		$this->provisioningManager->updatePassword($user, $password, $configs);
 	}
 }

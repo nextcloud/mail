@@ -107,4 +107,16 @@ describe('Navigation', () => {
 
 		expect(view.find('.mail-navigation__error-message span').text()).toContain(message)
 	})
+
+	it.each([
+		['a disabled account', {}],
+		['a folded disabled account', { folded: true }],
+		['a disabled account with a connection error', { error: true }],
+	])('shows a hint instead of the folders of %s', (name, account) => {
+		const view = mountNavigation({ isDisabled: true, ...account })
+
+		expect(folders(view)).toEqual([])
+		expect(view.find('.mail-navigation__error-message').text()).toContain('Please login using a password to enable this account.')
+		expect(view.findAll('.mail-navigation__error-message')).toHaveLength(1)
+	})
 })
