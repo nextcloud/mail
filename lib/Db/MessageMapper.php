@@ -46,6 +46,7 @@ use function strlen;
 
 /**
  * @template-extends QBMapper<Message>
+ * @psalm-type MessageSyncState = array{updatedAt: int, threadRootId: ?string, messageId: ?string, deleted: bool}
  */
 class MessageMapper extends QBMapper {
 
@@ -67,6 +68,7 @@ class MessageMapper extends QBMapper {
 		ITimeFactory $timeFactory,
 		private TagMapper $tagMapper,
 		private PerformanceLogger $performanceLogger,
+		private MessageTagChangeMapper $messageTagChangeMapper,
 	) {
 		parent::__construct($db, 'mail_messages');
 		$this->timeFactory = $timeFactory;
@@ -256,6 +258,37 @@ class MessageMapper extends QBMapper {
 			$query->setParameter('ids', $chunk, IQueryBuilder::PARAM_INT_ARRAY);
 			return $this->findUids($query);
 		}, array_chunk($ids, 1000));
+	}
+
+	/**
+	 * @param int[] $ids
+	 *
+	 * @return array<int, MessageSyncState> by ID, for the messages that are still in the mailbox
+	 */
+	public function findSyncStateByIds(Mailbox $mailbox, array $ids): array {
+		$select = $this->db->getQueryBuilder();
+		$select->select('id', 'updated_at', 'thread_root_id', 'message_id', 'flag_deleted')
+			->from($this->getTableName())
+			->where(
+				$select->expr()->eq('mailbox_id', $select->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
+				$select->expr()->in('id', $select->createParameter(self::PARAM_IDS), IQueryBuilder::PARAM_INT_ARRAY),
+			);
+
+		$messages = [];
+		foreach (array_chunk($ids, self::MAX_IN_PARAMETERS) as $chunk) {
+			$select->setParameter(self::PARAM_IDS, $chunk, IQueryBuilder::PARAM_INT_ARRAY);
+			$result = $select->executeQuery();
+			while (($row = $result->fetch()) !== false) {
+				$messages[(int)$row['id']] = [
+					'updatedAt' => (int)$row['updated_at'],
+					'threadRootId' => $row['thread_root_id'],
+					'messageId' => $row['message_id'],
+					'deleted' => (bool)$row['flag_deleted'],
+				];
+			}
+			$result->closeCursor();
+		}
+		return $messages;
 	}
 
 	/**
@@ -629,16 +662,15 @@ class MessageMapper extends QBMapper {
 		}
 		$perf->step('Tagged messages');
 
-		if ($dbTags === []) {
-			// we have nothing to possibly remove
-			return;
-		}
-
 		$toRemove = array_udiff($dbTags, $imapTags, static fn (Tag $a, Tag $b) => strcmp($a->getImapLabel(), $b->getImapLabel()));
 		foreach ($toRemove as $tag) {
 			$this->tagMapper->untagMessage($tag, $message->getMessageId());
 		}
 		$perf->step('Untagged messages');
+
+		if ($messageId !== null && ($toAdd !== [] || $toRemove !== [])) {
+			$this->messageTagChangeMapper->logChange($account->getUserId(), $messageId);
+		}
 	}
 
 	/**
@@ -1483,6 +1515,32 @@ class MessageMapper extends QBMapper {
 			return $messages;
 		}
 
+		$unreadThreads = $this->findUnreadThreads($rootsByMailbox);
+		foreach ($messages as $message) {
+			$threadRootId = $message->getThreadRootId();
+			$message->setThreadHasUnread($threadRootId !== null && isset($unreadThreads[$message->getMailboxId()][$threadRootId]));
+		}
+
+		return $messages;
+	}
+
+	/**
+	 * @param array<int, ?string> $threadRootIds by database ID of the message
+	 *
+	 * @return int[] the database IDs whose thread has an unread message in the mailbox
+	 */
+	public function findIdsInUnreadThreads(Mailbox $mailbox, array $threadRootIds): array {
+		$threadRootIds = array_filter($threadRootIds, static fn (?string $threadRootId): bool => $threadRootId !== null);
+		$unreadThreads = $this->findUnreadThreads([$mailbox->getId() => array_flip($threadRootIds)])[$mailbox->getId()] ?? [];
+		return array_keys(array_filter($threadRootIds, static fn (string $threadRootId): bool => isset($unreadThreads[$threadRootId])));
+	}
+
+	/**
+	 * @param array<int, array<string, mixed>> $rootsByMailbox thread root IDs as keys, by mailbox ID
+	 *
+	 * @return array<int, array<string, true>> the ones with an unread message, in the same form
+	 */
+	private function findUnreadThreads(array $rootsByMailbox): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->selectDistinct(['mailbox_id', 'thread_root_id'])
 			->from($this->getTableName())
@@ -1503,13 +1561,7 @@ class MessageMapper extends QBMapper {
 			}
 			$result->closeCursor();
 		}
-
-		foreach ($messages as $message) {
-			$threadRootId = $message->getThreadRootId();
-			$message->setThreadHasUnread($threadRootId !== null && isset($unreadThreads[$message->getMailboxId()][$threadRootId]));
-		}
-
-		return $messages;
+		return $unreadThreads;
 	}
 
 	/**
@@ -1669,22 +1721,6 @@ class MessageMapper extends QBMapper {
 			return null;
 		}
 		return $newestFirst ? min($bounds) : max($bounds);
-	}
-
-	/**
-	 * Currently unused
-	 */
-	public function findChanged(Account $account, Mailbox $mailbox, int $since): array {
-		$qb = $this->db->getQueryBuilder();
-
-		$select = $qb
-			->select('*')
-			->from($this->getTableName())
-			->where(
-				$qb->expr()->eq('mailbox_id', $qb->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT)),
-				$qb->expr()->gt('updated_at', $qb->createNamedParameter($since, IQueryBuilder::PARAM_INT))
-			);
-		return $this->findRelatedData($this->findEntities($select), $account->getUserId());
 	}
 
 	/**

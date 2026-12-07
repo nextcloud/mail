@@ -16,6 +16,7 @@ use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper as DbMessageMapper;
+use OCA\Mail\Db\MessageTagChangeMapper;
 use OCA\Mail\Db\MessageTagsMapper;
 use OCA\Mail\Db\Tag;
 use OCA\Mail\Db\TagMapper;
@@ -53,6 +54,7 @@ class MailManager {
 		private readonly ImapFlag $imapFlag,
 		private readonly ThreadMapper $threadMapper,
 		private readonly AuditLogger $auditLogger,
+		private readonly MessageTagChangeMapper $messageTagChangeMapper,
 	) {
 	}
 
@@ -629,8 +631,9 @@ class MailManager {
 			}
 		}
 
-		// update the local store
-		foreach ($messageTags as $messageTag) {
+		// update the local store for the messages whose keyword couldn't be removed
+		foreach ($this->messageTagsMapper->getMessagesByTag($id) as $messageTag) {
+			$this->messageTagChangeMapper->logChange($userId, $messageTag->getImapMessageId());
 			$this->messageTagsMapper->delete($messageTag);
 		}
 

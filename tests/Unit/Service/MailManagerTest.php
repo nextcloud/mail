@@ -20,6 +20,7 @@ use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper as DbMessageMapper;
+use OCA\Mail\Db\MessageTagChangeMapper;
 use OCA\Mail\Db\MessageTags;
 use OCA\Mail\Db\MessageTagsMapper;
 use OCA\Mail\Db\Tag;
@@ -57,6 +58,7 @@ final class MailManagerTest extends TestCase {
 
 	private ThreadMapper&MockObject $threadMapper;
 	private AuditLogger&MockObject $auditLogger;
+	private MessageTagChangeMapper&MockObject $messageTagChangeMapper;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -70,6 +72,7 @@ final class MailManagerTest extends TestCase {
 		$this->messageTagsMapper = $this->createMock(MessageTagsMapper::class);
 		$this->threadMapper = $this->createMock(ThreadMapper::class);
 		$this->auditLogger = $this->createMock(AuditLogger::class);
+		$this->messageTagChangeMapper = $this->createMock(MessageTagChangeMapper::class);
 
 		$this->manager = new MailManager(
 			$this->mailboxMapper,
@@ -82,6 +85,7 @@ final class MailManagerTest extends TestCase {
 			new ImapFlag(),
 			$this->threadMapper,
 			$this->auditLogger,
+			$this->messageTagChangeMapper,
 		);
 	}
 
@@ -1120,7 +1124,7 @@ final class MailManagerTest extends TestCase {
 			->willReturn($tag);
 		$messageTag = new MessageTags();
 		$messageTag->setImapMessageId('<msg@id>');
-		$this->messageTagsMapper->expects(self::once())
+		$this->messageTagsMapper->expects(self::exactly(2))
 			->method('getMessagesByTag')
 			->with(5)
 			->willReturn([$messageTag]);
@@ -1146,6 +1150,9 @@ final class MailManagerTest extends TestCase {
 		$this->dbMessageMapper->expects(self::exactly(2))
 			->method('updateBulk')
 			->with($account, true, $this->callback(static fn (Message $message): bool => $message->getTags() === [$otherTag]));
+		$this->messageTagChangeMapper->expects(self::once())
+			->method('logChange')
+			->with('user', '<msg@id>');
 		$inbox = new Mailbox();
 		$inbox->setId(1);
 		$archive = new Mailbox();
