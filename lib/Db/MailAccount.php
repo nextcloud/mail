@@ -336,6 +336,7 @@ class MailAccount extends Entity {
 			'signature' => $this->getSignature(),
 			'editorMode' => $this->getEditorMode(),
 			'provisioningId' => $this->getProvisioningId(),
+			'canAuthenticateImap' => $this->canAuthenticateImap(),
 			'showSubscribedOnly' => ($this->getShowSubscribedOnly() === true),
 			'personalNamespace' => $this->getPersonalNamespace(),
 			'draftsMailboxId' => $this->getDraftsMailboxId(),

@@ -902,9 +902,7 @@ export default function mainStoreActions() {
 
 				const mailbox = this.getMailbox(mailboxId)
 
-				// Skip superfluous requests if using passwordless authentication. They will fail anyway.
-				const passwordIsUnavailable = this.getPreference('password-is-unavailable', false)
-				const isDisabled = (account) => passwordIsUnavailable && !!account.provisioningId
+				const isDisabled = (account) => account.canAuthenticateImap === false
 
 				if (mailbox.isUnified) {
 					return Promise.all(this.getAccounts
@@ -1004,9 +1002,7 @@ export default function mainStoreActions() {
 			})
 		},
 		async syncInboxes() {
-			// Skip superfluous requests if using passwordless authentication. They will fail anyway.
-			const passwordIsUnavailable = this.getPreference('password-is-unavailable', false)
-			const isDisabled = (account) => passwordIsUnavailable && !!account.provisioningId
+			const isDisabled = (account) => account.canAuthenticateImap === false
 
 			return handleHttpAuthErrors(async () => {
 				const results = await Promise.all(this.getAccounts

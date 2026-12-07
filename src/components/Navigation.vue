@@ -167,15 +167,6 @@ export default {
 			return this.mainStore.getMailboxes(UNIFIED_ACCOUNT_ID)
 		},
 
-		/**
-		 * Whether the current session is using passwordless authentication.
-		 *
-		 * @return {boolean}
-		 */
-		passwordIsUnavailable() {
-			return this.mainStore.getPreference('password-is-unavailable', false)
-		},
-
 		outboxMessages() {
 			return this.outboxStore.getAllMessages
 		},
@@ -233,14 +224,14 @@ export default {
 		},
 
 		/**
-		 * Disable provisioned accounts when no password is available.
+		 * Disable accounts whose backend credentials cannot authenticate IMAP.
 		 * Loading messages of those accounts will fail and an endless spinner will be shown.
 		 *
 		 * @param {object} account Account object
 		 * @return {boolean} True if the account should be disabled
 		 */
 		isDisabled(account) {
-			return (this.passwordIsUnavailable && !!account.provisioningId) && !!this.mainStore.masterPasswordEnabled
+			return account.canAuthenticateImap === false
 		},
 	},
 }
