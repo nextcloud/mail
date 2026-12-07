@@ -573,9 +573,7 @@ class MessageMapper extends QBMapper {
 	 * @return Message[]
 	 */
 	public function updatePreviewDataBulk(Message ...$messages): array {
-		$this->db->beginTransaction();
-
-		try {
+		$this->atomicRetry(function () use ($messages): void {
 			$query = $this->db->getQueryBuilder();
 			$query->update($this->getTableName())
 				->set('flag_attachments', $query->createParameter('flag_attachments'))
@@ -590,7 +588,7 @@ class MessageMapper extends QBMapper {
 					$query->expr()->eq('mailbox_id', $query->createParameter('mailbox_id'))
 				));
 
-			foreach ($messages as $message) {
+			foreach (self::inLockOrder($messages) as $message) {
 				if (empty($message->getUpdatedFields())) {
 					// Micro optimization
 					continue;
@@ -619,14 +617,7 @@ class MessageMapper extends QBMapper {
 
 				$query->executeStatement();
 			}
-
-			$this->db->commit();
-		} catch (Throwable $e) {
-			// Make sure to always roll back, otherwise the outer code runs in a failed transaction
-			$this->db->rollBack();
-
-			throw $e;
-		}
+		}, $this->db);
 
 		return $messages;
 	}
@@ -637,9 +628,7 @@ class MessageMapper extends QBMapper {
 	 * @return Message[]
 	 */
 	public function updateImipData(Message ...$messages): array {
-		$this->db->beginTransaction();
-
-		try {
+		$this->atomicRetry(function () use ($messages): void {
 			$query = $this->db->getQueryBuilder();
 			$query->update($this->getTableName())
 				->set('imip_message', $query->createParameter('imip_message'))
@@ -650,7 +639,7 @@ class MessageMapper extends QBMapper {
 					$query->expr()->eq('mailbox_id', $query->createParameter('mailbox_id'))
 				));
 
-			foreach ($messages as $message) {
+			foreach (self::inLockOrder($messages) as $message) {
 				if (empty($message->getUpdatedFields())) {
 					// Micro optimization
 					continue;
@@ -663,15 +652,19 @@ class MessageMapper extends QBMapper {
 				$query->setParameter('imip_processed', $message->isImipProcessed(), IQueryBuilder::PARAM_BOOL);
 				$query->executeStatement();
 			}
+		}, $this->db);
 
-			$this->db->commit();
-		} catch (Throwable $e) {
-			// Make sure to always roll back, otherwise the outer code runs in a failed transaction
-			$this->db->rollBack();
+		return $messages;
+	}
 
-			throw $e;
-		}
-
+	/**
+	 * Preview and iMIP writes lock their rows in this order, so they can't deadlock each other
+	 *
+	 * @param Message[] $messages
+	 * @return Message[]
+	 */
+	private static function inLockOrder(array $messages): array {
+		usort($messages, static fn (Message $a, Message $b): int => [$a->getMailboxId(), $a->getUid()] <=> [$b->getMailboxId(), $b->getUid()]);
 		return $messages;
 	}
 
