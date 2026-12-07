@@ -118,16 +118,17 @@ final class MailboxesControllerTest extends TestCase {
 		$this->assertEquals($expected, $result);
 	}
 
-	public static function syncViewProvider(): \Iterator {
-		yield 'threaded view' => [IMailSearch::VIEW_THREADED, true];
-		yield 'singleton view' => [IMailSearch::VIEW_SINGLETON, false];
-		yield 'no view' => [null, false];
+	public static function syncRequestProvider(): \Iterator {
+		yield 'threaded view' => [IMailSearch::VIEW_THREADED, true, null, [], []];
+		yield 'singleton view' => [IMailSearch::VIEW_SINGLETON, false, null, [], []];
+		yield 'no view' => [null, false, null, [], []];
+		yield 'changed since the last sync' => [null, false, 1_000, ['3', 4], [3, 4]];
 	}
 
 	/**
-	 * @dataProvider syncViewProvider
+	 * @dataProvider syncRequestProvider
 	 */
-	public function testSyncPassesTheViewToTheSyncService(?string $view, bool $threaded): void {
+	public function testSyncPassesTheRequestToTheSyncService(?string $view, bool $threaded, ?int $changedSince, array $refreshIds, array $expectedRefreshIds): void {
 		$account = $this->createStub(Account::class);
 		$mailbox = new Mailbox();
 		$mailbox->setAccountId(28);
@@ -135,10 +136,10 @@ final class MailboxesControllerTest extends TestCase {
 		$this->accountService->method('find')->willReturn($account);
 		$this->syncService->expects($this->once())
 			->method('syncMailbox')
-			->with($account, $mailbox, $this->anything(), true, null, [1], IMailSearch::ORDER_NEWEST_FIRST, 'is:unread', $threaded)
+			->with($account, $mailbox, $this->anything(), true, null, [1], IMailSearch::ORDER_NEWEST_FIRST, 'is:unread', $threaded, $changedSince, $expectedRefreshIds)
 			->willReturn(new Response([], [], [], null));
 
-		$this->controller->sync(99, [1], null, false, 'newest', 'is:unread', $view);
+		$this->controller->sync(99, ['1'], null, false, 'newest', 'is:unread', $view, $changedSince, $refreshIds);
 	}
 
 	public function testShow(): void {

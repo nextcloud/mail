@@ -23,10 +23,21 @@ final class ResponseTest extends TestCase {
 			'changedMessages' => [],
 			'vanishedMessages' => [],
 			'stats' => null,
+			'syncedAt' => null,
+			'unreadThreadIds' => null,
 		];
 
 		$json = $response->jsonSerialize();
 
 		$this->assertEquals($expected, $json);
+	}
+
+	public function testJsonSerializeWithSyncState(): void {
+		$response = new Response([], [], [], null, 1_000, [3, 5]);
+
+		$json = $response->jsonSerialize();
+
+		$this->assertSame(1_000, $json['syncedAt']);
+		$this->assertSame([3, 5], $json['unreadThreadIds']);
 	}
 }

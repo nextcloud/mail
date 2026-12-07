@@ -16,6 +16,7 @@ use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Db\MessageRetentionMapper;
 use OCA\Mail\Db\MessageSnoozeMapper;
+use OCA\Mail\Db\MessageTagChangeMapper;
 use OCA\Mail\Db\TagMapper;
 use OCA\Mail\Support\PerformanceLogger;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -33,6 +34,7 @@ class CleanupService {
 		private TagMapper $tagMapper,
 		private MessageRetentionMapper $messageRetentionMapper,
 		private MessageSnoozeMapper $messageSnoozeMapper,
+		private MessageTagChangeMapper $messageTagChangeMapper,
 		ITimeFactory $timeFactory,
 	) {
 		$this->timeFactory = $timeFactory;
@@ -61,6 +63,8 @@ class CleanupService {
 		$task->step('delete expired messages');
 		$this->messageSnoozeMapper->deleteOrphans();
 		$task->step('delete orphan snoozes');
+		$this->messageTagChangeMapper->deleteExpired();
+		$task->step('delete expired tag changes');
 		$task->end();
 	}
 }

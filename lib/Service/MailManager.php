@@ -15,6 +15,8 @@ use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper as DbMessageMapper;
+use OCA\Mail\Db\MessageTagChangeMapper;
+use OCA\Mail\Db\MessageTags;
 use OCA\Mail\Db\MessageTagsMapper;
 use OCA\Mail\Db\Tag;
 use OCA\Mail\Db\TagMapper;
@@ -32,12 +34,15 @@ use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\Search\SearchQuery;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\AppFramework\Db\TTransactional;
 use OCP\EventDispatcher\IEventDispatcher;
+use OCP\IDBConnection;
 use Psr\Log\LoggerInterface;
 use function array_map;
 use function array_values;
 
 class MailManager {
+	use TTransactional;
 
 	public function __construct(
 		private readonly MailboxMapper $mailboxMapper,
@@ -49,6 +54,8 @@ class MailManager {
 		private readonly ProtocolFactory $protocolFactory,
 		private readonly ImapFlag $imapFlag,
 		private readonly ThreadMapper $threadMapper,
+		private readonly MessageTagChangeMapper $messageTagChangeMapper,
+		private readonly IDBConnection $db,
 	) {
 	}
 
@@ -594,10 +601,11 @@ class MailManager {
 
 		// find all messages with this tag (independent of the account)
 		$messageTags = $this->messageTagsMapper->getMessagesByTag($id);
+		$messageIds = array_values(array_unique(array_map(static fn (MessageTags $messageTag): string => $messageTag->getImapMessageId(), $messageTags)));
 
 		foreach ($accounts as $account) {
 			try {
-				$messages = array_merge(... array_map(fn ($messageTag) => $this->getByMessageId($account, $messageTag->getImapMessageId()), array_values($messageTags)));
+				$messages = array_merge(... array_map(fn (string $messageId): array => $this->getByMessageId($account, $messageId), $messageIds));
 			} catch (DoesNotExistException $e) {
 				throw new ClientException('Messages not found', 0, $e);
 			}
@@ -621,11 +629,14 @@ class MailManager {
 		}
 
 		// update the local store
-		foreach ($messageTags as $messageTag) {
-			$this->messageTagsMapper->delete($messageTag);
-		}
+		return $this->atomic(function () use ($messageTags, $userId, $messageIds, $tag): Tag {
+			foreach ($messageTags as $messageTag) {
+				$this->messageTagsMapper->delete($messageTag);
+			}
+			$this->messageTagChangeMapper->insertBulk($userId, $messageIds);
 
-		return $this->tagMapper->delete($tag);
+			return $this->tagMapper->delete($tag);
+		}, $this->db);
 	}
 
 }

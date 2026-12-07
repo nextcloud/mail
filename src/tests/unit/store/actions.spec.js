@@ -45,6 +45,33 @@ const mockEnvelope = curry((mailboxId, uid) => ({
 	threadRootId: Math.random().toString(),
 }))
 
+const syncResponse = (extra = {}) => ({ newMessages: [], changedMessages: [], vanishedMessages: [], stats: {}, syncedAt: 1000, unreadThreadIds: null, ...extra })
+const sentMarker = (call) => MessageService.syncEnvelopes.mock.calls[call][8]
+const sentRefreshIds = (call) => MessageService.syncEnvelopes.mock.calls[call][9]
+
+/**
+ * @param {object} store the main store
+ */
+function addInboxWithCacheBuster(store) {
+	const account = {
+		id: 13,
+		personalNamespace: 'INBOX.',
+		mailboxes: [],
+	}
+	store.addAccountMutation(account)
+	store.addMailboxMutation({
+		account,
+		mailbox: {
+			id: 'INBOX',
+			name: 'INBOX',
+			databaseId: 21,
+			accountId: 13,
+			specialRole: 'inbox',
+			cacheBuster: 'abcdef123',
+		},
+	})
+}
+
 describe('Vuex store actions', () => {
 	let store
 
@@ -1103,7 +1130,115 @@ describe('Vuex store actions', () => {
 
 			await store.syncEnvelopes({ mailboxId: 27, query: 'is:unread' })
 
-			expect(MessageService.syncEnvelopes).toHaveBeenCalledWith(13, 27, expect.anything(), undefined, 'is:unread', false, undefined, 'singleton')
+			expect(MessageService.syncEnvelopes).toHaveBeenCalledWith(13, 27, expect.anything(), undefined, 'is:unread', false, undefined, 'singleton', undefined, [])
+		})
+
+		describe('sync marker', () => {
+			beforeEach(() => {
+				normalizedEnvelopeListId.mockImplementation((query) => query ?? '')
+				store.mailboxes[27].envelopeLists = { 'is:unread': [1, 2], '': [1, 2] }
+				store.envelopes = { 1: envelope(1, false), 2: envelope(2, false) }
+				MessageService.syncEnvelopes.mockResolvedValue(syncResponse())
+			})
+
+			afterEach(() => {
+				normalizedEnvelopeListId.mockImplementation(() => '')
+			})
+
+			it('sends the marker of the list and the envelopes to refresh once', async () => {
+				await store.syncEnvelopes({ mailboxId: 27, query: 'is:unread' })
+				store.flagEnvelopeMutation({ envelope: store.envelopes[2], flag: '$junk', value: true })
+
+				await store.syncEnvelopes({ mailboxId: 27, query: 'is:unread' })
+				await store.syncEnvelopes({ mailboxId: 27 })
+
+				expect([sentMarker(0), sentRefreshIds(0)]).toEqual([undefined, []])
+				expect([sentMarker(1), sentRefreshIds(1)]).toEqual([1000, [2]])
+				expect([sentMarker(2), sentRefreshIds(2)]).toEqual([undefined, []])
+			})
+
+			it('only sends envelopes to refresh that are in the list', async () => {
+				store.markEnvelopesForRefreshMutation({ mailboxId: 27, ids: [2, 99] })
+				store.mailboxes[27].envelopeLists[''] = [1, 2, 99]
+				store.envelopes[99] = envelope(99, false)
+
+				await store.syncEnvelopes({ mailboxId: 27, query: 'is:unread' })
+				await store.syncEnvelopes({ mailboxId: 27 })
+
+				expect(sentRefreshIds(0)).toEqual([2])
+				expect(sentRefreshIds(1)).toEqual([99])
+			})
+
+			it('refreshes an envelope again that changes during the sync', async () => {
+				store.flagEnvelopeMutation({ envelope: store.envelopes[2], flag: '$junk', value: true })
+				MessageService.syncEnvelopes.mockImplementationOnce(async () => {
+					store.flagEnvelopeMutation({ envelope: store.envelopes[2], flag: '$junk', value: false })
+					return syncResponse()
+				})
+
+				await store.syncEnvelopes({ mailboxId: 27, query: 'is:unread' })
+				await store.syncEnvelopes({ mailboxId: 27, query: 'is:unread' })
+
+				expect(sentRefreshIds(0)).toEqual([2])
+				expect(sentRefreshIds(1)).toEqual([2])
+			})
+
+			it('refreshes the envelopes again and keeps the marker after a failed sync', async () => {
+				await store.syncEnvelopes({ mailboxId: 27, query: 'is:unread' })
+				store.flagEnvelopeMutation({ envelope: store.envelopes[2], flag: '$junk', value: true })
+				MessageService.syncEnvelopes.mockRejectedValueOnce(new Error('offline'))
+
+				await expect(store.syncEnvelopes({ mailboxId: 27, query: 'is:unread' })).rejects.toThrow('offline')
+				await store.syncEnvelopes({ mailboxId: 27, query: 'is:unread' })
+
+				expect([sentMarker(2), sentRefreshIds(2)]).toEqual([1000, [2]])
+			})
+
+			it('keeps the marker when the sync response cannot be applied', async () => {
+				await store.syncEnvelopes({ mailboxId: 27, query: 'is:unread' })
+				MessageService.syncEnvelopes.mockResolvedValueOnce(syncResponse({ syncedAt: 2000, changedMessages: [envelope(1, true)] }))
+				vi.spyOn(store, 'updateEnvelopeMutation').mockImplementationOnce(() => {
+					throw new Error('broken envelope')
+				})
+
+				await expect(store.syncEnvelopes({ mailboxId: 27, query: 'is:unread' })).rejects.toThrow('broken envelope')
+				await store.syncEnvelopes({ mailboxId: 27, query: 'is:unread' })
+
+				expect(sentMarker(2)).toBe(1000)
+			})
+
+			it('keeps the envelopes to refresh that are marked while the mailbox is marked as read', async () => {
+				MailboxService.markMailboxRead.mockImplementationOnce(async () => {
+					store.flagEnvelopeMutation({ envelope: store.envelopes[2], flag: '$junk', value: true })
+				})
+
+				await store.markMailboxRead({ accountId: 13, mailboxId: 27 })
+
+				expect(sentRefreshIds(0)).toEqual([2])
+			})
+
+			it('sets the thread state of the known envelopes after removing the vanished ones', async () => {
+				store.mailboxes[27].envelopeLists[''] = [1, 3, 5]
+				store.envelopes = {
+					1: envelope(1, false),
+					3: envelope(3, true, { thread: [1, 3], threadHasUnread: true }),
+					5: envelope(5, true, { threadRootId: 'other', threadHasUnread: true }),
+				}
+				MessageService.syncEnvelopes.mockResolvedValue(syncResponse({ vanishedMessages: [1], unreadThreadIds: [3] }))
+
+				await store.syncEnvelopes({ mailboxId: 27 })
+
+				expect(store.envelopes[3].threadHasUnread).toBe(true)
+				expect(store.envelopes[5].threadHasUnread).toBe(false)
+			})
+
+			it('keeps the thread state when the sync does not report it', async () => {
+				store.envelopes[2].threadHasUnread = true
+
+				await store.syncEnvelopes({ mailboxId: 27 })
+
+				expect(store.envelopes[2].threadHasUnread).toBe(true)
+			})
 		})
 	})
 
@@ -1452,24 +1587,7 @@ describe('Vuex store actions', () => {
 	})
 
 	it('includes a cache buster if requested', async () => {
-		const account = {
-			id: 13,
-			personalNamespace: 'INBOX.',
-			mailboxes: [],
-		}
-
-		store.addAccountMutation(account)
-		store.addMailboxMutation({
-			account,
-			mailbox: {
-				id: 'INBOX',
-				name: 'INBOX',
-				databaseId: 21,
-				accountId: 13,
-				specialRole: 'inbox',
-				cacheBuster: 'abcdef123',
-			},
-		})
+		addInboxWithCacheBuster(store)
 
 		store.addEnvelopesMutation = vi.fn()
 
@@ -1490,6 +1608,20 @@ describe('Vuex store actions', () => {
 			undefined, // layout
 			'abcdef123', // cache buster
 		)
+	})
+
+	it.each([
+		[true, [21001]],
+		[false, []],
+	])('refreshes the envelopes of a fetch with cache buster %s with the next sync', async (includeCacheBuster, refreshIds) => {
+		addInboxWithCacheBuster(store)
+		MessageService.fetchEnvelopes.mockResolvedValueOnce([{ ...mockEnvelope(21, 1), flags: {}, tags: [] }])
+		MessageService.syncEnvelopes.mockResolvedValueOnce(syncResponse())
+
+		await store.fetchEnvelopes({ mailboxId: 21, includeCacheBuster })
+		await store.syncEnvelopes({ mailboxId: 21 })
+
+		expect(sentRefreshIds(0)).toEqual(refreshIds)
 	})
 
 	describe('prepareAttachments', () => {

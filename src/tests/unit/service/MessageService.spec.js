@@ -62,4 +62,14 @@ describe('service/MessageService test suite', () => {
 
 		expect(axios.post).toHaveBeenCalledWith('/generated-url', expect.objectContaining({ view: 'threaded' }))
 	})
+
+	it('should send the sync marker and the IDs to refresh and return the sync state', async () => {
+		generateUrl.mockReturnValueOnce('/generated-url')
+		axios.post.mockResolvedValueOnce({ status: 200, data: { newMessages: [], changedMessages: [], vanishedMessages: [], stats: {}, syncedAt: 2000, unreadThreadIds: [1] } })
+
+		const result = await MessageService.syncEnvelopes(13, 21, [1, 2], undefined, undefined, false, 'newest', 'threaded', 1000, [2])
+
+		expect(axios.post).toHaveBeenCalledWith('/generated-url', expect.objectContaining({ changedSince: 1000, refreshIds: [2] }))
+		expect(result).toEqual(expect.objectContaining({ syncedAt: 2000, unreadThreadIds: [1] }))
+	})
 })

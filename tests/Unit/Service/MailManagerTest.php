@@ -19,6 +19,7 @@ use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper as DbMessageMapper;
+use OCA\Mail\Db\MessageTagChangeMapper;
 use OCA\Mail\Db\MessageTags;
 use OCA\Mail\Db\MessageTagsMapper;
 use OCA\Mail\Db\Tag;
@@ -32,7 +33,9 @@ use OCA\Mail\IMAP\ImapFlag;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\MailManager;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\DB\Exception;
 use OCP\EventDispatcher\IEventDispatcher;
+use OCP\IDBConnection;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
@@ -64,6 +67,10 @@ final class MailManagerTest extends TestCase {
 	/** @var ThreadMapper|MockObject */
 	private $threadMapper;
 
+	private MessageTagChangeMapper&MockObject $messageTagChangeMapper;
+
+	private IDBConnection&MockObject $db;
+
 	protected function setUp(): void {
 		parent::setUp();
 
@@ -75,6 +82,8 @@ final class MailManagerTest extends TestCase {
 		$this->tagMapper = $this->createMock(TagMapper::class);
 		$this->messageTagsMapper = $this->createMock(MessageTagsMapper::class);
 		$this->threadMapper = $this->createMock(ThreadMapper::class);
+		$this->messageTagChangeMapper = $this->createMock(MessageTagChangeMapper::class);
+		$this->db = $this->createMock(IDBConnection::class);
 
 		$this->manager = new MailManager(
 			$this->mailboxMapper,
@@ -86,6 +95,8 @@ final class MailManagerTest extends TestCase {
 			$this->protocolFactory,
 			new ImapFlag(),
 			$this->threadMapper,
+			$this->messageTagChangeMapper,
+			$this->db,
 		);
 	}
 
@@ -955,6 +966,49 @@ final class MailManagerTest extends TestCase {
 			->method('update');
 
 		$this->manager->clearMailbox($account, $inbox);
+	}
+
+	public function testDeleteTagLogsATagChangeForEveryTaggedMessage(): void {
+		$tag = new Tag();
+		$this->tagMapper->method('getTagForUser')
+			->with(5, 'user')
+			->willReturn($tag);
+		$this->tagMapper->method('delete')
+			->willReturn($tag);
+		$messageTags = array_map(static function (string $messageId): MessageTags {
+			$messageTag = new MessageTags();
+			$messageTag->setImapMessageId($messageId);
+			return $messageTag;
+		}, ['<msg-1@id>', '<msg-2@id>', '<msg-1@id>']);
+		$this->messageTagsMapper->method('getMessagesByTag')
+			->with(5)
+			->willReturn($messageTags);
+		$this->messageTagChangeMapper->expects(self::once())
+			->method('insertBulk')
+			->with('user', ['<msg-1@id>', '<msg-2@id>']);
+
+		$this->manager->deleteTag(5, 'user', []);
+	}
+
+	public function testDeleteTagKeepsTheTagWhenTheTagChangeCannotBeLogged(): void {
+		$tag = new Tag();
+		$this->tagMapper->method('getTagForUser')
+			->willReturn($tag);
+		$messageTag = new MessageTags();
+		$messageTag->setImapMessageId('<msg-1@id>');
+		$this->messageTagsMapper->method('getMessagesByTag')
+			->willReturn([$messageTag]);
+		$this->messageTagChangeMapper->method('insertBulk')
+			->willThrowException(new Exception('log failed'));
+		$this->db->expects(self::once())
+			->method('rollBack');
+		$this->db->expects(self::never())
+			->method('commit');
+		$this->tagMapper->expects(self::never())
+			->method('delete');
+		$this->expectException(Exception::class);
+
+		$this->manager->deleteTag(5, 'user', []);
 	}
 
 	public function testDeleteTagUntagsMessagesGroupedByMailbox(): void {
