@@ -178,8 +178,6 @@ describe('TextEditor', () => {
 	})
 
 	it('emits updated data while editing source', async () => {
-		vi.useFakeTimers()
-
 		const wrapper = shallowMount(TextEditor, {
 			localVue,
 			provide: {
@@ -191,6 +189,8 @@ describe('TextEditor', () => {
 				bus: mitt(),
 			},
 		})
+		await flushPromises()
+		vi.useFakeTimers()
 
 		const textarea = document.createElement('textarea')
 		const updateEditorData = vi.fn()
@@ -215,6 +215,9 @@ describe('TextEditor', () => {
 			},
 			commands: {
 				get: vi.fn(() => null),
+			},
+			data: {
+				get: vi.fn(() => '<p>bonjour</p>'),
 			},
 			plugins: {
 				has: vi.fn((pluginName) => pluginName === 'SourceEditing'),
@@ -268,7 +271,7 @@ describe('TextEditor', () => {
 			})
 			wrapper.vm.$refs.toolbarContainer = document.createElement('div')
 			wrapper.vm.$refs.editableContainer = document.createElement('div')
-			wrapper.vm.$refs.ckeditor = { $_lastEditorData: '<p>bonjour</p>' }
+			wrapper.vm.$refs.ckeditor = {}
 
 			editor = await VirtualTestEditor.create({
 				licenseKey: 'GPL',
@@ -290,6 +293,10 @@ describe('TextEditor', () => {
 			})
 			wrapper.vm.onEditorReady(editor)
 			editor.data.set('<p>bonjour bonjour</p>')
+		})
+
+		it('keeps the wrapper from setting the initial text back into the editor', () => {
+			expect(wrapper.vm.$refs.ckeditor.$_lastEditorData).toBe('<p>bonjour</p>')
 		})
 
 		it('emits the text when the editor loses focus', () => {
