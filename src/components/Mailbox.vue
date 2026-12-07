@@ -333,6 +333,7 @@ export default {
 
 			logger.debug('fetching next envelope page')
 			this.loadingMore = true
+			this.skipListTransition = true
 
 			try {
 				const envelopes = await this.mainStore.fetchNextEnvelopePage({
@@ -347,6 +348,9 @@ export default {
 				logger.error('could not fetch next envelope page', { error })
 			} finally {
 				this.loadingMore = false
+				this.$nextTick(() => {
+					this.skipListTransition = false
+				})
 			}
 		},
 
@@ -393,6 +397,11 @@ export default {
 			return mailboxHasRights(this.mailbox, 'te')
 		},
 
+		scrollEnvelopeIntoView(id) {
+			this.$el.querySelector(`[data-envelope-id="${id}"]`)
+				?.scrollIntoView({ block: 'nearest', container: 'nearest' })
+		},
+
 		async handleShortcut(e) {
 			const envelopes = this.envelopes
 			const currentId = parseInt(this.$route.params.threadId, 10)
@@ -436,6 +445,7 @@ export default {
 							threadId: next.databaseId,
 						},
 					})
+					this.scrollEnvelopeIntoView(next.databaseId)
 					break
 				case 'del':
 					if (!this.hasDeleteAcl()) {
