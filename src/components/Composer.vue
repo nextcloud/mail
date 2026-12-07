@@ -1571,9 +1571,9 @@ export default {
 				}
 
 				const hasName = (recipient) => recipient.label !== recipient.email
+				const named = new Map(results.filter(hasName).map((recipient) => [recipient.email, recipient]))
 				this.autocompleteRecipients = uniqBy('email')([
-					...results.filter(hasName),
-					...this.autocompleteRecipients,
+					...this.autocompleteRecipients.map((recipient) => named.get(recipient.email) ?? recipient),
 					...results,
 				])
 			})

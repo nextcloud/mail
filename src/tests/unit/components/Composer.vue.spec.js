@@ -647,6 +647,46 @@ describe('Composer', () => {
 		expect(view.vm.filterOption(option, option.label, 'янковский', 'cc')).toEqual(true)
 	})
 
+	it('keeps the order of the suggestions when search results carry a name', async () => {
+		vi.useFakeTimers()
+		findRecipient.mockResolvedValue([
+			{ id: 1, email: 'annabel@example.com', label: 'Annabel Contact' },
+			{ id: 2, email: 'anna@example.com', label: 'Anna Contact' },
+		])
+		const view = shallowMount(Composer, {
+			props: {
+				isFirstOpen: true,
+				to: [{ email: 'anna@example.com', label: 'Anna Header' }],
+				accounts: [
+					{
+						id: 123,
+						editorMode: 'plaintext',
+						isUnified: false,
+						aliases: [],
+						emailAddress: 'test@example.com',
+						name: 'Test Account',
+					},
+				],
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route,
+				},
+			},
+		})
+
+		view.vm.removeRecipientTo({ email: 'anna@example.com' })
+		view.vm.onAutocomplete('ann', 'cc')
+		await vi.runAllTimersAsync()
+		vi.useRealTimers()
+
+		const emails = view.vm.selectableRecipients.map((recipient) => recipient.email)
+		expect(emails.indexOf('anna@example.com')).toBeLessThan(emails.indexOf('annabel@example.com'))
+		const anna = view.vm.selectableRecipients.find((recipient) => recipient.email === 'anna@example.com')
+		expect(anna.label).toEqual('Anna Contact')
+	})
+
 	it('inserts the signature when composing a new message', () => {
 		const view = shallowMount(Composer, {
 			props: {
