@@ -10,6 +10,9 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Unit\Db;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use Doctrine\DBAL\Driver\Exception as DriverException;
+use Doctrine\DBAL\Exception\DeadlockException;
+use OC\DB\Exceptions\DbalException;
 use OCA\Mail\Account;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
@@ -96,12 +99,73 @@ final class MessageMapperTest extends TestCase {
 		$this->mapper->updateBulk($this->account, false, $this->message);
 	}
 
-	private function mockQueryBuilder(): IQueryBuilder&MockObject {
+	public static function rowByRowWriters(): \Iterator {
+		yield 'preview data' => ['updatePreviewDataBulk'];
+		yield 'iMIP data' => ['updateImipData'];
+	}
+
+	/** @dataProvider rowByRowWriters */
+	public function testRowByRowWritersUpdateInMailboxAndUidOrder(string $writer): void {
+		$messages = [];
+		foreach ([[2, 5], [1, 9], [2, 1], [1, 3]] as [$mailboxId, $uid]) {
+			$message = new Message();
+			$message->setMailboxId($mailboxId);
+			$message->setUid($uid);
+			$messages[] = $message;
+		}
+		$written = [];
+		$parameters = [];
+		$this->mockQueryBuilder($parameters)
+			->method('executeStatement')
+			->willReturnCallback(static function () use (&$written, &$parameters): int {
+				$written[] = [$parameters['mailbox_id'], $parameters['uid']];
+				return 1;
+			});
+
+		$result = $this->mapper->$writer(...$messages);
+
+		self::assertSame([[1, 3], [1, 9], [2, 1], [2, 5]], $written);
+		self::assertSame($messages, $result);
+	}
+
+	/** @dataProvider rowByRowWriters */
+	public function testRowByRowWritersRetryAfterADeadlock(string $writer): void {
+		$deadlock = DbalException::wrap(new DeadlockException($this->createMock(DriverException::class), null));
+		$attempts = 0;
+		$this->mockQueryBuilder()
+			->method('executeStatement')
+			->willReturnCallback(static function () use ($deadlock, &$attempts): int {
+				if (++$attempts === 1) {
+					throw $deadlock;
+				}
+				return 1;
+			});
+		$this->db->expects(self::exactly(2))
+			->method('beginTransaction');
+		$this->db->expects(self::once())
+			->method('rollBack');
+		$this->db->expects(self::once())
+			->method('commit');
+
+		$result = $this->mapper->$writer($this->message);
+
+		self::assertSame([$this->message], $result);
+		self::assertSame(2, $attempts);
+	}
+
+	/**
+	 * @param array<string, mixed> $parameters receives the values passed to setParameter()
+	 */
+	private function mockQueryBuilder(array &$parameters = []): IQueryBuilder&MockObject {
 		$queryBuilder = $this->createMock(IQueryBuilder::class);
 		$queryBuilder->method('update')->willReturnSelf();
 		$queryBuilder->method('set')->willReturnSelf();
 		$queryBuilder->method('where')->willReturnSelf();
-		$queryBuilder->method('setParameter')->willReturnSelf();
+		$queryBuilder->method('setParameter')
+			->willReturnCallback(static function (string $key, mixed $value) use ($queryBuilder, &$parameters): IQueryBuilder {
+				$parameters[$key] = $value;
+				return $queryBuilder;
+			});
 		$queryBuilder->method('createParameter')->willReturn(':uids');
 		$queryBuilder->method('createNamedParameter')->willReturn(':value');
 		$queryBuilder->method('expr')->willReturn($this->createMock(IExpressionBuilder::class));
