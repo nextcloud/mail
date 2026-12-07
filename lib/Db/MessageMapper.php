@@ -46,6 +46,7 @@ use function strlen;
 
 /**
  * @template-extends QBMapper<Message>
+ * @psalm-type MessageSyncState = array{updatedAt: ?int, sentAt: int, threadRootId: ?string, messageId: ?string}
  */
 class MessageMapper extends QBMapper {
 
@@ -67,6 +68,7 @@ class MessageMapper extends QBMapper {
 		ITimeFactory $timeFactory,
 		private TagMapper $tagMapper,
 		private PerformanceLogger $performanceLogger,
+		private MessageTagChangeMapper $messageTagChangeMapper,
 	) {
 		parent::__construct($db, 'mail_messages');
 		$this->timeFactory = $timeFactory;
@@ -182,6 +184,37 @@ class MessageMapper extends QBMapper {
 			$query->setParameter('ids', $chunk, IQueryBuilder::PARAM_INT_ARRAY);
 			return $this->findUids($query);
 		}, array_chunk($ids, 1000));
+	}
+
+	/**
+	 * @param int[] $ids
+	 *
+	 * @return array<int, MessageSyncState> by ID, for the messages that are still in the mailbox
+	 */
+	public function findSyncStateByIds(Mailbox $mailbox, array $ids): array {
+		$select = $this->db->getQueryBuilder();
+		$select->select('id', 'updated_at', 'sent_at', 'thread_root_id', 'message_id')
+			->from($this->getTableName())
+			->where(
+				$select->expr()->eq('mailbox_id', $select->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
+				$select->expr()->in('id', $select->createParameter(self::PARAM_IDS), IQueryBuilder::PARAM_INT_ARRAY),
+			);
+
+		$messages = [];
+		foreach (array_chunk($ids, self::MAX_IN_PARAMETERS) as $chunk) {
+			$select->setParameter(self::PARAM_IDS, $chunk, IQueryBuilder::PARAM_INT_ARRAY);
+			$result = $select->executeQuery();
+			while (($row = $result->fetch()) !== false) {
+				$messages[(int)$row['id']] = [
+					'updatedAt' => $row['updated_at'] === null ? null : (int)$row['updated_at'],
+					'sentAt' => (int)$row['sent_at'],
+					'threadRootId' => $row['thread_root_id'],
+					'messageId' => $row['message_id'],
+				];
+			}
+			$result->closeCursor();
+		}
+		return $messages;
 	}
 
 	/**
@@ -514,11 +547,17 @@ class MessageMapper extends QBMapper {
 				$perf->step('Selected Tags for all messages');
 			}
 
+			$retaggedMessageIds = [];
 			foreach ($messages as $message) {
+				$messageId = $message->getMessageId();
 				// check permflags and only go through the tagging logic if they're enabled
-				if ($permflagsEnabled) {
-					$this->updateTags($account, $message, $tags, $perf);
+				if ($permflagsEnabled && $this->updateTags($account, $message, $tags, $perf) && $messageId !== null) {
+					$retaggedMessageIds[] = $messageId;
 				}
+			}
+			if ($retaggedMessageIds !== []) {
+				$this->messageTagChangeMapper->insertBulk($account->getUserId(), $retaggedMessageIds);
+				$perf->step('Logged tag changes');
 			}
 		}, $this->db);
 
@@ -532,15 +571,17 @@ class MessageMapper extends QBMapper {
 	 * @param Message $message
 	 * @param Tag[][] $tags
 	 * @param PerformanceLoggerTask $perf
+	 *
+	 * @return bool whether a tag was added or removed
 	 */
-	private function updateTags(Account $account, Message $message, array $tags, PerformanceLoggerTask $perf): void {
+	private function updateTags(Account $account, Message $message, array $tags, PerformanceLoggerTask $perf): bool {
 		$imapTags = $message->getTags();
 		$messageId = $message->getMessageId();
 		$dbTags = $messageId !== null ? ($tags[$messageId] ?? []) : [];
 
 		if ($imapTags === [] && $dbTags === []) {
 			// neither old nor new tags
-			return;
+			return false;
 		}
 
 		$toAdd = array_udiff($imapTags, $dbTags, static fn (Tag $a, Tag $b) => strcmp($a->getImapLabel(), $b->getImapLabel()));
@@ -551,7 +592,7 @@ class MessageMapper extends QBMapper {
 
 		if ($dbTags === []) {
 			// we have nothing to possibly remove
-			return;
+			return $toAdd !== [];
 		}
 
 		$toRemove = array_udiff($dbTags, $imapTags, static fn (Tag $a, Tag $b) => strcmp($a->getImapLabel(), $b->getImapLabel()));
@@ -559,6 +600,7 @@ class MessageMapper extends QBMapper {
 			$this->tagMapper->untagMessage($tag, $message->getMessageId());
 		}
 		$perf->step('Untagged messages');
+		return $toAdd !== [] || $toRemove !== [];
 	}
 
 	/**
@@ -1048,7 +1090,7 @@ class MessageMapper extends QBMapper {
 	private function findIdsByChunkedParameter(IQueryBuilder $select, string $parameter, array $values): array {
 		return array_flat_map(function (array $chunk) use ($select, $parameter) {
 			$select->setParameter($parameter, $chunk, IQueryBuilder::PARAM_INT_ARRAY);
-			return array_map(static fn (Message $message) => $message->getId(), $this->findEntities($select));
+			return $this->findIds($select);
 		}, array_chunk($values, self::MAX_IN_PARAMETERS));
 	}
 
@@ -1386,19 +1428,48 @@ class MessageMapper extends QBMapper {
 			return $messages;
 		}
 
+		$unreadThreads = $this->findUnreadThreads(
+			array_keys($rootsByMailbox),
+			array_unique(array_merge([], ...array_map('array_keys', array_values($rootsByMailbox)))),
+		);
+		foreach ($messages as $message) {
+			$threadRootId = $message->getThreadRootId();
+			$message->setThreadHasUnread($threadRootId !== null && isset($unreadThreads[$message->getMailboxId()][$threadRootId]));
+		}
+
+		return $messages;
+	}
+
+	/**
+	 * @param array<int, ?string> $threadRootIds the thread root IDs by message ID
+	 *
+	 * @return int[] the message IDs whose thread contains an unread message
+	 */
+	public function findIdsInUnreadThreads(Mailbox $mailbox, array $threadRootIds): array {
+		$threadRootIds = array_filter($threadRootIds, static fn (?string $threadRootId): bool => $threadRootId !== null);
+		$unreadThreads = $this->findUnreadThreads([$mailbox->getId()], array_unique($threadRootIds))[$mailbox->getId()] ?? [];
+		return array_keys(array_filter($threadRootIds, static fn (string $threadRootId): bool => isset($unreadThreads[$threadRootId])));
+	}
+
+	/**
+	 * @param int[] $mailboxIds
+	 * @param string[] $threadRootIds
+	 *
+	 * @return array<int, array<string, true>> the threads with an unread message, by mailbox ID and thread root ID
+	 */
+	private function findUnreadThreads(array $mailboxIds, array $threadRootIds): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->selectDistinct(['mailbox_id', 'thread_root_id'])
 			->from($this->getTableName())
 			->where(
-				$qb->expr()->in('mailbox_id', $qb->createNamedParameter(array_keys($rootsByMailbox), IQueryBuilder::PARAM_INT_ARRAY), IQueryBuilder::PARAM_INT_ARRAY),
+				$qb->expr()->in('mailbox_id', $qb->createNamedParameter($mailboxIds, IQueryBuilder::PARAM_INT_ARRAY), IQueryBuilder::PARAM_INT_ARRAY),
 				$qb->expr()->in('thread_root_id', $qb->createParameter(self::PARAM_IDS), IQueryBuilder::PARAM_STR_ARRAY),
 				$qb->expr()->eq('flag_seen', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
 				$qb->expr()->eq('flag_deleted', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
 			);
 
 		$unreadThreads = [];
-		$allRoots = array_unique(array_merge([], ...array_map('array_keys', array_values($rootsByMailbox))));
-		foreach (array_chunk($allRoots, self::MAX_IN_PARAMETERS) as $chunk) {
+		foreach (array_chunk($threadRootIds, self::MAX_IN_PARAMETERS) as $chunk) {
 			$qb->setParameter(self::PARAM_IDS, $chunk, IQueryBuilder::PARAM_STR_ARRAY);
 			$result = $qb->executeQuery();
 			while (($row = $result->fetch()) !== false) {
@@ -1406,13 +1477,7 @@ class MessageMapper extends QBMapper {
 			}
 			$result->closeCursor();
 		}
-
-		foreach ($messages as $message) {
-			$threadRootId = $message->getThreadRootId();
-			$message->setThreadHasUnread($threadRootId !== null && isset($unreadThreads[$message->getMailboxId()][$threadRootId]));
-		}
-
-		return $messages;
+		return $unreadThreads;
 	}
 
 	/**
@@ -1488,16 +1553,12 @@ class MessageMapper extends QBMapper {
 	}
 
 	/**
-	 * @param int[] $ids
+	 * @param non-empty-array<int, int> $knownMessages sent_at of the messages the client knows, by ID
 	 * @param IMailSearch::ORDER_* $sortOrder
 	 *
 	 * @return int[]
 	 */
-	public function findNewIds(Mailbox $mailbox, array $ids, ?int $lastMessageTimestamp, string $sortOrder): array {
-		if ($ids === []) {
-			return [];
-		}
-
+	public function findNewIds(Mailbox $mailbox, array $knownMessages, ?int $lastMessageTimestamp, string $sortOrder): array {
 		$select = $this->db->getQueryBuilder();
 		$selfJoin = $select->expr()->andX(
 			$select->expr()->eq('m.mailbox_id', 'm2.mailbox_id', IQueryBuilder::PARAM_INT),
@@ -1514,14 +1575,10 @@ class MessageMapper extends QBMapper {
 		);
 		$wheres = [$select->expr()->eq('m.mailbox_id', $select->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT)),
 			$select->expr()->isNull('m2.id'),
+			$sortOrder === IMailSearch::ORDER_NEWEST_FIRST
+				? $select->expr()->gt('m.sent_at', $select->createNamedParameter(min($knownMessages), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT)
+				: $select->expr()->lt('m.sent_at', $select->createNamedParameter(max($knownMessages), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
 		];
-		$sentAtBound = $this->findSentAtBound($mailbox, $ids, $sortOrder);
-		if ($sentAtBound !== null) {
-			$bound = $select->createNamedParameter($sentAtBound, IQueryBuilder::PARAM_INT);
-			$wheres[] = $sortOrder === IMailSearch::ORDER_NEWEST_FIRST
-				? $select->expr()->gt('m.sent_at', $bound, IQueryBuilder::PARAM_INT)
-				: $select->expr()->lt('m.sent_at', $bound, IQueryBuilder::PARAM_INT);
-		}
 
 		if ($lastMessageTimestamp !== null && $sortOrder === IMailSearch::ORDER_OLDEST_FIRST) {
 			// Don't consider old "new messages" as new when their UID has already been seen before
@@ -1535,57 +1592,17 @@ class MessageMapper extends QBMapper {
 			->where(...$wheres)
 			->orderBy('m.sent_at', $sortOrder === IMailSearch::ORDER_NEWEST_FIRST ? 'desc' : 'asc');
 
-		return array_values(array_diff($this->findIds($select), $ids));
-	}
-
-	/**
-	 * @param int[] $ids
-	 * @param IMailSearch::ORDER_* $sortOrder
-	 *
-	 * @return int|null null if none of the messages is in the mailbox
-	 */
-	private function findSentAtBound(Mailbox $mailbox, array $ids, string $sortOrder): ?int {
-		$newestFirst = $sortOrder === IMailSearch::ORDER_NEWEST_FIRST;
-		$select = $this->db->getQueryBuilder();
-		$select
-			->select($newestFirst ? $select->func()->min('sent_at') : $select->func()->max('sent_at'))
-			->from($this->getTableName())
-			->where(
-				$select->expr()->eq('mailbox_id', $select->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
-				$select->expr()->in('id', $select->createParameter(self::PARAM_IDS), IQueryBuilder::PARAM_INT_ARRAY),
-			);
-
-		$bounds = [];
-		foreach (array_chunk($ids, self::MAX_IN_PARAMETERS) as $chunk) {
-			$select->setParameter(self::PARAM_IDS, $chunk, IQueryBuilder::PARAM_INT_ARRAY);
-			$result = $select->executeQuery();
-			$bound = $result->fetchOne();
-			$result->closeCursor();
-			if ($bound !== null) {
-				$bounds[] = (int)$bound;
+		$result = $select->executeQuery();
+		$newIds = [];
+		while (($row = $result->fetch()) !== false) {
+			$id = (int)$row['id'];
+			if (!isset($knownMessages[$id])) {
+				$newIds[] = $id;
 			}
 		}
+		$result->closeCursor();
 
-		if ($bounds === []) {
-			return null;
-		}
-		return $newestFirst ? min($bounds) : max($bounds);
-	}
-
-	/**
-	 * Currently unused
-	 */
-	public function findChanged(Account $account, Mailbox $mailbox, int $since): array {
-		$qb = $this->db->getQueryBuilder();
-
-		$select = $qb
-			->select('*')
-			->from($this->getTableName())
-			->where(
-				$qb->expr()->eq('mailbox_id', $qb->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT)),
-				$qb->expr()->gt('updated_at', $qb->createNamedParameter($since, IQueryBuilder::PARAM_INT))
-			);
-		return $this->findRelatedData($this->findEntities($select), $account->getUserId());
+		return $newIds;
 	}
 
 	/**

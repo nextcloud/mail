@@ -13,6 +13,7 @@ use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Account;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
+use OCA\Mail\Db\MessageTagChangeMapper;
 use OCA\Mail\Db\TagMapper;
 use OCA\Mail\Support\PerformanceLogger;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -41,6 +42,7 @@ final class MessageMapperTest extends TestCase {
 			$this->createMock(ITimeFactory::class),
 			$this->createMock(TagMapper::class),
 			$this->createMock(PerformanceLogger::class),
+			$this->createMock(MessageTagChangeMapper::class),
 		);
 	}
 

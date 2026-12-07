@@ -22,12 +22,16 @@ final class Response implements JsonSerializable {
 	 * @param T[] $changedMessages
 	 * @param int[] $vanishedMessageUids
 	 * @param MailboxStats|null $stats
+	 * @param int|null $syncedAt the client sends it with the next sync to get only the messages that changed since
+	 * @param int[]|null $unreadThreadIds the known messages whose thread contains an unread message, in the threaded view
 	 */
 	public function __construct(
 		private array $newMessages,
 		private array $changedMessages,
 		private array $vanishedMessageUids,
 		private ?MailboxStats $stats = null,
+		private ?int $syncedAt = null,
+		private ?array $unreadThreadIds = null,
 	) {
 	}
 
@@ -64,6 +68,8 @@ final class Response implements JsonSerializable {
 			'changedMessages' => $this->changedMessages,
 			'vanishedMessages' => $this->vanishedMessageUids,
 			'stats' => $this->stats,
+			'syncedAt' => $this->syncedAt,
+			'unreadThreadIds' => $this->unreadThreadIds,
 		];
 	}
 }
