@@ -102,6 +102,10 @@ export default function initAfterAppCreation() {
 		value: preferences['compact-mode'],
 	})
 	mainStore.savePreferenceMutation({
+		key: 'thread-order',
+		value: preferences['thread-order'],
+	})
+	mainStore.savePreferenceMutation({
 		key: 'auto-mark-as-read',
 		value: preferences['auto-mark-as-read'],
 	})

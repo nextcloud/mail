@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Dns;
 
-use Pdp\Domain;
 use Pdp\Rules;
 use function dns_get_record;
 
@@ -19,13 +18,13 @@ class Resolver {
 		return dns_get_record($hostname, $type);
 	}
 
-	public function isSuffix(string $hostname): bool {
+	/**
+	 * @return string|null the domain below the public suffix, e.g. example.co.uk for mx.example.co.uk
+	 */
+	public function registrableDomain(string $hostname): ?string {
 		$publicSuffixList = Rules::fromPath(__DIR__ . '/../../resources/public_suffix_list.dat');
-		$domain = Domain::fromIDNA2008($hostname);
 
-		$result = $publicSuffixList->resolve($domain);
-
-		return $result->secondLevelDomain()->toString() === '';
+		return $publicSuffixList->resolve($hostname)->registrableDomain()->value();
 	}
 
 }

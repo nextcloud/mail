@@ -9,6 +9,7 @@ OC.L10N.register(
     "Connect" : "সংযুক্ত হও",
     "Name" : "নাম",
     "Password" : "কূটশব্দ",
+    "Continue" : "চালিয়ে যাও",
     "None" : "কোনটিই নয়",
     "Go back" : "ফিরে যাও",
     "Cancel" : "বাতির",

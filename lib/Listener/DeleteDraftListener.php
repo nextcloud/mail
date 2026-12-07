@@ -13,6 +13,7 @@ use OCA\Mail\Account;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
+use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Events\DraftMessageCreatedEvent;
 use OCA\Mail\Events\DraftSavedEvent;
 use OCA\Mail\Events\MessageDeletedEvent;
@@ -35,6 +36,7 @@ class DeleteDraftListener implements IEventListener {
 	public function __construct(
 		private ProtocolFactory $protocolFactory,
 		private MailboxMapper $mailboxMapper,
+		private MessageMapper $messageMapper,
 		private LoggerInterface $logger,
 		IEventDispatcher $eventDispatcher,
 	) {
@@ -71,6 +73,7 @@ class DeleteDraftListener implements IEventListener {
 			return;
 		}
 
+		$this->messageMapper->deleteByUid($draftsMailbox, $draft->getUid());
 		$this->eventDispatcher->dispatchTyped(
 			new MessageDeletedEvent($account, $draftsMailbox, $draft->getUid())
 		);

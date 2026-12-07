@@ -8,6 +8,8 @@ OC.L10N.register(
     "Save" : "Spremi",
     "Name" : "Ime",
     "Password" : "Lozinka",
+    "Recommended" : "Preporučljivo",
+    "Continue" : "Nastavi",
     "None" : "Ništa",
     "SMTP Password" : "SMPT Lozinka",
     "Cancel" : "Otkaži",

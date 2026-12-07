@@ -53,14 +53,6 @@
       <code><![CDATA[self::serializeException($error)]]></code>
     </PossiblyNullArgument>
   </file>
-  <file src="lib/IMAP/FolderMapper.php">
-    <ArgumentTypeCoercion>
-      <code><![CDATA[$folder->getDelimiter()]]></code>
-    </ArgumentTypeCoercion>
-    <PossiblyNullArgument>
-      <code><![CDATA[$folder->getDelimiter()]]></code>
-    </PossiblyNullArgument>
-  </file>
   <file src="lib/IMAP/HordeImapClient.php">
     <PossiblyNullReference>
       <code><![CDATA[getTime]]></code>
@@ -154,14 +146,6 @@
       <code><![CDATA[$fullText]]></code>
       <code><![CDATA[$message->getAttachments()]]></code>
     </PossiblyNullArgument>
-  </file>
-  <file src="lib/Service/AutoConfig/IspDb.php">
-    <PossiblyInvalidArgument>
-      <code><![CDATA[$xml]]></code>
-    </PossiblyInvalidArgument>
-    <PossiblyUndefinedArrayOffset>
-      <code><![CDATA[$domain]]></code>
-    </PossiblyUndefinedArrayOffset>
   </file>
   <file src="lib/Service/Avatar/FaviconSource.php">
     <PossiblyInvalidArgument>
@@ -290,11 +274,6 @@
     <PossiblyNullArgument>
       <code><![CDATA[$message->getAttachments()]]></code>
       <code><![CDATA[$message->getRecipients()]]></code>
-    </PossiblyNullArgument>
-  </file>
-  <file src="lib/Settings/AdminSettings.php">
-    <PossiblyNullArgument>
-      <code><![CDATA[$this->microsoftIntegration->getTenantId()]]></code>
     </PossiblyNullArgument>
   </file>
   <file src="lib/Sieve/SieveClientFactory.php">

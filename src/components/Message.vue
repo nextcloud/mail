@@ -36,6 +36,7 @@
 			:fullHeight="fullHeight"
 			:alwaysShowExternalImages="alwaysShowExternalImages"
 			@load="$emit('load', $event)"
+			@settled="$emit('settled')"
 			@printShortcut="$emit('printShortcut')"
 			@translate="$emit('translate', $event)" />
 		<MessageEncryptedBody
@@ -159,7 +160,7 @@ export default {
 		},
 	},
 
-	emits: ['load', 'printShortcut', 'translate', 'reply'],
+	emits: ['load', 'settled', 'printShortcut', 'translate', 'reply'],
 
 	data() {
 		return {

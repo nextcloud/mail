@@ -8,6 +8,7 @@ import { t } from '@nextcloud/l10n'
 import DOMPurify from 'dompurify'
 import escapeRegExp from 'lodash/fp/escapeRegExp.js'
 import flatMapDeep from 'lodash/fp/flatMapDeep.js'
+import isEqual from 'lodash/fp/isEqual.js'
 import orderBy from 'lodash/fp/orderBy.js'
 import uniq from 'lodash/fp/uniq.js'
 import {
@@ -58,7 +59,7 @@ import {
 	getCurrentUserPrincipal,
 	initializeClientForUserView,
 } from '../../service/caldavService.js'
-import { moveDraft, updateDraft } from '../../service/DraftService.js'
+import { moveDraft } from '../../service/DraftService.js'
 import * as FollowUpService from '../../service/FollowUpService.js'
 import {
 	addInternalAddress,
@@ -85,6 +86,7 @@ import {
 	fetchThread,
 	moveMessage,
 	removeEnvelopeTag,
+	sendMdn,
 	setEnvelopeFlags,
 	setEnvelopeTag,
 	snoozeMessage,
@@ -532,6 +534,13 @@ export default function mainStoreActions() {
 			templateMessageId,
 			isBlankMessage = false,
 		}) {
+			if (type === 'outbox' && this.composerMessage?.type === 'outbox' && this.composerMessage.data.id === data.id) {
+				if (!this.composerMessage.indicatorDisabled) {
+					this.showMessageComposerMutation()
+				}
+				return
+			}
+
 			// Silently close old session if already saved and show a discard modal otherwise
 			if (this.composerSessionId && !this.composerMessageIsSaved) {
 				// TODO: Nice to have: Add button to save current pending message
@@ -595,7 +604,7 @@ export default function mainStoreActions() {
 						if (reply.followUp || isOwnMessage) {
 							to = reply.data.to
 						}
-						this.startComposerSessionMutation({
+						await this.replaceComposerSession({
 							data: {
 								accountId: reply.data.accountId,
 								to,
@@ -617,7 +626,7 @@ export default function mainStoreActions() {
 							email: account.emailAddress,
 							label: account.name,
 						}, original.replyTo)
-						this.startComposerSessionMutation({
+						await this.replaceComposerSession({
 							data: {
 								accountId: reply.data.accountId,
 								to: recipients.to,
@@ -634,7 +643,7 @@ export default function mainStoreActions() {
 						return
 					} else if (reply.mode === 'forward') {
 						logger.debug('Show forward composer', { reply })
-						this.startComposerSessionMutation({
+						await this.replaceComposerSession({
 							data: {
 								accountId: reply.data.accountId,
 								to: [],
@@ -677,7 +686,7 @@ export default function mainStoreActions() {
 					data = await outboxStore.stopMessage({ message: { ...data } })
 				}
 
-				this.startComposerSessionMutation({
+				await this.replaceComposerSession({
 					type,
 					data,
 					forwardedMessages,
@@ -720,20 +729,37 @@ export default function mainStoreActions() {
 
 			return attachments
 		},
+		async restoreComposerOutboxSendAt() {
+			const message = this.composerMessage
+			if (message?.type !== 'outbox' || !message.options?.originalSendAt) {
+				return
+			}
+
+			await useOutboxStore().resumeMessage({
+				id: message.data.id,
+				sendAt: message.options.originalSendAt,
+			})
+		},
+		async replaceComposerSession(session) {
+			try {
+				await this.restoreComposerOutboxSendAt()
+			} catch (error) {
+				logger.error('Could not schedule the edited outbox message again', { error })
+				showError(t('mail', 'Could not schedule the edited message again'), { timeout: TOAST_DEFAULT_TIMEOUT * 4 })
+			}
+
+			this.startComposerSessionMutation(session)
+		},
 		async stopComposerSession({
 			restoreOriginalSendAt = false,
 			moveToImap = false,
 			id,
 		} = {}) {
 			return handleHttpAuthErrors(async () => {
-				// Restore original sendAt timestamp when requested
-				const message = this.composerMessage
-				const messageData = { ...this.composerMessage.data }
-				if (restoreOriginalSendAt && message.type === 'outbox' && message.options?.originalSendAt) {
-					messageData.sendAt = message.options.originalSendAt
-					updateDraft(messageData)
+				if (restoreOriginalSendAt) {
+					await this.restoreComposerOutboxSendAt()
 				}
-				if (moveToImap) {
+				if (moveToImap && this.composerMessage?.type !== 'outbox') {
 					await moveDraft(id)
 				}
 
@@ -988,7 +1014,7 @@ export default function mainStoreActions() {
 				const ids = this.getEnvelopes(mailboxId, query).map((env) => env.databaseId)
 				const lastTimestamp = this.getPreference('sort-order') === 'newest' ? null : this.getEnvelopes(mailboxId, query)[0]?.dateInt
 				logger.debug(`mailbox sync of ${mailboxId} (${query}) has ${ids.length} known IDs. ${lastTimestamp} is the last known message timestamp`, { mailbox })
-				return syncEnvelopesExternal(mailbox.accountId, mailboxId, ids, lastTimestamp, query, init, this.getPreference('sort-order'))
+				return syncEnvelopesExternal(mailbox.accountId, mailboxId, ids, lastTimestamp, query, init, this.getPreference('sort-order'), this.getPreference('layout-message-view'))
 					.then((syncData) => {
 						logger.debug(`mailbox ${mailboxId} (${query}) synchronized, ${syncData.newMessages.length} new, ${syncData.changedMessages.length} changed and ${syncData.vanishedMessages.length} vanished messages`)
 
@@ -1161,21 +1187,28 @@ export default function mainStoreActions() {
 		async toggleEnvelopeSeen({
 			envelope,
 			seen,
+			oldState = envelope.flags.seen,
 		}) {
 			return handleHttpAuthErrors(async () => {
 				// Change immediately and switch back on error
-				const oldState = envelope.flags.seen
 				const newState = seen === undefined ? !oldState : seen
 				this.flagEnvelopeMutation({
 					envelope,
 					flag: 'seen',
 					value: newState,
 				})
+				if (newState) {
+					this.updateThreadUnreadMutation(envelope)
+				}
 
 				try {
 					await setEnvelopeFlags(envelope.databaseId, {
 						seen: newState,
 					})
+					const current = this.envelopes[envelope.databaseId]
+					if (current && current !== envelope) {
+						this.flagEnvelopeMutation({ envelope: current, flag: 'seen', value: newState })
+					}
 				} catch (error) {
 					logger.error('could not toggle message seen state', { error })
 
@@ -1187,8 +1220,53 @@ export default function mainStoreActions() {
 					})
 
 					throw error
+				} finally {
+					this.updateThreadUnreadMutation(envelope)
 				}
 			})
+		},
+		async setThreadSeen({
+			envelope,
+			seen = this.isEnvelopeUnread(envelope),
+		}) {
+			if (this.isEnvelopeUnread(envelope) !== seen) {
+				return
+			}
+			if (!seen || this.getPreference('layout-message-view', 'threaded') !== 'threaded') {
+				return this.toggleEnvelopeSeen({ envelope, seen })
+			}
+			const hadUnread = envelope.threadHasUnread
+			const flag = (id, value) => this.envelopes[id] && this.flagEnvelopeMutation({ envelope: this.envelopes[id], flag: 'seen', value })
+			const ids = envelope.flags.seen ? [] : [envelope.databaseId]
+			ids.forEach((id) => flag(id, true))
+			const flagged = ids.length
+			envelope.threadHasUnread = false
+			let written = 0
+			try {
+				if (hadUnread === true) {
+					await this.fetchThread(envelope.databaseId)
+				}
+				ids.filter((id) => this.envelopes[id]).forEach((id) => {
+					this.envelopes[id].flags.seen = true
+				})
+				const row = this.envelopes[envelope.databaseId] ?? envelope
+				const unread = this.getMailboxThreadEnvelopes(row).filter((message) => !message.flags.seen)
+				ids.push(...unread.map((message) => message.databaseId).filter((id) => !ids.includes(id)))
+				ids.slice(flagged).forEach((id) => flag(id, true))
+				this.updateThreadUnreadMutation(row)
+				for (; written < ids.length; written++) {
+					const current = this.envelopes[ids[written]]
+					if (current !== undefined) {
+						await this.toggleEnvelopeSeen({ envelope: current, seen, oldState: false })
+					}
+				}
+			} catch (error) {
+				ids.slice(written).forEach((id) => flag(id, false))
+				const row = this.envelopes[envelope.databaseId] ?? envelope
+				row.threadHasUnread = hadUnread
+				this.updateThreadUnreadMutation(row)
+				throw error
+			}
 		},
 		async toggleEnvelopeJunk({
 			envelope,
@@ -1339,6 +1417,16 @@ export default function mainStoreActions() {
 					result,
 				})
 				return result
+			})
+		},
+		async sendMdn({ id }) {
+			return handleHttpAuthErrors(async () => {
+				await sendMdn(id)
+				for (const envelope of [this.getEnvelope(id), this.getMessage(id)]) {
+					if (envelope) {
+						this.flagEnvelopeMutation({ envelope, flag: '$mdnsent', value: true })
+					}
+				}
 			})
 		},
 		async addInternalAddress({
@@ -2170,9 +2258,26 @@ export default function mainStoreActions() {
 				return
 			}
 			this.normalizeTags(envelope)
-			existing.flags = envelope.flags
-			existing.tags = envelope.tags
+			if (!isEqual(existing.flags, envelope.flags)) {
+				existing.flags = envelope.flags
+			}
+			if (!isEqual(existing.tags, envelope.tags)) {
+				existing.tags = envelope.tags
+			}
+			if (envelope.threadHasUnread !== undefined) {
+				existing.threadHasUnread = envelope.threadHasUnread
+			}
 		},
+		updateThreadUnreadMutation(envelope) {
+			const siblings = this.getMailboxThreadEnvelopes(envelope)
+			const threadHasUnread = siblings.some((sibling) => !sibling.flags.seen)
+			if (threadHasUnread || siblings.some((sibling) => sibling.thread !== undefined)) {
+				siblings.forEach((sibling) => {
+					sibling.threadHasUnread = threadHasUnread
+				})
+			}
+		},
+
 		flagEnvelopeMutation({
 			envelope,
 			flag,
@@ -2272,8 +2377,15 @@ export default function mainStoreActions() {
 					continue
 				}
 
+				const wasInThread = env.thread.includes(id)
 				const thread = env.thread.filter((threadId) => threadId !== id)
 				this.envelopes[key].thread = thread
+				if (wasInThread) {
+					this.envelopes[key].threadHasUnread = thread.some((threadId) => {
+						const message = this.envelopes[threadId]
+						return message && message.mailboxId === env.mailboxId && !message.flags.deleted && !message.flags.seen
+					})
+				}
 			}
 
 			delete this.envelopes[id]
@@ -2527,10 +2639,24 @@ export default function mainStoreActions() {
 			return list.map((msgId) => this.envelopes[msgId])
 		},
 		getEnvelopesByThreadRootId(accountId, threadRootId) {
-			return sortBy(
+			const sorted = sortBy(
 				prop('dateInt'),
 				Object.values(this.envelopes).filter((envelope) => envelope.accountId === accountId && envelope.threadRootId === threadRootId),
 			)
+			return this.getPreference('thread-order', 'oldest') === 'newest'
+				? sorted.reverse()
+				: sorted
+		},
+		getMailboxThreadEnvelopes(envelope) {
+			if (!envelope.threadRootId) {
+				return [this.envelopes[envelope.databaseId] ?? envelope]
+			}
+			return this.getEnvelopesByThreadRootId(envelope.accountId, envelope.threadRootId)
+				.filter((sibling) => sibling.mailboxId === envelope.mailboxId && !sibling.flags.deleted)
+		},
+		isEnvelopeUnread(envelope) {
+			return !envelope.flags.seen
+				|| (this.getPreference('layout-message-view', 'threaded') === 'threaded' && envelope.threadHasUnread === true)
 		},
 		getMessage(id) {
 			return this.messages[id]

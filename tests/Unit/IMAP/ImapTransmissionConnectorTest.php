@@ -46,6 +46,7 @@ use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\Files\SimpleFS\InMemoryFile;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
 use ReflectionMethod;
 
 final class ImapTransmissionConnectorTest extends TestCase {
@@ -703,6 +704,96 @@ final class ImapTransmissionConnectorTest extends TestCase {
 			->method('save')
 			->willThrowException(new Horde_Imap_Client_Exception('append failed'));
 		$this->logger->expects(self::once())
+			->method('error');
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL, $localMessage->getStatus());
+	}
+
+	public function testSendMessageRetriableSmtpErrorIsLoggedAsWarningFirstTime(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$smtpException = new Horde_Smtp_Exception('Mailbox full');
+		$smtpException->setSmtpCode(552);
+		$this->smtpClientFactory->method('create')
+			->willReturn($this->transportFailingWith($smtpException));
+		$this->logger->expects(self::once())
+			->method('log')
+			->with(
+				LogLevel::WARNING,
+				self::stringStartsWith('SMTP error: '),
+				self::callback(fn (array $context): bool => $context['smtpErrorCode'] === 552),
+			);
+		$this->logger->expects(self::never())
+			->method('error');
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_SMPT_SEND_FAIL, $localMessage->getStatus());
+	}
+
+	public function testSendMessageRetriableSmtpErrorIsLoggedAsInfoOnRetry(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$localMessage->setStatus(LocalMessage::STATUS_SMPT_SEND_FAIL);
+		$smtpException = new Horde_Smtp_Exception('Mailbox full');
+		$smtpException->setSmtpCode(552);
+		$this->smtpClientFactory->method('create')
+			->willReturn($this->transportFailingWith($smtpException));
+		$this->logger->expects(self::once())
+			->method('log')
+			->with(LogLevel::INFO, self::stringStartsWith('SMTP error: '), self::anything());
+		$this->logger->expects(self::never())
+			->method('error');
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_SMPT_SEND_FAIL, $localMessage->getStatus());
+	}
+
+	public function testSendMessageSmimeFailureIsLoggedAsErrorFirstTime(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$localMessage->setSmimeSign(true);
+		$this->logger->expects(self::once())
+			->method('log')
+			->with(
+				LogLevel::ERROR,
+				'Could not send message: Requested S/MIME signature without certificate id',
+				self::anything(),
+			);
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_SMIME_SIGN_NO_CERT_ID, $localMessage->getStatus());
+	}
+
+	public function testSendMessageSmimeFailureIsLoggedAsInfoOnRetry(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$localMessage->setSmimeSign(true);
+		$localMessage->setStatus(LocalMessage::STATUS_SMIME_SIGN_NO_CERT_ID);
+		$this->logger->expects(self::once())
+			->method('log')
+			->with(
+				LogLevel::INFO,
+				'Could not send message: Requested S/MIME signature without certificate id',
+				self::anything(),
+			);
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_SMIME_SIGN_NO_CERT_ID, $localMessage->getStatus());
+	}
+
+	public function testSentCopyRetryFailureIsLoggedAsInfo(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$localMessage->setStatus(LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL);
+		$localMessage->setRaw('raw');
+		$this->messageMapper->expects(self::once())
+			->method('save')
+			->willThrowException(new Horde_Imap_Client_Exception('append failed'));
+		$this->logger->expects(self::once())
+			->method('info')
+			->with(self::stringStartsWith('Copy to sent mailbox failed'), self::anything());
+		$this->logger->expects(self::never())
 			->method('error');
 
 		$this->connector->sendMessage($account, $localMessage, $sentMailbox);

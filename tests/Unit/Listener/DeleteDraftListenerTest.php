@@ -16,6 +16,7 @@ use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
+use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Events\DraftSavedEvent;
 use OCA\Mail\Events\MessageDeletedEvent;
 use OCA\Mail\Exception\ServiceException;
@@ -36,6 +37,8 @@ final class DeleteDraftListenerTest extends TestCase {
 	/** @var MailboxMapper|MockObject */
 	private $mailboxMapper;
 
+	private MessageMapper&MockObject $messageMapper;
+
 	/** @var LoggerInterface|MockObject */
 	private $logger;
 
@@ -50,12 +53,14 @@ final class DeleteDraftListenerTest extends TestCase {
 
 		$this->protocolFactory = $this->createMock(ProtocolFactory::class);
 		$this->mailboxMapper = $this->createMock(MailboxMapper::class);
+		$this->messageMapper = $this->createMock(MessageMapper::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->eventDispatcher = $this->createMock(IEventDispatcher::class);
 
 		$this->listener = new DeleteDraftListener(
 			$this->protocolFactory,
 			$this->mailboxMapper,
+			$this->messageMapper,
 			$this->logger,
 			$this->eventDispatcher
 		);
@@ -173,6 +178,9 @@ final class DeleteDraftListenerTest extends TestCase {
 			->method('deleteMessages')
 			->with($account, $mailbox, $draft)
 			->willReturn([$draft]);
+		$this->messageMapper->expects($this->once())
+			->method('deleteByUid')
+			->with($mailbox, $uid);
 
 		$this->eventDispatcher->expects($this->once())
 			->method('dispatchTyped')
@@ -206,6 +214,8 @@ final class DeleteDraftListenerTest extends TestCase {
 			->willThrowException(new ServiceException('Could not expunge'));
 		$this->logger->expects($this->once())
 			->method('error');
+		$this->messageMapper->expects($this->never())
+			->method('deleteByUid');
 		$this->eventDispatcher->expects($this->never())
 			->method('dispatchTyped');
 
@@ -217,6 +227,8 @@ final class DeleteDraftListenerTest extends TestCase {
 		$messageConnector->expects($this->once())
 			->method('deleteMessages')
 			->willReturn([]);
+		$this->messageMapper->expects($this->never())
+			->method('deleteByUid');
 		$this->eventDispatcher->expects($this->never())
 			->method('dispatchTyped');
 

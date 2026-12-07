@@ -3,13 +3,26 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { shallowMount } from '@vue/test-utils'
+import { flushPromises, shallowMount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import ErrorMessage from '../../../components/Error.vue'
 import Mailbox from '../../../components/Mailbox.vue'
 import MailboxLockedError from '../../../errors/MailboxLockedError.js'
 import MailboxNotCachedError from '../../../errors/MailboxNotCachedError.js'
 import Nextcloud from '../../../mixins/Nextcloud.js'
 import useMainStore from '../../../store/mainStore.js'
+
+vi.mock('../../../directives/drag-and-drop/util/dragEventBus.js', () => ({
+	default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
+}))
+
+const envelopes = [
+	{ databaseId: 1, mailboxId: 22 },
+	{ databaseId: 2, mailboxId: 22 },
+	{ databaseId: 3, mailboxId: 22 },
+	{ databaseId: 4, mailboxId: 22 },
+	{ databaseId: 5, mailboxId: 22 },
+]
 
 describe('Mailbox', () => {
 	let store
@@ -19,28 +32,42 @@ describe('Mailbox', () => {
 
 		store = useMainStore()
 		store.hasFetchedInitialEnvelopes = true
-		store.getEnvelopes = vi.fn().mockReturnValue([])
+		store.getEnvelopes = vi.fn().mockReturnValue([{ databaseId: 1 }])
+		store.getRecursiveMailboxIterator = vi.fn().mockReturnValue([])
+		store.setHasFetchedInitialEnvelopesMutation = vi.fn()
 		store.fetchEnvelopes = vi.fn()
 			.mockRejectedValueOnce(new MailboxNotCachedError('22 is not cached'))
 			.mockResolvedValue([])
 		store.syncEnvelopes = vi.fn()
 		store.updateSyncTimestamp = vi.fn()
+		store.fetchNextEnvelopes = vi.fn()
 	})
 
 	afterEach(() => {
+		vi.useRealTimers()
 		vi.restoreAllMocks()
 	})
 
-	function mountMailbox() {
+	function mountMailbox({ threadId, envelopeList, bus, ...props } = {}) {
+		if (envelopeList) {
+			store.getEnvelopes = vi.fn().mockReturnValue(envelopeList)
+		}
+
 		return shallowMount(Mailbox, {
 			props: {
 				account: { id: 4 },
 				mailbox: { databaseId: 22, accountId: 4 },
-				bus: { on: vi.fn(), off: vi.fn() },
+				bus: bus ?? { on: vi.fn(), off: vi.fn() },
 				searchQuery: 'is:pi-other',
+				...props,
 			},
 			global: {
 				mixins: [Nextcloud],
+				mocks: {
+					// Route params are strings in the real app
+					$route: { params: { mailboxId: 22, threadId } },
+					$router: { push: vi.fn() },
+				},
 			},
 		})
 	}
@@ -89,5 +116,500 @@ describe('Mailbox', () => {
 		expect(store.fetchEnvelopes).toHaveBeenCalledTimes(1)
 		expect(view.vm.error).toBe(error)
 		expect(view.vm.loadingCacheInitialization).toBe(false)
+	})
+
+	describe('mount', () => {
+		beforeEach(() => {
+			store.fetchEnvelopes = vi.fn().mockResolvedValue([])
+			store.syncEnvelopes = vi.fn().mockResolvedValue([])
+		})
+
+		it('loads a section that mounts after the first folder without syncing it', async () => {
+			store.hasFetchedInitialEnvelopes = true
+			store.getEnvelopes = vi.fn().mockReturnValue([])
+
+			mountMailbox()
+			await flushPromises()
+
+			expect(store.fetchEnvelopes).toHaveBeenCalledWith({ mailboxId: 22, query: 'is:pi-other', limit: 20 })
+			expect(store.syncEnvelopes).not.toHaveBeenCalled()
+			expect(store.getRecursiveMailboxIterator).not.toHaveBeenCalled()
+			expect(store.setHasFetchedInitialEnvelopesMutation).not.toHaveBeenCalled()
+		})
+
+		it('does not reload a section whose list is already in the store', async () => {
+			store.hasFetchedInitialEnvelopes = true
+
+			mountMailbox()
+			await flushPromises()
+
+			expect(store.fetchEnvelopes).not.toHaveBeenCalled()
+			expect(store.syncEnvelopes).not.toHaveBeenCalled()
+		})
+
+		it('checks the list of its own search when deciding to load', async () => {
+			store.hasFetchedInitialEnvelopes = true
+			store.getEnvelopes = vi.fn().mockImplementation((mailboxId, query) => (query === undefined ? [{ databaseId: 1 }] : []))
+
+			mountMailbox()
+			await flushPromises()
+
+			expect(store.fetchEnvelopes).toHaveBeenCalledWith({ mailboxId: 22, query: 'is:pi-other', limit: 20 })
+		})
+
+		it('syncs the search it has after its first load when the search changes during the first mount', async () => {
+			let resolveLoad
+			store.hasFetchedInitialEnvelopes = false
+			store.getEnvelopes = vi.fn().mockReturnValue([])
+			store.fetchEnvelopes = vi.fn()
+				.mockReturnValueOnce(new Promise((resolve) => {
+					resolveLoad = resolve
+				}))
+				.mockResolvedValue([])
+
+			const view = mountMailbox({ searchQuery: undefined })
+			await view.setProps({ searchQuery: 'not:starred' })
+			resolveLoad([])
+			await flushPromises()
+
+			expect(store.syncEnvelopes).toHaveBeenCalledWith({ mailboxId: 22, query: 'not:starred', init: false })
+			expect(store.setHasFetchedInitialEnvelopesMutation).toHaveBeenCalledWith(true)
+		})
+
+		it('prefetches the other folders on the initial mount only', async () => {
+			store.hasFetchedInitialEnvelopes = false
+
+			mountMailbox()
+			await flushPromises()
+
+			expect(store.fetchEnvelopes).toHaveBeenCalledWith({ mailboxId: 22, query: 'is:pi-other', limit: 20 })
+			expect(store.syncEnvelopes).toHaveBeenCalledWith({ mailboxId: 22, query: 'is:pi-other', init: false })
+			expect(store.getRecursiveMailboxIterator).toHaveBeenCalledWith(4)
+			expect(store.setHasFetchedInitialEnvelopesMutation).toHaveBeenCalledWith(true)
+		})
+
+		it('does not initialize an uncached folder that mounts later, and initializes the next uncached folder once', async () => {
+			let initialized = false
+			let notCachedCount = 0
+			store.hasFetchedInitialEnvelopes = true
+			store.getEnvelopes = vi.fn().mockReturnValue([])
+			store.fetchEnvelopes = vi.fn().mockImplementation(({ mailboxId }) => {
+				if (mailboxId === 22) {
+					return Promise.reject(new MailboxNotCachedError('22 is not cached'))
+				}
+				if (mailboxId === 23 && !initialized && notCachedCount < 10) {
+					notCachedCount++
+					return Promise.reject(new MailboxNotCachedError('23 is not cached'))
+				}
+				return Promise.resolve([])
+			})
+			store.syncEnvelopes = vi.fn().mockImplementation(({ mailboxId, init }) => {
+				if (mailboxId === 22) {
+					return new Promise(() => {})
+				}
+				if (mailboxId === 23 && init) {
+					initialized = true
+				}
+				return Promise.resolve([])
+			})
+
+			const view = mountMailbox()
+			await flushPromises()
+			await view.setProps({ mailbox: { databaseId: 23, accountId: 4 } })
+			await flushPromises()
+
+			expect(store.syncEnvelopes).not.toHaveBeenCalledWith(expect.objectContaining({ mailboxId: 22 }))
+			expect(store.fetchEnvelopes.mock.calls.filter(([args]) => args.mailboxId === 23)).toHaveLength(2)
+			expect(store.syncEnvelopes).toHaveBeenCalledWith({ mailboxId: 23, query: 'is:pi-other', init: true })
+		})
+
+		it('syncs a cached folder opened while an uncached later-mounted folder is shown', async () => {
+			store.hasFetchedInitialEnvelopes = true
+			store.getEnvelopes = vi.fn().mockReturnValue([])
+			store.fetchEnvelopes = vi.fn().mockImplementation(({ mailboxId }) => (mailboxId === 22
+				? Promise.reject(new MailboxNotCachedError('22 is not cached'))
+				: Promise.resolve([])))
+			store.syncEnvelopes = vi.fn().mockImplementation(({ mailboxId }) => (mailboxId === 22
+				? new Promise(() => {})
+				: Promise.resolve([])))
+
+			const view = mountMailbox()
+			await flushPromises()
+			await view.setProps({ mailbox: { databaseId: 23, accountId: 4 } })
+			await flushPromises()
+
+			expect(store.syncEnvelopes).toHaveBeenCalledWith({ mailboxId: 23, query: 'is:pi-other', init: false })
+		})
+
+		it('does not initialize an uncached folder that mounts later and shows no error', async () => {
+			store.hasFetchedInitialEnvelopes = true
+			store.getEnvelopes = vi.fn().mockReturnValue([])
+			store.fetchEnvelopes = vi.fn().mockRejectedValue(new MailboxNotCachedError('22 is not cached'))
+			store.syncEnvelopes = vi.fn().mockReturnValue(new Promise(() => {}))
+
+			const view = mountMailbox()
+			await flushPromises()
+
+			expect(store.syncEnvelopes).not.toHaveBeenCalled()
+			expect(view.vm.error).toBe(false)
+			expect(view.findComponent(ErrorMessage).exists()).toBe(false)
+		})
+
+		it('does not request a locked folder again after a later mount', async () => {
+			vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] })
+			store.hasFetchedInitialEnvelopes = true
+			store.getEnvelopes = vi.fn().mockReturnValue([])
+			store.fetchEnvelopes = vi.fn().mockRejectedValue(new MailboxLockedError('22 is locked'))
+
+			const view = mountMailbox()
+			await flushPromises()
+			view.unmount()
+			await vi.advanceTimersByTimeAsync(50000)
+
+			expect(store.fetchEnvelopes.mock.calls.length).toBeLessThanOrEqual(1)
+		})
+
+		it('keeps the skeleton of the next folder when a later-mounted load finishes first', async () => {
+			let resolveFirst
+			store.hasFetchedInitialEnvelopes = true
+			store.getEnvelopes = vi.fn().mockReturnValue([])
+			store.fetchEnvelopes = vi.fn().mockImplementation(({ mailboxId }) => (mailboxId === 22
+				? new Promise((resolve) => {
+						resolveFirst = resolve
+					})
+				: new Promise(() => {})))
+
+			const view = mountMailbox()
+			await view.setProps({ mailbox: { databaseId: 23, accountId: 4 } })
+			resolveFirst?.([])
+			await flushPromises()
+
+			expect(view.vm.loadingEnvelopes).toBe(true)
+		})
+
+		it('waits for a successful load before the first sync when the search changes while the folder is locked', async () => {
+			vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] })
+			let locked = true
+			let loadedSearch = false
+			const pendingLocks = []
+			const syncs = []
+			store.hasFetchedInitialEnvelopes = false
+			store.getEnvelopes = vi.fn().mockReturnValue([])
+			store.fetchEnvelopes = vi.fn().mockImplementation(({ query }) => {
+				if (locked) {
+					return new Promise((resolve, reject) => {
+						pendingLocks.push(() => reject(new MailboxLockedError('22 is locked')))
+					})
+				}
+				if (query === 'not:starred') {
+					loadedSearch = true
+				}
+				return Promise.resolve([])
+			})
+			store.syncEnvelopes = vi.fn().mockImplementation(({ query }) => {
+				syncs.push({ query, loadedSearch })
+				return Promise.resolve([])
+			})
+
+			const view = mountMailbox({ searchQuery: undefined })
+			await view.setProps({ searchQuery: 'not:starred' })
+			pendingLocks.forEach((reject) => reject())
+			await flushPromises()
+
+			expect(syncs).toHaveLength(0)
+
+			locked = false
+			await vi.advanceTimersByTimeAsync(15000)
+			await flushPromises()
+
+			const searchSyncs = syncs.filter(({ query }) => query === 'not:starred')
+			expect(searchSyncs.length).toBeGreaterThan(0)
+			expect(searchSyncs.every(({ loadedSearch: loaded }) => loaded)).toBe(true)
+		})
+
+		it('shows no error when the load of a later-mounted section fails', async () => {
+			store.hasFetchedInitialEnvelopes = true
+			store.getEnvelopes = vi.fn().mockReturnValue([])
+			store.fetchEnvelopes = vi.fn().mockRejectedValue(new Error('network'))
+
+			const view = mountMailbox()
+			await flushPromises()
+
+			expect(view.vm.error).toBe(false)
+			expect(view.vm.loadingEnvelopes).toBe(false)
+			expect(store.syncEnvelopes).not.toHaveBeenCalled()
+			expect(view.findComponent(ErrorMessage).exists()).toBe(false)
+		})
+
+		it('shows the skeleton while the cached messages of a later-mounted section load', async () => {
+			let resolveFetch
+			store.hasFetchedInitialEnvelopes = true
+			store.getEnvelopes = vi.fn().mockReturnValue([])
+			store.fetchEnvelopes = vi.fn().mockReturnValue(new Promise((resolve) => {
+				resolveFetch = resolve
+			}))
+
+			const view = mountMailbox()
+			await flushPromises()
+			expect(view.vm.loadingEnvelopes).toBe(true)
+
+			resolveFetch([])
+			await flushPromises()
+
+			expect(view.vm.loadingEnvelopes).toBe(false)
+		})
+
+		it('shows no error when the load of the previous folder fails late', async () => {
+			let rejectLoad
+			store.hasFetchedInitialEnvelopes = true
+			store.getEnvelopes = vi.fn().mockReturnValue([])
+			store.fetchEnvelopes = vi.fn()
+				.mockReturnValueOnce(new Promise((resolve, reject) => {
+					rejectLoad = reject
+				}))
+				.mockResolvedValue([])
+
+			const view = mountMailbox()
+			await view.setProps({ mailbox: { databaseId: 23, accountId: 4 } })
+			rejectLoad(new Error('server error'))
+			await flushPromises()
+
+			expect(view.vm.error).toBe(false)
+			expect(view.vm.loadingEnvelopes).toBe(false)
+		})
+
+		it('ignores the load of a section that was unmounted while it was loading', async () => {
+			store.hasFetchedInitialEnvelopes = true
+			store.getEnvelopes = vi.fn().mockReturnValue([])
+			let rejectLoad
+			store.fetchEnvelopes = vi.fn().mockReturnValueOnce(new Promise((resolve, reject) => {
+				rejectLoad = reject
+			}))
+
+			const view = mountMailbox()
+			view.unmount()
+			rejectLoad(new MailboxNotCachedError('22 is not cached'))
+			await flushPromises()
+
+			expect(store.syncEnvelopes).not.toHaveBeenCalled()
+		})
+
+		it('does not sync the previous folder when the folder changes during the load', async () => {
+			let resolveLoad
+			store.hasFetchedInitialEnvelopes = true
+			store.getEnvelopes = vi.fn().mockReturnValue([])
+			store.fetchEnvelopes = vi.fn()
+				.mockReturnValueOnce(new Promise((resolve) => {
+					resolveLoad = resolve
+				}))
+				.mockResolvedValue([])
+
+			const view = mountMailbox()
+			await view.setProps({ mailbox: { databaseId: 23, accountId: 4 } })
+			resolveLoad([])
+			await flushPromises()
+
+			expect(store.syncEnvelopes).not.toHaveBeenCalledWith({ mailboxId: 22, query: 'is:pi-other', init: false })
+			expect(store.syncEnvelopes).toHaveBeenCalledTimes(1)
+			expect(store.syncEnvelopes).toHaveBeenCalledWith({ mailboxId: 23, query: 'is:pi-other', init: false })
+		})
+
+		it('does not sync the previous search when the search changes during the load', async () => {
+			let resolveLoad
+			store.hasFetchedInitialEnvelopes = true
+			store.getEnvelopes = vi.fn().mockReturnValue([])
+			store.fetchEnvelopes = vi.fn()
+				.mockReturnValueOnce(new Promise((resolve) => {
+					resolveLoad = resolve
+				}))
+				.mockResolvedValue([])
+
+			const view = mountMailbox()
+			await view.setProps({ searchQuery: 'is:pi-important' })
+			resolveLoad([])
+			await flushPromises()
+
+			expect(store.fetchEnvelopes).toHaveBeenCalledWith({ mailboxId: 22, query: 'is:pi-important', limit: 20 })
+			expect(store.syncEnvelopes).not.toHaveBeenCalled()
+		})
+	})
+
+	describe('unseen shortcut', () => {
+		const handleUnseen = async (envelope) => {
+			store.preferences['layout-message-view'] = 'threaded'
+			store.setThreadSeen = vi.fn()
+			const context = {
+				envelopes: [envelope],
+				$route: { params: { threadId: String(envelope.databaseId) } },
+				hasSeenAcl: () => true,
+				mainStore: store,
+			}
+
+			await Mailbox.methods.handleShortcut.call(context, { srcKey: 'unseen' })
+		}
+
+		it('marks a thread read that shows an unread dot', async () => {
+			const envelope = { databaseId: 5, threadRootId: 'a', flags: { seen: true }, threadHasUnread: true }
+
+			await handleUnseen(envelope)
+
+			expect(store.setThreadSeen).toHaveBeenCalledWith({ envelope })
+		})
+
+		it('marks a read thread unread', async () => {
+			const envelope = { databaseId: 5, threadRootId: 'a', flags: { seen: true }, threadHasUnread: false }
+
+			await handleUnseen(envelope)
+
+			expect(store.setThreadSeen).toHaveBeenCalledWith({ envelope })
+		})
+	})
+
+	describe('navigateToAdjacentEnvelope', () => {
+		it('navigates to the envelope above when in the middle', () => {
+			// Viewing envelope 3 in a list of [1, 2, 3, 4, 5] and it is moved away,
+			// so the more recent envelope above (2) is opened
+			const view = mountMailbox({ threadId: '3', envelopeList: envelopes })
+			view.vm.navigateToAdjacentEnvelope(3, [3])
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 2 }),
+			}))
+		})
+
+		it('navigates to the envelope below when at the top', () => {
+			const view = mountMailbox({ threadId: '1', envelopeList: envelopes })
+			view.vm.navigateToAdjacentEnvelope(1, [1])
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 2 }),
+			}))
+		})
+
+		it('navigates to the envelope above when at the bottom', () => {
+			const view = mountMailbox({ threadId: '5', envelopeList: envelopes })
+			view.vm.navigateToAdjacentEnvelope(5, [5])
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 4 }),
+			}))
+		})
+
+		it('does not navigate when it is the only envelope', () => {
+			const view = mountMailbox({ threadId: '1', envelopeList: [{ databaseId: 1, mailboxId: 22 }] })
+			view.vm.navigateToAdjacentEnvelope(1, [1])
+			expect(view.vm.$router.push).not.toHaveBeenCalled()
+		})
+
+		it('does not navigate when the envelope is not in the list', () => {
+			const view = mountMailbox({ threadId: '99', envelopeList: envelopes })
+			view.vm.navigateToAdjacentEnvelope(99, [99])
+			expect(view.vm.$router.push).not.toHaveBeenCalled()
+		})
+
+		it('does not navigate when a different message is open', () => {
+			const view = mountMailbox({ threadId: '4', envelopeList: envelopes })
+			view.vm.navigateToAdjacentEnvelope(3, [3])
+			expect(view.vm.$router.push).not.toHaveBeenCalled()
+		})
+
+		it('skips excluded envelopes when bulk moving', () => {
+			const view = mountMailbox({ threadId: '3', envelopeList: envelopes })
+			view.vm.navigateToAdjacentEnvelope(3, [2, 3, 4])
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 1 }),
+			}))
+		})
+
+		it('skips excluded envelopes at the top of the list', () => {
+			const view = mountMailbox({ threadId: '1', envelopeList: envelopes })
+			view.vm.navigateToAdjacentEnvelope(1, [1, 2])
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 3 }),
+			}))
+		})
+	})
+
+	describe('onDelete', () => {
+		it('fetches next envelopes and navigates to the one below', () => {
+			const view = mountMailbox({ threadId: '3', envelopeList: envelopes })
+			view.vm.onDelete(3)
+			expect(store.fetchNextEnvelopes).toHaveBeenCalledWith(expect.objectContaining({
+				mailboxId: 22,
+				quantity: 1,
+			}))
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 4 }),
+			}))
+		})
+	})
+
+	describe('onMove', () => {
+		it('navigates when moving a single envelope', () => {
+			const view = mountMailbox({ threadId: '3', envelopeList: envelopes })
+			view.vm.onMove([3])
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 2 }),
+			}))
+		})
+
+		it('navigates when bulk moving envelopes', () => {
+			const view = mountMailbox({ threadId: '3', envelopeList: envelopes })
+			view.vm.onMove([2, 3, 4])
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 1 }),
+			}))
+		})
+
+		it('does not navigate when the current thread is not among the moved ids', () => {
+			const view = mountMailbox({ threadId: '3', envelopeList: envelopes })
+			view.vm.onMove([1, 2])
+			expect(view.vm.$router.push).not.toHaveBeenCalled()
+		})
+
+		it('does not navigate when no message is open', () => {
+			const view = mountMailbox({ threadId: undefined, envelopeList: envelopes })
+			view.vm.onMove([3])
+			expect(view.vm.$router.push).not.toHaveBeenCalled()
+		})
+	})
+
+	describe('onEnvelopesDropped', () => {
+		it('navigates when the dropped envelope is the current thread', () => {
+			const view = mountMailbox({ threadId: '3', envelopeList: envelopes })
+			view.vm.onEnvelopesDropped({ envelopes: [{ databaseId: 3 }] })
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 2 }),
+			}))
+		})
+
+		it('does not navigate when the dropped envelope is not the current thread', () => {
+			const view = mountMailbox({ threadId: '3', envelopeList: envelopes })
+			view.vm.onEnvelopesDropped({ envelopes: [{ databaseId: 1 }] })
+			expect(view.vm.$router.push).not.toHaveBeenCalled()
+		})
+
+		it('does not navigate when no message is open', () => {
+			const view = mountMailbox({ threadId: undefined, envelopeList: envelopes })
+			view.vm.onEnvelopesDropped({ envelopes: [{ databaseId: 1 }] })
+			expect(view.vm.$router.push).not.toHaveBeenCalled()
+		})
+	})
+
+	it('loads further pages again after a sync added messages', async () => {
+		store.syncEnvelopes.mockResolvedValue([{ databaseId: 1 }])
+		const view = mountMailbox()
+		view.vm.endReached = true
+
+		await view.vm.sync()
+
+		expect(view.vm.endReached).toBe(false)
+	})
+
+	it('keeps the end of the list after a sync without new messages', async () => {
+		store.syncEnvelopes.mockResolvedValue([])
+		const view = mountMailbox()
+		view.vm.endReached = true
+
+		await view.vm.sync()
+
+		expect(view.vm.endReached).toBe(true)
 	})
 })

@@ -3,9 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { showError, TOAST_DEFAULT_TIMEOUT } from '@nextcloud/dialogs'
 import { createPinia, setActivePinia } from 'pinia'
 import { curry, range, reverse } from 'ramda'
 import * as AccountService from '../../../service/AccountService.js'
+import * as DraftService from '../../../service/DraftService.js'
 import * as InternalAddressService from '../../../service/InternalAddressService.js'
 import * as MailboxService from '../../../service/MailboxService.js'
 import * as MessageService from '../../../service/MessageService.js'
@@ -17,7 +19,12 @@ import useMainStore from '../../../store/mainStore.js'
 import useOutboxStore from '../../../store/outboxStore.js'
 import { normalizedEnvelopeListId } from '../../../util/normalization.js'
 
+vi.mock('@nextcloud/dialogs', async (importOriginal) => ({
+	...await importOriginal(),
+	showError: vi.fn(),
+}))
 vi.mock('../../../service/AccountService.js')
+vi.mock('../../../service/DraftService.js')
 vi.mock('../../../service/InternalAddressService.js')
 vi.mock('../../../service/MailboxService.js')
 vi.mock('../../../service/MessageService.js')
@@ -614,6 +621,492 @@ describe('Vuex store actions', () => {
 			.toEqual(msgs2.map(mockEnvelope(21)).map((e) => e.databaseId).toSorted())
 	})
 
+	describe('thread unread state', () => {
+		const envelope = (databaseId, seen, extra = {}) => ({
+			databaseId,
+			accountId: 13,
+			mailboxId: 27,
+			threadRootId: 'root',
+			flags: { seen },
+			...extra,
+		})
+		const controlledWrites = () => {
+			const writes = {}
+			MessageService.setEnvelopeFlags.mockImplementation((id) => new Promise((resolve, reject) => {
+				writes[id] = { resolve, reject }
+			}))
+			return writes
+		}
+
+		beforeEach(() => {
+			store.mailboxes[27] = { databaseId: 27, accountId: 13, unread: 0, envelopeLists: {} }
+			store.preferences['layout-message-view'] = 'threaded'
+		})
+
+		describe('isEnvelopeUnread', () => {
+			it('is unread when the message is unread or the server reports an unread thread', () => {
+				expect(store.isEnvelopeUnread(envelope(3, false))).toBe(true)
+				expect(store.isEnvelopeUnread(envelope(3, true, { threadHasUnread: true }))).toBe(true)
+				expect(store.isEnvelopeUnread(envelope(3, true, { threadHasUnread: false }))).toBe(false)
+				expect(store.isEnvelopeUnread(envelope(3, true))).toBe(false)
+			})
+
+			it('ignores the thread state in the singleton layout', () => {
+				store.preferences['layout-message-view'] = 'singleton'
+
+				expect(store.isEnvelopeUnread(envelope(3, true, { threadHasUnread: true }))).toBe(false)
+			})
+
+			it('follows the server after a sync for a loaded thread', () => {
+				const row = envelope(3, true, { threadHasUnread: false, thread: [1, 3], tags: [] })
+				store.envelopes = { 1: envelope(1, true), 3: row }
+
+				store.updateEnvelopeMutation({ envelope: { ...row, threadHasUnread: true } })
+
+				expect(store.isEnvelopeUnread(row)).toBe(true)
+			})
+
+			it('does not keep a stale local unread message once the server says the thread is read', () => {
+				const row = envelope(3, true, { threadHasUnread: true, thread: [1, 3], tags: [] })
+				store.envelopes = { 1: envelope(1, false), 3: row }
+
+				store.updateEnvelopeMutation({ envelope: { ...row, threadHasUnread: false } })
+
+				expect(store.isEnvelopeUnread(row)).toBe(false)
+			})
+
+			it('does not look at other envelopes', () => {
+				const rows = Array.from({ length: 3000 }, (v, i) => envelope(i + 1, true, { threadRootId: `root-${i % 100}`, threadHasUnread: false }))
+				store.envelopes = Object.fromEntries(rows.map((row) => [row.databaseId, row]))
+				const spy = vi.spyOn(store, 'getEnvelopesByThreadRootId')
+
+				rows.forEach((row) => store.isEnvelopeUnread(row))
+				store.addEnvelopesMutation({ envelopes: [envelope(4000, true, { mailboxId: 27, threadRootId: 'root-1' })], query: undefined })
+				rows.forEach((row) => store.isEnvelopeUnread(row))
+
+				expect(spy).not.toHaveBeenCalled()
+			})
+		})
+
+		describe('updateThreadUnreadMutation', () => {
+			it('flags every message of the thread when one is unread', () => {
+				const row = envelope(3, true, { threadHasUnread: false })
+				const older = envelope(1, false, { threadHasUnread: false })
+				store.envelopes = { 1: older, 3: row }
+
+				store.updateThreadUnreadMutation(row)
+
+				expect(row.threadHasUnread).toBe(true)
+				expect(older.threadHasUnread).toBe(true)
+			})
+
+			it('clears the state when a loaded thread has no unread message left', () => {
+				const row = envelope(3, true, { threadHasUnread: true, thread: [1, 3] })
+				store.envelopes = { 1: envelope(1, true, { threadHasUnread: true }), 3: row }
+
+				store.updateThreadUnreadMutation(row)
+
+				expect(row.threadHasUnread).toBe(false)
+			})
+
+			it('keeps the server value of a thread that is not loaded', () => {
+				const row = envelope(3, true, { threadHasUnread: true })
+				store.envelopes = { 3: row }
+
+				store.updateThreadUnreadMutation(row)
+
+				expect(row.threadHasUnread).toBe(true)
+			})
+
+			it('ignores deleted messages and other mailboxes', () => {
+				const row = envelope(3, true, { threadHasUnread: true, thread: [1, 2, 3] })
+				const sent = envelope(2, false, { mailboxId: 28, threadHasUnread: true })
+				store.envelopes = {
+					1: envelope(1, false, { flags: { seen: false, deleted: true } }),
+					2: sent,
+					3: row,
+				}
+
+				store.updateThreadUnreadMutation(row)
+
+				expect(row.threadHasUnread).toBe(false)
+				expect(sent.threadHasUnread).toBe(true)
+			})
+
+			it('does not group unthreaded messages', () => {
+				const row = envelope(3, true, { threadRootId: null, threadHasUnread: false })
+				const other = envelope(4, false, { threadRootId: null, threadHasUnread: false })
+				store.envelopes = { 3: row, 4: other }
+
+				store.updateThreadUnreadMutation(row)
+
+				expect(row.threadHasUnread).toBe(false)
+				expect(other.threadHasUnread).toBe(false)
+			})
+		})
+
+		describe('toggleEnvelopeSeen', () => {
+			it('only restores the seen flag when a write fails', async () => {
+				const row = envelope(3, true, { threadHasUnread: false })
+				store.envelopes = { 3: row }
+				MessageService.setEnvelopeFlags.mockRejectedValue(new Error('offline'))
+
+				await expect(store.toggleEnvelopeSeen({ envelope: row, seen: false })).rejects.toThrow('offline')
+
+				expect(row.flags.seen).toBe(true)
+				expect(store.isEnvelopeUnread(row)).toBe(false)
+			})
+
+			it('keeps the thread unread when another message became unread while a write was pending', async () => {
+				const a = envelope(1, true, { thread: [1, 3] })
+				const b = envelope(3, true, { thread: [1, 3] })
+				store.envelopes = { 1: a, 3: b }
+				const writes = controlledWrites()
+
+				const pendingA = store.toggleEnvelopeSeen({ envelope: a, seen: false })
+				const pendingB = store.toggleEnvelopeSeen({ envelope: b, seen: false })
+				writes[3].resolve({})
+				await pendingB
+				writes[1].reject(new Error('offline'))
+				await expect(pendingA).rejects.toThrow('offline')
+
+				expect(store.isEnvelopeUnread(b)).toBe(true)
+			})
+
+			it.each([
+				['A then B', [1, 3]],
+				['B then A', [3, 1]],
+			])('clears the thread unread state when two pending writes fail (%s)', async (name, order) => {
+				const a = envelope(1, true, { thread: [1, 3] })
+				const b = envelope(3, true, { thread: [1, 3] })
+				store.envelopes = { 1: a, 3: b }
+				const writes = controlledWrites()
+
+				const pending = {
+					1: store.toggleEnvelopeSeen({ envelope: a, seen: false }).catch(() => {}),
+					3: store.toggleEnvelopeSeen({ envelope: b, seen: false }).catch(() => {}),
+				}
+				for (const id of order) {
+					writes[id].reject(new Error('offline'))
+					await pending[id]
+				}
+
+				expect(store.isEnvelopeUnread(b)).toBe(false)
+			})
+
+			it('clears the dot of a loaded thread before the write is done', async () => {
+				const row = envelope(3, false, { threadHasUnread: true, thread: [3] })
+				store.envelopes = { 3: row }
+				const writes = controlledWrites()
+
+				const pending = store.toggleEnvelopeSeen({ envelope: row, seen: true })
+
+				expect(store.isEnvelopeUnread(row)).toBe(false)
+
+				writes[3].resolve({})
+				await pending
+			})
+
+			it('keeps a successful read when a later write on the thread fails', async () => {
+				const a = envelope(1, false, { threadHasUnread: true, thread: [1, 3] })
+				const b = envelope(3, true, { threadHasUnread: true, thread: [1, 3] })
+				store.envelopes = { 1: a, 3: b }
+				const writes = controlledWrites()
+
+				const pendingB = store.toggleEnvelopeSeen({ envelope: b, seen: false })
+				const pendingA = store.toggleEnvelopeSeen({ envelope: a, seen: true })
+				writes[1].resolve({})
+				await pendingA
+				writes[3].reject(new Error('offline'))
+				await expect(pendingB).rejects.toThrow('offline')
+
+				expect(store.isEnvelopeUnread(b)).toBe(false)
+			})
+		})
+
+		describe('setThreadSeen', () => {
+			beforeEach(() => {
+				MessageService.setEnvelopeFlags.mockResolvedValue({})
+			})
+
+			it('loads the thread and only writes the unread messages when marking a thread read', async () => {
+				const row = envelope(30, true, { threadHasUnread: true })
+				const siblings = Array.from({ length: 29 }, (v, i) => envelope(i + 1, i >= 2))
+				store.envelopes = Object.fromEntries([row, ...siblings].map((message) => [message.databaseId, message]))
+				store.fetchThread = vi.fn().mockResolvedValue([])
+
+				await store.setThreadSeen({ envelope: row, seen: true })
+
+				expect(store.fetchThread).toHaveBeenCalledWith(30)
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledTimes(2)
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledWith(1, { seen: true })
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledWith(2, { seen: true })
+			})
+
+			it('clears the dot at once and writes one message after another', async () => {
+				const row = envelope(3, true, { threadHasUnread: true, thread: [1, 2, 3] })
+				store.envelopes = { 1: envelope(1, false), 2: envelope(2, false), 3: row }
+				store.fetchThread = vi.fn().mockResolvedValue([])
+				const writes = controlledWrites()
+
+				const pending = store.setThreadSeen({ envelope: row, seen: true })
+				await Promise.resolve()
+				await Promise.resolve()
+
+				expect(store.isEnvelopeUnread(row)).toBe(false)
+				expect(Object.keys(writes)).toEqual(['1'])
+
+				writes[1].resolve({})
+				await vi.waitFor(() => expect(Object.keys(writes)).toEqual(['1', '2']))
+				writes[2].resolve({})
+				await pending
+			})
+
+			it('restores the messages that were not written when a write fails', async () => {
+				const row = envelope(3, true, { threadHasUnread: true, thread: [1, 2, 3] })
+				const first = envelope(1, false)
+				const second = envelope(2, false)
+				store.envelopes = { 1: first, 2: second, 3: row }
+				store.fetchThread = vi.fn().mockResolvedValue([])
+				const writes = controlledWrites()
+
+				const pending = store.setThreadSeen({ envelope: row, seen: true })
+				await vi.waitFor(() => expect(writes[1]).toBeDefined())
+				writes[1].reject(new Error('offline'))
+
+				await expect(pending).rejects.toThrow('offline')
+				expect(first.flags.seen).toBe(false)
+				expect(second.flags.seen).toBe(false)
+				expect(store.isEnvelopeUnread(row)).toBe(true)
+				expect(Object.keys(writes)).toEqual(['1'])
+			})
+
+			it('clears the dot when the older message was read elsewhere in the meantime', async () => {
+				const older = envelope(1, false)
+				const row = envelope(3, true, { threadHasUnread: true, thread: [1, 3] })
+				store.envelopes = { 1: older, 3: row }
+				store.fetchThread = vi.fn(async () => {
+					older.flags.seen = true
+					return []
+				})
+
+				await store.setThreadSeen({ envelope: row, seen: true })
+
+				expect(MessageService.setEnvelopeFlags).not.toHaveBeenCalled()
+				expect(store.isEnvelopeUnread(row)).toBe(false)
+			})
+
+			it('marks an unread message with the deleted flag read', async () => {
+				const row = envelope(3, false, { flags: { seen: false, deleted: true }, threadHasUnread: true })
+				store.envelopes = { 3: row }
+				store.fetchThread = vi.fn().mockResolvedValue([])
+
+				await store.setThreadSeen({ envelope: row, seen: true })
+
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledWith(3, { seen: true })
+			})
+
+			it('clears the dot at once and restores it when the write fails', async () => {
+				const row = envelope(3, false, { threadHasUnread: true, thread: [3] })
+				store.envelopes = { 3: row }
+				store.fetchThread = vi.fn().mockResolvedValue([])
+				const writes = controlledWrites()
+
+				const pending = store.setThreadSeen({ envelope: row, seen: true })
+				await vi.waitFor(() => expect(writes[3]).toBeDefined())
+
+				expect(store.isEnvelopeUnread(row)).toBe(false)
+
+				writes[3].reject(new Error('offline'))
+				await expect(pending).rejects.toThrow('offline')
+
+				expect(store.isEnvelopeUnread(row)).toBe(true)
+			})
+
+			it('marks the current envelopes when the thread is opened while it is written', async () => {
+				const row = envelope(3, true, { threadHasUnread: true, thread: [1, 3] })
+				store.envelopes = { 1: envelope(1, false), 3: row }
+				store.fetchThread = vi.fn().mockResolvedValue([])
+				const writes = controlledWrites()
+
+				const pending = store.setThreadSeen({ envelope: row, seen: true })
+				await vi.waitFor(() => expect(writes[1]).toBeDefined())
+				store.envelopes[1] = envelope(1, false, { thread: undefined })
+				writes[1].resolve({})
+				await pending
+
+				expect(store.envelopes[1].flags.seen).toBe(true)
+			})
+
+			it('flips the row and clears the dot before the thread is loaded', async () => {
+				const row = envelope(3, false, { threadHasUnread: true })
+				store.envelopes = { 3: row }
+				store.fetchThread = vi.fn(() => new Promise(() => {}))
+				controlledWrites()
+
+				store.setThreadSeen({ envelope: row, seen: true })
+
+				expect(row.flags.seen).toBe(true)
+				expect(store.isEnvelopeUnread(row)).toBe(false)
+				expect(MessageService.setEnvelopeFlags).not.toHaveBeenCalled()
+			})
+
+			it('flips another row at once while a write of the first one hangs', async () => {
+				const first = envelope(3, false, { threadRootId: 'a', threadHasUnread: false })
+				const second = envelope(4, false, { threadRootId: 'b', threadHasUnread: false })
+				store.envelopes = { 3: first, 4: second }
+				const writes = controlledWrites()
+
+				store.setThreadSeen({ envelope: first, seen: true })
+				store.setThreadSeen({ envelope: second, seen: true })
+
+				expect(second.flags.seen).toBe(true)
+				expect(Object.keys(writes)).toEqual(['3', '4'])
+			})
+
+			it('does not let a hanging request block marking another thread read', async () => {
+				const first = envelope(3, true, { threadRootId: 'a', threadHasUnread: true })
+				const second = envelope(4, false, { threadRootId: 'b', threadHasUnread: false })
+				store.envelopes = { 3: first, 4: second }
+				store.fetchThread = vi.fn(() => new Promise(() => {}))
+				MessageService.setEnvelopeFlags.mockResolvedValue({})
+
+				store.setThreadSeen({ envelope: first, seen: true })
+				await store.setThreadSeen({ envelope: second, seen: true })
+
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledWith(4, { seen: true })
+			})
+
+			it('restores the thread state of the stored envelope when the thread cannot be loaded', async () => {
+				const stale = envelope(3, true, { threadHasUnread: true })
+				store.envelopes = { 3: stale }
+				store.fetchThread = vi.fn(async () => {
+					store.envelopes[3] = { ...stale, flags: { seen: true } }
+					throw new Error('offline')
+				})
+
+				await expect(store.setThreadSeen({ envelope: stale, seen: true })).rejects.toThrow('offline')
+
+				expect(store.envelopes[3].threadHasUnread).toBe(true)
+			})
+
+			it('only restores the messages that were not written when a later write fails', async () => {
+				const row = envelope(3, true, { threadHasUnread: true, thread: [1, 2, 3] })
+				const first = envelope(1, false)
+				const second = envelope(2, false)
+				const third = envelope(4, false)
+				store.envelopes = { 1: first, 2: second, 3: row, 4: third }
+				store.fetchThread = vi.fn().mockResolvedValue([])
+				const writes = controlledWrites()
+
+				const pending = store.setThreadSeen({ envelope: row, seen: true })
+				await vi.waitFor(() => expect(writes[1]).toBeDefined())
+				writes[1].resolve({})
+				await vi.waitFor(() => expect(writes[2]).toBeDefined())
+				writes[2].reject(new Error('offline'))
+
+				await expect(pending).rejects.toThrow('offline')
+				expect(first.flags.seen).toBe(true)
+				expect(second.flags.seen).toBe(false)
+				expect(third.flags.seen).toBe(false)
+			})
+
+			it('counts the clicked message once in the mailbox when the thread load replaces its row', async () => {
+				const row = envelope(3, false, { threadHasUnread: true, thread: [3] })
+				store.envelopes = { 3: row }
+				store.mailboxes = { 27: { databaseId: 27, unread: 5 } }
+				store.fetchThread = vi.fn().mockImplementation(async () => {
+					store.envelopes[3] = { ...row, flags: { seen: false } }
+				})
+
+				await store.setThreadSeen({ envelope: row, seen: true })
+
+				expect(store.mailboxes[27].unread).toBe(4)
+			})
+
+			it('skips a message that left the store while the others are written', async () => {
+				const row = envelope(3, false, { threadHasUnread: true, thread: [1, 2, 3] })
+				store.envelopes = { 1: envelope(1, false), 2: envelope(2, false), 3: row }
+				store.fetchThread = vi.fn().mockResolvedValue([])
+				MessageService.setEnvelopeFlags.mockImplementation(async () => {
+					delete store.envelopes[2]
+					return {}
+				})
+
+				await store.setThreadSeen({ envelope: row, seen: true })
+
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledTimes(2)
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledWith(3, { seen: true })
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledWith(1, { seen: true })
+			})
+
+			it('does not load a thread the server reports as read', async () => {
+				const row = envelope(3, false, { threadHasUnread: false })
+				store.envelopes = { 3: row }
+				store.fetchThread = vi.fn()
+
+				await store.setThreadSeen({ envelope: row, seen: true })
+
+				expect(store.fetchThread).not.toHaveBeenCalled()
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledWith(3, { seen: true })
+			})
+
+			it('marks only the row unread when the thread shows as read', async () => {
+				const row = envelope(3, true, { threadHasUnread: false })
+				store.envelopes = { 1: envelope(1, true), 3: row }
+
+				await store.setThreadSeen({ envelope: row, seen: false })
+
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledTimes(1)
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledWith(3, { seen: false })
+			})
+
+			it('does nothing when the row already is in the requested state', async () => {
+				const unread = envelope(3, true, { threadHasUnread: true })
+				const read = envelope(4, true, { threadHasUnread: false })
+				store.envelopes = { 3: unread, 4: read }
+				store.fetchThread = vi.fn()
+
+				await store.setThreadSeen({ envelope: unread, seen: false })
+				await store.setThreadSeen({ envelope: read, seen: true })
+
+				expect(MessageService.setEnvelopeFlags).not.toHaveBeenCalled()
+				expect(store.fetchThread).not.toHaveBeenCalled()
+			})
+
+			it('writes nothing and rejects when the thread cannot be loaded', async () => {
+				const row = envelope(3, true, { threadHasUnread: true })
+				store.envelopes = { 3: row }
+				store.fetchThread = vi.fn().mockRejectedValue(new Error('offline'))
+
+				await expect(store.setThreadSeen({ envelope: row, seen: true })).rejects.toThrow('offline')
+
+				expect(MessageService.setEnvelopeFlags).not.toHaveBeenCalled()
+			})
+
+			it('only touches the message in the singleton layout', async () => {
+				store.preferences['layout-message-view'] = 'singleton'
+				const row = envelope(3, false)
+				store.envelopes = { 1: envelope(1, false), 3: row }
+				store.fetchThread = vi.fn()
+
+				await store.setThreadSeen({ envelope: row, seen: true })
+
+				expect(store.fetchThread).not.toHaveBeenCalled()
+				expect(MessageService.setEnvelopeFlags).toHaveBeenCalledTimes(1)
+			})
+		})
+
+		it('sends the layout with the sync request', async () => {
+			store.preferences['layout-message-view'] = 'singleton'
+			MessageService.syncEnvelopes.mockResolvedValue({ newMessages: [], changedMessages: [], vanishedMessages: [], stats: {} })
+
+			await store.syncEnvelopes({ mailboxId: 27, query: 'is:unread' })
+
+			expect(MessageService.syncEnvelopes).toHaveBeenCalledWith(13, 27, expect.anything(), undefined, 'is:unread', false, undefined, 'singleton')
+		})
+	})
+
 	describe('inbox sync', () => {
 		it('fetches the inbox first', async () => {
 			const account13 = {
@@ -1118,6 +1611,60 @@ describe('Vuex store actions', () => {
 		})
 	})
 
+	describe('sendMdn', () => {
+		const unsent = () => ({ databaseId: 1, flags: { $mdnsent: false } })
+
+		const pendingSend = () => {
+			let resolve
+			MessageService.sendMdn.mockReturnValue(new Promise((res) => {
+				resolve = res
+			}))
+			return { pending: store.sendMdn({ id: 1 }), resolve }
+		}
+
+		it('flags the envelope and the message once the receipt is sent', async () => {
+			store.envelopes = { 1: unsent() }
+			store.messages = { 1: unsent() }
+			MessageService.sendMdn.mockResolvedValue(undefined)
+
+			await store.sendMdn({ id: 1 })
+
+			expect(MessageService.sendMdn).toHaveBeenCalledWith(1)
+			expect(store.envelopes[1].flags.$mdnsent).toBe(true)
+			expect(store.messages[1].flags.$mdnsent).toBe(true)
+		})
+
+		it('flags the envelope that replaced the shown one while sending', async () => {
+			store.envelopes = { 1: unsent() }
+			const { pending, resolve } = pendingSend()
+			store.envelopes = { 1: unsent() }
+
+			resolve()
+			await pending
+
+			expect(store.envelopes[1].flags.$mdnsent).toBe(true)
+		})
+
+		it('succeeds when the envelope was removed while sending', async () => {
+			store.envelopes = { 1: unsent() }
+			const { pending, resolve } = pendingSend()
+			store.envelopes = {}
+
+			resolve()
+
+			await expect(pending).resolves.toBeUndefined()
+		})
+
+		it('leaves the envelope unflagged when sending fails', async () => {
+			store.envelopes = { 1: unsent() }
+			MessageService.sendMdn.mockRejectedValue(new Error('SMTP down'))
+
+			await expect(store.sendMdn({ id: 1 })).rejects.toThrow('SMTP down')
+
+			expect(store.envelopes[1].flags.$mdnsent).toBe(false)
+		})
+	})
+
 	describe('addInternalAddress', () => {
 		it('adds the created internal address', async () => {
 			const internalAddress = { id: 3, address: 'example.test', type: 'domain' }
@@ -1268,6 +1815,146 @@ describe('Vuex store actions', () => {
 				data: expect.objectContaining({ sendAt: undefined }),
 				originalSendAt: pastSendAt,
 			}))
+		})
+	})
+
+	describe('while an outbox message is being edited', () => {
+		const originalSendAt = 1800000000
+		const editedMessage = {
+			id: 42,
+			accountId: 1,
+			subject: 'Edited',
+			sendAt: null,
+			attachments: [{ id: 5, type: 'local' }],
+		}
+		let outboxStore
+
+		beforeEach(() => {
+			OutboxService.updateMessage.mockImplementation(async (message) => ({ ...message }))
+			outboxStore = useOutboxStore()
+			outboxStore.addMessageMutation({ message: { ...editedMessage } })
+			store.startComposerSessionMutation({
+				type: 'outbox',
+				data: { ...editedMessage, subject: 'Stale' },
+				originalSendAt,
+			})
+			store.setComposerMessageSavedMutation(true)
+		})
+
+		it('restores its schedule before a new session replaces it', async () => {
+			await store.startComposerSession({ data: {}, isBlankMessage: true })
+
+			expect(OutboxService.updateMessage).toHaveBeenCalledWith({ ...editedMessage, sendAt: originalSendAt }, 42)
+			expect(outboxStore.getMessage(42).sendAt).toBe(originalSendAt)
+			expect(store.composerMessage.type).toBe('imap')
+		})
+
+		it('shows its composer with the unsaved changes again when it is reopened', async () => {
+			const sessionId = store.composerSessionId
+			store.hideMessageComposerMutation()
+			store.patchComposerData({ subject: 'Unsaved' })
+
+			await store.startComposerSession({ type: 'outbox', data: { ...editedMessage } })
+
+			expect(store.composerSessionId).toBe(sessionId)
+			expect(store.showMessageComposer).toBe(true)
+			expect(store.composerMessage.data.subject).toBe('Unsaved')
+			expect(store.composerMessage.options.originalSendAt).toBe(originalSendAt)
+			expect(OutboxService.updateMessage).not.toHaveBeenCalled()
+		})
+
+		it('keeps its composer hidden while it is being saved when it is reopened', async () => {
+			store.hideMessageComposerMutation()
+			store.setComposerIndicatorDisabledMutation(true)
+
+			await store.startComposerSession({ type: 'outbox', data: { ...editedMessage } })
+
+			expect(store.showMessageComposer).toBe(false)
+			expect(OutboxService.updateMessage).not.toHaveBeenCalled()
+		})
+
+		it('skips restoring its schedule once it left the outbox', async () => {
+			outboxStore.deleteMessageMutation({ id: 42 })
+
+			await store.startComposerSession({ data: {}, isBlankMessage: true })
+
+			expect(OutboxService.updateMessage).not.toHaveBeenCalled()
+			expect(store.composerMessage.type).toBe('imap')
+		})
+
+		it('starts the new session when restoring its schedule fails', async () => {
+			OutboxService.updateMessage.mockRejectedValue(new Error('Database unavailable'))
+
+			await store.startComposerSession({ data: {}, isBlankMessage: true })
+
+			expect(store.composerMessage.type).toBe('imap')
+			expect(showError).toHaveBeenCalledWith('Could not schedule the edited message again', { timeout: TOAST_DEFAULT_TIMEOUT * 4 })
+		})
+
+		it('keeps it paused when the new session cannot be prepared', async () => {
+			MessageService.fetchMessage.mockRejectedValue(new Error('IMAP unavailable'))
+
+			await expect(store.startComposerSession({
+				reply: { mode: 'reply', data: { databaseId: 9, accountId: 1 } },
+			})).rejects.toThrow('IMAP unavailable')
+
+			expect(OutboxService.updateMessage).not.toHaveBeenCalled()
+			expect(store.composerMessage.data.id).toBe(42)
+		})
+
+		it('restores its schedule with its saved state when the session is closed', async () => {
+			await store.stopComposerSession({ restoreOriginalSendAt: true, moveToImap: true, id: 42 })
+
+			expect(OutboxService.updateMessage).toHaveBeenCalledWith({ ...editedMessage, sendAt: originalSendAt }, 42)
+			expect(DraftService.updateDraft).not.toHaveBeenCalled()
+			expect(DraftService.moveDraft).not.toHaveBeenCalled()
+			expect(outboxStore.getMessage(42).sendAt).toBe(originalSendAt)
+			expect(store.composerMessage).toBeUndefined()
+		})
+
+		it('closes its session once it left the outbox', async () => {
+			outboxStore.deleteMessageMutation({ id: 42 })
+
+			await store.stopComposerSession({ restoreOriginalSendAt: true, moveToImap: true, id: 42 })
+
+			expect(OutboxService.updateMessage).not.toHaveBeenCalled()
+			expect(store.composerMessage).toBeUndefined()
+		})
+
+		it('keeps its session when restoring the schedule on close fails', async () => {
+			OutboxService.updateMessage.mockRejectedValue(new Error('Database unavailable'))
+
+			await expect(store.stopComposerSession({ restoreOriginalSendAt: true, moveToImap: true, id: 42 }))
+				.rejects.toThrow('Database unavailable')
+
+			expect(store.composerMessage.data.id).toBe(42)
+		})
+	})
+
+	describe('stopComposerSession', () => {
+		it('keeps an unscheduled outbox message out of the drafts', async () => {
+			store.startComposerSessionMutation({
+				type: 'outbox',
+				data: { id: 42, accountId: 1, subject: 'Failed', attachments: [] },
+			})
+
+			await store.stopComposerSession({ restoreOriginalSendAt: true, moveToImap: true, id: 42 })
+
+			expect(OutboxService.updateMessage).not.toHaveBeenCalled()
+			expect(DraftService.updateDraft).not.toHaveBeenCalled()
+			expect(DraftService.moveDraft).not.toHaveBeenCalled()
+		})
+
+		it('moves a changed draft to IMAP', async () => {
+			store.startComposerSessionMutation({
+				type: 'imap',
+				data: { id: 7, accountId: 1, subject: 'Draft', attachments: [] },
+			})
+
+			await store.stopComposerSession({ restoreOriginalSendAt: true, moveToImap: true, id: 7 })
+
+			expect(DraftService.moveDraft).toHaveBeenCalledWith(7)
+			expect(OutboxService.updateMessage).not.toHaveBeenCalled()
 		})
 	})
 })

@@ -33,7 +33,7 @@ See `composer.json` for all available commands.
 
 ### Stack
 - **Backend**: PHP (see `appinfo/info.xml` for version requirements), Nextcloud app framework, Horde IMAP/MIME/SMTP libraries. Namespace: `OCA\Mail\`.
-- **Frontend**: Vue 2, Pinia, Vue Router 3, CKEditor 5, bundled with webpack.
+- **Frontend**: Vue 3, Pinia, Vue Router, CKEditor 5, bundled with webpack (see `package.json` for the exact versions).
 
 ### PHP Backend (`lib/`)
 Layered: Controllers → Services → DB Mappers.
@@ -48,7 +48,7 @@ Layered: Controllers → Services → DB Mappers.
 - **`Migration/`** — Database migrations.
 
 ### JavaScript Frontend (`src/`)
-Single-page Vue 2 app. All routes render through `views/Home.vue`.
+Single-page Vue 3 app. All routes render through `views/Home.vue`, except the account setup (`views/Setup.vue`).
 
 - **`store/mainStore.js`** — Central Pinia store (accounts, mailboxes, messages, preferences), split into `actions.js` and `getters.js`. Separate stores for outbox and mail filters.
 - **`service/`** — JS services that call the PHP REST API.
@@ -92,7 +92,8 @@ the same things — but the author should not need the bot to learn them.
 - **The commit type must match the change** (see `.github/CONTRIBUTING.md`): moving code
   with no behavior change is `refactor:`, not `feat:`. Scopes stay broad (`imap`, `ui`).
 - **Reuse before reinventing.** Grep for an existing helper, mapper, constant or pattern
-  and mirror it instead of writing a parallel implementation.
+  and mirror it instead of writing a parallel implementation. Switching the code you fix
+  to an existing helper is part of the fix, not a drive-by refactor.
 
 ### PHP backend
 - **Types over PHPDoc.** Prefer native param/return/property types; drop PHPDoc that only
@@ -139,6 +140,9 @@ the same things — but the author should not need the bot to learn them.
 - Let mappers propagate `DoesNotExistException` / `OCP\DB\Exception` to the caller — don't
   catch not-found inside the mapper. Reuse the `QBMapper` `insert`/`update`/`find` helpers
   instead of hand-writing queries.
+- Run writes that must succeed together through `TTransactional::atomic()` instead of
+  hand-written `beginTransaction()`/`commit()`/`rollBack()` (see the
+  [developer manual](https://docs.nextcloud.com/server/latest/developer_manual/basics/storage/database.html#transactions)).
 - Name accessors `findX`/`getX` (not `store`); keep entity `@method` annotations accurate,
   including `int|null` for nullable columns; register column types with `addType` in the
   constructor.
@@ -187,7 +191,7 @@ the same things — but the author should not need the bot to learn them.
   first letter capitalised (`callHttpApi`).
 - **CSS:** see [Styling](#styling); keep styles scoped, follow BEM, prefer a modifier class
   over manipulating inline style, use grid/spacing/breakpoint CSS variables (no hard-coded
-  breakpoints), and remove now-unused styles. Avoid `::v-deep`/`!important` into upstream
+  breakpoints), and remove now-unused styles. Avoid `:deep()`/`!important` into upstream
   component internals; where a deep selector is genuinely needed, comment why so it isn't
   dropped by mistake.
 
@@ -280,7 +284,7 @@ Instead, address feedback with **fixup commits**:
 git commit --fixup=<sha>   # targets the specific commit being corrected
 ```
 
-The branch will be rebased and squashed into a clean history before merge (CI enforces this). The failing "clean history" CI check is intentional and expected during review — ignore it until the PR has a positive review, then rebase to clean up.
+Fixup commits make the checks "Block fixup and squash commits" (required for merging) and "Block unconventional commits" fail. This is intentional and expected during review — ignore it until the PR has a positive review, then clean up with `git rebase --autosquash` and force-push once. PRs are merged by maintainers with a regular merge commit.
 
 ### Issues, PR descriptions and comments
 
