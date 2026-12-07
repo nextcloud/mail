@@ -5,7 +5,7 @@
 
 import Navigation from '../../../components/Navigation.vue'
 
-describe('Navigation', () => {
+describe('Navigation authentication', () => {
 	it('disables accounts that cannot authenticate IMAP', () => {
 		expect(Navigation.methods.isDisabled({ canAuthenticateImap: false })).toBe(true)
 	})
