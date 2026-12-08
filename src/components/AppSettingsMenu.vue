@@ -102,6 +102,11 @@
 					<NcRadioGroupButton :label="t('mail', 'Oldest first')" value="oldest" :disabled="hasLoadingState('sort-order')" />
 				</NcRadioGroup>
 
+				<NcRadioGroup :modelValue="threadOrder" :label="t('mail', 'Thread message order')" @update:modelValue="onThreadOrderChange">
+					<NcRadioGroupButton :label="t('mail', 'Oldest first')" value="oldest" :disabled="hasLoadingState('thread-order')" />
+					<NcRadioGroupButton :label="t('mail', 'Newest first')" value="newest" :disabled="hasLoadingState('thread-order')" />
+				</NcRadioGroup>
+
 				<NcDialog
 					v-model:open="textBlockDialogOpen"
 					:name="t('mail', 'New text block')"
@@ -138,7 +143,7 @@
 				</NcDialog>
 			</NcAppSettingsSection>
 
-			<NcAppSettingsSection id="messages" name="Messages">
+			<NcAppSettingsSection id="messages" :name="t('mail', 'Messages')">
 				<NcFormBox>
 					<NcFormBoxSwitch
 						v-model="useExternalAvatars"
@@ -177,7 +182,9 @@
 						{{ t('mail', 'New text block') }}
 					</NcButton>
 					<template v-if="getSharedTextBlocks().length > 0">
-						<h6>{{ t('mail', 'Shared with me') }}</h6>
+						<h6 class="text-blocks-shared-heading">
+							{{ t('mail', 'Shared with me') }}
+						</h6>
 						<List
 							:textBlocks="getSharedTextBlocks()"
 							:shared="true" />
@@ -191,7 +198,13 @@
 					:label="t('mail', 'Data collection')"
 					:description="t('mail', 'Allow the app to collect and process data locally to adapt to your preferences')" />
 
-				<NcFormGroup :label="t('mail', 'Always show images from')">
+				<NcFormBoxSwitch
+					v-model="useAlwaysShowExternalImages"
+					:disabled="hasLoadingState('always-show-external-images')"
+					:label="t('mail', 'Always show images')"
+					:description="t('mail', 'Load remote images in all messages without asking. Senders can then track when you open their messages.')" />
+
+				<NcFormGroup v-if="!useAlwaysShowExternalImages" :label="t('mail', 'Always show images from')">
 					<TrustedSenders />
 				</NcFormGroup>
 			</NcAppSettingsSection>
@@ -277,6 +290,7 @@
 					<NcHotkey :label="t('mail', 'Delete')" hotkey="Delete" />
 					<NcHotkey :label="t('mail', 'Search')" hotkey="Control F" />
 					<NcHotkey :label="t('mail', 'Send')" hotkey="Control Enter" />
+					<NcHotkey :label="t('mail', 'Save draft')" hotkey="Control S" />
 					<NcHotkey :label="t('mail', 'Refresh')" hotkey="R" />
 					<NcHotkey :label="t('mail', 'Heading1')" hotkey="Control Alt 1" />
 					<NcHotkey :label="t('mail', 'Heading2')" hotkey="Control Alt 2" />
@@ -391,6 +405,7 @@ export default {
 			toggleAutoTagging: false,
 			displaySmimeCertificateModal: false,
 			sortOrder: 'newest',
+			threadOrder: 'oldest',
 			showSettings: false,
 			showAccountSettings: false,
 			showMailSettings: true,
@@ -486,6 +501,16 @@ export default {
 			},
 		},
 
+		useAlwaysShowExternalImages: {
+			get() {
+				return this.mainStore.getPreference('always-show-external-images', 'false') === 'true'
+			},
+
+			set(value) {
+				this.onToggleAlwaysShowExternalImages(value)
+			},
+		},
+
 		useContextChat: {
 			get() {
 				return this.mainStore.getPreference('index-context-chat', 'true') === 'true'
@@ -568,6 +593,7 @@ export default {
 
 	mounted() {
 		this.sortOrder = this.mainStore.getPreference('sort-order', 'newest')
+		this.threadOrder = this.mainStore.getPreference('thread-order', 'oldest')
 		document.addEventListener.call(window, 'mailvelope', () => this.checkMailvelope())
 		if (!this.mainStore.areTextBlocksFetched()) {
 			this.mainStore.fetchMyTextBlocks()
@@ -761,6 +787,25 @@ export default {
 			}
 		},
 
+		async onThreadOrderChange(value) {
+			this.setLoadingState('thread-order', true)
+
+			const previousValue = this.threadOrder
+			try {
+				this.threadOrder = value
+				await this.mainStore.savePreference({
+					key: 'thread-order',
+					value,
+				})
+			} catch (error) {
+				Logger.error('could not save preferences', { error })
+				this.threadOrder = previousValue
+				showError(t('mail', 'Could not update preference'))
+			} finally {
+				this.setLoadingState('thread-order', false)
+			}
+		},
+
 		async onToggleFollowUpReminders(enabled) {
 			this.setLoadingState('follow-up-reminders', true)
 
@@ -790,6 +835,22 @@ export default {
 				showError(t('mail', 'Could not update preference'))
 			} finally {
 				this.setLoadingState('index-context-chat', false)
+			}
+		},
+
+		async onToggleAlwaysShowExternalImages(enabled) {
+			this.setLoadingState('always-show-external-images', true)
+
+			try {
+				await this.mainStore.savePreference({
+					key: 'always-show-external-images',
+					value: enabled ? 'true' : 'false',
+				})
+			} catch (error) {
+				Logger.error('Could not save preferences', { error })
+				showError(t('mail', 'Could not update preference'))
+			} finally {
+				this.setLoadingState('always-show-external-images', false)
 			}
 		},
 
@@ -847,3 +908,22 @@ export default {
 	},
 }
 </script>
+
+<style lang="scss" scoped>
+.text-block-buttons {
+	width: 100%;
+	justify-self: end;
+	display: flex;
+	justify-content: flex-end;
+	&__button {
+		margin: var(--default-grid-baseline);
+	}
+}
+
+.text-blocks-shared-heading {
+	margin: calc(2 * var(--default-grid-baseline)) 0 0;
+	padding-inline: var(--form-element-label-offset);
+	font-size: var(--font-size);
+	font-weight: var(--font-weight-heading, bold);
+}
+</style>

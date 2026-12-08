@@ -15,12 +15,13 @@ use OCA\Mail\Db\Alias;
 use OCA\Mail\Db\AliasMapper;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\MailAccountMapper;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\IDBConnection;
 
 /**
  * @group DB
  */
-class AliasMapperTest extends TestCase {
+final class AliasMapperTest extends TestCase {
 	use DatabaseTransaction;
 
 	/** @var AliasMapper */
@@ -41,7 +42,7 @@ class AliasMapperTest extends TestCase {
 		$this->mapper = new AliasMapper($this->db);
 	}
 
-	public function testFind() {
+	public function testFind(): void {
 		$accountMapper = new MailAccountMapper($this->db);
 		$account = new MailAccount();
 		$account->setName('Peter Parker');
@@ -85,7 +86,49 @@ class AliasMapperTest extends TestCase {
 		);
 	}
 
-	public function testCountByAccountId() {
+	public function testFindByAliasIsScopedToAccount(): void {
+		$otherAccount = $this->insertAccount('other-user');
+		$account = $this->insertAccount('alias-owner');
+		$this->insertAlias($otherAccount->getId(), 'shared-alias@example.com');
+		$this->insertAlias($account->getId(), 'shared-alias@example.com');
+
+		$result = $this->mapper->findByAliasForAccount('shared-alias@example.com', $account->getId());
+
+		self::assertSame($account->getId(), $result->getAccountId());
+	}
+
+	public function testFindByAliasOfAnotherAccount(): void {
+		$account = $this->insertAccount('alias-owner');
+		$otherAccount = $this->insertAccount('other-user');
+		$this->insertAlias($account->getId(), 'private-alias@example.com');
+
+		$this->expectException(DoesNotExistException::class);
+
+		$this->mapper->findByAliasForAccount('private-alias@example.com', $otherAccount->getId());
+	}
+
+	public function testFindByAliasForAccountWithDuplicates(): void {
+		$account = $this->insertAccount('alias-owner');
+		$first = $this->insertAlias($account->getId(), 'duplicate-alias@example.com');
+		$this->insertAlias($account->getId(), 'duplicate-alias@example.com');
+
+		$result = $this->mapper->findByAliasForAccount('duplicate-alias@example.com', $account->getId());
+
+		self::assertSame($first->getId(), $result->getId());
+	}
+
+	public function testFindByAliasWithDuplicatesAcrossAccounts(): void {
+		$firstAccount = $this->insertAccount('alias-owner');
+		$secondAccount = $this->insertAccount('alias-owner');
+		$this->insertAlias($secondAccount->getId(), 'duplicate-alias@example.com');
+		$this->insertAlias($firstAccount->getId(), 'duplicate-alias@example.com');
+
+		$result = $this->mapper->findByAlias('duplicate-alias@example.com', 'alias-owner');
+
+		self::assertSame($firstAccount->getId(), $result->getAccountId());
+	}
+
+	public function testCountByAccountId(): void {
 		$account = $this->insertAccount();
 
 		self::assertSame(0, $this->mapper->countByAccountId($account->getId(), $account->getUserId()));
@@ -101,7 +144,7 @@ class AliasMapperTest extends TestCase {
 		self::assertSame(2, $this->mapper->countByAccountId($account->getId(), $account->getUserId()));
 	}
 
-	public function testCountByAccountIdIgnoresOtherUsers() {
+	public function testCountByAccountIdIgnoresOtherUsers(): void {
 		$account = $this->insertAccount();
 
 		$alias = new Alias();
@@ -111,6 +154,42 @@ class AliasMapperTest extends TestCase {
 		$this->mapper->insert($alias);
 
 		self::assertSame(0, $this->mapper->countByAccountId($account->getId(), 'someone-else'));
+	}
+
+	public function testFindForAccountIgnoresSiblingAccountsOfSameUser(): void {
+		$account = $this->insertAccount();
+		$siblingAccount = $this->insertAccount();
+		$alias = new Alias();
+		$alias->setAccountId($siblingAccount->getId());
+		$alias->setAlias('ceo@marvel.com');
+		$alias->setName('CEO');
+		$alias = $this->mapper->insert($alias);
+
+		self::assertSame($alias->getId(), $this->mapper->findForAccount($alias->getId(), $siblingAccount->getId())->getId());
+		$this->expectException(DoesNotExistException::class);
+		$this->mapper->findForAccount($alias->getId(), $account->getId());
+	}
+
+	public function testFindByAliasForAccountIgnoresSiblingAccountsOfSameUser(): void {
+		$account = $this->insertAccount();
+		$siblingAccount = $this->insertAccount();
+		$alias = new Alias();
+		$alias->setAccountId($siblingAccount->getId());
+		$alias->setAlias('ceo@marvel.com');
+		$alias->setName('CEO');
+		$alias = $this->mapper->insert($alias);
+
+		self::assertSame($alias->getId(), $this->mapper->findByAliasForAccount('ceo@marvel.com', $siblingAccount->getId())->getId());
+		$this->expectException(DoesNotExistException::class);
+		$this->mapper->findByAliasForAccount('ceo@marvel.com', $account->getId());
+	}
+
+	private function insertAlias(int $accountId, string $address): Alias {
+		$alias = new Alias();
+		$alias->setAccountId($accountId);
+		$alias->setAlias($address);
+
+		return $this->mapper->insert($alias);
 	}
 
 	private function insertAccount(string $userId = 'user12345'): MailAccount {
@@ -127,7 +206,7 @@ class AliasMapperTest extends TestCase {
 		return (new MailAccountMapper($this->db))->insert($account);
 	}
 
-	public function testDeleteProvisionedAliasesByUid() {
+	public function testDeleteProvisionedAliasesByUid(): void {
 		$accountMapper = new MailAccountMapper($this->db);
 
 		// Create first account with provisioning_id

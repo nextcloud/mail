@@ -13,7 +13,7 @@ namespace OCA\Mail\Tests\Unit\Controller;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use Horde_Imap_Client_Socket;
 use OC\AppFramework\Http\Request;
-use OC\Memcache\NullCache;
+use OC\Memcache\ArrayCache;
 use OC\Security\CSP\ContentSecurityPolicyNonceManager;
 use OCA\Mail\Account;
 use OCA\Mail\Attachment;
@@ -41,6 +41,7 @@ use OCA\Mail\Service\ItineraryService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\SmimeService;
 use OCA\Mail\Service\SnoozeService;
+use OCP\App\IAppManager;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\ContentSecurityPolicy;
@@ -50,6 +51,7 @@ use OCP\AppFramework\Http\ZipResponse;
 use OCP\Files\Folder;
 use OCP\Files\IFilenameValidator;
 use OCP\Files\IMimeTypeDetector;
+use OCP\ICache;
 use OCP\ICacheFactory;
 use OCP\IL10N;
 use OCP\IRequest;
@@ -58,7 +60,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use ReflectionObject;
 
-class MessagesControllerTest extends TestCase {
+final class MessagesControllerTest extends TestCase {
 	/** @var string */
 	private $appName;
 
@@ -130,7 +132,13 @@ class MessagesControllerTest extends TestCase {
 
 	private ICacheFactory&MockObject $cacheFactory;
 
+	private ICache $cache;
+
 	private DelegationService|MockObject $delegationService;
+
+	private IAppManager&MockObject $appManager;
+
+	private IFilenameValidator&MockObject $filenameValidator;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -158,25 +166,36 @@ class MessagesControllerTest extends TestCase {
 		$this->aiIntegrationsService = $this->createMock(AiIntegrationsService::class);
 		$this->cacheFactory = $this->createMock(ICacheFactory::class);
 
+		$this->cache = new ArrayCache();
 		$this->cacheFactory->method('createDistributed')
-			->willReturn(new NullCache());
+			->willReturnCallback(fn () => $this->cache);
 
 		$this->delegationService = $this->createMock(DelegationService::class);
 		$this->delegationService->method('resolveMessageUserId')->willReturn($this->userId);
 		$this->delegationService->method('resolveMailboxUserId')->willReturn($this->userId);
 
+		$this->appManager = $this->createMock(IAppManager::class);
+
 		$this->filenameValidator = $this->createMock(IFilenameValidator::class);
 		$this->filenameValidator->method('sanitizeFilename')
 			->willReturn('core_master has new results');
 
-		$this->controller = new MessagesController(
+		$this->controller = $this->createController($this->userId);
+
+		$this->account = $this->createMock(Account::class);
+		$this->message = $this->createMock(IMAPMessage::class);
+		$this->attachment = $this->createMock(Attachment::class);
+	}
+
+	private function createController(?string $userId): MessagesController {
+		return new MessagesController(
 			$this->appName,
 			$this->request,
 			$this->accountService,
 			$this->mailManager,
 			$this->mailSearch,
 			$this->itineraryService,
-			$this->userId,
+			$userId,
 			$this->userFolder,
 			$this->filenameValidator,
 			$this->logger,
@@ -193,11 +212,8 @@ class MessagesControllerTest extends TestCase {
 			$this->aiIntegrationsService,
 			$this->cacheFactory,
 			$this->delegationService,
+			$this->appManager,
 		);
-
-		$this->account = $this->createMock(Account::class);
-		$this->message = $this->createMock(IMAPMessage::class);
-		$this->attachment = $this->createMock(Attachment::class);
 	}
 
 	public function testCalendarEventAttachmentDetection(): void {
@@ -241,8 +257,8 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->exactly(2))
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
-			->will($this->returnValue($this->account));
+			->with($this->userId, $accountId)
+			->willReturn($this->account);
 		$imapMessage = $this->createStub(IMAPMessage::class);
 		$this->mailManager->expects($this->exactly(2))
 			->method('getImapMessage')
@@ -257,9 +273,12 @@ class MessagesControllerTest extends TestCase {
 		$this->nonceManager->expects($this->once())
 			->method('getNonce')
 			->willReturn($nonce);
+		$this->appManager->method('getAppVersion')
+			->with('mail')
+			->willReturn('5.13.0');
 		$this->urlGenerator->expects($this->once())
 			->method('linkTo')
-			->with('mail', 'js/htmlresponse.js')
+			->with('mail', 'js/htmlresponse.js', ['v' => '5.13.0'])
 			->willReturn($relativeScriptUrl);
 		$this->urlGenerator->expects($this->once())
 			->method('getAbsoluteURL')
@@ -285,21 +304,120 @@ class MessagesControllerTest extends TestCase {
 		$this->assertCachedFor($actualRichResponse, 60 * 60);
 	}
 
-	public function testDownloadAttachment() {
+	public function testGetBodyIsCachedWithoutSenderTrust(): void {
+		$accountId = 17;
+		$mailboxId = 13;
+		$messageId = 4321;
+		$this->account->method('getId')->willReturn($accountId);
+		$mailbox = new Mailbox();
+		$mailbox->setAccountId($accountId);
+		$message = new DbMessage();
+		$message->setId($messageId);
+		$message->setMailboxId($mailboxId);
+		$this->mailManager->method('getMessage')
+			->with($this->userId, $messageId)
+			->willReturn($message);
+		$this->mailManager->method('getMailbox')
+			->with($this->userId, $mailboxId)
+			->willReturn($mailbox);
+		$this->accountService->method('find')
+			->with($this->userId, $accountId)
+			->willReturn($this->account);
+		$imapMessage = $this->createStub(IMAPMessage::class);
+		$imapMessage->method('getFullMessage')
+			->willReturn(['attachments' => [], 'inlineAttachments' => []]);
+		$this->mailManager->method('getImapMessage')
+			->with($this->account, $mailbox, $message, true)
+			->willReturn($imapMessage);
+
+		$response = $this->controller->getBody($messageId);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame($messageId, $response->getData()['databaseId']);
+		$this->assertArrayNotHasKey('isSenderTrusted', $response->getData());
+		$this->assertCachedFor($response, 60 * 60);
+	}
+
+	private function mockImapMessageForHtmlBody(int $accountId,
+		int $mailboxId,
+		string $folderId,
+		int $messageId,
+		string $html,
+		bool $hasHtmlMessage,
+		int $expectedImapFetches): void {
+		$this->account->method('getId')->willReturn($accountId);
+		$mailbox = new Mailbox();
+		$message = new DbMessage();
+		$message->setMailboxId($mailboxId);
+		$message->setUid(123);
+		$mailbox->setAccountId($accountId);
+		$mailbox->setName($folderId);
+		$this->mailManager->method('getMessage')
+			->with($this->userId, $messageId)
+			->willReturn($message);
+		$this->mailManager->method('getMailbox')
+			->with($this->userId, $mailboxId)
+			->willReturn($mailbox);
+		$this->accountService->method('find')
+			->with($this->userId, $accountId)
+			->willReturn($this->account);
+		$imapMessage = $this->createMock(IMAPMessage::class);
+		$imapMessage->method('hasHtmlMessage')
+			->willReturn($hasHtmlMessage);
+		$imapMessage->method('getHtmlBody')
+			->with($messageId)
+			->willReturn($html);
+		$this->mailManager->expects($this->exactly($expectedImapFetches))
+			->method('getImapMessage')
+			->with($this->account, $mailbox, $message, true)
+			->willReturn($imapMessage);
+	}
+
+	public function testGetHtmlBodyCachesSanitizedHtmlOnMiss(): void {
+		$messageId = 4321;
+		$html = '<p>hello</p>';
+		$this->mockImapMessageForHtmlBody(17, 13, 'testfolder', $messageId, $html, true, 1);
+
+		$firstResponse = $this->controller->getHtmlBody($messageId, true);
+		$secondResponse = $this->controller->getHtmlBody($messageId, true);
+
+		$this->assertSame($html, $this->cache->get("message_$messageId"));
+		$this->assertSame($html, $firstResponse->render());
+		$this->assertSame($firstResponse->render(), $secondResponse->render());
+	}
+
+	public function testGetHtmlBodyCachesWithTenMinuteTtl(): void {
+		$messageId = 4321;
+		$html = '<p>hello</p>';
+		$this->mockImapMessageForHtmlBody(17, 13, 'testfolder', $messageId, $html, true, 1);
+		$cache = $this->createMock(ICache::class);
+		$cache->method('get')->willReturn(null);
+		$cache->expects($this->once())
+			->method('set')
+			->with("message_$messageId", $html, 600)
+			->willReturn(true);
+		$this->cache = $cache;
+
+		$this->controller->getHtmlBody($messageId, true);
+	}
+
+	public function testGetHtmlBodyDoesNotCachePlainTextMessage(): void {
+		$messageId = 4321;
+		$this->mockImapMessageForHtmlBody(17, 13, 'testfolder', $messageId, '', false, 2);
+
+		$this->controller->getHtmlBody($messageId, true);
+		$this->controller->getHtmlBody($messageId, true);
+
+		$this->assertNull($this->cache->get("message_$messageId"));
+	}
+
+	private function mockAttachmentDownload(int $id, string $attachmentId, string $contents, ?string $name, string $type): void {
 		$accountId = 17;
 		$mailboxId = 987;
-		$id = 123;
-		$uid = 321;
-		$attachmentId = '3';
-
-		// Attachment data
-		$contents = 'abcdef';
-		$name = 'cat.jpg';
-		$type = 'image/jpg';
-		$message = new \OCA\Mail\Db\Message();
+		$message = new DbMessage();
 		$message->setMailboxId($mailboxId);
-		$message->setUid($uid);
-		$mailbox = new \OCA\Mail\Db\Mailbox();
+		$message->setUid(321);
+		$mailbox = new Mailbox();
 		$mailbox->setName('INBOX');
 		$mailbox->setAccountId($accountId);
 		$this->mailManager->expects($this->once())
@@ -313,31 +431,51 @@ class MessagesControllerTest extends TestCase {
 		$this->mailManager->expects($this->once())
 			->method('getMailAttachment')
 			->with($this->account, $mailbox, $message, $attachmentId)
-			->will($this->returnValue($this->attachment));
+			->willReturn($this->attachment);
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
-			->will($this->returnValue($this->account));
+			->with($this->userId, $accountId)
+			->willReturn($this->account);
 		$this->attachment->expects($this->once())
 			->method('getContent')
-			->will($this->returnValue($contents));
-		$this->attachment->expects($this->any())
-			->method('getName')
-			->will($this->returnValue($name));
+			->willReturn($contents);
+		$this->attachment->method('getName')
+			->willReturn($name);
 		$this->attachment->expects($this->once())
 			->method('getType')
-			->will($this->returnValue($type));
-
-		$expected = new AttachmentDownloadResponse($contents, $name, $type);
-		$response = $this->controller->downloadAttachment(
-			$id,
-			$attachmentId
-		);
-
-		$this->assertEquals($expected, $response);
+			->willReturn($type);
 	}
 
-	public function testSaveSingleAttachment() {
+	public function testDownloadAttachment(): void {
+		$this->mockAttachmentDownload(123, '3', 'abcdef', 'cat.jpg', 'image/jpg');
+		$expected = new AttachmentDownloadResponse('abcdef', 'cat.jpg', 'image/jpg');
+
+		$response = $this->controller->downloadAttachment(123, '3');
+
+		$this->assertSame($expected->render(), $response->render());
+		$this->assertSame($expected->getHeaders()['Content-Disposition'], $response->getHeaders()['Content-Disposition']);
+		$this->assertSame($expected->getHeaders()['Content-Type'], $response->getHeaders()['Content-Type']);
+		$this->assertCachedFor($response, 60 * 60);
+	}
+
+	public function testDownloadEmbeddedMessageAttachment(): void {
+		$this->mockAttachmentDownload(123, '2', 'embedded rfc822 bytes', null, 'message/rfc822');
+
+		$response = $this->controller->downloadAttachment(123, '2');
+
+		$this->assertStringContainsString('.eml', (string)$response->getHeaders()['Content-Disposition']);
+		$this->assertCachedFor($response, 60 * 60);
+	}
+
+	public function testDownloadEmptyAttachmentIsNotCached(): void {
+		$this->mockAttachmentDownload(123, '3', '', 'cat.jpg', 'image/jpg');
+
+		$response = $this->controller->downloadAttachment(123, '3');
+
+		$this->assertSame('no-cache, no-store, must-revalidate', $response->getHeaders()['Cache-Control']);
+	}
+
+	public function testSaveSingleAttachment(): void {
 		$accountId = 17;
 		$mailboxId = 987;
 		$id = 123;
@@ -360,16 +498,16 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
-			->will($this->returnValue($this->account));
+			->with($this->userId, $accountId)
+			->willReturn($this->account);
 		$this->mailManager->expects($this->once())
 			->method('getMailAttachment')
 			->with($this->account, $mailbox, $message, $attachmentId)
-			->will($this->returnValue($this->attachment));
+			->willReturn($this->attachment);
 		$this->attachment->expects($this->once())
 			->method('getName')
 			->with()
-			->will($this->returnValue('cat.jpg'));
+			->willReturn('cat.jpg');
 		$folderNode = $this->createStub(Folder::class);
 		$this->userFolder->expects($this->once())
 			->method('get')
@@ -385,13 +523,13 @@ class MessagesControllerTest extends TestCase {
 		$this->userFolder->expects($this->once())
 			->method('newFile')
 			->with('Downloads/cat.jpg')
-			->will($this->returnValue($file));
+			->willReturn($file);
 		$file->expects($this->once())
 			->method('putContent')
 			->with('abcdefg');
 		$this->attachment->expects($this->once())
 			->method('getContent')
-			->will($this->returnValue('abcdefg'));
+			->willReturn('abcdefg');
 
 		$expected = new JSONResponse();
 		$response = $this->controller->saveAttachment(
@@ -403,7 +541,7 @@ class MessagesControllerTest extends TestCase {
 		$this->assertEquals($expected, $response);
 	}
 
-	public function testSaveAllAttachments() {
+	public function testSaveAllAttachments(): void {
 		$accountId = 17;
 		$mailboxId = 987;
 		$id = 123;
@@ -427,17 +565,17 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
-			->will($this->returnValue($this->account));
+			->with($this->userId, $accountId)
+			->willReturn($this->account);
 
 		$this->mailManager->expects($this->once())
 			->method('getMailAttachments')
 			->with($this->account, $mailbox, $message)
-			->will($this->returnValue([$this->attachment]));
+			->willReturn([$this->attachment]);
 		$this->attachment->expects($this->once())
 			->method('getName')
 			->with()
-			->will($this->returnValue('cat.jpg'));
+			->willReturn('cat.jpg');
 		$folderNode = $this->createStub(Folder::class);
 		$this->userFolder->expects($this->once())
 			->method('get')
@@ -453,13 +591,13 @@ class MessagesControllerTest extends TestCase {
 		$this->userFolder->expects($this->once())
 			->method('newFile')
 			->with('Downloads/cat.jpg')
-			->will($this->returnValue($file));
+			->willReturn($file);
 		$file->expects($this->once())
 			->method('putContent')
 			->with('abcdefg');
 		$this->attachment->expects($this->once())
 			->method('getContent')
-			->will($this->returnValue('abcdefg'));
+			->willReturn('abcdefg');
 
 		$expected = new JSONResponse();
 		$response = $this->controller->saveAttachment(
@@ -500,7 +638,7 @@ class MessagesControllerTest extends TestCase {
 		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
 	}
 
-	public function testDownloadAttachments() {
+	public function testDownloadAttachments(): void {
 		$accountId = 17;
 		$mailboxId = 987;
 		$id = 123;
@@ -533,8 +671,8 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
-			->will($this->returnValue($this->account));
+			->with($this->userId, $accountId)
+			->willReturn($this->account);
 
 		//
 		$this->mailManager->expects($this->once())
@@ -577,7 +715,7 @@ class MessagesControllerTest extends TestCase {
 		$this->assertEquals($zipValues, $responseValues);
 	}
 
-	public function testDownloadAttachmentsNoAccountError() {
+	public function testDownloadAttachmentsNoAccountError(): void {
 		$accountId = 17;
 		$mailboxId = 987;
 		$id = 123;
@@ -609,7 +747,7 @@ class MessagesControllerTest extends TestCase {
 		$this->assertInstanceOf(JSONResponse::class, $response);
 	}
 
-	public function testDownloadAttachmentsNoMailboxError() {
+	public function testDownloadAttachmentsNoMailboxError(): void {
 		$accountId = 17;
 		$mailboxId = 987;
 		$id = 123;
@@ -638,7 +776,7 @@ class MessagesControllerTest extends TestCase {
 		$this->assertInstanceOf(JSONResponse::class, $response);
 	}
 
-	public function testDownloadAttachmentsNoMessageError() {
+	public function testDownloadAttachmentsNoMessageError(): void {
 		$accountId = 17;
 		$mailboxId = 987;
 		$id = 123;
@@ -662,7 +800,7 @@ class MessagesControllerTest extends TestCase {
 		$this->assertInstanceOf(JSONResponse::class, $response);
 	}
 
-	public function testSetFlagsUnseen() {
+	public function testSetFlagsUnseen(): void {
 		$accountId = 17;
 		$mailboxId = 987;
 		$id = 123;
@@ -685,8 +823,8 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
-			->will($this->returnValue($this->account));
+			->with($this->userId, $accountId)
+			->willReturn($this->account);
 		$this->mailManager->expects($this->once())
 			->method('flagMessages')
 			->with($this->account, $mailbox, 'seen', false, $message);
@@ -703,7 +841,7 @@ class MessagesControllerTest extends TestCase {
 		$this->assertEquals($expected, $response);
 	}
 
-	public function testSetTagFailing() {
+	public function testSetTagFailing(): void {
 		$accountId = 17;
 		$mailboxId = 987;
 		$id = 1;
@@ -724,7 +862,7 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
+			->with($this->userId, $accountId)
 			->willThrowException(new DoesNotExistException(''));
 		$this->mailManager->expects($this->never())
 			->method('getTagByLabel');
@@ -734,7 +872,7 @@ class MessagesControllerTest extends TestCase {
 		$this->controller->setTag($id, Tag::LABEL_IMPORTANT);
 	}
 
-	public function testSetTagNotFound() {
+	public function testSetTagNotFound(): void {
 		$accountId = 17;
 		$mailboxId = 987;
 		$id = 1;
@@ -756,8 +894,8 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
-			->will($this->returnValue($this->account));
+			->with($this->userId, $accountId)
+			->willReturn($this->account);
 		$this->mailManager->expects($this->once())
 			->method('getTagByLabel')
 			->with($imapLabel, $this->userId)
@@ -768,7 +906,7 @@ class MessagesControllerTest extends TestCase {
 		$this->controller->setTag($id, $imapLabel);
 	}
 
-	public function testSetTag() {
+	public function testSetTag(): void {
 		$accountId = 17;
 		$mailboxId = 987;
 		$id = 1;
@@ -791,8 +929,8 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
-			->will($this->returnValue($this->account));
+			->with($this->userId, $accountId)
+			->willReturn($this->account);
 		$this->mailManager->expects($this->once())
 			->method('getTagByLabel')
 			->with($tag->getImapLabel(), $this->userId)
@@ -807,7 +945,7 @@ class MessagesControllerTest extends TestCase {
 		$this->controller->setTag($id, $tag->getImapLabel());
 	}
 
-	public function testRemoveTagFailing() {
+	public function testRemoveTagFailing(): void {
 		$accountId = 17;
 		$mailboxId = 987;
 		$id = 1;
@@ -828,7 +966,7 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
+			->with($this->userId, $accountId)
 			->willThrowException(new DoesNotExistException(''));
 		$this->mailManager->expects($this->never())
 			->method('getTagByLabel');
@@ -838,7 +976,7 @@ class MessagesControllerTest extends TestCase {
 		$this->controller->removeTag($id, Tag::LABEL_IMPORTANT);
 	}
 
-	public function testRemoveTagNotFound() {
+	public function testRemoveTagNotFound(): void {
 		$accountId = 17;
 		$mailboxId = 987;
 		$id = 1;
@@ -860,8 +998,8 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
-			->will($this->returnValue($this->account));
+			->with($this->userId, $accountId)
+			->willReturn($this->account);
 		$this->mailManager->expects($this->once())
 			->method('getTagByLabel')
 			->with($imapLabel, $this->userId)
@@ -872,7 +1010,7 @@ class MessagesControllerTest extends TestCase {
 		$this->controller->removeTag($id, $imapLabel);
 	}
 
-	public function testRemoveTag() {
+	public function testRemoveTag(): void {
 		$accountId = 17;
 		$mailboxId = 987;
 		$id = 1;
@@ -895,8 +1033,8 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
-			->will($this->returnValue($this->account));
+			->with($this->userId, $accountId)
+			->willReturn($this->account);
 		$this->mailManager->expects($this->once())
 			->method('getTagByLabel')
 			->with($tag->getImapLabel(), $this->userId)
@@ -911,7 +1049,7 @@ class MessagesControllerTest extends TestCase {
 		$this->controller->removeTag($id, $tag->getImapLabel());
 	}
 
-	public function testSetFlagsFlagged() {
+	public function testSetFlagsFlagged(): void {
 		$accountId = 17;
 		$mailboxId = 987;
 		$id = 123;
@@ -934,8 +1072,8 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
-			->will($this->returnValue($this->account));
+			->with($this->userId, $accountId)
+			->willReturn($this->account);
 		$this->mailManager->expects($this->once())
 			->method('flagMessages')
 			->with($this->account, $mailbox, 'flagged', true, $message);
@@ -952,7 +1090,7 @@ class MessagesControllerTest extends TestCase {
 		$this->assertEquals($expected, $response);
 	}
 
-	public function testDestroy() {
+	public function testDestroy(): void {
 		$accountId = 17;
 		$mailboxId = 987;
 		$id = 123;
@@ -972,8 +1110,8 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
-			->will($this->returnValue($this->account));
+			->with($this->userId, $accountId)
+			->willReturn($this->account);
 		$this->mailManager->expects($this->once())
 			->method('deleteMessage')
 			->with($this->account, $mailbox, $message);
@@ -987,7 +1125,7 @@ class MessagesControllerTest extends TestCase {
 		$this->assertEquals($expected, $result);
 	}
 
-	public function testDestroyWithAccountNotFound() {
+	public function testDestroyWithAccountNotFound(): void {
 		$accountId = 17;
 		$mailboxId = 987;
 		$id = 123;
@@ -1007,15 +1145,15 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
-			->will($this->throwException(new DoesNotExistException('')));
+			->with($this->userId, $accountId)
+			->willThrowException(new DoesNotExistException(''));
 
 		$expected = new JSONResponse([], Http::STATUS_FORBIDDEN);
 
 		$this->assertEquals($expected, $this->controller->destroy($id));
 	}
 
-	public function testDestroyWithFolderOrMessageNotFound() {
+	public function testDestroyWithFolderOrMessageNotFound(): void {
 		$accountId = 17;
 		$mailboxId = 987;
 		$id = 123;
@@ -1035,8 +1173,8 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
-			->will($this->returnValue($this->account));
+			->with($this->userId, $accountId)
+			->willReturn($this->account);
 		$this->mailManager->expects($this->once())
 			->method('deleteMessage')
 			->with($this->account, $mailbox, $message)
@@ -1068,7 +1206,7 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
+			->with($this->userId, $accountId)
 			->willReturn($this->account);
 		$this->mailManager->expects($this->once())
 			->method('getThread')
@@ -1098,7 +1236,7 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
+			->with($this->userId, $accountId)
 			->willReturn($this->account);
 		$this->mailManager->expects($this->never())
 			->method('getThread');
@@ -1129,7 +1267,7 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
+			->with($this->userId, $accountId)
 			->willReturn($this->account);
 		$this->mailManager->expects($this->once())
 			->method('getThread');
@@ -1137,7 +1275,7 @@ class MessagesControllerTest extends TestCase {
 		$this->controller->getThread($id);
 	}
 
-	public function testExport() {
+	public function testExport(): void {
 		$accountId = 17;
 		$mailboxId = 13;
 		$folderId = 'testfolder';
@@ -1162,8 +1300,8 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->exactly(1))
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
-			->will($this->returnValue($this->account));
+			->with($this->userId, $accountId)
+			->willReturn($this->account);
 		$source = file_get_contents(__DIR__ . '/../../data/mail-message-123.txt');
 		$this->mailManager->expects($this->exactly(1))
 			->method('getSource')
@@ -1180,7 +1318,7 @@ class MessagesControllerTest extends TestCase {
 		$this->assertEquals($expectedResponse, $actualResponse);
 	}
 
-	public function testSaveFile() {
+	public function testSaveFile(): void {
 		$accountId = 17;
 		$mailboxId = 13;
 		$folderId = 'testfolder';
@@ -1206,8 +1344,8 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->exactly(1))
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
-			->will($this->returnValue($this->account));
+			->with($this->userId, $accountId)
+			->willReturn($this->account);
 		$source = file_get_contents(__DIR__ . '/../../data/mail-message-123.txt');
 		$this->mailManager->expects($this->exactly(1))
 			->method('getSource')
@@ -1228,7 +1366,7 @@ class MessagesControllerTest extends TestCase {
 		$this->userFolder->expects($this->once())
 			->method('newFile')
 			->with('Downloads/core_master has new results.eml')
-			->will($this->returnValue($file));
+			->willReturn($file);
 
 		$expectedResponse = new JSONResponse();
 		$actualResponse = $this->controller->saveFile($messageId, $targetPath);
@@ -1236,7 +1374,7 @@ class MessagesControllerTest extends TestCase {
 		$this->assertEquals($expectedResponse, $actualResponse);
 	}
 
-	public function testGetDkim() {
+	public function testGetDkim(): void {
 		$mailAccount = new MailAccount();
 		$mailAccount->setId(100);
 		$mailAccount->setUserId($this->userId);
@@ -1263,8 +1401,8 @@ class MessagesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->accountService->expects($this->exactly(1))
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($account->getId()))
-			->will($this->returnValue($account));
+			->with($this->userId, $account->getId())
+			->willReturn($account);
 		$this->dkimService->expects($this->exactly(1))
 			->method('validate')
 			->with($account, $mailbox, $message)
@@ -1276,12 +1414,76 @@ class MessagesControllerTest extends TestCase {
 		$this->assertEquals(['valid' => true], $actualResponse->getData());
 	}
 
-	public static function provideCacheBusterData(): array {
-		return [
-			[null, false],
-			['', false],
-			['abcdef123', true],
-		];
+	public static function provideSenderTrust(): \Iterator {
+		yield 'trusted' => [true];
+		yield 'not trusted' => [false];
+	}
+
+	/** @dataProvider provideSenderTrust */
+	public function testGetSenderTrust(bool $trusted): void {
+		$message = new DbMessage();
+		$this->mailManager->expects($this->once())
+			->method('getMessage')
+			->with($this->userId, 4321)
+			->willReturn($message);
+		$this->trustedSenderService->expects($this->once())
+			->method('isSenderTrusted')
+			->with($this->userId, $message)
+			->willReturn($trusted);
+
+		$response = $this->controller->getSenderTrust(4321);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame(['trusted' => $trusted], $response->getData());
+		$this->assertStringContainsString('no-store', (string)$response->getHeaders()['Cache-Control']);
+	}
+
+	public function testGetSenderTrustOfDelegatedMessage(): void {
+		$this->delegationService = $this->createMock(DelegationService::class);
+		$this->delegationService->method('resolveMessageUserId')
+			->with(4321, $this->userId)
+			->willReturn('owner');
+		$message = new DbMessage();
+		$this->mailManager->expects($this->once())
+			->method('getMessage')
+			->with('owner', 4321)
+			->willReturn($message);
+		$this->trustedSenderService->expects($this->once())
+			->method('isSenderTrusted')
+			->with($this->userId, $message)
+			->willReturn(true);
+
+		$response = $this->createController($this->userId)->getSenderTrust(4321);
+
+		$this->assertSame(['trusted' => true], $response->getData());
+	}
+
+	public function testGetSenderTrustOfUnknownMessage(): void {
+		$this->mailManager->expects($this->once())
+			->method('getMessage')
+			->with($this->userId, 4321)
+			->willThrowException(new DoesNotExistException(''));
+		$this->trustedSenderService->expects($this->never())
+			->method('isSenderTrusted');
+
+		$response = $this->controller->getSenderTrust(4321);
+
+		$this->assertSame(Http::STATUS_FORBIDDEN, $response->getStatus());
+	}
+
+	public function testGetSenderTrustNoUser(): void {
+		$this->mailManager->expects($this->never())
+			->method('getMessage');
+
+		$response = $this->createController(null)->getSenderTrust(4321);
+
+		$this->assertSame(Http::STATUS_UNAUTHORIZED, $response->getStatus());
+	}
+
+	public static function provideCacheBusterData(): \Iterator {
+		yield [null, false];
+		yield ['', false];
+		yield ['abcdef123', true];
 	}
 
 	/** @dataProvider provideCacheBusterData */
@@ -1332,12 +1534,10 @@ class MessagesControllerTest extends TestCase {
 		}
 	}
 
-	public static function provideLimitData(): array {
-		return [
-			'20' => [20, 20],
-			'500' => [500, 100],
-			'null' => [null, 1],
-		];
+	public static function provideLimitData(): \Iterator {
+		yield '20' => [20, 20];
+		yield '500' => [500, 100];
+		yield 'null' => [null, 1];
 	}
 
 	/** @dataProvider provideLimitData */
@@ -1375,31 +1575,7 @@ class MessagesControllerTest extends TestCase {
 	}
 
 	public function testSmartReplyNoUser(): void {
-		$controller = new MessagesController(
-			$this->appName,
-			$this->request,
-			$this->accountService,
-			$this->mailManager,
-			$this->mailSearch,
-			$this->itineraryService,
-			null,
-			$this->userFolder,
-			$this->filenameValidator,
-			$this->logger,
-			$this->l10n,
-			$this->mimeTypeDetector,
-			$this->urlGenerator,
-			$this->nonceManager,
-			$this->trustedSenderService,
-			$this->protocolFactory,
-			$this->smimeService,
-			$this->dkimService,
-			$this->userPreferences,
-			$this->snoozeService,
-			$this->aiIntegrationsService,
-			$this->cacheFactory,
-			$this->delegationService,
-		);
+		$controller = $this->createController(null);
 
 		$actualResponse = $controller->smartReply(100);
 		$expectedResponse = new JSONResponse([], Http::STATUS_UNAUTHORIZED);

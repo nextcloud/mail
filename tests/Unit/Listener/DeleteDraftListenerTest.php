@@ -16,6 +16,7 @@ use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
+use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Events\DraftSavedEvent;
 use OCA\Mail\Events\MessageDeletedEvent;
 use OCA\Mail\Exception\ServiceException;
@@ -29,12 +30,14 @@ use OCP\EventDispatcher\IEventListener;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
-class DeleteDraftListenerTest extends TestCase {
+final class DeleteDraftListenerTest extends TestCase {
 	/** @var ProtocolFactory|MockObject */
 	private $protocolFactory;
 
 	/** @var MailboxMapper|MockObject */
 	private $mailboxMapper;
+
+	private MessageMapper&MockObject $messageMapper;
 
 	/** @var LoggerInterface|MockObject */
 	private $logger;
@@ -50,12 +53,14 @@ class DeleteDraftListenerTest extends TestCase {
 
 		$this->protocolFactory = $this->createMock(ProtocolFactory::class);
 		$this->mailboxMapper = $this->createMock(MailboxMapper::class);
+		$this->messageMapper = $this->createMock(MessageMapper::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->eventDispatcher = $this->createMock(IEventDispatcher::class);
 
 		$this->listener = new DeleteDraftListener(
 			$this->protocolFactory,
 			$this->mailboxMapper,
+			$this->messageMapper,
 			$this->logger,
 			$this->eventDispatcher
 		);
@@ -173,14 +178,15 @@ class DeleteDraftListenerTest extends TestCase {
 			->method('deleteMessages')
 			->with($account, $mailbox, $draft)
 			->willReturn([$draft]);
+		$this->messageMapper->expects($this->once())
+			->method('deleteByUid')
+			->with($mailbox, $uid);
 
 		$this->eventDispatcher->expects($this->once())
 			->method('dispatchTyped')
-			->with($this->callback(static function (MessageDeletedEvent $deletedEvent) use ($account, $mailbox, $uid): bool {
-				return $deletedEvent->getAccount() === $account
+			->with($this->callback(static fn (MessageDeletedEvent $deletedEvent): bool => $deletedEvent->getAccount() === $account
 					&& $deletedEvent->getMailbox() === $mailbox
-					&& $deletedEvent->getUid() === $uid;
-			}));
+					&& $deletedEvent->getUid() === $uid));
 
 		$this->listener->handle($event);
 	}
@@ -208,6 +214,8 @@ class DeleteDraftListenerTest extends TestCase {
 			->willThrowException(new ServiceException('Could not expunge'));
 		$this->logger->expects($this->once())
 			->method('error');
+		$this->messageMapper->expects($this->never())
+			->method('deleteByUid');
 		$this->eventDispatcher->expects($this->never())
 			->method('dispatchTyped');
 
@@ -219,6 +227,8 @@ class DeleteDraftListenerTest extends TestCase {
 		$messageConnector->expects($this->once())
 			->method('deleteMessages')
 			->willReturn([]);
+		$this->messageMapper->expects($this->never())
+			->method('deleteByUid');
 		$this->eventDispatcher->expects($this->never())
 			->method('dispatchTyped');
 

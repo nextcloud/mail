@@ -273,6 +273,7 @@ export default {
 			subfolderSaving: false,
 			showSubMailboxes: false,
 			wasExpandedBeforeDrag: false,
+			accountWasCollapsedBeforeDrag: false,
 			menuOpen: false,
 			renameLabel: true,
 			renameInput: false,
@@ -438,13 +439,11 @@ export default {
 	mounted() {
 		dragEventBus.on('drag-start', this.onDragStart)
 		dragEventBus.on('drag-end', this.onDragEnd)
-		dragEventBus.on('envelopes-moved', this.onEnvelopesMoved)
 	},
 
 	beforeUnmount() {
 		dragEventBus.off('drag-start', this.onDragStart)
 		dragEventBus.off('drag-end', this.onDragEnd)
-		dragEventBus.off('envelopes-moved', this.onEnvelopesMoved)
 	},
 
 	methods: {
@@ -692,6 +691,7 @@ export default {
 				return
 			}
 			this.wasExpandedBeforeDrag = this.showSubMailboxes
+			this.accountWasCollapsedBeforeDrag = this.account.collapsed
 			this.mainStore.expandAccountMutation(accountId)
 			this.showSubMailboxes = true
 		},
@@ -701,25 +701,8 @@ export default {
 				return
 			}
 			this.showSubMailboxes = this.wasExpandedBeforeDrag
-		},
-
-		onEnvelopesMoved({ mailboxId, movedEnvelopes }) {
-			if (this.mailbox.databaseId !== mailboxId) {
-				return
-			}
-			const openedMessageHasBeenMoved = movedEnvelopes.find((movedEnvelope) => {
-				return movedEnvelope.envelopeId === this.$route.params.threadId
-			})
-			// navigate to the mailbox root
-			// if the currently displayed message has been moved
-			if (this.$route.name === 'message' && openedMessageHasBeenMoved) {
-				this.$router.push({
-					name: 'mailbox',
-					params: {
-						mailboxId: this.$route.params.mailboxId,
-						filter: this.$route.params?.filter,
-					},
-				})
+			if (this.accountWasCollapsedBeforeDrag) {
+				this.mainStore.collapseAccountMutation(accountId)
 			}
 		},
 

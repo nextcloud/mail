@@ -26,6 +26,7 @@ use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
 use OCP\DB\QueryBuilder\IQueryBuilder;
+use OCP\DB\QueryBuilder\IQueryFunction;
 use OCP\IDBConnection;
 use OCP\IUser;
 use RuntimeException;
@@ -38,7 +39,7 @@ use function array_merge;
 use function array_udiff;
 use function get_class;
 use function ltrim;
-use function mb_convert_encoding;
+use function mb_scrub;
 use function mb_strcut;
 use function OCA\Mail\array_flat_map;
 use function strlen;
@@ -57,6 +58,10 @@ class MessageMapper extends QBMapper {
 	 * TODO: replace with IQueryBuilder::MAX_IN_PARAMETERS once the minimum server version is 35
 	 */
 	private const MAX_IN_PARAMETERS = 1000;
+
+	/** sent_at is a 4-byte INTEGER column; bounds must stay within its range across all supported DBs */
+	private const SENT_AT_MIN = -2147483648;
+	private const SENT_AT_MAX = 2147483647;
 
 	/** @var ITimeFactory */
 	private $timeFactory;
@@ -155,16 +160,6 @@ class MessageMapper extends QBMapper {
 			->where($query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT));
 
 		return $this->findUids($query);
-	}
-
-	public function findAllIds(Mailbox $mailbox): array {
-		$query = $this->db->getQueryBuilder();
-
-		$query->select('id')
-			->from($this->getTableName())
-			->where($query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT));
-
-		return $this->findIds($query);
 	}
 
 	/**
@@ -338,15 +333,16 @@ class MessageMapper extends QBMapper {
 				];
 				foreach ($recipientTypes as $type => $recipients) {
 					foreach ($recipients->iterate() as $recipient) {
-						if ($recipient->getEmail() === null) {
+						$recipientEmail = $recipient->getEmail();
+						if ($recipientEmail === null) {
 							// If for some reason the e-mail is not set we should ignore this entry
 							continue;
 						}
 
 						$qb2->setParameter('message_id', $message->getId(), IQueryBuilder::PARAM_INT);
 						$qb2->setParameter('type', $type, IQueryBuilder::PARAM_INT);
-						$qb2->setParameter('label', mb_strcut($recipient->getLabel(), 0, 255), IQueryBuilder::PARAM_STR);
-						$qb2->setParameter('email', mb_strcut($recipient->getEmail(), 0, 255), IQueryBuilder::PARAM_STR);
+						$qb2->setParameter('label', mb_strcut($recipient->getLabel() ?? $recipientEmail, 0, 255), IQueryBuilder::PARAM_STR);
+						$qb2->setParameter('email', mb_strcut($recipientEmail, 0, 255), IQueryBuilder::PARAM_STR);
 
 						$qb2->executeStatement();
 					}
@@ -386,7 +382,9 @@ class MessageMapper extends QBMapper {
 	 * @return Message[]
 	 */
 	public function updateBulk(Account $account, bool $permflagsEnabled, Message ...$messages): array {
-		$this->db->beginTransaction();
+		if ($messages === []) {
+			return [];
+		}
 
 		$perf = $this->performanceLogger->start(
 			"partial sync {$account->getId()}:{$account->getName()}"
@@ -478,7 +476,7 @@ class MessageMapper extends QBMapper {
 			}
 		}
 
-		try {
+		$this->atomic(function () use ($account, $permflagsEnabled, $messages, $mailboxId, $flags, $updateData, $perf): void {
 			// UPDATE messages SET flag true/false WHERE uid in (uids) -> for each flag
 			// => total of 20 queries
 			foreach ($flags as $flag) {
@@ -526,14 +524,7 @@ class MessageMapper extends QBMapper {
 					$this->updateTags($account, $message, $tags, $perf);
 				}
 			}
-
-			$this->db->commit();
-		} catch (Throwable $e) {
-			// Make sure to always roll back, otherwise the outer code runs in a failed transaction
-			$this->db->rollBack();
-
-			throw $e;
-		}
+		}, $this->db);
 
 		$perf->end();
 
@@ -607,10 +598,11 @@ class MessageMapper extends QBMapper {
 				$query->setParameter('mailbox_id', $message->getMailboxId(), IQueryBuilder::PARAM_INT);
 				$query->setParameter('flag_attachments', $message->getFlagAttachments(), $message->getFlagAttachments() === null ? IQueryBuilder::PARAM_NULL : IQueryBuilder::PARAM_BOOL);
 				$previewText = null;
-				if ($message->getPreviewText() !== null) {
-					$convertedText = mb_convert_encoding($message->getPreviewText(), 'UTF-8', 'UTF-8');
+				$rawPreviewText = $message->getPreviewText();
+				if ($rawPreviewText !== null) {
+					$convertedText = mb_scrub($rawPreviewText, 'UTF-8');
 					//converting the spaces is necessary for ltrim to work
-					$previewText = mb_strcut(ltrim(preg_replace('/\s/u', ' ', $convertedText)), 0, 255);
+					$previewText = mb_strcut(ltrim(preg_replace('/\s/u', ' ', $convertedText) ?? $convertedText), 0, 255);
 
 					// Make sure modifications are visible when these objects are used right away
 					$message->setPreviewText($previewText);
@@ -779,11 +771,16 @@ class MessageMapper extends QBMapper {
 			->from($this->getTableName())
 			->where(
 				$qb->expr()->eq('mailbox_id', $qb->createNamedParameter($mailbox->getId()), IQueryBuilder::PARAM_INT),
-				$qb->expr()->in('remote_id', $qb->createNamedParameter($rids, IQueryBuilder::PARAM_STR_ARRAY))
+				$qb->expr()->in('remote_id', $qb->createParameter('remote_ids'), IQueryBuilder::PARAM_STR_ARRAY)
 			)
 			->orderBy('sent_at', 'desc');
 
-		return $this->findRecipients($this->findEntities($select));
+		$messages = array_flat_map(function (array $chunk) use ($select) {
+			$select->setParameter('remote_ids', $chunk, IQueryBuilder::PARAM_STR_ARRAY);
+			return $this->findEntities($select);
+		}, array_chunk($rids, self::MAX_IN_PARAMETERS));
+
+		return $this->findRecipients($messages);
 	}
 
 	/**
@@ -871,10 +868,11 @@ class MessageMapper extends QBMapper {
 	/**
 	 * @param int[]|null $uids IMAP body search matches, combined with the text conditions via OR
 	 * @param int[]|null $ids restricts the result to these message ids
+	 * @param bool $matchUnreadThreads in the threaded view, let the unread filter match threads with an older unread message
 	 *
 	 * @return int[]
 	 */
-	public function findIdsByQuery(Mailbox $mailbox, SearchQuery $query, string $sortOrder, ?int $limit, ?array $uids = null, ?array $ids = null): array {
+	public function findIdsByQuery(Mailbox $mailbox, SearchQuery $query, string $sortOrder, ?int $limit, ?array $uids = null, ?array $ids = null, bool $matchUnreadThreads = false): array {
 		$qb = $this->db->getQueryBuilder();
 
 		$select = $qb->select(['m.id', 'm.sent_at']);
@@ -1003,6 +1001,13 @@ class MessageMapper extends QBMapper {
 		}
 
 		foreach ($query->getFlags() as $flag) {
+			if ($matchUnreadThreads && $query->getThreaded() && $flag->getFlag() === Flag::SEEN && !$flag->isSet()) {
+				$select->andWhere($qb->expr()->orX(
+					$qb->expr()->eq('m.flag_seen', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
+					$qb->expr()->in('m.id', $this->unreadThreadMessageIds($qb, $mailbox->getId()), IQueryBuilder::PARAM_INT_ARRAY),
+				));
+				continue;
+			}
 			$select->andWhere($qb->expr()->eq('m.' . $this->flagToColumnName($flag), $qb->createNamedParameter($flag->isSet(), IQueryBuilder::PARAM_BOOL)));
 		}
 		if (!empty($query->getFlagExpressions())) {
@@ -1235,6 +1240,25 @@ class MessageMapper extends QBMapper {
 			|| !empty($query->getBcc());
 	}
 
+	/**
+	 * Subquery for the ids of all messages of the threads that contain an unread message (ids, not thread roots, for MariaDB and PostgreSQL)
+	 */
+	private function unreadThreadMessageIds(IQueryBuilder $select, int $mailboxId): IQueryFunction {
+		$threads = $this->db->getQueryBuilder();
+		$threads->selectDistinct('s.id')
+			->from($this->getTableName(), 'f')
+			->innerJoin('f', $this->getTableName(), 's', $select->expr()->andX(
+				$select->expr()->eq('s.mailbox_id', 'f.mailbox_id', IQueryBuilder::PARAM_INT),
+				$select->expr()->eq('s.thread_root_id', 'f.thread_root_id', IQueryBuilder::PARAM_STR),
+			))
+			->where(
+				$select->expr()->eq('f.mailbox_id', $select->createNamedParameter($mailboxId, IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
+				$select->expr()->eq('f.flag_seen', $select->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
+				$select->expr()->eq('f.flag_deleted', $select->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
+			);
+		return $select->createFunction($threads->getSQL());
+	}
+
 	private function flagExpressionToQuery(FlagExpression $expr, IQueryBuilder $qb, string $tableAlias): string {
 		$operands = array_map(function (object $operand) use ($qb, $tableAlias) {
 			if ($operand instanceof Flag) {
@@ -1248,6 +1272,8 @@ class MessageMapper extends QBMapper {
 				return $this->flagExpressionToQuery($operand, $qb, $tableAlias);
 			}
 
+			// Psalm 7.10+ narrows $operand to never here (exhaustive instanceof), but the guard stays for runtime safety
+			/** @psalm-suppress NoValue */
 			throw new RuntimeException('Invalid operand type ' . get_class($operand));
 		}, $expr->getOperands());
 
@@ -1346,6 +1372,54 @@ class MessageMapper extends QBMapper {
 	}
 
 	/**
+	 * Flag the messages whose thread (within the same mailbox) contains an unread message.
+	 *
+	 * @param Message[] $messages
+	 *
+	 * @return Message[]
+	 */
+	public function findThreadUnreadState(array $messages): array {
+		$rootsByMailbox = [];
+		foreach ($messages as $message) {
+			$threadRootId = $message->getThreadRootId();
+			if ($threadRootId !== null) {
+				$rootsByMailbox[$message->getMailboxId()][$threadRootId] = true;
+			}
+		}
+		if ($rootsByMailbox === []) {
+			return $messages;
+		}
+
+		$qb = $this->db->getQueryBuilder();
+		$qb->selectDistinct(['mailbox_id', 'thread_root_id'])
+			->from($this->getTableName())
+			->where(
+				$qb->expr()->in('mailbox_id', $qb->createNamedParameter(array_keys($rootsByMailbox), IQueryBuilder::PARAM_INT_ARRAY), IQueryBuilder::PARAM_INT_ARRAY),
+				$qb->expr()->in('thread_root_id', $qb->createParameter(self::PARAM_IDS), IQueryBuilder::PARAM_STR_ARRAY),
+				$qb->expr()->eq('flag_seen', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
+				$qb->expr()->eq('flag_deleted', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
+			);
+
+		$unreadThreads = [];
+		$allRoots = array_unique(array_merge([], ...array_map('array_keys', array_values($rootsByMailbox))));
+		foreach (array_chunk($allRoots, self::MAX_IN_PARAMETERS) as $chunk) {
+			$qb->setParameter(self::PARAM_IDS, $chunk, IQueryBuilder::PARAM_STR_ARRAY);
+			$result = $qb->executeQuery();
+			while (($row = $result->fetch()) !== false) {
+				$unreadThreads[(int)$row['mailbox_id']][(string)$row['thread_root_id']] = true;
+			}
+			$result->closeCursor();
+		}
+
+		foreach ($messages as $message) {
+			$threadRootId = $message->getThreadRootId();
+			$message->setThreadHasUnread($threadRootId !== null && isset($unreadThreads[$message->getMailboxId()][$threadRootId]));
+		}
+
+		return $messages;
+	}
+
+	/**
 	 * @param Message[] $messages
 	 *
 	 * @return Message[]
@@ -1429,10 +1503,20 @@ class MessageMapper extends QBMapper {
 		$select = $this->db->getQueryBuilder();
 		$subSelect = $this->db->getQueryBuilder();
 
+		// MIN/MAX return NULL when no known id matches, so COALESCE to a bound that keeps all rows.
+		// sent_at is a 4-byte INTEGER column, so the bound must stay within its range (PHP_INT_MIN/MAX
+		// overflow PostgreSQL's native integer type and get rejected).
+		if ($sortOrder === IMailSearch::ORDER_NEWEST_FIRST) {
+			$fallback = (string)$select->createNamedParameter(self::SENT_AT_MIN, IQueryBuilder::PARAM_INT);
+			$aggregate = (string)$subSelect->func()->min('sent_at');
+			$sentAtBound = $subSelect->createFunction('COALESCE(' . $aggregate . ', ' . $fallback . ')');
+		} else {
+			$fallback = (string)$select->createNamedParameter(self::SENT_AT_MAX, IQueryBuilder::PARAM_INT);
+			$aggregate = (string)$subSelect->func()->max('sent_at');
+			$sentAtBound = $subSelect->createFunction('COALESCE(' . $aggregate . ', ' . $fallback . ')');
+		}
 		$subSelect
-			->select($sortOrder === IMailSearch::ORDER_NEWEST_FIRST
-				? $subSelect->func()->min('sent_at')
-				: $subSelect->func()->max('sent_at'))
+			->select($sentAtBound)
 			->from($this->getTableName())
 			->where(
 				$subSelect->expr()->eq('mailbox_id', $select->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT)),
@@ -1543,6 +1627,8 @@ class MessageMapper extends QBMapper {
 			$query->setParameter('ids', $chunk, IQueryBuilder::PARAM_INT_ARRAY);
 			$query->executeStatement();
 		}
+		unset($ids);
+
 		$qb3 = $this->db->getQueryBuilder();
 		$recipientIdsQuery = $qb3->selectDistinct('r.id')
 			->from('mail_recipients', 'r')
@@ -1552,8 +1638,9 @@ class MessageMapper extends QBMapper {
 				$qb3->expr()->isNull('r.local_message_id')
 			);
 		$result = $recipientIdsQuery->executeQuery();
+		$recipientIds = [];
 		while ($row = $result->fetch()) {
-			$ids[] = (int)$row['id'];
+			$recipientIds[] = (int)$row['id'];
 		}
 		$result->closeCursor();
 
@@ -1561,7 +1648,7 @@ class MessageMapper extends QBMapper {
 		$recipientsQuery = $qb4
 			->delete('mail_recipients')
 			->where($qb4->expr()->in('id', $qb4->createParameter('ids'), IQueryBuilder::PARAM_INT_ARRAY));
-		foreach (array_chunk($ids, 1000) as $chunk) {
+		foreach (array_chunk($recipientIds, 1000) as $chunk) {
 			$recipientsQuery->setParameter('ids', $chunk, IQueryBuilder::PARAM_INT_ARRAY);
 			$recipientsQuery->executeStatement();
 		}
@@ -1635,20 +1722,23 @@ class MessageMapper extends QBMapper {
 	}
 
 	/**
-	 * @return Message[]
+	 * @return list<Message> at most $limit messages of the mailbox with a UID above $afterUid, ordered by UID
 	 *
 	 * @throws \OCP\DB\Exception
 	 */
-	public function getUnanalyzed(int $lastRun, array $mailboxIds): array {
+	public function getUnanalyzed(int $lastRun, int $mailboxId, int $afterUid, int $limit): array {
 		$qb = $this->db->getQueryBuilder();
 
 		$select = $qb->select('*')
 			->from($this->getTableName())
 			->where(
+				$qb->expr()->eq('mailbox_id', $qb->createNamedParameter($mailboxId, IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
+				$qb->expr()->gt('uid', $qb->createNamedParameter($afterUid, IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
 				$qb->expr()->gt('sent_at', $qb->createNamedParameter($lastRun, IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
 				$qb->expr()->eq('structure_analyzed', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
-				$qb->expr()->in('mailbox_id', $qb->createNamedParameter($mailboxIds, IQueryBuilder::PARAM_INT_ARRAY), IQueryBuilder::PARAM_INT_ARRAY),
-			)->orderBy('sent_at', 'ASC');
+			)
+			->orderBy('uid', 'ASC')
+			->setMaxResults($limit);
 
 		return $this->findEntities($select);
 	}

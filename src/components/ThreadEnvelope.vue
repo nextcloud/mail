@@ -48,10 +48,10 @@
 					:data-starred="envelope.flags.flagged ? 'true' : 'false'"
 					@click.prevent="hasWriteAcl ? onToggleFlagged() : false" />
 				<JunkIcon
-					v-if="envelope.flags.$junk"
+					v-if="isJunk"
 					:size="18"
 					class="app-content-list-item-star junk-icon-style"
-					:data-starred="envelope.flags.$junk ? 'true' : 'false'"
+					:data-starred="isJunk ? 'true' : 'false'"
 					@click.prevent="hasWriteAcl ? onToggleJunk() : false" />
 			</div>
 
@@ -109,7 +109,7 @@
 								:style="{ 'background-color': tag.color }" />
 							<span
 								class="tag-group__label"
-								:style="{ color: tag.color }">
+								:style="{ color: tagTextColor(tag.color, isDarkTheme) }">
 								{{ translateTagDisplayName(tag) }}
 							</span>
 						</div>
@@ -148,7 +148,23 @@
 						</NcActionText>
 						<!-- TODO: display information about signer and/or CA certificate -->
 					</NcActions>
-					<NcActions :inline="inlineMenuSize">
+					<MenuEnvelope
+						v-model:moreActionsOpen="moreActionsOpen"
+						:inline="inlineMenuSize"
+						:envelope="envelope"
+						:mailbox="mailbox"
+						:withSelect="false"
+						:withShowSource="true"
+						@reply="onReply('', false, false)"
+						@delete="$emit('delete', envelope.databaseId)"
+						@showSourceModal="onShowSourceModal"
+						@openTagModal="onOpenTagModal"
+						@openMoveModal="onOpenMoveModal"
+						@openEventModal="onOpenEventModal"
+						@openTaskModal="onOpenTaskModal"
+						@openTranslationModal="onOpenTranslationModal"
+						@openMailFilterFromEnvelope="showMailFilterFromEnvelope = true"
+						@print="onPrint">
 						<NcActionButton
 							:closeAfterClick="true"
 							@click="onReply('', false)">
@@ -240,24 +256,7 @@
 							</template>
 							{{ t('mail', 'Delete message') }}
 						</NcActionButton>
-						<MenuEnvelope
-							v-model:moreActionsOpen="moreActionsOpen"
-							class="app-content-list-item-menu"
-							:envelope="envelope"
-							:mailbox="mailbox"
-							:withSelect="false"
-							:withShowSource="true"
-							@reply="onReply('', false, false)"
-							@delete="$emit('delete', envelope.databaseId)"
-							@showSourceModal="onShowSourceModal"
-							@openTagModal="onOpenTagModal"
-							@openMoveModal="onOpenMoveModal"
-							@openEventModal="onOpenEventModal"
-							@openTaskModal="onOpenTaskModal"
-							@openTranslationModal="onOpenTranslationModal"
-							@openMailFilterFromEnvelope="showMailFilterFromEnvelope = true"
-							@print="onPrint" />
-					</NcActions>
+					</MenuEnvelope>
 					<SourceModal
 						v-if="showSourceModal"
 						:rawMessage="rawMessage"
@@ -349,6 +348,7 @@
 			:smartReplies="showFollowUpHeader ? [] : smartReplies"
 			:replyButtonLabel="replyButtonLabel"
 			@load="onMessageLoaded"
+			@settled="settling = false"
 			@printShortcut="$emit('printShortcut')"
 			@translate="onOpenTranslationModal"
 			@reply="(body) => onReply(body, showFollowUpHeader)" />
@@ -394,6 +394,7 @@ import { showError, showSuccess } from '@nextcloud/dialogs'
 import { loadState } from '@nextcloud/initial-state'
 import moment from '@nextcloud/moment'
 import { generateUrl } from '@nextcloud/router'
+import { useIsDarkTheme } from '@nextcloud/vue/composables/useIsDarkTheme'
 import { mapStores } from 'pinia'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActions from '@nextcloud/vue/components/NcActions'
@@ -441,7 +442,7 @@ import { FOLLOW_UP_TAG_LABEL } from '../store/constants.js'
 import useMainStore from '../store/mainStore.js'
 import useOutboxStore from '../store/outboxStore.js'
 import { mailboxHasRights } from '../util/acl.js'
-import { translateTagDisplayName } from '../util/tag.js'
+import { tagTextColor, translateTagDisplayName } from '../util/tag.js'
 import { Text, toPlain } from '../util/text.js'
 import { hiddenTags } from './tags.js'
 
@@ -540,7 +541,9 @@ export default {
 
 	data() {
 		return {
+			isDarkTheme: useIsDarkTheme(),
 			loading: Loading.Done,
+			settling: false,
 			showRecipients: false,
 			showListUnsubscribeConfirmation: false,
 			error: undefined,
@@ -578,6 +581,10 @@ export default {
 			return !!(this.envelope.to?.length || this.envelope.cc?.length || this.envelope.bcc?.length)
 		},
 
+		isJunk() {
+			return this.mainStore.isEnvelopeJunk(this.envelope)
+		},
+
 		inlineMenuSize() {
 			const { envelope } = this.$refs
 			const envelopeWidth = (envelope && envelope.clientWidth) || 250
@@ -587,7 +594,18 @@ export default {
 				return 0
 			}
 
-			return Math.floor(spaceToFill / 44)
+			return Math.min(Math.floor(spaceToFill / 44), this.threadActionsCount)
+		},
+
+		threadActionsCount() {
+			return [
+				true,
+				this.hasMultipleRecipients,
+				this.hasWriteAcl,
+				this.hasSeenAcl,
+				this.showArchiveButton && this.hasArchiveAcl,
+				this.hasDeleteAcl,
+			].filter(Boolean).length
 		},
 
 		account() {
@@ -597,12 +615,13 @@ export default {
 		/**
 		 * Whether this message is rendered and can therefore be printed. The
 		 * message body is only in the DOM once the message itself has been
-		 * fetched and its loading state has settled.
+		 * fetched and its loading state has settled, and shows the images of a
+		 * trusted sender only once the sender was checked.
 		 *
 		 * @return {boolean}
 		 */
 		printable() {
-			return this.loading === Loading.Done && this.message !== undefined
+			return this.loading === Loading.Done && this.message !== undefined && !this.settling
 		},
 
 		senderEmailColor() {
@@ -796,6 +815,7 @@ export default {
 				this.fetchMessage()
 			} else {
 				this.message = undefined
+				this.settling = false
 				this.loading = Loading.Done
 				this.showRecipients = false
 			}
@@ -839,6 +859,7 @@ export default {
 	},
 
 	methods: {
+		tagTextColor,
 		translateTagDisplayName,
 		redrawMenuBar() {
 			this.$nextTick(() => {
@@ -856,6 +877,7 @@ export default {
 				this.loadingBodyTimeout = undefined
 			}
 
+			this.settling = true
 			this.loading = Loading.Done
 		},
 
@@ -1023,7 +1045,7 @@ export default {
 		},
 
 		onToggleJunk() {
-			this.mainStore.toggleEnvelopeJunk(this.envelope)
+			this.mainStore.toggleEnvelopeJunk({ envelope: this.envelope })
 		},
 
 		onToggleSeen() {
@@ -1149,8 +1171,8 @@ export default {
 			}
 		},
 
-		onMove() {
-			this.$emit('move')
+		onMove(envelopeIds) {
+			this.$emit('move', envelopeIds)
 		},
 
 		onOpenMoveModal() {
@@ -1261,10 +1283,6 @@ export default {
 		justify-content: flex-end;
 		margin-inline-start: calc(var(--default-grid-baseline) * 2);
 		height: 44px;
-
-		.app-content-list-item-menu {
-			margin-inline-start: var(--default-grid-baseline);
-		}
 
 		.timestamp {
 			margin-inline-end: calc(var(--default-grid-baseline) * 2);

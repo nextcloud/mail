@@ -22,6 +22,7 @@
 				<NcSelect
 					id="from"
 					labelOutside
+					:clearable="false"
 					:modelValue="selectedAlias"
 					:options="aliases"
 					label="name"
@@ -79,14 +80,6 @@
 							class="vs__search"
 							v-bind="attributes"
 							v-on="events">
-						<NcButton
-							size="small"
-							variant="tertiary-no-background"
-							class="copy-toggle"
-							@mousedown.stop
-							@click.prevent="toggleViewMode">
-							{{ t('mail', 'Cc/Bcc') }}
-						</NcButton>
 					</template>
 					<template #selected-option-container="{ option }">
 						<RecipientListItem
@@ -116,12 +109,21 @@
 					</template>
 				</NcSelect>
 			</div>
-			<p
-				v-if="displayMissingToWarning"
-				role="alert"
-				class="composer-fields__helper-text">
-				{{ t('mail', 'Messages with no \'To\' recipients may be rejected by some mail providers.') }}
-			</p>
+			<div class="composer-fields__to-footer">
+				<p
+					v-if="displayMissingToWarning"
+					role="alert"
+					class="composer-fields__helper-text">
+					{{ t('mail', 'Messages with no \'To\' recipients may be rejected by some mail providers.') }}
+				</p>
+				<NcButton
+					size="small"
+					variant="tertiary-no-background"
+					class="copy-toggle"
+					@click="toggleViewMode">
+					{{ t('mail', 'Cc/Bcc') }}
+				</NcButton>
+			</div>
 		</div>
 		<div v-if="showCC" class="composer-fields">
 			<label for="cc" class="cc-label">
@@ -324,7 +326,8 @@
 			:bus="bus"
 			:accountId="selectedAlias.id"
 			:uploadSizeLimit="attachmentSizeLimit"
-			@upload="$emit('uploadAttachment', $event, getMessageData())" />
+			@update:blocksSending="attachmentsPending = $event"
+			@update:sharingLinks="sharingLinks = $event" />
 		<div class="composer-actions-right composer-actions">
 			<div class="composer-actions--primary-actions">
 				<p class="composer-actions-draft-status">
@@ -376,7 +379,8 @@
 
 				<NcActions v-model:open="isAddAttachmentsOpen">
 					<template #icon>
-						<Paperclip :size="20" />
+						<NcLoadingIcon v-if="sharingLinks" :size="20" />
+						<Paperclip v-else :size="20" />
 					</template>
 					<NcActionButton :closeAfterClick="true" @click="onAddLocalAttachment">
 						<template #icon>
@@ -566,6 +570,7 @@ import NcActions from '@nextcloud/vue/components/NcActions'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcListItemIcon from '@nextcloud/vue/components/NcListItemIcon'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import { NcReferencePickerModal } from '@nextcloud/vue/components/NcRichText'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import ChevronLeft from 'vue-material-design-icons/ChevronLeft.vue'
@@ -621,6 +626,7 @@ export default {
 		IconLinkPicker,
 		NcSelect,
 		NcIconSvgWrapper,
+		NcLoadingIcon,
 		Paperclip,
 		TextEditor,
 		NcListItemIcon,
@@ -721,11 +727,6 @@ export default {
 			default: false,
 		},
 
-		uploadingAttachments: {
-			type: Boolean,
-			default: false,
-		},
-
 		savingDraft: {
 			type: Boolean,
 			default: false,
@@ -774,7 +775,6 @@ export default {
 	},
 
 	emits: [
-		'uploadAttachment',
 		'discardDraft',
 		'update:to',
 		'update:cc',
@@ -800,6 +800,8 @@ export default {
 
 		return {
 			sending: false,
+			attachmentsPending: false,
+			sharingLinks: false,
 			textBlockSvg,
 			showCC: this.cc.length > 0,
 			showBCC: this.bcc.length > 0,
@@ -932,6 +934,10 @@ export default {
 			}
 
 			if (this.encrypt && this.mailvelope.keysMissing.length) {
+				return false
+			}
+
+			if (this.attachmentsPending) {
 				return false
 			}
 
@@ -1104,16 +1110,28 @@ export default {
 			}
 		},
 
-		selectTo(val) {
-			this.$emit('update:to', val)
+		selectTo: {
+			handler(val) {
+				this.$emit('update:to', val)
+			},
+
+			deep: 1,
 		},
 
-		selectCc(val) {
-			this.$emit('update:cc', val)
+		selectCc: {
+			handler(val) {
+				this.$emit('update:cc', val)
+			},
+
+			deep: 1,
 		},
 
-		selectBcc(val) {
-			this.$emit('update:bcc', val)
+		selectBcc: {
+			handler(val) {
+				this.$emit('update:bcc', val)
+			},
+
+			deep: 1,
 		},
 
 		subjectVal(val) {
@@ -1126,6 +1144,7 @@ export default {
 
 		attachments(val) {
 			this.$emit('update:attachmentsData', val)
+			this.saveDraftDebounced()
 		},
 
 		sendAtVal(val) {
@@ -1653,6 +1672,10 @@ export default {
 		},
 
 		async onSend() {
+			if (!this.canSend) {
+				return
+			}
+
 			if (this.encrypt) {
 				logger.debug('get encrypted message from mailvelope')
 				await this.$refs.mailvelopeEditor.pull()
@@ -1917,6 +1940,36 @@ $composer-text-inset: calc(var(--default-grid-baseline) * 2);
 .composer-actions {
 	position: sticky;
 	background: linear-gradient(rgba(255, 255, 255, 0), var(--color-main-background-translucent) 50%);
+
+	&-right {
+		display: flex;
+		align-items: center;
+		flex-direction: row;
+		justify-content: space-between;
+		bottom: var(--default-grid-baseline);
+	}
+
+	&--primary-actions {
+		display: flex;
+		flex-direction: row;
+		padding-inline-start: calc(var(--default-grid-baseline) * 2);
+		align-items: center;
+
+		.button {
+			padding: 2px;
+		}
+	}
+
+	&--secondary-actions {
+		display: flex;
+		flex-direction: row;
+		padding: calc(var(--default-grid-baseline) * 2);
+		gap: 5px;
+	}
+
+	&-draft-status {
+		padding-inline-start: 0;
+	}
 }
 
 .composer-fields {
@@ -1925,7 +1978,6 @@ $composer-text-inset: calc(var(--default-grid-baseline) * 2);
 	flex-wrap: wrap;
 	align-items: flex-start;
 	padding: 0 calc(var(--default-grid-baseline) * 2);
-	min-height: calc(var(--default-clickable-area) + calc(var(--default-grid-baseline) * 2));
 
 	&.mail-account {
 		border-top: none;
@@ -1939,15 +1991,14 @@ $composer-text-inset: calc(var(--default-grid-baseline) * 2);
 		border-radius: 0;
 	}
 
-	.composer-fields--custom {
+	&--custom {
 		flex: 1;
 		min-width: 0;
 		display: flex;
 		align-items: flex-start;
 		justify-content: space-between;
-		padding: calc(var(--default-grid-baseline) * 1.5) 0;
 
-		button:not(.copy-toggle) {
+		button {
 			margin-top: 0;
 			margin-bottom: 0;
 			background-color: transparent;
@@ -1998,8 +2049,15 @@ $composer-text-inset: calc(var(--default-grid-baseline) * 2);
 		user-select: text;
 	}
 
-	&__helper-text {
+	&__to-footer {
 		flex-basis: 100%;
+		display: flex;
+		align-items: center;
+		gap: calc(var(--default-grid-baseline) * 2);
+	}
+
+	&__helper-text {
+		flex: 1;
 		padding-inline-start: calc(var(--default-grid-baseline) * 12);
 		margin-top: calc(var(--default-grid-baseline) * 0.5);
 		margin-bottom: calc(var(--default-grid-baseline) * 0.5);
@@ -2028,7 +2086,7 @@ $composer-text-inset: calc(var(--default-grid-baseline) * 2);
 .bcc-label {
 	width: calc(var(--default-grid-baseline) * 12);
 	flex-shrink: 0;
-	padding-top: calc(var(--default-grid-baseline) * 4 + 1px);
+	padding-top: calc(var(--default-grid-baseline) * 3);
 	color: var(--color-text-maxcontrast);
 	white-space: nowrap;
 	overflow: hidden;
@@ -2043,6 +2101,21 @@ $composer-text-inset: calc(var(--default-grid-baseline) * 2);
 	max-height: none;
 	overflow-y: visible;
 	border-radius: var(--border-radius-large);
+}
+
+// Keep the recipient pickers as tall as the single-select From picker
+:deep(.nc-select.v-select.select.vs--multiple) {
+	.vs__dropdown-toggle {
+		padding-block: 0;
+	}
+
+	.vs__search {
+		min-height: calc(var(--default-clickable-area) - 2 * var(--border-width-input-focused, 2px));
+	}
+
+	.vs__selected {
+		margin-block: calc(var(--default-grid-baseline) / 4);
+	}
 }
 
 // NcSelect adds a rectangular outline on focus/active/open — override with none
@@ -2073,19 +2146,8 @@ $composer-text-inset: calc(var(--default-grid-baseline) * 2);
 	}
 }
 
-// Reserve space for the toggle only in the search row — chips on other rows fill full width
-.to-select :deep(.vs__search) {
-	padding-inline-end: calc(var(--default-grid-baseline) * 10);
-}
-
 .copy-toggle {
-	// Absolute so it overlays the trailing edge of the To field without affecting chip layout
-	position: absolute;
-	inset-inline-end: 0;
-	bottom: 0;
-	z-index: 1;
-	opacity: 1;
-	cursor: pointer;
+	margin-inline-start: auto;
 
 	:deep(.button-vue__text) {
 		font-weight: normal;
@@ -2128,47 +2190,19 @@ $composer-text-inset: calc(var(--default-grid-baseline) * 2);
 	border: none;
 }
 
-.composer-actions-right {
-	display: flex;
-	align-items: center;
-	flex-direction: row;
-	justify-content: space-between;
-	bottom: var(--default-grid-baseline);
-}
-
-.composer-actions--primary-actions {
-	display: flex;
-	flex-direction: row;
-	padding-inline-start: calc(var(--default-grid-baseline) * 2);
-	align-items: center;
-}
-
-.composer-actions--secondary-actions {
-	display: flex;
-	flex-direction: row;
-	padding: calc(var(--default-grid-baseline) * 2);
-	gap: 5px;
-}
-
-.composer-actions--primary-actions .button {
-	padding: 2px;
-}
-
-.composer-actions-draft-status {
-	padding-inline-start: 0;
-}
-
 @media only screen and (max-width: 580px) {
-	.composer-actions-right {
-		align-items: end;
-		flex-direction: column-reverse;
-	}
-	.composer-actions-draft-status {
-		text-align: end;
-		padding-inline-end: 15px;
-	}
-	.composer-actions--primary-actions {
-		padding-inline-end: 5px;
+	.composer-actions {
+		&-right {
+			align-items: end;
+			flex-direction: column-reverse;
+		}
+		&-draft-status {
+			text-align: end;
+			padding-inline-end: 15px;
+		}
+		&--primary-actions {
+			padding-inline-end: 5px;
+		}
 	}
 }
 

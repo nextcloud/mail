@@ -22,7 +22,7 @@ use OCA\Mail\IMAP\MailboxStats;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
-class FolderMapperTest extends TestCase {
+final class FolderMapperTest extends TestCase {
 	/** @var FolderMapper */
 	private $mapper;
 
@@ -41,12 +41,12 @@ class FolderMapperTest extends TestCase {
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);
 		$client->expects($this->once())
 			->method('listMailboxes')
-			->with($this->equalTo('*'), $this->equalTo(Horde_Imap_Client::MBOX_ALL_SUBSCRIBED),
-				$this->equalTo([
+			->with('*', Horde_Imap_Client::MBOX_ALL_SUBSCRIBED,
+				[
 					'delimiter' => true,
 					'attributes' => true,
 					'special_use' => true,
-				]))
+				])
 			->willReturn([]);
 
 		$folders = $this->mapper->getFolders($account, $client);
@@ -60,12 +60,12 @@ class FolderMapperTest extends TestCase {
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);
 		$client->expects($this->once())
 			->method('listMailboxes')
-			->with($this->equalTo('*'), $this->equalTo(Horde_Imap_Client::MBOX_ALL_SUBSCRIBED),
-				$this->equalTo([
+			->with('*', Horde_Imap_Client::MBOX_ALL_SUBSCRIBED,
+				[
 					'delimiter' => true,
 					'attributes' => true,
 					'special_use' => true,
-				]))
+				])
 			->willReturn([
 				[
 					'mailbox' => new Horde_Imap_Client_Mailbox('INBOX'),
@@ -95,12 +95,12 @@ class FolderMapperTest extends TestCase {
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);
 		$client->expects($this->once())
 			->method('listMailboxes')
-			->with($this->equalTo('*'), $this->equalTo(Horde_Imap_Client::MBOX_ALL_SUBSCRIBED),
-				$this->equalTo([
+			->with('*', Horde_Imap_Client::MBOX_ALL_SUBSCRIBED,
+				[
 					'delimiter' => true,
 					'attributes' => true,
 					'special_use' => true,
-				]))
+				])
 			->willReturn([
 				[
 					'mailbox' => new Horde_Imap_Client_Mailbox('INBOX'),
@@ -131,16 +131,16 @@ class FolderMapperTest extends TestCase {
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);
 		$client->expects($this->once())
 			->method('createMailbox')
-			->with($this->equalTo('new'));
+			->with('new');
 		$client->expects($this->once())
 			->method('listMailboxes')
-			->with($this->equalTo('new'), $this->equalTo(Horde_Imap_Client::MBOX_ALL_SUBSCRIBED),
-				$this->equalTo([
+			->with('new', Horde_Imap_Client::MBOX_ALL_SUBSCRIBED,
+				[
 					'delimiter' => true,
 					'attributes' => true,
 					'special_use' => true,
 					'status' => Horde_Imap_Client::STATUS_ALL,
-				]))
+				])
 			->willReturn([
 				[
 					'mailbox' => new Horde_Imap_Client_Mailbox('new'),
@@ -282,7 +282,7 @@ class FolderMapperTest extends TestCase {
 		self::assertNull($stats);
 	}
 
-	public function testDetectSpecialUseFromAttributes() {
+	public function testDetectSpecialUseFromAttributes(): void {
 		$folders = [
 			$this->createMock(Folder::class),
 		];
@@ -293,44 +293,55 @@ class FolderMapperTest extends TestCase {
 			]);
 		$folders[0]->expects($this->once())
 			->method('addSpecialUse')
-			->with($this->equalTo('sent'));
+			->with('sent');
 		$folders[0]->expects($this->once())
 			->method('getSpecialUse')
 			->willReturn(['sent']);
 
-		$this->mapper->detectFolderSpecialUse($folders);
+		$this->mapper->detectFolderSpecialUse($folders, null);
+	}
+
+	public function testDetectSpecialUseFromAttributesOfSubFolder(): void {
+		$folder = new Folder(
+			new Horde_Imap_Client_Mailbox('Project.Sent'),
+			[Horde_Imap_Client::SPECIALUSE_SENT],
+			'.',
+			null,
+		);
+
+		$this->mapper->detectFolderSpecialUse([$folder], null);
+
+		self::assertSame(['sent'], $folder->getSpecialUse());
 	}
 
 	/**
 	 * @dataProvider dataDetectSpecialUseFromFolderName
 	 */
-	public function testDetectSpecialUseFromFolderName(?string $delimiter, int $countGetDelimiter): void {
-		$folders = [
-			$this->createMock(Folder::class),
-		];
-		$folders[0]->expects($this->once())
-			->method('getAttributes')
-			->willReturn([]);
-		$folders[0]->expects($this->once())
-			->method('getSpecialUse')
-			->willReturn([]);
-		$folders[0]->expects($this->exactly($countGetDelimiter))
-			->method('getDelimiter')
-			->willReturn($delimiter);
-		$folders[0]->expects($this->once())
-			->method('getMailbox')
-			->willReturn('Sent');
-		$folders[0]->expects($this->once())
-			->method('addSpecialUse')
-			->with($this->equalTo('sent'));
+	public function testDetectSpecialUseFromFolderName(string $name, ?string $delimiter, ?string $personalNamespace, array $expected): void {
+		$folder = new Folder(new Horde_Imap_Client_Mailbox($name), [], $delimiter, null);
 
-		$this->mapper->detectFolderSpecialUse($folders);
+		$this->mapper->detectFolderSpecialUse([$folder], $personalNamespace);
+
+		self::assertSame($expected, $folder->getSpecialUse());
 	}
 
-	public function dataDetectSpecialUseFromFolderName(): array {
-		return [
-			'delimiter .' => ['.', 2],
-			'delimiter null' => [null, 1],
-		];
+	public static function dataDetectSpecialUseFromFolderName(): \Iterator {
+		yield 'top level, no namespace' => ['Sent', '.', null, ['sent']];
+		yield 'top level, null delimiter' => ['Sent', null, null, ['sent']];
+		yield 'top level, empty delimiter' => ['Sent', '', null, ['sent']];
+		yield 'top level, namespace set' => ['Sent', '.', 'INBOX.', ['sent']];
+		yield 'top level junk alias' => ['Spam', '.', null, ['junk']];
+		yield 'top level unknown name' => ['Other', '.', null, []];
+		yield 'inbox, no namespace' => ['INBOX', '.', null, ['inbox']];
+		yield 'inbox, namespace set' => ['INBOX', '.', 'INBOX.', ['inbox']];
+		yield 'child of personal namespace' => ['INBOX.Sent', '.', 'INBOX.', ['sent']];
+		yield 'nested below personal namespace' => ['INBOX.Archive.2020', '.', 'INBOX.', []];
+		yield 'child of inbox, no namespace' => ['INBOX.Sent', '.', null, []];
+		yield 'child of inbox, slash' => ['INBOX/Archive', '/', null, []];
+		yield 'child named like inbox' => ['old_email/Inbox', '/', null, []];
+		yield 'child named like drafts' => ['MyProject/Drafts', '/', null, []];
+		yield 'child, dot delimiter' => ['T4.Sent', '.', null, []];
+		yield 'child of other namespace' => ['Shared.Sent', '.', 'INBOX.', []];
+		yield 'two levels below top' => ['a/b/Sent', '/', null, []];
 	}
 }

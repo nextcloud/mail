@@ -17,7 +17,6 @@ use OCA\Mail\Contracts\IDkimService;
 use OCA\Mail\Contracts\IMailSearch;
 use OCA\Mail\Contracts\ITrustedSenderService;
 use OCA\Mail\Contracts\IUserPreferences;
-use OCA\Mail\Db\Message;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Http\AttachmentDownloadResponse;
@@ -32,6 +31,7 @@ use OCA\Mail\Service\ItineraryService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\SmimeService;
 use OCA\Mail\Service\SnoozeService;
+use OCP\App\IAppManager;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
@@ -88,6 +88,7 @@ class MessagesController extends Controller {
 		private AiIntegrationsService $aiIntegrationService,
 		private ICacheFactory $cacheFactory,
 		private DelegationService $delegationService,
+		private IAppManager $appManager,
 	) {
 		parent::__construct($appName, $request);
 		$this->l10n = $l10n;
@@ -143,7 +144,8 @@ class MessagesController extends Controller {
 			$cursor,
 			$limit,
 			$effectiveUserId,
-			$view
+			$view,
+			true
 		);
 
 		$response = new JSONResponse($messages);
@@ -233,7 +235,6 @@ class MessagesController extends Controller {
 		$json['accountId'] = $account->getId();
 		$json['mailboxId'] = $mailbox->getId();
 		$json['databaseId'] = $message->getId();
-		$json['isSenderTrusted'] = $this->isSenderTrusted($message);
 
 		$smimeData = new SmimeData();
 		$smimeData->setIsEncrypted($message->isEncrypted() || $imapMessage->isEncrypted());
@@ -306,23 +307,25 @@ class MessagesController extends Controller {
 		return $response;
 	}
 
-	private function isSenderTrusted(Message $message): bool {
+	/**
+	 * Not part of the body, which browsers cache while the trusted senders change
+	 *
+	 * @throws ClientException
+	 */
+	#[NoAdminRequired]
+	#[TrapError]
+	public function getSenderTrust(int $id): JSONResponse {
 		if ($this->userId === null) {
-			return false;
+			return new JSONResponse([], Http::STATUS_UNAUTHORIZED);
 		}
-		$from = $message->getFrom();
-		$first = $from->first();
-		if ($first === null) {
-			return false;
+		try {
+			$effectiveUserId = $this->delegationService->resolveMessageUserId($id, $this->userId);
+			$message = $this->mailManager->getMessage($effectiveUserId, $id);
+		} catch (DoesNotExistException $e) {
+			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
-		$email = $first->getEmail();
-		if ($email === null) {
-			return false;
-		}
-		return $this->trustedSenderService->isTrusted(
-			$this->userId,
-			$email
-		);
+
+		return new JSONResponse(['trusted' => $this->trustedSenderService->isSenderTrusted($this->userId, $message)]);
 	}
 
 	/**
@@ -668,12 +671,16 @@ class MessagesController extends Controller {
 
 			$html = $cacheInstance->get($imapMessageCacheKey);
 			if ($html === null) {
-				$html = $this->mailManager->getImapMessage(
+				$imapMessage = $this->mailManager->getImapMessage(
 					$account,
 					$mailbox,
 					$message,
 					true
-				)->getHtmlBody($id);
+				);
+				$html = $imapMessage->getHtmlBody($id);
+				if ($imapMessage->hasHtmlMessage()) {
+					$cacheInstance->set($imapMessageCacheKey, $html, 600);
+				}
 			}
 
 			$htmlResponse = $plain
@@ -682,7 +689,9 @@ class MessagesController extends Controller {
 					$html,
 					$this->nonceManager->getNonce(),
 					$this->urlGenerator->getAbsoluteURL(
-						$this->urlGenerator->linkTo('mail', 'js/htmlresponse.js')
+						$this->urlGenerator->linkTo('mail', 'js/htmlresponse.js', [
+							'v' => $this->appManager->getAppVersion('mail'),
+						])
 					)
 				);
 
@@ -743,20 +752,22 @@ class MessagesController extends Controller {
 
 		// Body party and embedded messages do not have a name
 		$attachmentName = $attachment->getName();
-		if ($attachmentName === null) {
-			return new AttachmentDownloadResponse(
-				$attachment->getContent(),
-				$this->l10n->t('Embedded message %s', [
-					$attachmentId,
-				]) . '.eml',
-				$attachment->getType()
-			);
-		}
-		return new AttachmentDownloadResponse(
-			$attachment->getContent(),
+		$attachmentName ??= $this->l10n->t('Embedded message %s', [
+			$attachmentId,
+		]) . '.eml';
+
+		$content = $attachment->getContent();
+		$response = new AttachmentDownloadResponse(
+			$content,
 			$attachmentName,
 			$attachment->getType()
 		);
+
+		if ($content !== '') {
+			$response->cacheFor(60 * 60, false, true);
+		}
+
+		return $response;
 	}
 
 	/**

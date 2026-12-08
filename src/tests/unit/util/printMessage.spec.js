@@ -87,6 +87,43 @@ describe('printMessage', () => {
 			expect(header.innerHTML).not.toContain('Bcc:')
 		})
 
+		it('lists the attachment names after the date', () => {
+			const header = buildMessageHeader(document, {
+				...envelope,
+				attachments: [{ fileName: 'contract.pdf' }, { fileName: 'specifications.xlsx' }],
+			})
+
+			const lines = Array.from(header.querySelectorAll('.print-message-header__line')).map((line) => line.textContent)
+			expect(lines.at(-1)).toBe('Attachments (2): contract.pdf, specifications.xlsx')
+		})
+
+		it('uses the singular label for a single attachment', () => {
+			const header = buildMessageHeader(document, { ...envelope, attachments: [{ fileName: 'contract.pdf' }] })
+
+			expect(header.textContent).toContain('Attachment (1): contract.pdf')
+		})
+
+		it('names an attachment without a file name "Unnamed"', () => {
+			const header = buildMessageHeader(document, { ...envelope, attachments: [{ fileName: null }, { fileName: '' }] })
+
+			expect(header.textContent).toContain('Attachments (2): Unnamed, Unnamed')
+		})
+
+		it('omits the attachments line when there are none', () => {
+			const withEmpty = buildMessageHeader(document, { ...envelope, attachments: [] })
+			const withMissing = buildMessageHeader(document, envelope)
+
+			expect(withEmpty.textContent).not.toContain('Attachment')
+			expect(withMissing.textContent).not.toContain('Attachment')
+		})
+
+		it('inserts attachment names as text, not HTML', () => {
+			const header = buildMessageHeader(document, { ...envelope, attachments: [{ fileName: '<img src=x onerror=alert(1)>.pdf' }] })
+
+			expect(header.querySelector('img')).toBeNull()
+			expect(header.textContent).toContain('<img src=x onerror=alert(1)>.pdf')
+		})
+
 		it('includes Cc and Bcc lines when present, with all recipients', () => {
 			const header = buildMessageHeader(document, {
 				...envelope,

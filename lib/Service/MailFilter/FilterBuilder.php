@@ -14,6 +14,10 @@ use OCA\Mail\IMAP\ImapFlag;
 use OCA\Mail\Sieve\SieveUtils;
 
 class FilterBuilder {
+	public const OPERATOR_ALL = 'allof';
+	public const OPERATOR_ANY = 'anyof';
+	public const OPERATOR_TRUE = 'true';
+
 	private const SEPARATOR = '### Nextcloud Mail: Filters ### DON\'T EDIT ###';
 	private const DATA_MARKER = '# FILTER: ';
 	/** @deprecated use SieveUtils::NEWLINE */
@@ -37,6 +41,9 @@ class FilterBuilder {
 
 			$tests = [];
 			foreach ($filter['tests'] as $test) {
+				if ($test['values'] === []) {
+					continue;
+				}
 				if ($test['field'] === 'subject') {
 					$tests[] = sprintf(
 						'header :%s "Subject" %s',
@@ -58,6 +65,10 @@ class FilterBuilder {
 						SieveUtils::stringList($test['values']),
 					);
 				}
+			}
+
+			if ($filter['operator'] === self::OPERATOR_TRUE) {
+				$tests[] = 'true';
 			}
 
 			if (count($tests) === 0) {
@@ -129,15 +140,17 @@ class FilterBuilder {
 			$lines[] = self::SEPARATOR;
 		}
 
-		/*
-		 * Using implode("\r\n", $lines) may introduce an extra newline if the original script already ends with one.
-		 * There may be a cleaner solution, but I couldn't find one that works seamlessly with Filter and Autoresponder.
-		 * Feel free to give it a try!
-		 */
-		if (str_ends_with($untouchedScript, self::SIEVE_NEWLINE . self::SIEVE_NEWLINE)) {
-			$untouchedScript = substr($untouchedScript, 0, -2);
+		if (strlen($untouchedScript) !== 0) {
+			/*
+			 * Using implode("\r\n", $lines) may introduce an extra newline if the original script already ends with one.
+			 * There may be a cleaner solution, but I couldn't find one that works seamlessly with Filter and Autoresponder.
+			 * Feel free to give it a try!
+			 */
+			if (str_ends_with($untouchedScript, self::SIEVE_NEWLINE . self::SIEVE_NEWLINE)) {
+				$untouchedScript = substr($untouchedScript, 0, -2);
+			}
+			$lines[] = $untouchedScript;
 		}
-		$lines[] = $untouchedScript;
 
 		if (count($filters) > 0) {
 			$lines[] = self::SEPARATOR;

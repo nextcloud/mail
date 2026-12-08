@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Service\Sync;
 
+use Horde_Imap_Client;
 use OCA\Mail\Account;
 use OCA\Mail\Contracts\IMailSearch;
 use OCA\Mail\Db\Mailbox;
@@ -24,11 +25,16 @@ use OCA\Mail\IMAP\Sync\Response;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\Search\FilterStringParser;
 use OCA\Mail\Service\Search\SearchQuery;
+use OCP\AppFramework\Utility\ITimeFactory;
 use Psr\Log\LoggerInterface;
 use function array_diff;
+use function array_filter;
 use function array_map;
+use function array_values;
 
 class SyncService {
+	// Matches PAGE_SIZE in src/store/constants.js, so a sync returns as many messages as a page of the list
+	public const FIRST_PAGE_SIZE = 20;
 
 	public function __construct(
 		private ProtocolFactory $protocolFactory,
@@ -38,6 +44,8 @@ class SyncService {
 		private PreviewEnhancer $previewEnhancer,
 		private LoggerInterface $logger,
 		private MailboxSync $mailboxSync,
+		private ITimeFactory $timeFactory,
+		private IMailSearch $mailSearch,
 	) {
 	}
 
@@ -73,6 +81,7 @@ class SyncService {
 	 *
 	 * @return Response
 	 * @throws ClientException
+	 * @throws MailboxLockedException
 	 * @throws MailboxNotCachedException
 	 * @throws ServiceException
 	 */
@@ -84,9 +93,14 @@ class SyncService {
 		?array $knownIds = null,
 		string $sortOrder = IMailSearch::ORDER_NEWEST_FIRST,
 		?string $filter = null,
+		bool $threaded = false,
 	): Response {
 		if ($partialOnly && !$mailbox->isCached()) {
 			throw MailboxNotCachedException::from($mailbox);
+		}
+		// Web syncs need all three locks, which the synchronizer only tries to take after logging in to the mail server
+		if ($mailbox->hasLocks($this->timeFactory->getTime())) {
+			throw MailboxLockedException::from($mailbox);
 		}
 
 		$this->protocolFactory
@@ -104,14 +118,44 @@ class SyncService {
 				!$partialOnly,
 			);
 
+		if (!$partialOnly) {
+			// The initial sync fills the cache of a mailbox the client has not
+			// loaded yet; the client loads the first page from the message list
+			// right after. Returning the cache as new messages here would send
+			// every message of the mailbox through the preview enhancer.
+			return new Response([], [], [], $mailbox->getStats());
+		}
+
+		$knownIds ??= [];
+		if ($knownIds === [] || $this->messageMapper->findUidsForIds($mailbox, $knownIds) === []) {
+			// Without a known message to anchor on, the client gets the first page and loads further pages itself
+			return new Response(
+				$this->mailSearch->findMessages(
+					$account,
+					$mailbox,
+					$sortOrder,
+					$filter,
+					null,
+					self::FIRST_PAGE_SIZE,
+					$account->getUserId(),
+					$threaded ? IMailSearch::VIEW_THREADED : IMailSearch::VIEW_SINGLETON,
+					true,
+				),
+				[],
+				$knownIds,
+				$mailbox->getStats(),
+			);
+		}
+
 		$query = $filter === null ? null : $this->filterStringParser->parse($filter);
 		return $this->getDatabaseSyncChanges(
 			$account,
 			$mailbox,
-			$knownIds ?? [],
+			$knownIds,
 			$lastMessageTimestamp,
 			$sortOrder,
-			$query
+			$query,
+			$threaded
 		);
 	}
 
@@ -130,25 +174,30 @@ class SyncService {
 		array $knownIds,
 		?int $lastMessageTimestamp,
 		string $sortOrder,
-		?SearchQuery $query): Response {
-		if ($knownIds === []) {
-			$newIds = $this->messageMapper->findAllIds($mailbox);
-		} else {
-			$newIds = $this->messageMapper->findNewIds($mailbox, $knownIds, $lastMessageTimestamp, $sortOrder);
-		}
+		?SearchQuery $query,
+		bool $threaded): Response {
+		$newIds = $this->messageMapper->findNewIds($mailbox, $knownIds, $lastMessageTimestamp, $sortOrder);
 		$order = $sortOrder === 'oldest' ? IMailSearch::ORDER_OLDEST_FIRST : IMailSearch::ORDER_NEWEST_FIRST;
 		if ($query !== null) {
-			$newIds = $this->messageMapper->findIdsByQuery($mailbox, $query, $order, null, null, $newIds);
+			$newIds = $this->messageMapper->findIdsByQuery($mailbox, $query, $order, null, null, $newIds, $threaded);
 		}
 		$new = $this->messageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $newIds);
 
 		// TODO: $changed = $this->messageMapper->findChanged($account, $mailbox, $uids);
 		if ($query !== null) {
-			$changedIds = $this->messageMapper->findIdsByQuery($mailbox, $query, $order, null, null, $knownIds);
+			$changedIds = $this->messageMapper->findIdsByQuery($mailbox, $query, $order, null, null, $knownIds, $threaded);
 		} else {
 			$changedIds = $knownIds;
 		}
 		$changed = $this->messageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $changedIds);
+		if (!$mailbox->isSpecialUse(Horde_Imap_Client::SPECIALUSE_TRASH)) {
+			$new = $this->withoutDeleted($new);
+			$changed = $this->withoutDeleted($changed);
+		}
+		if ($threaded) {
+			$new = $this->messageMapper->findThreadUnreadState($new);
+			$changed = $this->messageMapper->findThreadUnreadState($changed);
+		}
 
 		$stillKnownIds = array_map(static fn (Message $msg) => $msg->getId(), $changed);
 		$vanished = array_values(array_diff($knownIds, $stillKnownIds));
@@ -159,5 +208,16 @@ class SyncService {
 			$vanished,
 			$mailbox->getStats()
 		);
+	}
+
+	/**
+	 * @param Message[] $messages
+	 * @return Message[]
+	 */
+	private function withoutDeleted(array $messages): array {
+		return array_values(array_filter(
+			$messages,
+			static fn (Message $message): bool => $message->getFlagDeleted() !== true,
+		));
 	}
 }

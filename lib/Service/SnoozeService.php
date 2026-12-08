@@ -19,6 +19,7 @@ use OCA\Mail\Db\MessageSnooze;
 use OCA\Mail\Db\MessageSnoozeMapper;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\ServiceException;
+use OCA\Mail\Protocol\ProtocolFactory;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
@@ -36,6 +37,7 @@ class SnoozeService {
 		private MailboxMapper $mailboxMapper,
 		private MailManager $mailManager,
 		private AccountService $accountService,
+		private ProtocolFactory $protocolFactory,
 	) {
 	}
 
@@ -58,6 +60,8 @@ class SnoozeService {
 					'accountId' => $account->getId(),
 					'snoozeMailboxId' => $account->getMailAccount()->getSnoozeMailboxId(),
 				]);
+			} finally {
+				$this->protocolFactory->releaseClients($account);
 			}
 		}
 	}
@@ -132,9 +136,7 @@ class SnoozeService {
 				// Could not find mailbox, moving back to INBOX
 			}
 		}
-		if ($originalMailbox === null) {
-			$originalMailbox = $this->mailboxMapper->find($srcAccount, $originalMailboxName);
-		}
+		$originalMailbox ??= $this->mailboxMapper->find($srcAccount, $originalMailboxName);
 
 		$this->mailManager->moveMessage(
 			$srcAccount,
@@ -212,9 +214,7 @@ class SnoozeService {
 				// Could not find mailbox, moving back to INBOX
 			}
 		}
-		if ($originalMailbox === null) {
-			$originalMailbox = $this->mailboxMapper->find($srcAccount, $originalMailboxName);
-		}
+		$originalMailbox ??= $this->mailboxMapper->find($srcAccount, $originalMailboxName);
 
 		$messages = $this->messageMapper->findThread($srcAccount, $selectedMessage->getThreadRootId());
 
@@ -320,9 +320,7 @@ class SnoozeService {
 					// Could not find mailbox, moving back to INBOX
 				}
 			}
-			if ($srcMailbox === null) {
-				$srcMailbox = $this->mailboxMapper->find($account, $srcMailboxName);
-			}
+			$srcMailbox ??= $this->mailboxMapper->find($account, $srcMailboxName);
 
 			$this->mailManager->flagMessages($account, $snoozeMailbox, 'seen', false, $message);
 

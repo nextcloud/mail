@@ -27,6 +27,13 @@ const plugins = [
 		excludeAliases: ['console'],
 	}),
 
+	// @haraka/email-address imports node:url, which has no browser build
+	new webpack.NormalModuleReplacementPlugin(/^node:url$/, (resource) => {
+		if (resource.context.includes(path.join('node_modules', '@haraka', 'email-address'))) {
+			resource.request = path.join(__dirname, 'src/util/domainToAscii.js')
+		}
+	}),
+
 	// Fix warning when bundling moment locales
 	new IgnorePlugin({
 		resourceRegExp: /^\.\/locale$/,
@@ -69,7 +76,11 @@ module.exports = async () => ({
 			},
 			{
 				test: /\.tsx?$/,
-				use: 'ts-loader',
+				loader: 'ts-loader',
+				options: {
+					appendTsSuffixTo: [/\.vue$/],
+					onlyCompileBundledFiles: true,
+				},
 				exclude: /node_modules/,
 			},
 			{
@@ -109,10 +120,6 @@ module.exports = async () => ({
 					},
 				],
 				exclude: path.join(__dirname, 'node_modules', '@ckeditor'),
-			},
-			{
-				test: /ckeditor5-[^/\\]+[/\\]theme[/\\]icons[/\\][^/\\]+\.svg$/,
-				loader: 'raw-loader',
 			},
 		],
 	},

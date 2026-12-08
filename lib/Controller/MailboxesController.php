@@ -15,6 +15,7 @@ use OCA\Mail\AppInfo\Application;
 use OCA\Mail\Contracts\IMailSearch;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Exception\ClientException;
+use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Exception\IncompleteSyncException;
 use OCA\Mail\Exception\MailboxNotCachedException;
 use OCA\Mail\Exception\NotImplemented;
@@ -34,6 +35,7 @@ use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IConfig;
 use OCP\IRequest;
+use Psr\Log\LoggerInterface;
 
 #[OpenAPI(scope: OpenAPI::SCOPE_IGNORE)]
 class MailboxesController extends Controller {
@@ -48,6 +50,7 @@ class MailboxesController extends Controller {
 		private readonly ITimeFactory $timeFactory,
 		private DelegationService $delegationService,
 		private MailboxMapper $mailboxMapper,
+		private LoggerInterface $logger,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -141,6 +144,7 @@ class MailboxesController extends Controller {
 	 *
 	 * @param bool $init
 	 * @param string|null $query
+	 * @param string|null $view the list view of the client ('singleton' or 'threaded')
 	 *
 	 * @return JSONResponse
 	 * @throws ClientException
@@ -148,7 +152,7 @@ class MailboxesController extends Controller {
 	 */
 	#[NoAdminRequired]
 	#[TrapError]
-	public function sync(int $id, array $ids = [], ?int $lastMessageTimestamp = null, bool $init = false, string $sortOrder = 'newest', ?string $query = null): JSONResponse {
+	public function sync(int $id, array $ids = [], ?int $lastMessageTimestamp = null, bool $init = false, string $sortOrder = 'newest', ?string $query = null, ?string $view = null): JSONResponse {
 		if ($this->userId === null) {
 			return new JSONResponse([], Http::STATUS_UNAUTHORIZED);
 		}
@@ -178,12 +182,23 @@ class MailboxesController extends Controller {
 				$lastMessageTimestamp,
 				array_map(static fn ($id) => (int)$id, $ids),
 				$order,
-				$query
+				$query,
+				$view === IMailSearch::VIEW_THREADED
 			);
 		} catch (MailboxNotCachedException $e) {
 			return new JSONResponse([], Http::STATUS_PRECONDITION_REQUIRED);
 		} catch (IncompleteSyncException $e) {
 			return \OCA\Mail\Http\JsonResponse::fail([], Http::STATUS_ACCEPTED);
+		} catch (CouldNotConnectException $e) {
+			$this->logger->info($e->getMessage(), [
+				'accountId' => $account->getId(),
+				'exception' => $e,
+			]);
+			return \OCA\Mail\Http\JsonResponse::fail([
+				'message' => $e->getMessage(),
+				'type' => CouldNotConnectException::class,
+				'reason' => $e->getReason(),
+			], Http::STATUS_SERVICE_UNAVAILABLE);
 		}
 
 		return new JSONResponse($syncResponse);

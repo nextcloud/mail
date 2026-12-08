@@ -54,6 +54,7 @@
 						:id="targetCalendarPickerId"
 						v-model="targetCalendar"
 						labelOutside
+						:clearable="false"
 						:aria-label-combobox="t('mail', 'Select')"
 						label="displayname"
 						:options="calendarsForPicker">
@@ -111,7 +112,10 @@
 				{{ t('mail', 'This message has an attached invitation but the invitation dates are in the past') }}
 			</p>
 		</template>
-		<div v-if="!userIsAttendee" class="imip__actions imip__actions--hint">
+		<div v-if="!userIsAttendee && unrecognizedAddress" class="imip__actions imip__actions--hint">
+			{{ t('mail', 'This invitation was sent to {address}, which is not one of your calendar addresses. To respond, add the address to your personal settings and verify it.', { address: unrecognizedAddress }) }}
+		</div>
+		<div v-else-if="!userIsAttendee" class="imip__actions imip__actions--hint">
 			{{ t('mail', 'This message has an attached invitation but the invitation does not contain a participant that matches any configured mail account address') }}
 		</div>
 	</div>
@@ -134,7 +138,8 @@ import EventData from './imip/EventData.vue'
 import logger from '../logger.js'
 import useMainStore from '../store/mainStore.js'
 import { uidToHexColor } from '../util/calendarColor.js'
-import { removeMailtoPrefix } from '../util/eventAttendee.js'
+import { emailsFromAddressSet, removeMailtoPrefix } from '../util/eventAttendee.ts'
+import { getUpdatedVEvent } from '../util/imip.js'
 import { randomId } from '../util/randomId.js'
 
 // iMIP methods
@@ -152,7 +157,7 @@ const DECLINED = 'DECLINED'
  * Search a vEvent for an attendee by mail.
  *
  * @param {EventComponent|undefined|null} vEvent The event providing the attendee haystack.
- * @param {Array<string>} addresses The email address (with or without a mailto prefix) to use as the needle.
+ * @param {Array<string>} addresses The lower case email addresses, without a mailto prefix, to use as the needle.
  * @return {AttendeeProperty|undefined} The attendee property or undefined if the given email is not matching an attendee.
  */
 function findAttendee(vEvent, addresses) {
@@ -160,10 +165,6 @@ function findAttendee(vEvent, addresses) {
 		return undefined
 	}
 
-	addresses = addresses
-		.map((addr) => addr.toLowerCase())
-		.filter((addr) => addr.startsWith('mailto:'))
-		.map(removeMailtoPrefix)
 	for (const attendee of [...vEvent.getPropertyIterator('ORGANIZER'), ...vEvent.getAttendeeIterator()]) {
 		if (addresses.includes(removeMailtoPrefix(attendee.email.toLowerCase()))) {
 			return attendee
@@ -216,6 +217,7 @@ export default {
 			currentUserPrincipalEmail: 'getCurrentUserPrincipalEmail',
 			clonedWriteableCalendars: 'getClonedWriteableCalendars',
 			currentUserPrincipal: 'getCurrentUserPrincipal',
+			accounts: 'getAccounts',
 		}),
 
 		/**
@@ -280,7 +282,7 @@ export default {
 		 * @return {EventComponent|undefined}
 		 */
 		attachedVEvent() {
-			return this.attachedVCalendar?.getFirstComponent('VEVENT') ?? undefined
+			return getUpdatedVEvent(this.attachedVCalendar)
 		},
 
 		/**
@@ -319,6 +321,13 @@ export default {
 		},
 
 		/**
+		 * @return {Array<string>}
+		 */
+		calendarUserAddresses() {
+			return emailsFromAddressSet(this.currentUserPrincipal.calendarUserAddressSet?.length ? this.currentUserPrincipal.calendarUserAddressSet : [this.currentUserPrincipalEmail])
+		},
+
+		/**
 		 * Check if the user is an attendee of the attached event.
 		 *
 		 * @return {boolean}
@@ -326,8 +335,22 @@ export default {
 		userIsAttendee() {
 			return !!findAttendee(
 				this.attachedVEvent,
-				this.currentUserPrincipal.calendarUserAddressSet?.length ? this.currentUserPrincipal.calendarUserAddressSet : [this.currentUserPrincipalEmail],
+				this.calendarUserAddresses,
 			)
+		},
+
+		/**
+		 * A mail account address or alias the invitation was sent to that the calendar does not know.
+		 *
+		 * @return {string|undefined}
+		 */
+		unrecognizedAddress() {
+			const addresses = this.accounts
+				.filter((account) => !account.isUnified)
+				.flatMap((account) => [account.emailAddress, ...(account.aliases ?? []).map(({ alias }) => alias)])
+				.map((address) => address.toLowerCase())
+			const attendee = findAttendee(this.attachedVEvent, addresses)
+			return attendee ? removeMailtoPrefix(attendee.email) : undefined
 		},
 
 		/**
@@ -338,7 +361,7 @@ export default {
 		existingParticipationStatus() {
 			const attendee = findAttendee(
 				this.existingVEvent,
-				this.currentUserPrincipal.calendarUserAddressSet?.length ? this.currentUserPrincipal.calendarUserAddressSet : [this.currentUserPrincipalEmail],
+				this.calendarUserAddresses,
 			)
 			return attendee?.participationStatus ?? undefined
 		},
@@ -462,7 +485,7 @@ export default {
 			const vEvent = vCalendar.getFirstComponent('VEVENT')
 			const attendee = findAttendee(
 				vEvent,
-				this.currentUserPrincipal.calendarUserAddressSet?.length ? this.currentUserPrincipal.calendarUserAddressSet : [this.currentUserPrincipalEmail],
+				this.calendarUserAddresses,
 			)
 			if (!attendee) {
 				return

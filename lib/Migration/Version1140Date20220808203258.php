@@ -16,9 +16,6 @@ use OCP\Migration\SimpleMigrationStep;
 use Psr\Log\LoggerInterface;
 use function method_exists;
 
-/**
- * @psalm-api
- */
 class Version1140Date20220808203258 extends SimpleMigrationStep {
 	public function __construct(
 		private MessageMapper $messageMapper,
@@ -33,6 +30,7 @@ class Version1140Date20220808203258 extends SimpleMigrationStep {
 	 */
 	#[\Override]
 	public function postSchemaChange(IOutput $output, Closure $schemaClosure, array $options): void {
+		/** @psalm-suppress TypeDoesNotContainType */
 		if (!method_exists($this->messageMapper, 'resetPreviewDataFlag')) {
 			$this->logger->warning('Service method missing due to in process upgrade');
 			return;

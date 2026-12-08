@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\JMAP;
 
+use JmapClient\Enums\Quota\QuotaResource;
 use OCA\Mail\Account;
 use OCA\Mail\Attachment;
 use OCA\Mail\Contracts\IMessageConnector;
@@ -72,9 +73,7 @@ class JmapMessageConnector implements IMessageConnector {
 		}
 
 		$addedUids = [];
-		$addedMessages = [];
 		$modifiedUids = [];
-		$modifiedMessages = [];
 		$deletedUids = [];
 
 		// update local store - deletions
@@ -88,34 +87,37 @@ class JmapMessageConnector implements IMessageConnector {
 		}
 
 		$deltaIds = array_values(array_unique(array_merge($delta['additions'] ?? [], $delta['modifications'] ?? [])));
-		$remoteMessages = $deltaIds === [] ? [] : $this->jmapOperationsService->entityFetchMessage(...$deltaIds);
-		$localMessages = $this->dbMessageMapper->findByRemoteIds($mailbox, $deltaIds);
-		$localMessages = $this->mapMessagesByRemoteId(...$localMessages);
+		$pages = $deltaIds === [] ? [] : $this->jmapOperationsService->entityFetchMessagePages(...$deltaIds);
 
 		$nextUid = ($this->dbMessageMapper->findHighestUid($mailbox) ?? 0) + 1;
 
-		foreach (array_keys($remoteMessages) as $remoteId) {
-			$remoteMessage = $remoteMessages[$remoteId];
-			$localMessage = $localMessages[$remoteId] ?? null;
-			$uid = $localMessage?->getUid() ?? $nextUid++;
-			if ($localMessage !== null) {
-				$modifiedUids[] = $uid;
-				$modifiedMessages[] = $this->mergeMessage($localMessage, $remoteMessage);
-			} else {
-				$remoteMessage->setMailboxId($mailbox->getId());
-				$remoteMessage->setUid($uid);
-				$addedUids[] = $uid;
-				$addedMessages[] = $remoteMessage;
-			}
-			unset($remoteMessages[$remoteId]);
-			unset($localMessages[$remoteId]);
-		}
+		foreach ($pages as $remoteMessages) {
+			$remoteIds = array_map(static fn (int|string $remoteId): string => (string)$remoteId, array_keys($remoteMessages));
+			$localMessages = $this->dbMessageMapper->findByRemoteIds($mailbox, $remoteIds);
+			$localMessages = $this->mapMessagesByRemoteId(...$localMessages);
+			$addedMessages = [];
+			$modifiedMessages = [];
 
-		if ($addedMessages !== []) {
-			$this->dbMessageMapper->insertBulk($account, ...$addedMessages);
-		}
-		if ($modifiedMessages !== []) {
-			$this->dbMessageMapper->updateBulk($account, true, ...$modifiedMessages);
+			foreach ($remoteMessages as $remoteId => $remoteMessage) {
+				$localMessage = $localMessages[$remoteId] ?? null;
+				$uid = $localMessage?->getUid() ?? $nextUid++;
+				if ($localMessage !== null) {
+					$modifiedUids[] = $uid;
+					$modifiedMessages[] = $this->mergeMessage($localMessage, $remoteMessage);
+				} else {
+					$remoteMessage->setMailboxId($mailbox->getId());
+					$remoteMessage->setUid($uid);
+					$addedUids[] = $uid;
+					$addedMessages[] = $remoteMessage;
+				}
+			}
+
+			if ($addedMessages !== []) {
+				$this->dbMessageMapper->insertBulk($account, ...$addedMessages);
+			}
+			if ($modifiedMessages !== []) {
+				$this->dbMessageMapper->updateBulk($account, true, ...$modifiedMessages);
+			}
 		}
 
 		$mailbox->setState($delta['state']);
@@ -151,21 +153,11 @@ class JmapMessageConnector implements IMessageConnector {
 		}
 
 		$this->jmapOperationsService->connect($account);
-		$results = $this->jmapOperationsService->entityList(
+		$results = $this->jmapOperationsService->entityIdentifiers(
 			$mailbox->getRemoteId(),
 			$this->convertSearchQueryToFilters($searchQuery),
-			[],
-			null,
-			'basic',
 		);
-		$messageIds = [];
-		foreach ($results['list'] as $result) {
-			$remoteId = $result->getRemoteId();
-			if ($remoteId !== null) {
-				$messageIds[] = $remoteId;
-			}
-		}
-		$messages = $this->dbMessageMapper->findByRemoteIds($mailbox, $messageIds);
+		$messages = $this->dbMessageMapper->findByRemoteIds($mailbox, $results['list']);
 
 		return array_map(
 			static fn (Message $message): int => $message->getUid(),
@@ -290,7 +282,26 @@ class JmapMessageConnector implements IMessageConnector {
 
 	#[\Override]
 	public function getQuota(Account $account): ?Quota {
-		return null;
+		$this->jmapOperationsService->connect($account);
+
+		// the storage quota closest to its limit is the one constraining the account
+		$selected = null;
+		foreach ($this->jmapOperationsService->quotaFetch() as $quota) {
+			$used = $quota->used();
+			$limit = $quota->hardLimit();
+			if ($quota->resource() !== QuotaResource::Octets
+				|| !in_array('Email', $quota->types() ?? [], true)
+				|| $used === null
+				|| $limit === null
+				|| $limit <= 0) {
+				continue;
+			}
+			if ($selected === null || $used / $limit > $selected->getUsage() / $selected->getLimit()) {
+				$selected = new Quota($used, $limit);
+			}
+		}
+
+		return $selected;
 	}
 
 	#[\Override]
