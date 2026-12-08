@@ -4,14 +4,7 @@
 -->
 
 <template>
-	<DeleteTagModal
-		v-if="deleteTagModal"
-		:tag="tagToDelete"
-		:envelopes="envelopes"
-		:accountId="envelopes[0].accountId"
-		@close="closeDeleteModal" />
 	<NcModal
-		v-else
 		closeOnClickOutside
 		class="tag-modal"
 		size="large"
@@ -27,7 +20,7 @@
 					:key="tag.id"
 					:tag="tag"
 					:envelopes="envelopes"
-					@deleteTag="deleteTag" />
+					@deleteTag="deleteTag(tag)" />
 			</div>
 
 			<div class="create-tag">
@@ -56,13 +49,12 @@
 </template>
 
 <script>
-import { showError } from '@nextcloud/dialogs'
+import { showConfirmation, showError, showSuccess } from '@nextcloud/dialogs'
 import { mapStores } from 'pinia'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcColorPicker from '@nextcloud/vue/components/NcColorPicker'
 import NcModal from '@nextcloud/vue/components/NcModal'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-import DeleteTagModal from './DeleteTagModal.vue'
 import TagItem from './TagItem.vue'
 import logger from '../logger.js'
 import useMainStore from '../store/mainStore.js'
@@ -82,7 +74,6 @@ export default {
 		NcModal,
 		NcColorPicker,
 		NcTextField,
-		DeleteTagModal,
 		TagItem,
 		NcButton,
 	},
@@ -99,8 +90,6 @@ export default {
 
 	data() {
 		return {
-			deleteTagModal: false,
-			tagToDelete: null,
 			color: randomColor(),
 			newTagName: '',
 			saving: false,
@@ -149,10 +138,6 @@ export default {
 			this.$emit('close')
 		},
 
-		closeDeleteModal() {
-			this.deleteTagModal = false
-		},
-
 		async createTag() {
 			if (this.saving) {
 				return
@@ -181,9 +166,31 @@ export default {
 			}
 		},
 
-		deleteTag(tag) {
-			this.tagToDelete = tag
-			this.deleteTagModal = true
+		async deleteTag(tag) {
+			const confirmed = await showConfirmation({
+				name: this.t('mail', 'Delete tag'),
+				text: this.t('mail', 'The tag will be deleted from all messages.'),
+				labelConfirm: this.t('mail', 'Confirm'),
+				labelReject: this.t('mail', 'Cancel'),
+			})
+
+			if (confirmed) {
+				try {
+					this.envelopes.forEach((envelope) => {
+						this.mainStore.removeEnvelopeTag({ envelope, imapLabel: tag.imapLabel })
+					})
+
+					const accountId = this.envelopes[0].accountId
+					await this.mainStore.deleteTag({
+						tag,
+						accountId,
+					})
+					showSuccess(this.t('mail', 'Tag: {name} deleted', { name: tag.displayName }))
+				} catch (error) {
+					logger.error('could not delete tag', { error })
+					showError(this.t('mail', 'An error occurred, unable to delete the tag.'))
+				}
+			}
 		},
 
 	},

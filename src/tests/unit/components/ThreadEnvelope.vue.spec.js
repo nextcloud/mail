@@ -3,13 +3,27 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { showConfirmation } from '@nextcloud/dialogs'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { vi } from 'vitest'
 import Message from '../../../components/Message.vue'
 import ThreadEnvelope from '../../../components/ThreadEnvelope.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
+import { unsubscribe } from '../../../service/ListService.js'
 import useMainStore from '../../../store/mainStore.js'
+import useOutboxStore from '../../../store/outboxStore.js'
+
+vi.mock('@nextcloud/dialogs', async (importOriginal) => ({
+	...await importOriginal(),
+	showConfirmation: vi.fn(),
+	showError: vi.fn(),
+	showSuccess: vi.fn(),
+}))
+
+vi.mock('../../../service/ListService.js', () => ({
+	unsubscribe: vi.fn(),
+}))
 
 const MAILBOX_ID = 1
 const ARCHIVE_MAILBOX_ID = 2
@@ -35,6 +49,87 @@ describe('ThreadEnvelope', () => {
 		mailboxId: MAILBOX_ID,
 		threadSubject: '',
 		threadIndex: 0,
+	})
+
+	describe('unsubscribe', () => {
+		let outboxStore
+
+		const mountWithMessage = (message) => {
+			store.mailboxes[MAILBOX_ID] = { myAcls: undefined }
+			const view = shallowMount(ThreadEnvelope, {
+				global: { mixins: [Nextcloud] },
+				props: { ...baseProps(), envelope: { ...baseProps().envelope, databaseId: 7, to: [], cc: [] } },
+			})
+			view.vm.message = {
+				accountId: ACCOUNT_ID,
+				dkimValid: true,
+				from: [{ label: 'Newsletter', email: 'news@list.test' }],
+				to: [],
+				cc: [],
+				...message,
+			}
+			return view
+		}
+
+		beforeEach(() => {
+			vi.clearAllMocks()
+			showConfirmation.mockResolvedValue(true)
+			unsubscribe.mockResolvedValue()
+			outboxStore = useOutboxStore()
+			outboxStore.enqueueMessage = vi.fn().mockResolvedValue({ id: 42 })
+			outboxStore.sendMessage = vi.fn().mockResolvedValue()
+			vi.spyOn(window, 'open').mockImplementation(() => null)
+		})
+
+		it('sends an unsubscribe email for a mailto address', async () => {
+			const view = mountWithMessage({
+				unsubscribeMailto: 'mailto:unsubscribe@list.test',
+			})
+
+			await view.vm.confirmUnsubscribe()
+			await flushPromises()
+
+			expect(showConfirmation).toHaveBeenCalled()
+			expect(outboxStore.enqueueMessage).toHaveBeenCalledWith({
+				message: expect.objectContaining({
+					accountId: ACCOUNT_ID,
+					to: [{ label: 'unsubscribe@list.test', email: 'unsubscribe@list.test' }],
+				}),
+			})
+			expect(outboxStore.sendMessage).toHaveBeenCalledWith({ id: 42 })
+			expect(unsubscribe).not.toHaveBeenCalled()
+			expect(window.open).not.toHaveBeenCalled()
+		})
+
+		it('opens the unsubscribe link for a plain URL', async () => {
+			const view = mountWithMessage({
+				unsubscribeUrl: 'https://list.test/unsubscribe',
+				isOneClickUnsubscribe: false,
+			})
+
+			await view.vm.confirmUnsubscribe()
+			await flushPromises()
+
+			expect(showConfirmation).toHaveBeenCalled()
+			expect(window.open).toHaveBeenCalledWith('https://list.test/unsubscribe', '_blank')
+			expect(unsubscribe).not.toHaveBeenCalled()
+			expect(outboxStore.enqueueMessage).not.toHaveBeenCalled()
+		})
+
+		it('sends a one-click unsubscribe request', async () => {
+			const view = mountWithMessage({
+				unsubscribeUrl: 'https://list.test/unsubscribe',
+				isOneClickUnsubscribe: true,
+			})
+
+			await view.vm.confirmUnsubscribe()
+			await flushPromises()
+
+			expect(showConfirmation).toHaveBeenCalled()
+			expect(unsubscribe).toHaveBeenCalledWith(7)
+			expect(window.open).not.toHaveBeenCalled()
+			expect(outboxStore.enqueueMessage).not.toHaveBeenCalled()
+		})
 	})
 
 	describe('settling', () => {

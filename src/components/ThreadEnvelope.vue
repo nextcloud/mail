@@ -120,7 +120,7 @@
 						v-if="message && message.dkimValid && (message.unsubscribeUrl || message.unsubscribeMailto)"
 						variant="tertiary"
 						class="envelope__header__unsubscribe"
-						@click.stop="showListUnsubscribeConfirmation = true">
+						@click.stop="confirmUnsubscribe">
 						{{ t('mail', 'Unsubscribe') }}
 					</NcButton>
 				</div>
@@ -359,38 +359,12 @@
 			:data="error"
 			:autoMargin="true"
 			role="alert" />
-		<ConfirmModal
-			v-if="message && message.unsubscribeUrl && message.isOneClickUnsubscribe && showListUnsubscribeConfirmation"
-			:confirmText="t('mail', 'Unsubscribe')"
-			:title="t('mail', 'Unsubscribe via link')"
-			@cancel="showListUnsubscribeConfirmation = false"
-			@confirm="unsubscribeViaOneClick">
-			{{ t('mail', 'Unsubscribing will stop all messages from the mailing list {sender}', { sender: from }) }}
-		</ConfirmModal>
-		<ConfirmModal
-			v-else-if="message && message.unsubscribeUrl && showListUnsubscribeConfirmation"
-			:confirmText="t('mail', 'Unsubscribe')"
-			:confirmUrl="message.unsubscribeUrl"
-			:title="t('mail', 'Unsubscribe via link')"
-			@cancel="showListUnsubscribeConfirmation = false"
-			@confirm="showListUnsubscribeConfirmation = false">
-			{{ t('mail', 'Unsubscribing will stop all messages from the mailing list {sender}', { sender: from }) }}
-		</ConfirmModal>
-		<ConfirmModal
-			v-else-if="message && message.unsubscribeMailto && showListUnsubscribeConfirmation"
-			:confirmText="t('mail', 'Send unsubscribe email')"
-			:title="t('mail', 'Unsubscribe via email')"
-			:disabled="unsubscribing"
-			@cancel="showListUnsubscribeConfirmation = false"
-			@confirm="unsubscribeViaMailto">
-			{{ t('mail', 'Unsubscribing will stop all messages from the mailing list {sender}', { sender: from }) }}
-		</ConfirmModal>
 	</div>
 </template>
 
 <script>
 import axios from '@nextcloud/axios'
-import { showError, showSuccess } from '@nextcloud/dialogs'
+import { showConfirmation, showError, showSuccess } from '@nextcloud/dialogs'
 import { loadState } from '@nextcloud/initial-state'
 import moment from '@nextcloud/moment'
 import { generateUrl } from '@nextcloud/router'
@@ -415,7 +389,6 @@ import IconFavorite from 'vue-material-design-icons/Star.vue'
 import StarOutline from 'vue-material-design-icons/StarOutline.vue'
 import DeleteIcon from 'vue-material-design-icons/TrashCanOutline.vue'
 import Avatar from './Avatar.vue'
-import ConfirmModal from './ConfirmationModal.vue'
 import Error from './Error.vue'
 import EventModal from './EventModal.vue'
 import JunkIcon from './icons/JunkIcon.vue'
@@ -463,7 +436,6 @@ export default {
 		MoveModal,
 		TagModal,
 		TranslationModal,
-		ConfirmModal,
 		Avatar,
 		RecipientBubble,
 		NcActionButton,
@@ -545,11 +517,9 @@ export default {
 			loading: Loading.Done,
 			settling: false,
 			showRecipients: false,
-			showListUnsubscribeConfirmation: false,
 			error: undefined,
 			message: undefined,
 			importantSvg,
-			unsubscribing: false,
 			seenTimer: undefined,
 			Loading,
 			recomputeMenuSize: 0,
@@ -1108,18 +1078,49 @@ export default {
 			})
 		},
 
+		async confirmUnsubscribe() {
+			if (!this.message) {
+				return
+			}
+
+			let name
+			let labelConfirm
+
+			if (this.message.unsubscribeUrl) {
+				name = t('mail', 'Unsubscribe via link')
+				labelConfirm = t('mail', 'Unsubscribe')
+			} else if (this.message.unsubscribeMailto) {
+				name = t('mail', 'Unsubscribe via email')
+				labelConfirm = t('mail', 'Send unsubscribe email')
+			}
+
+			const confirmed = await showConfirmation({
+				name,
+				labelConfirm,
+				labelReject: t('mail', 'Cancel'),
+				text: t('mail', 'Unsubscribing will stop all messages from the mailing list {sender}', {
+					sender: this.from,
+				}),
+			})
+
+			if (confirmed) {
+				if (this.message.isOneClickUnsubscribe) {
+					this.unsubscribeViaOneClick()
+				} else if (this.message.unsubscribeMailto) {
+					this.unsubscribeViaMailto()
+				} else {
+					window.open(this.message.unsubscribeUrl, '_blank')
+				}
+			}
+		},
+
 		async unsubscribeViaOneClick() {
 			try {
-				this.unsubscribing = true
-
 				await unsubscribe(this.envelope.databaseId)
 				showSuccess(t('mail', 'Unsubscribe request sent'))
 			} catch (error) {
 				logger.error('Could not one-click unsubscribe', { error })
 				showError(t('mail', 'Could not unsubscribe from mailing list'))
-			} finally {
-				this.unsubscribing = false
-				this.showListUnsubscribeConfirmation = false
 			}
 		},
 
@@ -1135,7 +1136,6 @@ export default {
 				}))
 			}
 			try {
-				this.unsubscribing = true
 				const message = await this.outboxStore.enqueueMessage({
 					message: {
 						accountId: this.message.accountId,
@@ -1165,9 +1165,6 @@ export default {
 			} catch (error) {
 				logger.error('Could not enqueue or send unsubscribe email', { error })
 				showError(t('mail', 'Could not unsubscribe from mailing list'))
-			} finally {
-				this.unsubscribing = false
-				this.showListUnsubscribeConfirmation = false
 			}
 		},
 
