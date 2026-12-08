@@ -219,15 +219,27 @@ class Html {
 	}
 
 	private function mergeContentOutsideBody(string $mailBody): string {
-		if (!preg_match('/<body\b[^>]*>/i', $mailBody, $openMatches, PREG_OFFSET_CAPTURE)) {
+		if (!preg_match_all('/<body\b[^>]*>/i', $mailBody, $openMatches, PREG_OFFSET_CAPTURE)) {
 			return $mailBody;
 		}
 		if (!preg_match_all('/<\/body\s*>/i', $mailBody, $closeMatches, PREG_OFFSET_CAPTURE)) {
 			return $mailBody;
 		}
 
-		$openTag = $openMatches[0][0];
-		$openPosition = $openMatches[0][1];
+		if (count($openMatches[0]) > 1 || count($closeMatches[0]) > 1) {
+			[$styles, $content] = $this->extractContentOutsideBody($mailBody);
+			if (!$this->hasVisibleHtmlContent($content)) {
+				return $mailBody;
+			}
+
+			return implode("\n", array_filter([
+				$styles,
+				$content,
+			], static fn (string $part): bool => $part !== ''));
+		}
+
+		$openTag = $openMatches[0][0][0];
+		$openPosition = $openMatches[0][0][1];
 		$closeTag = end($closeMatches[0]);
 		if ($closeTag === false) {
 			return $mailBody;
@@ -267,9 +279,10 @@ class Html {
 			'/<head\b[^>]*>.*?<\/head\s*>/is',
 			'/<script\b[^>]*>.*?<\/script\s*>/is',
 			'/<title\b[^>]*>.*?<\/title\s*>/is',
-			'/<\/?html\b[^>]*>/i',
+			'/<\/?(?:html|body)\b[^>]*>/i',
 			'/<(?:base|link|meta)\b[^>]*>/i',
 		], '', $html);
+		$content = preg_replace('/<style\b[^>]*>.*?<\/style\s*>/is', '', $content ?? '');
 
 		return [implode("\n", $styleMatches[0]), trim($content ?? '')];
 	}

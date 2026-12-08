@@ -305,6 +305,34 @@ class HtmlTest extends TestCase {
 		$this->assertStringNotContainsString('Report</title>', $result);
 	}
 
+	public function testSanitizeHtmlMailBodyKeepsContentBetweenCompleteDocuments(): void {
+		$urlGenerator = $this->createStub(IURLGenerator::class);
+		$request = $this->createStub(IRequest::class);
+		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
+		$mailBody = <<<'HTML'
+			<!DOCTYPE html>
+			<html>
+			<head><title>First report</title></head>
+			<body><p>First document content</p></body>
+			</html>
+			<p>Content between documents</p>
+			<!DOCTYPE html>
+			<html>
+			<head><title>Second report</title></head>
+			<body><p>Second document content</p></body>
+			</html>
+			HTML;
+
+		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$result = $html->sanitizeHtmlMailBody(42, $mailBody, []);
+
+		$this->assertStringContainsString('First document content', $result);
+		$this->assertStringContainsString('Content between documents', $result);
+		$this->assertStringContainsString('Second document content', $result);
+		$this->assertStringNotContainsString('First report', $result);
+		$this->assertStringNotContainsString('Second report', $result);
+	}
+
 	public function testSanitizeHtmlMailBodyDoesNotRewriteNormalDocuments(): void {
 		$urlGenerator = $this->createStub(IURLGenerator::class);
 		$request = $this->createStub(IRequest::class);
