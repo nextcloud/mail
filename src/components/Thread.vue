@@ -132,6 +132,7 @@ export default {
 			const currentMailbox = this.mainStore.getMailbox(envelope.mailboxId)
 			const trashMailbox = this.mainStore.getMailboxes(envelope.accountId).find((mailbox) => mailbox.specialRole === 'trash')
 			const junkMailbox = this.mainStore.getMailboxes(envelope.accountId).find((mailbox) => mailbox.specialRole === 'junk')
+			const draftsMailbox = this.mainStore.getMailboxes(envelope.accountId).find((mailbox) => mailbox.specialRole === 'drafts')
 
 			let limitEnvelopesToCurrentMailbox = false
 			const mailboxesToIgnore = []
@@ -148,6 +149,13 @@ export default {
 					limitEnvelopesToCurrentMailbox = true
 				}
 				mailboxesToIgnore.push(junkMailbox.databaseId)
+			}
+
+			if (draftsMailbox !== undefined) {
+				if (currentMailbox.databaseId === draftsMailbox.databaseId) {
+					limitEnvelopesToCurrentMailbox = true
+				}
+				mailboxesToIgnore.push(draftsMailbox.databaseId)
 			}
 
 			if (limitEnvelopesToCurrentMailbox) {
@@ -278,8 +286,8 @@ export default {
 		mailboxRank(envelope) {
 			const mailbox = this.mainStore.getMailbox(envelope.mailboxId)
 			const account = this.mainStore.getAccount(envelope.accountId)
-			const excluded = ['trash', 'junk'].includes(mailbox?.specialRole)
-				|| [account?.trashMailboxId, account?.junkMailboxId].includes(envelope.mailboxId)
+			const excluded = ['trash', 'junk', 'drafts'].includes(mailbox?.specialRole)
+				|| [account?.trashMailboxId, account?.junkMailboxId, account?.draftsMailboxId].includes(envelope.mailboxId)
 			if (excluded) {
 				return null
 			}

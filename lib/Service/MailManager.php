@@ -401,6 +401,7 @@ class MailManager {
 			$mailAccount,
 			$threadRootId,
 			$messageInTrash,
+			$mailbox->getId() === $mailAccount->getDraftsMailboxId(),
 		);
 
 		// group message uids by mailbox

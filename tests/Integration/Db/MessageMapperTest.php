@@ -532,31 +532,6 @@ final class MessageMapperTest extends TestCase {
 		self::assertEquals([$withoutRoot], $result);
 	}
 
-	public function testFindThreadingDataSkipsDrafts(): void {
-		$mailbox = $this->insertMailboxOfUser(self::GLOBAL_SEARCH_USER_ID);
-		$account = new Account((new MailAccountMapper($this->db))->find(self::GLOBAL_SEARCH_USER_ID, $mailbox->getAccountId()));
-		$ids = [];
-		foreach ([false, true] as $uid => $draft) {
-			$qb = $this->db->getQueryBuilder();
-			$qb->insert($this->mapper->getTableName())
-				->values([
-					'uid' => $qb->createNamedParameter($uid + 1, IQueryBuilder::PARAM_INT),
-					'message_id' => $qb->createNamedParameter('<reply-' . $uid . '@example.com>'),
-					'mailbox_id' => $qb->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT),
-					'subject' => $qb->createNamedParameter('TEST'),
-					'sent_at' => $qb->createNamedParameter($this->timestamp, IQueryBuilder::PARAM_INT),
-					'in_reply_to' => $qb->createNamedParameter('<parent@example.com>'),
-					'flag_draft' => $qb->createNamedParameter($draft, IQueryBuilder::PARAM_BOOL),
-				])
-				->executeStatement();
-			$ids[$draft ? 'draft' : 'reply'] = $qb->getLastInsertId();
-		}
-
-		$result = $this->mapper->findThreadingData($account);
-
-		self::assertSame([$ids['reply']], array_map(static fn ($message) => $message->getDatabaseId(), $result));
-	}
-
 	public function testFindIdsByQueryUnreadFilterRespectsTheLimit(): void {
 		$mailbox = new Mailbox();
 		$mailbox->setId(1);

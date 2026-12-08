@@ -205,7 +205,6 @@ class MessageMapper extends QBMapper {
 			->where($messagesQuery->expr()->in('mailbox_id', $messagesQuery->createFunction($mailboxesQuery->getSQL()), IQueryBuilder::PARAM_INT_ARRAY))
 			->andWhere(
 				$messagesQuery->expr()->isNotNull('message_id'),
-				$messagesQuery->expr()->eq('flag_draft', $messagesQuery->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
 				$messagesQuery->expr()->orX(
 					$messagesQuery->expr()->isNotNull('in_reply_to'),
 					$messagesQuery->expr()->neq('references', $messagesQuery->createNamedParameter('[]'))
