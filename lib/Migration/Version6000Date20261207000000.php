@@ -39,8 +39,8 @@ class Version6000Date20261207000000 extends SimpleMigrationStep {
 			]);
 		}
 
-		if (!$schema->hasTable('mail_delegation_alias_signatures')) {
-			$aliasSignaturesTable = $schema->createTable('mail_delegation_alias_signatures');
+		if (!$schema->hasTable('mail_deleg_alias_sigs')) {
+			$aliasSignaturesTable = $schema->createTable('mail_deleg_alias_sigs');
 			$aliasSignaturesTable->addColumn('id', Types::INTEGER, [
 				'autoincrement' => true,
 				'notnull' => true,

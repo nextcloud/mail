@@ -19,7 +19,7 @@ use OCP\IDBConnection;
  */
 class DelegationAliasSignatureMapper extends QBMapper {
 	public function __construct(IDBConnection $db) {
-		parent::__construct($db, 'mail_delegation_alias_signatures');
+		parent::__construct($db, 'mail_deleg_alias_sigs');
 	}
 
 	/**

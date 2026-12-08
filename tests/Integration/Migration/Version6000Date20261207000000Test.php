@@ -37,8 +37,8 @@ final class Version6000Date20261207000000Test extends TestCase {
 
 		self::assertNotNull($result);
 		self::assertTrue($result->getTable('mail_delegations')->hasColumn('signature_override'));
-		self::assertTrue($result->hasTable('mail_delegation_alias_signatures'));
-		$aliasSignatures = $result->getTable('mail_delegation_alias_signatures');
+		self::assertTrue($result->hasTable('mail_deleg_alias_sigs'));
+		$aliasSignatures = $result->getTable('mail_deleg_alias_sigs');
 		self::assertTrue($aliasSignatures->hasColumn('delegation_id'));
 		self::assertTrue($aliasSignatures->hasColumn('alias_id'));
 		self::assertTrue($aliasSignatures->hasColumn('signature'));
@@ -50,7 +50,7 @@ final class Version6000Date20261207000000Test extends TestCase {
 
 		self::assertNotNull($result);
 		self::assertTrue($result->getTable('mail_delegations')->hasColumn('signature_override'));
-		self::assertTrue($result->hasTable('mail_delegation_alias_signatures'));
+		self::assertTrue($result->hasTable('mail_deleg_alias_sigs'));
 	}
 
 	private function migrate(): ?ISchemaWrapper {

@@ -753,11 +753,9 @@ final class DelegationServiceTest extends TestCase {
 			->willThrowException(new DoesNotExistException('Not found'));
 		$this->delegationAliasSignatureMapper->expects($this->once())
 			->method('insert')
-			->with($this->callback(static function (DelegationAliasSignature $override): bool {
-				return $override->getDelegationId() === 5
+			->with($this->callback(static fn (DelegationAliasSignature $override): bool => $override->getDelegationId() === 5
 					&& $override->getAliasId() === 10
-					&& $override->getSignature() === 'delegate alias signature';
-			}));
+					&& $override->getSignature() === 'delegate alias signature'));
 
 		$alias = new Alias();
 		$alias->setId(10);
