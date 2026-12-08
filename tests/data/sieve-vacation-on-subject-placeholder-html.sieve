@@ -37,7 +37,7 @@ Content-Type: text/html; charset=utf-8
 </body></html>
 
 --=_Aw-rwhnlp1s29dSaJfG9biE--
-";
+" :handle "cb80502180e2789fda7364dd374e4d05";
 	}
 }
 ### Nextcloud Mail: Vacation Responder ### DON'T EDIT ###

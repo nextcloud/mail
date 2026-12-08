@@ -154,7 +154,9 @@ class OutOfOfficeParser {
 			$mimeString = str_replace("\n", "\r\n", $mimeString);
 			$mimeString = SieveUtils::escapeString($mimeString);
 
-			$vacationMessage = ":mime \"$mimeString\"";
+			$escapedMessage = SieveUtils::escapeString($state->getMessage());
+			$handle = md5($escapedSubject. " " . $escapedMessage);
+			$vacationMessage = ":mime \"$mimeString\" :handle \"$handle\"";
 		} else {
 			$escapedMessage = SieveUtils::escapeString($state->getMessage());
 			$vacationMessage = "\"$escapedMessage\"";
