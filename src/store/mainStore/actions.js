@@ -542,7 +542,7 @@ export default function mainStoreActions() {
 			const mailbox = this.getMailbox(envelope.mailboxId)
 			const preferSender = followUp || mailbox?.specialRole === 'sent'
 				|| (envelope.mailboxId !== undefined && envelope.mailboxId === account.sentMailboxId)
-			const identity = selectReplyIdentity(envelope, this.getAccounts, preferSender) ?? fallback
+			const identity = selectReplyIdentity(envelope, account, preferSender) ?? fallback
 			const isOwnMessage = envelope.from?.length > 0
 				&& envelope.from.every((address) => isSameEmailAddress(address.email, identity.email))
 			return { identity, followUp: preferSender || isOwnMessage }
@@ -625,20 +625,18 @@ export default function mainStoreActions() {
 						logger.debug('Show simple reply composer', { reply })
 						// RFC 5322 (3.6.2 and Appendix A.2) state Reply-To should take precedence.
 						let to = original.replyTo?.length > 0 ? original.replyTo : reply.data.from
-						let cc = []
 						// Replying to a message we sent ourselves: follow up with the
 						// original recipient(s) instead of addressing ourselves.
 						if (isFollowUp) {
 							const recipients = buildReplyRecipients(reply.data, replyIdentity, undefined, true)
-							to = recipients.to
-							cc = recipients.cc
+							to = recipients.to.length > 0 ? recipients.to : recipients.cc
 						}
 						await this.replaceComposerSession({
 							data: {
 								accountId: replyIdentity.accountId,
 								aliasId: replyIdentity.aliasId,
 								to,
-								cc,
+								cc: [],
 								subject: buildReplySubject(reply.data.subject),
 								isHtml: data.isHtml,
 								bodyHtml: data.bodyHtml,

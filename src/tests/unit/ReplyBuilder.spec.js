@@ -355,30 +355,16 @@ describe('ReplyBuilder', () => {
 })
 
 describe('reply identity selection', () => {
-	const accounts = [
-		{ id: 0, isUnified: true, emailAddress: 'unified@example.com' },
-		{
-			id: 1,
-			emailAddress: 'me@example.com',
-			name: 'Me',
-			aliases: [
-				{ id: 11, alias: 'work@example.com', name: 'Work' },
-				{ id: 12, alias: 'second@example.com', name: 'Second' },
-				{ id: 13, alias: 'me@example.com', name: 'Duplicate' },
-			],
-		},
-		{
-			id: 2,
-			emailAddress: 'other@example.com',
-			name: 'Other',
-			aliases: [
-				{ id: 21, alias: 'work@example.com', name: 'Other work' },
-				{ id: 22, alias: 'shared@example.com', name: 'Shared' },
-			],
-		},
-		{ id: 3, emailAddress: 'shared@example.com', name: 'Third' },
-		{ id: 4, emailAddress: 'disabled@example.com', connectionStatus: false },
-	]
+	const account = {
+		id: 1,
+		emailAddress: 'me@example.com',
+		name: 'Me',
+		aliases: [
+			{ id: 11, alias: 'work@example.com', name: 'Work' },
+			{ id: 12, alias: 'second@example.com', name: 'Second' },
+			{ id: 13, alias: 'me@example.com', name: 'Duplicate' },
+		],
+	}
 	const addresses = (...emails) => emails.map((email) => ({ email }))
 	const envelope = {
 		accountId: 1,
@@ -391,44 +377,46 @@ describe('reply identity selection', () => {
 		['primary address before its duplicate alias', { to: addresses('me@example.com') }, false, 1, null],
 		['alias in To', { to: addresses('work@example.com') }, false, 1, 11],
 		['alias in Cc', { cc: addresses('work@example.com') }, false, 1, 11],
-		['another account primary', { to: addresses('other@example.com') }, false, 2, null],
-		['another account alias', { to: addresses('shared@example.com') }, false, 2, 22],
-		['To before containing account Cc', { to: addresses('shared@example.com'), cc: addresses('me@example.com') }, false, 2, 22],
+		['own Cc despite another account in To', { to: addresses('shared@example.com'), cc: addresses('me@example.com') }, false, 1, null],
 		['containing account within To', { to: addresses('shared@example.com', 'work@example.com') }, false, 1, 11],
 		['header order within containing account', { to: addresses('second@example.com', 'work@example.com') }, false, 1, 12],
 		['alias before a different primary in header order', { to: addresses('work@example.com', 'me@example.com') }, false, 1, 11],
-		['header order across other accounts', { to: addresses('other@example.com', 'shared@example.com') }, false, 2, null],
-		['containing account for duplicate addresses', { accountId: 3, to: addresses('shared@example.com') }, false, 3, null],
-		['configured account order for duplicate addresses', { to: addresses('shared@example.com') }, false, 2, 22],
 		['sender for sent messages', { from: addresses('work@example.com'), to: addresses('me@example.com') }, true, 1, 11],
 		['recipient for received self-mail', { from: addresses('work@example.com'), to: addresses('me@example.com') }, false, 1, null],
 		['sender for archived outgoing messages', { from: addresses('work@example.com'), to: addresses('external@example.com') }, false, 1, 11],
 	])('selects %s', (_, overrides, preferSender, accountId, aliasId) => {
-		const identity = selectReplyIdentity({ ...envelope, ...overrides }, accounts, preferSender)
+		const identity = selectReplyIdentity({ ...envelope, ...overrides }, account, preferSender)
 
 		expect(identity).toMatchObject({ accountId, aliasId })
 	})
 
 	it('returns the configured spelling and display name without changing its inputs', () => {
 		const message = { ...envelope, to: addresses(' WORK@Example.com ') }
-		const originalAccounts = JSON.stringify(accounts)
+		const originalAccount = JSON.stringify(account)
 		const originalMessage = JSON.stringify(message)
 
-		const identity = selectReplyIdentity(message, accounts)
+		const identity = selectReplyIdentity(message, account)
 
 		expect(identity).toEqual({ accountId: 1, aliasId: 11, email: 'work@example.com', label: 'Work' })
-		expect(JSON.stringify(accounts)).toBe(originalAccounts)
+		expect(JSON.stringify(account)).toBe(originalAccount)
 		expect(JSON.stringify(message)).toBe(originalMessage)
 	})
 
 	it.each([
+		['another account primary', { ...envelope, to: addresses('other@example.com') }],
+		['another account alias', { ...envelope, to: addresses('shared@example.com') }],
 		['unknown address', { ...envelope, to: addresses('unknown@example.com') }],
-		['disabled account', { ...envelope, to: addresses('disabled@example.com') }],
-		['unified account', { ...envelope, to: addresses('unified@example.com') }],
 		['Reply-To address', { ...envelope, replyTo: addresses('work@example.com') }],
 		['absent lists', { accountId: 1 }],
 	])('returns no match for %s', (_, message) => {
-		expect(selectReplyIdentity(message, accounts)).toBeUndefined()
+		expect(selectReplyIdentity(message, account)).toBeUndefined()
+	})
+
+	it.each([
+		{ connectionStatus: false },
+		{ isUnified: true },
+	])('ignores an unavailable account %j', (overrides) => {
+		expect(selectReplyIdentity({ ...envelope, to: addresses('work@example.com') }, { ...account, ...overrides })).toBeUndefined()
 	})
 
 	it.each([

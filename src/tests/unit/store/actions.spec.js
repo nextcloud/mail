@@ -1910,14 +1910,23 @@ describe('Vuex store actions', () => {
 		})
 
 		it.each([
-			['reply', [other], null],
-			['replyAll', [other], null],
-			['reply', [{ email: 'other-alias@example.com' }], 22],
-			['replyAll', [{ email: 'other-alias@example.com' }], 22],
-		])('switches account for %s to %j', async (mode, to, aliasId) => {
+			['reply', [other]],
+			['replyAll', [other]],
+			['reply', [{ email: 'other-alias@example.com' }]],
+			['replyAll', [{ email: 'other-alias@example.com' }]],
+		])('keeps the containing account for %s to %j', async (mode, to) => {
 			await store.startComposerSession({ reply: { mode, data: { ...envelope, to } } })
 
-			expect(store.composerMessage.data).toMatchObject({ accountId: 2, aliasId, to: [external], cc: [] })
+			expect(store.composerMessage.data).toMatchObject({ accountId: 1, aliasId: null })
+		})
+
+		it('uses its own Cc alias when To matches another connected account', async () => {
+			await store.startComposerSession({ reply: {
+				mode: 'reply',
+				data: { ...envelope, to: [other], cc: [alias] },
+			} })
+
+			expect(store.composerMessage.data).toMatchObject({ accountId: 1, aliasId: 21, to: [external], cc: [] })
 		})
 
 		it('uses the alias in Cc and keeps other identities in reply-all recipients', async () => {
@@ -1953,10 +1962,29 @@ describe('Vuex store actions', () => {
 
 			await store.startComposerSession({ reply: {
 				mode,
-				data: { ...envelope, mailboxId: 11, from: [alias], to: [other] },
+				data: { ...envelope, mailboxId: 11, from: [alias], to: [external], cc: [other] },
 			} })
 
-			expect(store.composerMessage.data).toMatchObject({ accountId: 1, aliasId: 21, to: [other], cc: [] })
+			expect(store.composerMessage.data).toMatchObject({
+				accountId: 1,
+				aliasId: 21,
+				to: [external],
+				cc: mode === 'replyAll' ? [other] : [],
+			})
+		})
+
+		it.each(['reply', 'replyAll'])('follows up from the original account for %s when another account is in Cc', async (mode) => {
+			await store.startComposerSession({ reply: {
+				mode,
+				data: { ...envelope, from: [primary], to: [external], cc: [other] },
+			} })
+
+			expect(store.composerMessage.data).toMatchObject({
+				accountId: 1,
+				aliasId: null,
+				to: [external],
+				cc: mode === 'replyAll' ? [other] : [],
+			})
 		})
 
 		it.each([
@@ -1992,7 +2020,12 @@ describe('Vuex store actions', () => {
 				data: { ...envelope, mailboxId: 11, from: [previousAlias], to: [external], cc },
 			} })
 
-			expect(store.composerMessage.data).toMatchObject({ accountId: 1, aliasId: null, to: [external], cc })
+			expect(store.composerMessage.data).toMatchObject({
+				accountId: 1,
+				aliasId: null,
+				to: [external],
+				cc: mode === 'replyAll' ? cc : [],
+			})
 		})
 
 		it.each([
@@ -2007,7 +2040,12 @@ describe('Vuex store actions', () => {
 				followUp,
 			} })
 
-			expect(store.composerMessage.data).toMatchObject({ accountId: 1, aliasId: 21, to: [], cc: [external] })
+			expect(store.composerMessage.data).toMatchObject({
+				accountId: 1,
+				aliasId: 21,
+				to: mode === 'replyAll' ? [] : [external],
+				cc: mode === 'replyAll' ? [external] : [],
+			})
 		})
 
 		it('does not select a matching alias when forwarding', async () => {

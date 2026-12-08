@@ -60,38 +60,33 @@ export function isSameEmailAddress(left, right) {
 	return !!normalizedLeft && normalizedLeft === right?.trim().toLowerCase()
 }
 
-export function selectReplyIdentity(envelope, accounts, preferSender = false) {
-	const identities = accounts
-		.filter((account) => !account.isUnified && account.connectionStatus !== false)
-		.flatMap((account) => [
-			{
-				accountId: account.id,
-				aliasId: null,
-				email: account.emailAddress,
-				label: account.name,
-			},
-			...(account.aliases ?? []).map((alias) => ({
-				accountId: account.id,
-				aliasId: alias.id,
-				email: alias.alias,
-				label: alias.name,
-			})),
-		])
-	const identityGroups = [
-		identities.filter((identity) => identity.accountId === envelope.accountId),
-		identities.filter((identity) => identity.accountId !== envelope.accountId),
+export function selectReplyIdentity(envelope, account, preferSender = false) {
+	if (account.isUnified || account.connectionStatus === false) {
+		return
+	}
+	const identities = [
+		{
+			accountId: account.id,
+			aliasId: null,
+			email: account.emailAddress,
+			label: account.name,
+		},
+		...(account.aliases ?? []).map((alias) => ({
+			accountId: account.id,
+			aliasId: alias.id,
+			email: alias.alias,
+			label: alias.name,
+		})),
 	]
 	const addressLists = preferSender
 		? [envelope.from, envelope.to, envelope.cc]
 		: [envelope.to, envelope.cc, envelope.from]
 
 	for (const addresses of addressLists) {
-		for (const candidates of identityGroups) {
-			for (const address of addresses ?? []) {
-				const identity = candidates.find((candidate) => isSameEmailAddress(candidate.email, address.email))
-				if (identity) {
-					return identity
-				}
+		for (const address of addresses ?? []) {
+			const identity = identities.find((candidate) => isSameEmailAddress(candidate.email, address.email))
+			if (identity) {
+				return identity
 			}
 		}
 	}
