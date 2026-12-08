@@ -307,7 +307,16 @@ export default {
 				requiresPassword = !this.autoConfig.password && !this.hasPasswordAlternatives && !this.isOidcAccount
 			}
 
-			return !this.emailAddress || !isValidEmail(this.emailAddress) || requiresPassword
+			if (!this.emailAddress || !isValidEmail(this.emailAddress) || requiresPassword) {
+				return true
+			}
+
+			if (this.isSetup || this.isOidcAccount) {
+				return false
+			}
+
+			return (!this.googleOauthUrl && !this.autoConfig.password)
+				|| (!this.microsoftOauthUrl && !this.autoConfig.password)
 		},
 
 		isDisabledManual() {
