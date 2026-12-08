@@ -320,6 +320,9 @@ describe('Thread', () => {
 
 	it('emits close when the close button is clicked', () => {
 		const view = shallowMount(Thread, {
+			props: {
+				closable: true,
+			},
 			global: {
 				mixins: [Nextcloud],
 				mocks: {
@@ -335,6 +338,26 @@ describe('Thread', () => {
 		view.findComponent({ name: 'NcButton' }).vm.$emit('click')
 
 		expect(view.emitted('close')).toHaveLength(1)
+	})
+
+	it('hides the close button when not closable', () => {
+		const view = shallowMount(Thread, {
+			props: {
+				closable: false,
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route: {
+						params: {
+							threadId: 200,
+						},
+					},
+				},
+			},
+		})
+
+		expect(view.findComponent({ name: 'NcButton' }).exists()).toBe(false)
 	})
 
 	describe('printing a message', () => {

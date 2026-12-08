@@ -18,6 +18,7 @@
 					</h2>
 				</div>
 				<NcButton
+					v-if="closable"
 					class="mail-thread-header__close"
 					variant="tertiary"
 					:aria-label="t('mail', 'Close message')"
@@ -103,6 +104,13 @@ export default {
 		Error,
 		Loading,
 		ThreadEnvelope,
+	},
+
+	props: {
+		closable: {
+			type: Boolean,
+			default: false,
+		},
 	},
 
 	emits: ['delete', 'archive', 'move', 'close'],
@@ -661,6 +669,7 @@ export default {
 
 .mail-thread-header__close {
 	flex: 0 0 auto;
+	margin-inline-end: calc(var(--default-grid-baseline) * 2);
 }
 
 #mail-thread-header-fields {
