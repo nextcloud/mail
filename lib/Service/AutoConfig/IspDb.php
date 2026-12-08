@@ -17,6 +17,7 @@ use OCP\Http\Client\IClient;
 use OCP\Http\Client\IClientService;
 use Psr\Log\LoggerInterface;
 use SimpleXMLElement;
+use function array_diff;
 use function explode;
 use function str_replace;
 use function strtolower;
@@ -25,12 +26,14 @@ class IspDb {
 	/** @var IClient */
 	private $client;
 
+	private const ISPDB_URL = 'https://autoconfig.thunderbird.net/v1.1/{DOMAIN}';
+
 	/** @returns string[] */
 	public function getUrls(): array {
 		return [
 			'https://autoconfig.{DOMAIN}/mail/config-v1.1.xml?emailaddress={EMAIL}',
 			'https://{DOMAIN}/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress={EMAIL}',
-			'https://autoconfig.thunderbird.net/v1.1/{DOMAIN}',
+			self::ISPDB_URL,
 			'http://autoconfig.{DOMAIN}/mail/config-v1.1.xml?emailaddress={EMAIL}', // insecure fallback 1
 			'http://{DOMAIN}/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress={EMAIL}', // insecure fallback 2
 		];
@@ -137,8 +140,13 @@ class IspDb {
 	public function query(string $domain, Horde_Mail_Rfc822_Address $email, bool $tryMx = true): ?Configuration {
 		$this->logger->debug("IsbDb: querying <$domain>");
 
+		$urls = $this->getUrls();
+		if (!$tryMx) {
+			$urls = [self::ISPDB_URL, ...array_diff($urls, [self::ISPDB_URL])];
+		}
+
 		$config = null;
-		foreach ($this->getUrls() as $url) {
+		foreach ($urls as $url) {
 			$url = str_replace(['{DOMAIN}', '{EMAIL}'], [$domain, $email->bare_address], $url);
 			$this->logger->debug("IsbDb: querying <$domain> via <$url>");
 			$config = $this->queryUrl($url, $email);
@@ -148,13 +156,13 @@ class IspDb {
 		}
 
 		if ($tryMx && ($dns = $this->dnsResolver->resolve($domain, DNS_MX))) {
-			$domain = $dns[0]['target'];
-			if (!($config = $this->query($domain, $email, false))) {
-				[, $domain] = explode('.', $domain, 2);
-				// Only try second-level domains and deeper
-				if (!$this->dnsResolver->isSuffix($domain)) {
-					$config = $this->query($domain, $email, false);
-				}
+			$mxHost = $dns[0]['target'];
+			$mxDomain = explode('.', $mxHost, 2)[1] ?? '';
+			if ($mxDomain === '' || $this->dnsResolver->isSuffix($mxDomain)) {
+				$mxDomain = $mxHost;
+			}
+			if ($mxDomain !== '' && $mxDomain !== $domain) {
+				$config = $this->query($mxDomain, $email, false);
 			}
 		}
 		return $config;
