@@ -140,8 +140,8 @@ describe('ThreadEnvelope', () => {
 		expect(store.composerMessage.data).toMatchObject({
 			accountId: 123,
 			aliasId: 21,
-			to: [],
-			cc: [recipient],
+			to: [recipient],
+			cc: [],
 		})
 	})
 
