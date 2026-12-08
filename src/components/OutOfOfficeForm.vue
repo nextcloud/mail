@@ -5,134 +5,98 @@
 
 <template>
 	<form class="form" @submit.prevent="submit">
-		<div class="form__multi-row">
-			<fieldset class="form__fieldset">
-				<input
-					id="ooo-disabled"
-					class="radio"
-					type="radio"
-					name="enabled"
-					:checked="enabled === OOO_DISABLED"
-					@change="enabled = OOO_DISABLED">
-				<label for="ooo-disabled">{{ t('mail', 'Autoresponder off') }}</label>
-			</fieldset>
+		<NcRadioGroup
+			v-model="enabled"
+			:label="t('mail', 'Autoresponder status')"
+			hideLabel>
+			<NcRadioGroupButton :label="t('mail', 'On')" :value="OOO_ENABLED" />
+			<NcRadioGroupButton :label="t('mail', 'Off')" :value="OOO_DISABLED" />
+			<NcRadioGroupButton v-if="hasPersonalAbsenceSettings" :label="t('mail', 'Follows system settings')" :value="OOO_FOLLOW_SYSTEM" />
+		</NcRadioGroup>
 
-			<fieldset class="form__fieldset">
-				<input
-					id="ooo-enabled"
-					class="radio"
-					type="radio"
-					name="enabled"
-					:checked="enabled === OOO_ENABLED"
-					@change="enabled = OOO_ENABLED">
-				<label for="ooo-enabled">{{ t('mail', 'Autoresponder on') }}</label>
-			</fieldset>
-
-			<fieldset v-if="hasPersonalAbsenceSettings" class="form__fieldset">
-				<input
-					id="ooo-follow-system"
-					class="radio"
-					type="radio"
-					name="enabled"
-					:checked="enabled === OOO_FOLLOW_SYSTEM"
-					@change="enabled = OOO_FOLLOW_SYSTEM">
-				<label for="ooo-follow-system">{{ t('mail', 'Autoresponder follows system settings') }}</label>
-			</fieldset>
-		</div>
-
-		<template v-if="followingSystem">
-			<p>{{ t('mail', 'The autoresponder follows your personal absence period settings.') }}</p>
-			<NcButton :href="personalAbsenceSettingsUrl" target="_blank" rel="noopener noreferrer">
-				<template #icon>
-					<OpenInNewIcon :size="20" />
-				</template>
-				{{ t('mail', 'Edit absence settings') }}
-			</NcButton>
-		</template>
-		<template v-else>
-			<div class="form__multi-row">
-				<fieldset class="form__fieldset">
-					<label for="ooo-first-day">{{ t('mail', 'First day') }}</label>
-					<NcDateTimePicker
-						id="ooo-first-day"
+		<NcFormGroup
+			:label="t('mail', 'Autoresponder configuration')"
+			hideLabel
+			hideDescription>
+			<template v-if="followingSystem">
+				<NcNoteCard type="info">
+					<p>{{ t('mail', 'The autoresponder follows your personal absence period settings.') }}</p>
+					<NcButton :href="personalAbsenceSettingsUrl" target="_blank" rel="noopener noreferrer">
+						<template #icon>
+							<OpenInNewIcon :size="20" />
+						</template>
+						{{ t('mail', 'Edit absence settings') }}
+					</NcButton>
+				</NcNoteCard>
+			</template>
+			<template v-else-if="enabled === OOO_ENABLED">
+				<div class="split-row">
+					<NcDateTimePickerNative
 						v-model="firstDay"
-						:class="{ 'form__date-picker--disabled': !enabled }"
-						:inert="!enabled" />
-				</fieldset>
+						:label="t('mail', 'First day')" />
 
-				<fieldset class="form__fieldset">
-					<div class="form__fieldset__label">
-						<input
-							id="ooo-enable-last-day"
-							v-model="enableLastDay"
-							type="checkbox"
-							:disabled="!enabled">
-						<label for="ooo-enable-last-day">
+					<div>
+						<NcCheckboxRadioSwitch v-model="enableLastDay">
 							{{ t('mail', 'Last day (optional)') }}
-						</label>
-					</div>
-					<NcDateTimePicker
-						id="ooo-last-day"
-						v-model="lastDay"
-						:class="{ 'form__date-picker--disabled': !enabled || !enableLastDay }"
-						:inert="!enabled || !enableLastDay" />
-				</fieldset>
-			</div>
+						</NcCheckboxRadioSwitch>
 
-			<fieldset class="form__fieldset">
-				<label for="ooo-subject">{{ t('mail', 'Subject') }}</label>
-				<input
-					id="ooo-subject"
+						<NcDateTimePickerNative
+							v-model="lastDay"
+							:disabled="!enableLastDay"
+							:label="t('mail', 'Last day')"
+							hideLabel />
+					</div>
+				</div>
+
+				<NcTextField
 					v-model="subject"
 					type="text"
-					:disabled="followingSystem">
-				<p class="form__fieldset__description">
-					{{ t('mail', '${subject} will be replaced with the subject of the message you are responding to') }}
-				</p>
-			</fieldset>
+					:label="t('mail', 'Subject')"
+					:helperText="t('mail', '${subject} will be replaced with the subject of the message you are responding to')" />
 
-			<fieldset class="form__fieldset">
-				<label for="ooo-message">{{ t('mail', 'Message') }}</label>
-				<TextEditor
-					id="ooo-message"
+				<NcTextArea
 					v-model="message"
-					:html="false"
-					:disabled="followingSystem"
-					:bus="textEditorDummyBus" />
-			</fieldset>
-		</template>
-
-		<p v-if="errorMessage">
-			{{ t('mail', 'Oh Snap!') }}
-			{{ errorMessage }}
-		</p>
-
-		<NcButton
-			variant="primary"
-			type="submit"
-			:aria-label="t('mail', 'Save autoresponder')"
-			:disabled="loading || !valid">
-			<template #icon>
-				<CheckIcon :size="20" />
+					:label="t('mail', 'Message')" />
 			</template>
-			{{ t('mail', 'Save autoresponder') }}
-		</NcButton>
+
+			<NcNoteCard
+				v-if="errorMessage"
+				type="error"
+				:text="errorMessage" />
+
+			<NcButton
+				variant="primary"
+				type="submit"
+				:aria-label="t('mail', 'Save autoresponder')"
+				:disabled="loading || !valid">
+				<template #icon>
+					<NcLoadingIcon v-if="loading" />
+					<CheckIcon v-else :size="20" />
+				</template>
+				{{ t('mail', 'Save autoresponder') }}
+			</NcButton>
+		</NcFormGroup>
 	</form>
 </template>
 
 <script>
 import { loadState } from '@nextcloud/initial-state'
 import { generateUrl } from '@nextcloud/router'
-import mitt from 'mitt'
 import { mapStores } from 'pinia'
 import NcButton from '@nextcloud/vue/components/NcButton'
-import NcDateTimePicker from '@nextcloud/vue/components/NcDateTimePicker'
+import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
+import NcDateTimePickerNative from '@nextcloud/vue/components/NcDateTimePickerNative'
+import NcFormGroup from '@nextcloud/vue/components/NcFormGroup'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import NcRadioGroup from '@nextcloud/vue/components/NcRadioGroup'
+import NcRadioGroupButton from '@nextcloud/vue/components/NcRadioGroupButton'
+import NcTextArea from '@nextcloud/vue/components/NcTextArea'
+import NcTextField from '@nextcloud/vue/components/NcTextField'
 import CheckIcon from 'vue-material-design-icons/Check.vue'
 import OpenInNewIcon from 'vue-material-design-icons/OpenInNew.vue'
-import TextEditor from './TextEditor.vue'
 import * as OutOfOfficeService from '../service/OutOfOfficeService.js'
 import useMainStore from '../store/mainStore.js'
-import { html, plain, toHtml, toPlain } from '../util/text.js'
 
 const OOO_DISABLED = 'disabled'
 const OOO_ENABLED = 'enabled'
@@ -141,11 +105,18 @@ const OOO_FOLLOW_SYSTEM = 'system'
 export default {
 	name: 'OutOfOfficeForm',
 	components: {
-		NcDateTimePicker,
-		TextEditor,
-		NcButton,
 		CheckIcon,
 		OpenInNewIcon,
+		NcButton,
+		NcCheckboxRadioSwitch,
+		NcDateTimePickerNative,
+		NcFormGroup,
+		NcLoadingIcon,
+		NcNoteCard,
+		NcRadioGroup,
+		NcRadioGroupButton,
+		NcTextField,
+		NcTextArea,
 	},
 
 	props: {
@@ -171,10 +142,9 @@ export default {
 			subject: '',
 			message: '',
 			loading: false,
-			errorMessage: '',
+			errorMessage: null,
 			hasPersonalAbsenceSettings: nextcloudVersion >= 28 && enableSystemOutOfOffice,
 			personalAbsenceSettingsUrl: generateUrl('/settings/user/availability'),
-			textEditorDummyBus: mitt(),
 		}
 	},
 
@@ -184,19 +154,15 @@ export default {
 		 * @return {boolean}
 		 */
 		valid() {
-			if (this.followingSystem) {
+			if (this.enabled === OOO_ENABLED) {
+				return !!(this.firstDay
+					&& (!this.enableLastDay || (this.enableLastDay && this.lastDay))
+					&& (!this.enableLastDay || (this.lastDay >= this.firstDay))
+					&& this.subject
+					&& this.message)
+			} else {
 				return true
 			}
-
-			if (this.enabled === OOO_DISABLED) {
-				return true
-			}
-
-			return !!(this.firstDay
-				&& (!this.enableLastDay || (this.enableLastDay && this.lastDay))
-				&& (!this.enableLastDay || (this.lastDay >= this.firstDay))
-				&& this.subject
-				&& this.message)
 		},
 
 		/**
@@ -212,6 +178,10 @@ export default {
 				},
 				...this.account.aliases,
 			].map(({ name, alias }) => `${name} <${alias}>`)
+		},
+
+		isEnabled() {
+			return this.enabled === OOO_ENABLED
 		},
 
 		/**
@@ -241,14 +211,22 @@ export default {
 				return
 			}
 
+			if (!firstDay) {
+				return
+			}
+
 			if (!this.enableLastDay) {
 				return
 			}
 
-			const dayInMillis = 24 * 60 * 60 * 1000
-			const diffDays = Math.floor((this.lastDay - previousFirstDay) / dayInMillis)
-			if (diffDays < 0) {
-				return
+			let diffDays = 7
+
+			if (previousFirstDay) {
+				const dayInMillis = 24 * 60 * 60 * 1000
+				diffDays = Math.floor((this.lastDay - previousFirstDay) / dayInMillis)
+				if (diffDays < 0) {
+					return
+				}
 			}
 
 			this.lastDay = new Date(firstDay)
@@ -283,12 +261,12 @@ export default {
 			}
 
 			this.subject = state.subject
-			this.message = toHtml(plain(state.message)).value
+			this.message = state.message
 		},
 
 		async submit() {
 			this.loading = true
-			this.errorMessage = ''
+			this.errorMessage = null
 
 			try {
 				if (this.followingSystem) {
@@ -316,7 +294,7 @@ export default {
 						start: firstDay.toISOString(),
 						end: lastDay?.toISOString() ?? null,
 						subject: this.subject,
-						message: toPlain(html(this.message)).value, // CKEditor always returns html data
+						message: this.message,
 						allowedRecipients: this.aliases,
 					})
 
@@ -339,54 +317,18 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+
 .form {
 	display: flex;
 	flex-direction: column;
-	gap: 15px;
 
-	&__fieldset {
-		display: flex;
-		flex-direction: column;
-
-		&__label {
-			display: flex;
-			align-items: center;
-			gap: 5px;
-		}
-
-		&__description {
-			color: var(--color-text-maxcontrast);
-		}
-	}
-
-	&__date-picker--disabled {
-		opacity: .5;
-	}
-
-	&__multi-row {
+	.split-row {
 		display: flex;
 		align-items: end;
-		gap: 15px;
-	}
+		gap: var(--form-group-content-gap);
 
-	#ooo-enable-last-day {
-		cursor: pointer;
-		min-height: unset;
-	}
-
-	#ooo-subject {
-		width: 100%;
-	}
-
-	#ooo-message {
-		width: 100%;
-		min-height: 100px;
-		border: 1px solid var(--color-border);
-
-		&:active,
-		&:focus,
-		&:hover {
-			border-color: var(--color-primary-element) !important;
+		> * {
+			flex: 1 1 0px;
 		}
 	}
 }

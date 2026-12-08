@@ -34,7 +34,9 @@
 			:url="htmlUrl"
 			:message="message"
 			:fullHeight="fullHeight"
+			:alwaysShowExternalImages="alwaysShowExternalImages"
 			@load="$emit('load', $event)"
+			@settled="$emit('settled')"
 			@printShortcut="$emit('printShortcut')"
 			@translate="$emit('translate', $event)" />
 		<MessageEncryptedBody
@@ -52,7 +54,7 @@
 		<div id="reply-composer" />
 		<div class="reply-buttons">
 			<div v-if="smartReplies.length > 0" class="reply-buttons__suggested">
-				<NcPopover trigger="hover focus">
+				<NcPopover :triggers="['hover', 'focus']">
 					<template #trigger>
 						<NcButton
 							variant="tertiary-no-background"
@@ -109,6 +111,8 @@ import { isPgpgMessage } from '../crypto/pgp.js'
 import useMainStore from '../store/mainStore.js'
 import { html, plain } from '../util/text.js'
 
+const SUPPORTED_ITINERARY_TYPES = ['EventReservation', 'FlightReservation', 'TrainReservation']
+
 export default {
 	name: 'Message',
 	components: {
@@ -156,7 +160,7 @@ export default {
 		},
 	},
 
-	emits: ['load', 'printShortcut', 'translate', 'reply'],
+	emits: ['load', 'settled', 'printShortcut', 'translate', 'reply'],
 
 	data() {
 		return {
@@ -185,11 +189,15 @@ export default {
 		},
 
 		itineraries() {
-			return this.message.itineraries ?? []
+			return (this.message.itineraries ?? []).filter((entry) => SUPPORTED_ITINERARY_TYPES.includes(entry['@type']))
 		},
 
 		hasCurrentUserPrincipalAndCollections() {
 			return this.mainStore.hasCurrentUserPrincipalAndCollections
+		},
+
+		alwaysShowExternalImages() {
+			return this.mainStore.getPreference('always-show-external-images', 'false') === 'true'
 		},
 	},
 

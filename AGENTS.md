@@ -33,7 +33,7 @@ See `composer.json` for all available commands.
 
 ### Stack
 - **Backend**: PHP (see `appinfo/info.xml` for version requirements), Nextcloud app framework, Horde IMAP/MIME/SMTP libraries. Namespace: `OCA\Mail\`.
-- **Frontend**: Vue 2, Pinia, Vue Router 3, CKEditor 5, bundled with webpack.
+- **Frontend**: Vue 3, Pinia, Vue Router, CKEditor 5, bundled with webpack (see `package.json` for the exact versions).
 
 ### PHP Backend (`lib/`)
 Layered: Controllers → Services → DB Mappers.
@@ -48,7 +48,7 @@ Layered: Controllers → Services → DB Mappers.
 - **`Migration/`** — Database migrations.
 
 ### JavaScript Frontend (`src/`)
-Single-page Vue 2 app. All routes render through `views/Home.vue`.
+Single-page Vue 3 app. All routes render through `views/Home.vue`, except the account setup (`views/Setup.vue`).
 
 - **`store/mainStore.js`** — Central Pinia store (accounts, mailboxes, messages, preferences), split into `actions.js` and `getters.js`. Separate stores for outbox and mail filters.
 - **`service/`** — JS services that call the PHP REST API.
@@ -92,7 +92,8 @@ the same things — but the author should not need the bot to learn them.
 - **The commit type must match the change** (see `.github/CONTRIBUTING.md`): moving code
   with no behavior change is `refactor:`, not `feat:`. Scopes stay broad (`imap`, `ui`).
 - **Reuse before reinventing.** Grep for an existing helper, mapper, constant or pattern
-  and mirror it instead of writing a parallel implementation.
+  and mirror it instead of writing a parallel implementation. Switching the code you fix
+  to an existing helper is part of the fix, not a drive-by refactor.
 
 ### PHP backend
 - **Types over PHPDoc.** Prefer native param/return/property types; drop PHPDoc that only
@@ -139,6 +140,9 @@ the same things — but the author should not need the bot to learn them.
 - Let mappers propagate `DoesNotExistException` / `OCP\DB\Exception` to the caller — don't
   catch not-found inside the mapper. Reuse the `QBMapper` `insert`/`update`/`find` helpers
   instead of hand-writing queries.
+- Run writes that must succeed together through `TTransactional::atomic()` instead of
+  hand-written `beginTransaction()`/`commit()`/`rollBack()` (see the
+  [developer manual](https://docs.nextcloud.com/server/latest/developer_manual/basics/storage/database.html#transactions)).
 - Name accessors `findX`/`getX` (not `store`); keep entity `@method` annotations accurate,
   including `int|null` for nullable columns; register column types with `addType` in the
   constructor.
@@ -187,16 +191,20 @@ the same things — but the author should not need the bot to learn them.
   first letter capitalised (`callHttpApi`).
 - **CSS:** see [Styling](#styling); keep styles scoped, follow BEM, prefer a modifier class
   over manipulating inline style, use grid/spacing/breakpoint CSS variables (no hard-coded
-  breakpoints), and remove now-unused styles. Avoid `::v-deep`/`!important` into upstream
+  breakpoints), and remove now-unused styles. Avoid `:deep()`/`!important` into upstream
   component internals; where a deep selector is genuinely needed, comment why so it isn't
   dropped by mistake.
 
 ### Internationalization
+Follow the [translation guidelines](https://docs.nextcloud.com/server/latest/developer_manual/basics/translations.html)
+of the developer manual.
 - Wrap every user-facing string, **including aria-labels**, in `t('mail', …)`. Use one
   string with placeholders — never concatenate translated fragments (translators reorder
   words). Use `n('mail', …)` with a `%n` placeholder for counts. Never compare against a
   hard-coded English string or use a translated string as a key. No HTML inside a
   translation string — translate the plain parts and HTML-encode the inserts.
+- Give an ambiguous string, for example `Share` as verb or noun, a `// TRANSLATORS …`
+  comment on its own line directly above it (`<!-- TRANSLATORS … -->` in templates).
 
 ### Accessibility
 - Real anchor (`<a href … target="_blank">`) for links, not a JS click handler, so screen
@@ -244,10 +252,20 @@ composer test:integration:dev                                       # Run and st
 
 ## Git Workflow
 
+### Ticket readiness
+
+Bug fixes and small changes can go straight to a PR without opening a new ticket; still search for an existing ticket and reference it in the PR (e.g. `Closes #1234`) if there is one. New features and larger changes (touching several subsystems, needing an architectural decision, or without a clear approach yet) need a ticket that is ready to be picked up. Confirm this before starting implementation:
+- A ticket still labeled `0. to triage` is **not** ready — it has not been accepted by a maintainer, and the approach (or whether the change is wanted at all) has not been discussed yet. Do not start coding from it.
+- Only `1. to develop` (or a later pipeline label) signals the ticket has been triaged and discussed. That discussion must happen **before** the PR is opened, not in review after the fact.
+- If no ticket exists, or it is still `0. to triage`, stop and tell the contributor to get it triaged and discussed first rather than starting an agent-driven implementation.
+- If a bug fix turns out to need a larger change, stop and treat it as one.
+
 Do NOT commit changes unless explicitly asked to do so.
 
+Never fully automate the resolution of issues labeled [`good first issue`](https://github.com/issues?q=org%3Anextcloud+label%3A%22good+first+issue%22) or similar beginner-friendly labels.
+
 After completing code changes:
-1. Verify your work is complete and tests pass
+1. Verify your work is complete and tests pass. Validate every change to runtime behavior on a live Nextcloud instance where you can, and give the contributor concrete steps to test it there themselves — your testing supports theirs, it does not replace it.
 2. Never push directly to `main` — always create a feature branch with a descriptive name (e.g. `perf/imap-selective-headers`, `fix/sync-token`, `chore/update-agents`).
 3. Worktree branches must use descriptive feature-branch names, not generated names like `agent-xxxx`.
 4. Make sure there is no trailing whitespace
@@ -266,7 +284,39 @@ Instead, address feedback with **fixup commits**:
 git commit --fixup=<sha>   # targets the specific commit being corrected
 ```
 
-The branch will be rebased and squashed into a clean history before merge (CI enforces this). The failing "clean history" CI check is intentional and expected during review — ignore it until the PR has a positive review, then rebase to clean up.
+Fixup commits make the checks "Block fixup and squash commits" (required for merging) and "Block unconventional commits" fail. This is intentional and expected during review — ignore it until the PR has a positive review, then clean up with `git rebase --autosquash` and force-push once. PRs are merged by maintainers with a regular merge commit.
+
+### Issues, PR descriptions and comments
+
+Issues, PR descriptions and comments may be drafted with AI and posted on the contributor's behalf when they ask for it. Write them for human readers (see the [AI Contribution Policy](https://github.com/nextcloud/.github/blob/master/AI_POLICY.md)):
+
+- Lead with what changed and why it matters, in plain and concise sentences. Don't restate the diff file by file, add filler, or paste raw tool output.
+- Keep the repository's PR or issue template intact and fill in every section, including the AI disclosure checkbox. For a bug report, also state whether the bug was validated and reproduced on a live Nextcloud instance.
+- End AI-drafted issues and comments with a footer such as `Assisted by <AgentName>:<model-id>`.
+- Put information meant only for agents (plans, prompts, tool logs) into a collapsed `<details>` block.
+- Tell the contributor what you posted.
+
+### Official documentation (user_manual / admin_manual)
+
+Admin- and user-facing documentation for this app lives in the separate
+[`nextcloud/documentation`](https://github.com/nextcloud/documentation) repository
+(`admin_manual/groupware/mail.rst`, `user_manual/groupware/mail.rst`) — not in this
+app's `doc/` directory. `doc/admin.md` and `doc/user.md` were deliberately removed for
+this reason (commit `491f4888`, 2026-01-16). `doc/` here is reserved for
+contributor/developer-facing content only (local setup guides, architecture notes),
+mirroring `doc/developer.md`.
+
+Not every change needs a doc update — a lot of small fixes and internal changes don't
+touch anything a user or admin would need explained. But a change substantial enough to
+need one (a new integration, a new settings area, a new concept the user has to learn)
+should get it written right away, alongside the feature PR, not deferred to "later":
+open a draft pull request in `nextcloud/documentation` with the
+`admin_manual`/`user_manual` change. Keep it in draft and don't merge it until the
+feature PR itself has merged — the feature can still change shape during review, and
+docs merged early drift out of sync with what actually ships.
+
+This applies equally to human contributors — see the matching note in
+[CONTRIBUTING.md](./.github/CONTRIBUTING.md).
 
 ### Commit Message Format
 
@@ -293,10 +343,7 @@ Some proxies drop UIDVALIDITY, which made us discard the local
 cache and force a full resync on every run. Treat a missing
 value as unchanged instead.
 
-Assisted-by: Devstral:devstral-small-2507
-Assisted-by: ClaudeCode:claude-sonnet-4-6
-Assisted-by: Qwen:qwen3-coder-32b
-Assisted-by: Copilot:gpt-4o
+Assisted-by: ClaudeCode:claude-sonnet-5-5
 Signed-off-by: Name <email>
 ```
 

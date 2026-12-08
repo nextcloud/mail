@@ -12,7 +12,7 @@ namespace OCA\Mail\Tests\Unit\Dns;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Dns\Resolver;
 
-class ResolverTest extends TestCase {
+final class ResolverTest extends TestCase {
 	private Resolver $resolver;
 
 	protected function setUp(): void {
@@ -21,20 +21,18 @@ class ResolverTest extends TestCase {
 		$this->resolver = new Resolver();
 	}
 
-	public function domainSplitData(): array {
-		return [
-			['nextcloud.com', false],
-			['test.ac.at', false],
-			['ac.at', true],
-		];
+	public function registrableDomainData(): \Iterator {
+		yield 'MX host of a hosted domain' => ['aspmx.l.google.com', 'google.com'];
+		yield 'multi-label public suffix' => ['mx.example.co.uk', 'example.co.uk'];
+		yield 'registrable domain itself' => ['example.com', 'example.com'];
+		yield 'public suffix' => ['co.uk', null];
+		yield 'invalid hostname' => ['not a host', null];
 	}
 
 	/**
-	 * @dataProvider domainSplitData
+	 * @dataProvider registrableDomainData
 	 */
-	public function testGetSecondLevelDomain(string $hostname, bool $expectedResult): void {
-		$result = $this->resolver->isSuffix($hostname);
-
-		self::assertSame($expectedResult, $result);
+	public function testRegistrableDomain(string $hostname, ?string $expected): void {
+		self::assertSame($expected, $this->resolver->registrableDomain($hostname));
 	}
 }

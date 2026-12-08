@@ -4,10 +4,12 @@
  */
 
 import { showError, showSuccess, showUndo } from '@nextcloud/dialogs'
-import { t } from '@nextcloud/l10n'
+import { n, t } from '@nextcloud/l10n'
+import pLimit from 'p-limit'
 import { defineStore } from 'pinia'
 import logger from '../logger.js'
 import * as OutboxService from '../service/OutboxService.js'
+import { getSendErrorMessage } from '../util/outboxSendError.js'
 import { UNDO_DELAY } from './constants.js'
 import useMainStore from './mainStore.js'
 
@@ -16,6 +18,7 @@ export default defineStore('outbox', {
 		return {
 			messageList: [],
 			messages: {},
+			updateLimiters: {},
 			mainStore: useMainStore(),
 		}
 	},
@@ -88,13 +91,10 @@ export default defineStore('outbox', {
 			this.deleteMessageMutation({ id })
 		},
 
-		async enqueueMessage({ message }) {
-			this.addMessageMutation({ message })
+		async enqueueMessage({ message: data }) {
+			const message = await OutboxService.enqueueMessage(data)
 
-			// Future drafts/sends after an error should go through outbox logic
-			this.mainStore.convertComposerMessageToOutboxMutation({ message }, {
-				root: true,
-			})
+			this.addMessageMutation({ message })
 
 			return message
 		},
@@ -104,28 +104,37 @@ export default defineStore('outbox', {
 
 			this.addMessageMutation({ message })
 
-			// Future drafts/sends after an error should go through outbox logic
-			this.mainStore.convertComposerMessageToOutboxMutation({ message }, {
-				root: true,
-			})
-
 			return message
+		},
+
+		queueUpdate(id, buildMessage) {
+			this.updateLimiters[id] ??= pLimit(1)
+			return this.updateLimiters[id](async () => {
+				const message = buildMessage()
+				if (!message) {
+					return
+				}
+
+				const updatedMessage = await OutboxService.updateMessage(message, id)
+				this.updateMessageMutation({ message: updatedMessage })
+				return updatedMessage
+			})
 		},
 
 		async stopMessage({ message }) {
 			this.stopMessageMutation({ message })
-			const updatedMessage = await OutboxService.updateMessage({
-				...message,
-				sendAt: null,
-			}, message.id)
-			this.updateMessageMutation({ message: updatedMessage })
-			return updatedMessage
+			return this.queueUpdate(message.id, () => ({ ...message, sendAt: null }))
+		},
+
+		async resumeMessage({ id, sendAt }) {
+			return this.queueUpdate(id, () => {
+				const message = this.getMessage(id)
+				return message && { ...message, sendAt }
+			})
 		},
 
 		async updateMessage({ message, id }) {
-			const updatedMessage = await OutboxService.updateMessage(message, id)
-			this.updateMessageMutation({ message: updatedMessage })
-			return updatedMessage
+			return this.queueUpdate(id, () => message)
 		},
 
 		/**
@@ -154,8 +163,10 @@ export default defineStore('outbox', {
 				await OutboxService.sendMessage(id)
 				logger.debug(`Outbox message ${id} sent`)
 			} catch (error) {
-				const m = error.response.data.data[0]
-				this.updateMessageMutation({ message: m })
+				const failedMessage = error.response?.data?.data?.[0]
+				if (failedMessage?.id !== undefined) {
+					this.updateMessageMutation({ message: failedMessage })
+				}
 				logger.error(`Failed to send message ${id} from outbox`, { error })
 				throw error
 			}
@@ -178,7 +189,7 @@ export default defineStore('outbox', {
 				const message = this.getMessage(id)
 
 				showUndo(
-					t('mail', 'Sending message…'),
+					n('mail', 'Message will be sent in %n second', 'Message will be sent in %n seconds', UNDO_DELAY / 1000),
 					async () => {
 						logger.info('Attempting to stop sending message ' + message.id)
 						const stopped = await this.stopMessage({ message })
@@ -186,7 +197,7 @@ export default defineStore('outbox', {
 						await this.mainStore.startComposerSession({
 							type: 'outbox',
 							data: { ...message },
-						}, { root: true })
+						})
 					},
 					{
 						timeout: UNDO_DELAY,
@@ -202,7 +213,7 @@ export default defineStore('outbox', {
 						}
 						resolve(wasSent)
 					} catch (error) {
-						showError(t('mail', 'Could not send message'))
+						showError(getSendErrorMessage(this.getMessage(message.id)))
 						logger.error('Could not delay-send message ' + message.id, { message })
 						reject(error)
 					}

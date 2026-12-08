@@ -11,12 +11,14 @@ namespace OCA\Mail\Tests\Unit\Controller;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Account;
+use OCA\Mail\Contracts\IMailSearch;
 use OCA\Mail\Controller\MailboxesController;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Exception\NotImplemented;
 use OCA\Mail\Folder;
 use OCA\Mail\IMAP\MailboxStats;
+use OCA\Mail\IMAP\Sync\Response;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\MailManager;
@@ -27,7 +29,7 @@ use OCP\IConfig;
 use OCP\IRequest;
 use PHPUnit\Framework\MockObject\MockObject;
 
-class MailboxesControllerTest extends TestCase {
+final class MailboxesControllerTest extends TestCase {
 	/** @var string */
 	private $appName = 'mail';
 
@@ -82,17 +84,17 @@ class MailboxesControllerTest extends TestCase {
 		);
 	}
 
-	public function testIndex() {
+	public function testIndex(): void {
 		$account = $this->createMock(Account::class);
 		$folder = $this->createMock(Folder::class);
 		$accountId = 28;
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
+			->with($this->userId, $accountId)
 			->willReturn($account);
 		$this->mailManager->expects($this->once())
 			->method('getMailboxes')
-			->with($this->equalTo($account))
+			->with($account)
 			->willReturn([
 				$folder
 			]);
@@ -116,24 +118,47 @@ class MailboxesControllerTest extends TestCase {
 		$this->assertEquals($expected, $result);
 	}
 
-	public function testShow() {
+	public static function syncViewProvider(): \Iterator {
+		yield 'threaded view' => [IMailSearch::VIEW_THREADED, true];
+		yield 'singleton view' => [IMailSearch::VIEW_SINGLETON, false];
+		yield 'no view' => [null, false];
+	}
+
+	/**
+	 * @dataProvider syncViewProvider
+	 */
+	public function testSyncPassesTheViewToTheSyncService(?string $view, bool $threaded): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = new Mailbox();
+		$mailbox->setAccountId(28);
+		$this->mailManager->method('getMailbox')->willReturn($mailbox);
+		$this->accountService->method('find')->willReturn($account);
+		$this->syncService->expects($this->once())
+			->method('syncMailbox')
+			->with($account, $mailbox, $this->anything(), true, null, [1], IMailSearch::ORDER_NEWEST_FIRST, 'is:unread', $threaded)
+			->willReturn(new Response([], [], [], null));
+
+		$this->controller->sync(99, [1], null, false, 'newest', 'is:unread', $view);
+	}
+
+	public function testShow(): void {
 		$this->expectException(NotImplemented::class);
 
 		$this->controller->show();
 	}
 
-	public function testCreate() {
+	public function testCreate(): void {
 		$account = $this->createStub(Account::class);
 		$mailbox = new Mailbox();
 		$mailbox->setId(99);
 		$accountId = 28;
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
+			->with($this->userId, $accountId)
 			->willReturn($account);
 		$this->mailManager->expects($this->once())
 			->method('createMailbox')
-			->with($this->equalTo($account), $this->equalTo('new'))
+			->with($account, 'new')
 			->willReturn($mailbox);
 		$this->delegationService->expects($this->once())
 			->method('logDelegatedAction')
@@ -346,7 +371,7 @@ class MailboxesControllerTest extends TestCase {
 		$this->assertEquals($expected, $response);
 	}
 
-	public function testUpdate() {
+	public function testUpdate(): void {
 		$this->expectException(NotImplemented::class);
 
 		$this->controller->update();

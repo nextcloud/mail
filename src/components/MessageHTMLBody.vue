@@ -40,7 +40,9 @@ import BlockedContentWarning from './BlockedContentWarning.vue'
 import MdnRequest from './MdnRequest.vue'
 import NeedsTranslationInfo from './NeedsTranslationInfo.vue'
 import logger from '../logger.js'
-import { trustSender } from '../service/TrustedSenderService.js'
+import { fetchSenderTrust, trustSender } from '../service/TrustedSenderService.js'
+import { limitToContainerWidth } from '../util/fitWidth.ts'
+import { keepAttributeAspectRatio } from '../util/imageAspectRatio.ts'
 import { detectForeignLanguage } from '../util/languageDetection.ts'
 import { isPrintShortcut } from '../util/printMessage.ts'
 
@@ -68,14 +70,19 @@ export default {
 			required: true,
 			type: Object,
 		},
+
+		alwaysShowExternalImages: {
+			type: Boolean,
+			required: false,
+			default: false,
+		},
 	},
 
-	emits: ['translate', 'load', 'printShortcut'],
+	emits: ['translate', 'load', 'settled', 'printShortcut'],
 
 	data() {
 		return {
 			hasBlockedContent: false,
-			isSenderTrusted: this.message.isSenderTrusted,
 			detectedForeignLanguage: null,
 		}
 	},
@@ -117,7 +124,7 @@ export default {
 			return iframe?.contentDocument ?? iframe?.contentWindow?.document ?? null
 		},
 
-		onMessageFrameLoad() {
+		async onMessageFrameLoad() {
 			const iframeDoc = this.getIframeDoc()
 
 			// A frame has a window of its own, and a keydown is delivered to the
@@ -126,15 +133,48 @@ export default {
 			// shortcut and the browser would take it instead.
 			iframeDoc.addEventListener('keydown', this.onFrameKeyDown)
 
-			this.hasBlockedContent
+			const hasBlockedContent
 				= iframeDoc.querySelectorAll('[data-original-src]').length > 0
 					|| iframeDoc.querySelectorAll('[data-original-style]').length > 0
 					|| iframeDoc.querySelectorAll('style[data-original-content]').length > 0
 
+			this.hasBlockedContent = false
 			this.$emit('load')
-			if (this.isSenderTrusted) {
-				this.displayIframe()
+
+			const showContent = hasBlockedContent
+				&& (this.alwaysShowExternalImages || await this.isSenderTrusted())
+			if (this.getIframeDoc() !== iframeDoc) {
+				return
 			}
+
+			if (showContent) {
+				this.displayIframe()
+			} else {
+				this.hasBlockedContent = hasBlockedContent
+			}
+			this.$emit('settled')
+		},
+
+		async isSenderTrusted() {
+			try {
+				return await fetchSenderTrust(this.message.databaseId)
+			} catch (error) {
+				logger.warn('Could not check whether the sender is trusted', { error })
+				return false
+			}
+
+			// Events occurring into the iframe are forced to bubble to the
+			// document, to be intercepted by other functions
+			const propagateEvents = ['click', 'keydown', 'keyup']
+			propagateEvents.forEach((eventType) => {
+				iframeDoc.addEventListener(eventType, (e) => {
+					const cloned = new e.constructor(e.type, e)
+					this.$refs.iframe.dispatchEvent(cloned)
+					if (cloned.defaultPrevented) {
+						e.preventDefault()
+					}
+				})
+			})
 		},
 
 		/**
@@ -159,12 +199,18 @@ export default {
 			})
 			iframeDoc
 				.querySelectorAll('[data-original-style]')
-				.forEach((node) => node.setAttribute('style', node.getAttribute('data-original-style')))
+				.forEach((node) => {
+					node.setAttribute('style', node.getAttribute('data-original-style'))
+					limitToContainerWidth(node)
+				})
 			iframeDoc
 				.querySelectorAll('style[data-original-content]')
 				.forEach((node) => {
 					node.innerHTML = node.getAttribute('data-original-content')
 				})
+			iframeDoc
+				.querySelectorAll('img[data-original-src]')
+				.forEach((image) => keepAttributeAspectRatio(image))
 			this.hasBlockedContent = false
 		},
 

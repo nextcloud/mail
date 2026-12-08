@@ -6,7 +6,10 @@
 <template>
 	<div
 		class="mailbox"
-		:class="{ 'empty-content': (!hasMessages && !loadingEnvelopes) || error }">
+		:class="{
+			'mailbox--priority-inbox': isPriorityInbox,
+			'empty-content': (!hasMessages && !loadingEnvelopes) || error,
+		}">
 		<Error
 			v-if="error"
 			:error="t('mail', 'Could not open folder')"
@@ -31,7 +34,8 @@
 					:loadMoreButton="false"
 					:skipTransition="skipListTransition"
 					:dateGrouped="true"
-					@delete="onDelete" />
+					@delete="onDelete"
+					@move="onMove" />
 			</div>
 		</template>
 		<EnvelopeList
@@ -45,6 +49,7 @@
 			:loadMoreButton="showLoadMore"
 			:skipTransition="skipListTransition"
 			@delete="onDelete"
+			@move="onMove"
 			@loadMore="loadMore" />
 	</div>
 </template>
@@ -60,6 +65,7 @@ import Error from './Error.vue'
 import Loading from './Loading.vue'
 import LoadingSkeleton from './LoadingSkeleton.vue'
 import SectionTitle from './SectionTitle.vue'
+import dragEventBus from '../directives/drag-and-drop/util/dragEventBus.js'
 import MailboxLockedError from '../errors/MailboxLockedError.js'
 import MailboxNotCachedError from '../errors/MailboxNotCachedError.js'
 import { matchError } from '../errors/match.js'
@@ -144,6 +150,7 @@ export default {
 			endReached: false,
 			syncedMailboxes: new Set(),
 			skipListTransition: false,
+			loadId: 0,
 		}
 	},
 
@@ -201,13 +208,18 @@ export default {
 	created() {
 		this.bus.on('loadMore', this.onScroll)
 		this.bus.on('delete', this.onDelete)
+		this.bus.on('move', this.onMove)
 		this.bus.on('archive', this.onArchive)
 		this.bus.on('shortcut', this.handleShortcut)
+		dragEventBus.on('envelopes-dropped', this.onEnvelopesDropped)
 		this.loadMailboxInterval = setInterval(this.loadMailbox, 60000)
 	},
 
 	async mounted() {
 		if (this.mainStore.hasFetchedInitialEnvelopes) {
+			if (this.envelopes.length === 0) {
+				await this.loadCachedEnvelopes()
+			}
 			return
 		}
 
@@ -221,28 +233,42 @@ export default {
 	},
 
 	unmounted() {
-		this.bus.off('load-more', this.onScroll)
+		this.bus.off('loadMore', this.onScroll)
 		this.bus.off('delete', this.onDelete)
+		this.bus.off('move', this.onMove)
 		this.bus.off('archive', this.onArchive)
 		this.bus.off('shortcut', this.handleShortcut)
+		dragEventBus.off('envelopes-dropped', this.onEnvelopesDropped)
 		this.stopInterval()
 	},
 
 	methods: {
-		initializeCache() {
+		async initializeCache() {
 			this.loadingCacheInitialization = true
 			this.error = false
 
 			logger.debug(`syncing folder ${this.mailbox.databaseId} (${this.query}) during cache initialization`)
-			this.sync(true)
-				.then(() => {
-					this.loadingCacheInitialization = false
-
-					return this.loadEnvelopes()
+			try {
+				await this.sync(true)
+				this.syncedMailboxes.add(this.mailbox.databaseId + (this.searchQuery ?? ''))
+			} catch (error) {
+				await matchError(error, {
+					[MailboxLockedError.getName()]: () => {
+						logger.info(`Folder ${this.mailbox.databaseId} (${this.searchQuery}) is already being initialized, loading its messages instead`)
+					},
+					default: (error) => {
+						throw error
+					},
 				})
+			} finally {
+				this.loadingCacheInitialization = false
+			}
+
+			await this.loadEnvelopes()
 		},
 
 		async loadEnvelopes() {
+			this.loadId++
 			logger.debug(`Fetching envelopes for folder ${this.mailbox.databaseId} (${this.searchQuery})`, this.mailbox)
 			this.endReached = false
 			if (!this.syncedMailboxes.has(this.mailbox.databaseId + (this.searchQuery ?? ''))) {
@@ -294,6 +320,24 @@ export default {
 						this.error = error
 					},
 				})
+			}
+		},
+
+		async loadCachedEnvelopes() {
+			const loadId = ++this.loadId
+			this.loadingEnvelopes = true
+			try {
+				await this.mainStore.fetchEnvelopes({
+					mailboxId: this.mailbox.databaseId,
+					query: this.searchQuery,
+					limit: this.initialPageSize,
+				})
+			} catch (error) {
+				logger.info('Could not load the cached messages of a list that mounted later, waiting for the next sync', { error })
+			} finally {
+				if (loadId === this.loadId) {
+					this.loadingEnvelopes = false
+				}
 			}
 		},
 
@@ -378,7 +422,7 @@ export default {
 			const idx = envelopes.indexOf(env)
 			let next
 
-			if (e.srcKey !== 'refresh' && !env) {
+			if (!env) {
 				logger.debug('envelope is not in the list, ignoring shortcut', {
 					srcKey: e.srcKey,
 				})
@@ -487,11 +531,6 @@ export default {
 						error,
 					}))
 					break
-				case 'refresh':
-					logger.debug(`syncing folder ${this.mailbox.databaseId} (${this.searchQuery}) per shortcut`)
-					this.sync(false)
-
-					break
 				case 'unseen':
 					logger.debug('marking as seen/unseen via shortcut')
 
@@ -502,7 +541,7 @@ export default {
 
 					logger.debug('marking as seen/unseen', { env })
 					try {
-						await this.mainStore.toggleEnvelopeSeen({ envelope: env })
+						await this.mainStore.setThreadSeen({ envelope: env })
 					} catch (error) {
 						logger.error('could not mark envelope as seen/unseen via shortkey', {
 							env,
@@ -524,11 +563,15 @@ export default {
 
 			this.refreshing = true
 			try {
-				await this.mainStore.syncEnvelopes({
+				const newMessages = await this.mainStore.syncEnvelopes({
 					mailboxId: this.mailbox.databaseId,
 					query: this.searchQuery,
 					init,
 				})
+				// A sync can replace the list with its first page, which only loadMore can complete
+				if ([newMessages].flat(Infinity).some(Boolean)) {
+					this.endReached = false
+				}
 			} catch (error) {
 				matchError(error, {
 					[MailboxLockedError.getName()](error) {
@@ -594,6 +637,63 @@ export default {
 			this.onDelete(id)
 		},
 
+		onEnvelopesDropped({ envelopes }) {
+			const currentThreadId = this.$route.params.threadId
+			if (!currentThreadId) {
+				return
+			}
+			const movedIds = envelopes.map((envelope) => envelope.databaseId)
+			const wasMoved = movedIds.some((id) => String(id) === String(currentThreadId))
+			if (wasMoved) {
+				this.onMove(movedIds)
+			}
+		},
+
+		onMove(ids) {
+			const currentThreadId = this.$route.params.threadId
+			if (currentThreadId === undefined || currentThreadId === null) {
+				return
+			}
+			const movedId = ids.find((id) => String(id) === String(currentThreadId))
+			if (movedId !== undefined) {
+				this.navigateToAdjacentEnvelope(movedId, ids)
+			}
+		},
+
+		// Navigate to the nearest envelope that is not being moved, preferring
+		// the more recent one above (idx - 1) unless we're at the top of the list
+		navigateToAdjacentEnvelope(id, excludeIds = []) {
+			const idx = findIndex(propEq(id, 'databaseId'), this.envelopes)
+			if (idx === -1) {
+				logger.debug('envelope does not exist in envelope list')
+				return
+			}
+			if (String(id) !== String(this.$route.params.threadId)) {
+				logger.debug('other message open, not jumping to the next/previous message')
+				return
+			}
+
+			const excludeIdSet = new Set(excludeIds.map(String))
+			const notExcluded = (envelope) => !excludeIdSet.has(String(envelope.databaseId))
+			const next = this.envelopes.slice(0, idx).reverse().find(notExcluded)
+				?? this.envelopes.slice(idx + 1).find(notExcluded)
+			if (!next) {
+				logger.debug('no next/previous envelope, not navigating')
+				return
+			}
+
+			// Keep the selected mailbox, but navigate to a different message
+			// (it's not a bug that we don't use next.mailboxId here)
+			this.$router.push({
+				name: 'message',
+				params: {
+					mailboxId: this.$route.params.mailboxId,
+					filter: this.$route.params.filter ? this.$route.params.filter : undefined,
+					threadId: next.databaseId,
+				},
+			})
+		},
+
 		onScroll() {
 			if (this.paginate !== 'scroll') {
 				logger.debug('ignoring scroll pagination')
@@ -629,6 +729,8 @@ export default {
 					return t('mail', 'Today')
 				case 'yesterday':
 					return t('mail', 'Yesterday')
+				case 'thisWeek':
+					return t('mail', 'This week')
 				case 'lastWeek':
 					return t('mail', 'Last week')
 				case 'lastMonth':
@@ -644,6 +746,11 @@ export default {
 <style lang="scss" scoped>
 .mailbox {
 	height: 100%;
+}
+
+.mailbox--priority-inbox {
+	flex-shrink: 0;
+	height: auto;
 }
 
 // Fix vertical space between sections in priority inbox

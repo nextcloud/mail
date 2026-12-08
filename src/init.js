@@ -102,8 +102,16 @@ export default function initAfterAppCreation() {
 		value: preferences['compact-mode'],
 	})
 	mainStore.savePreferenceMutation({
+		key: 'thread-order',
+		value: preferences['thread-order'],
+	})
+	mainStore.savePreferenceMutation({
 		key: 'auto-mark-as-read',
 		value: preferences['auto-mark-as-read'],
+	})
+	mainStore.savePreferenceMutation({
+		key: 'always-show-external-images',
+		value: preferences['always-show-external-images'],
 	})
 
 	mainStore.setQuickActions(loadState('mail', 'quick-actions', []))

@@ -262,7 +262,7 @@ export default {
 
 	methods: {
 		scrollToAccountSettings() {
-			this.$refs.accountForm.$el.scrollIntoView({
+			this.$refs.accountForm?.$el.scrollIntoView({
 				behavior: 'smooth',
 			})
 		},

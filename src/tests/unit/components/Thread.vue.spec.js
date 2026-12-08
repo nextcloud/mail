@@ -3,9 +3,11 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { shallowMount } from '@vue/test-utils'
+import { flushPromises, shallowMount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import { nextTick, reactive } from 'vue'
 import Thread from '../../../components/Thread.vue'
+import ThreadEnvelope from '../../../components/ThreadEnvelope.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
 import useMainStore from '../../../store/mainStore.js'
 
@@ -413,6 +415,18 @@ describe('Thread', () => {
 			expect(parent.querySelector('.print-message').firstElementChild.className).toBe('print-message-header')
 		})
 
+		it('lists the attachments of the loaded message in its header', () => {
+			store.getMessage = vi.fn().mockImplementation((id) => (id === 1001
+				? { attachments: [{ fileName: 'contract.pdf' }, { fileName: 'specifications.xlsx' }] }
+				: undefined))
+			const view = mountThread()
+
+			view.vm.appendPrintMessage(parent, 0)
+
+			expect(store.getMessage).toHaveBeenCalledWith(1001)
+			expect(parent.querySelector('.print-message-header').textContent).toContain('Attachments (2): contract.pdf, specifications.xlsx')
+		})
+
 		it('gives every message a shadow root of its own so they cannot restyle each other', () => {
 			const view = mountThread()
 			setEnvelopeRefs(view, [
@@ -529,11 +543,11 @@ describe('Thread', () => {
 				global: {
 					mixins: [Nextcloud],
 					mocks: {
-						$route: {
+						$route: reactive({
 							params: {
 								threadId: 200,
 							},
-						},
+						}),
 					},
 				},
 			})
@@ -594,6 +608,78 @@ describe('Thread', () => {
 			})
 			await printed
 			expect(printMessages).toHaveBeenCalledWith([0, 1, 2])
+		})
+
+		it('prints the messages that did render if one of them never does', async () => {
+			vi.useFakeTimers()
+			const view = mountThread(false)
+			const printMessages = vi.spyOn(view.vm, 'printMessages').mockResolvedValue()
+
+			const printed = view.vm.printThread()
+			await vi.advanceTimersByTimeAsync(31 * 1000)
+			vi.useRealTimers()
+			await printed
+
+			expect(printMessages).toHaveBeenCalledExactlyOnceWith([0, 1, 2])
+		})
+
+		it('waits until the sender of a message was checked before printing it', async () => {
+			const view = mountThread()
+			const printMessages = vi.spyOn(view.vm, 'printMessages').mockResolvedValue()
+			const [, envelope] = view.vm.$refs.envelopeRefs
+			envelope.settling = true
+
+			const printed = view.vm.print(1)
+
+			await new Promise((resolve) => setTimeout(resolve, 150))
+			expect(printMessages).not.toHaveBeenCalled()
+
+			envelope.settling = false
+			await printed
+			expect(printMessages).toHaveBeenCalledExactlyOnceWith([1])
+		})
+
+		it('does not wait for other messages to print one', async () => {
+			const view = mountThread()
+			const printMessages = vi.spyOn(view.vm, 'printMessages').mockResolvedValue()
+			view.vm.$refs.envelopeRefs[2].settling = true
+
+			view.vm.print(1)
+			await flushPromises()
+
+			expect(printMessages).toHaveBeenCalledExactlyOnceWith([1])
+		})
+
+		it.each([
+			['a message', (view) => view.vm.print(1)],
+			['the thread', (view) => view.vm.printThread()],
+		])('does not print %s if another thread was opened meanwhile', async (_, print) => {
+			const view = mountThread(false)
+			const printMessages = vi.spyOn(view.vm, 'printMessages').mockResolvedValue()
+			view.vm.$refs.envelopeRefs[1].settling = true
+
+			const printed = print(view)
+			view.vm.$route.params.threadId = 300
+			await printed
+
+			expect(printMessages).not.toHaveBeenCalled()
+		})
+
+		it.each([
+			['prints a message that moved meanwhile', [1003, 1001, 1002], [[[2]]]],
+			['does not print a message that is gone', [1001, 1003], []],
+		])('%s', async (_, remaining, printed) => {
+			const view = mountThread()
+			const printMessages = vi.spyOn(view.vm, 'printMessages').mockResolvedValue()
+			const [, envelope] = view.vm.$refs.envelopeRefs
+			envelope.settling = true
+			const printing = view.vm.print(1)
+
+			store.getEnvelopesByThreadRootId = vi.fn().mockReturnValue(remaining.map((databaseId) => ({ databaseId })))
+			envelope.settling = false
+			await printing
+
+			expect(printMessages.mock.calls).toEqual(printed)
 		})
 
 		it('leaves the shortcut alone when it is not the print one', async () => {
@@ -687,5 +773,347 @@ describe('Thread', () => {
 
 			expect(notice()).toBeNull()
 		})
+	})
+})
+
+describe('Thread with a message stored in several mailboxes', () => {
+	const listA = 11
+	const sent = 12
+	const inbox = 10
+	const allMail = 30
+	const starred = 31
+	const configuredTrash = 40
+	const configuredJunk = 41
+
+	let store
+
+	/**
+	 * Replace the store's envelopes with one thread.
+	 *
+	 * @param {object[]} envelopes the envelopes of the thread
+	 */
+	const seed = (envelopes) => {
+		store.envelopes = Object.fromEntries(envelopes.map((envelope) => [envelope.databaseId, {
+			accountId: 100,
+			threadRootId: 'root',
+			seen: true,
+			flags: {},
+			tags: [],
+			to: [],
+			cc: [],
+			subject: 'F34',
+			from: [{ label: 'Alice', email: 'alice@static.test' }],
+			dateInt: 1,
+			...envelope,
+		}]))
+	}
+
+	const copy = (databaseId, mailboxId, overrides = {}) => ({
+		databaseId,
+		mailboxId,
+		messageId: '<x@static.test>',
+		...overrides,
+	})
+
+	const reply = (databaseId, mailboxId) => copy(databaseId, mailboxId, {
+		messageId: `<reply-${databaseId}@static.test>`,
+		dateInt: 3,
+	})
+
+	const mailbox = (databaseId, name, specialRole = '', specialUse = []) => ({
+		databaseId,
+		accountId: 100,
+		name,
+		specialRole,
+		specialUse,
+		envelopeLists: {},
+		mailboxes: [],
+		unread: 0,
+	})
+
+	const mountThread = (route) => shallowMount(Thread, {
+		global: {
+			mixins: [Nextcloud],
+			mocks: {
+				$route: route,
+			},
+		},
+	})
+
+	const shownIds = (view) => view.vm.thread.map((envelope) => envelope.databaseId)
+
+	beforeEach(() => {
+		setActivePinia(createPinia())
+
+		store = useMainStore()
+		store.fetchThread = vi.fn().mockResolvedValue([])
+		store.mailboxes = {
+			[inbox]: mailbox(inbox, 'INBOX', 'inbox', ['inbox']),
+			[listA]: mailbox(listA, 'List A'),
+			[sent]: mailbox(sent, 'Sent', 'sent', ['sent']),
+			[allMail]: mailbox(allMail, 'All Mail', 'all', ['all']),
+			[starred]: mailbox(starred, 'Starred', 'flagged', ['flagged']),
+			[configuredTrash]: mailbox(configuredTrash, 'Bin'),
+			[configuredJunk]: mailbox(configuredJunk, 'Spam'),
+		}
+		store.accountsUnmapped[100] = {
+			id: 100,
+			mailboxes: [inbox, listA, sent, allMail, starred, configuredTrash, configuredJunk],
+			trashMailboxId: configuredTrash,
+			junkMailboxId: configuredJunk,
+		}
+		store.accountsUnmapped[0] = {
+			id: 0,
+			mailboxes: [],
+		}
+	})
+
+	it('hides the All Mail copy of a message that is in INBOX, with the same headers', () => {
+		seed([copy(201, inbox, { dateInt: 1 }), copy(202, allMail, { dateInt: 1 }), reply(200, inbox)])
+
+		const view = mountThread({ params: { threadId: 201 } })
+
+		expect(shownIds(view)).toEqual([201, 200])
+	})
+
+	it('keeps an archived All Mail copy that has another sender', () => {
+		seed([
+			copy(201, inbox, { dateInt: 1 }),
+			copy(202, allMail, { dateInt: 1 }),
+			copy(203, allMail, { dateInt: 1, from: [{ label: 'Carol', email: 'carol@static.test' }] }),
+		])
+
+		const view = mountThread({ params: { threadId: 201 } })
+
+		expect(shownIds(view)).toEqual([201, 203])
+	})
+
+	it('keeps an All Mail copy that has another subject', () => {
+		seed([copy(201, inbox, { dateInt: 1 }), copy(202, allMail, { dateInt: 1, subject: 'Other' })])
+
+		const view = mountThread({ params: { threadId: 201 } })
+
+		expect(shownIds(view)).toEqual([201, 202])
+	})
+
+	it('keeps an All Mail copy that has another date', () => {
+		seed([copy(201, inbox, { dateInt: 1 }), copy(202, allMail, { dateInt: 2 })])
+
+		const view = mountThread({ params: { threadId: 201 } })
+
+		expect(shownIds(view)).toEqual([201, 202])
+	})
+
+	it('keeps a forged copy in INBOX and the genuine copy in All Mail', () => {
+		seed([
+			copy(201, inbox, { dateInt: 1, from: [{ email: 'bob@static.test' }] }),
+			copy(202, allMail, { dateInt: 1 }),
+		])
+
+		const view = mountThread({ params: { threadId: 201 } })
+
+		expect(shownIds(view)).toEqual([201, 202])
+	})
+
+	it('keeps copies without a Message-ID', () => {
+		seed([copy(201, inbox, { messageId: undefined }), copy(202, allMail, { messageId: undefined }), reply(200, inbox)])
+
+		const view = mountThread({ params: { threadId: 201 } })
+
+		expect(shownIds(view)).toEqual([201, 202, 200])
+	})
+
+	it('keeps two All Mail copies of the same key when no ordinary copy exists', () => {
+		seed([copy(202, allMail), copy(203, allMail), reply(200, inbox)])
+
+		const view = mountThread({ params: { threadId: 200 } })
+
+		expect(shownIds(view)).toEqual([202, 203, 200])
+	})
+
+	it('keeps both copies when the trash folder has no special use', () => {
+		seed([copy(201, configuredTrash), copy(202, allMail), reply(200, inbox)])
+
+		const view = mountThread({ params: { threadId: 200 } })
+
+		expect(shownIds(view)).toEqual([201, 202, 200])
+	})
+
+	it('keeps both copies when the junk folder has no special use', () => {
+		seed([copy(201, configuredJunk), copy(202, allMail), reply(200, inbox)])
+
+		const view = mountThread({ params: { threadId: 200 } })
+
+		expect(shownIds(view)).toEqual([201, 202, 200])
+	})
+
+	it('shows a message archived and starred once, as its All Mail copy', () => {
+		seed([copy(202, starred), copy(203, allMail), reply(200, inbox)])
+
+		const view = mountThread({ params: { threadId: 200 } })
+
+		expect(shownIds(view)).toEqual([203, 200])
+	})
+
+	it('shows every copy as on main when opened from All Mail', () => {
+		seed([
+			copy(201, inbox, { dateInt: 1 }),
+			copy(202, starred, { dateInt: 1 }),
+			copy(203, allMail, { dateInt: 1 }),
+			copy(204, sent, { messageId: '<r@static.test>', dateInt: 2 }),
+			copy(205, allMail, { messageId: '<r@static.test>', dateInt: 2 }),
+		])
+
+		const view = mountThread({ params: { threadId: 203 } })
+
+		expect(shownIds(view)).toEqual([201, 202, 203, 204, 205])
+	})
+
+	it('shows every copy as on main when opened from Starred', () => {
+		seed([
+			copy(201, inbox, { dateInt: 1 }),
+			copy(202, starred, { dateInt: 1 }),
+			copy(203, allMail, { dateInt: 1 }),
+			copy(204, sent, { messageId: '<r@static.test>', dateInt: 2 }),
+			copy(205, allMail, { messageId: '<r@static.test>', dateInt: 2 }),
+		])
+
+		const view = mountThread({ params: { threadId: 202 } })
+
+		expect(shownIds(view)).toEqual([201, 202, 203, 204, 205])
+	})
+
+	it('shows one copy of a message in INBOX, Starred and All Mail when opened from INBOX', () => {
+		seed([copy(201, inbox), copy(202, starred), copy(203, allMail)])
+
+		const view = mountThread({ params: { threadId: 201 } })
+
+		expect(shownIds(view)).toEqual([201])
+	})
+
+	it('shows the All Mail copy once the INBOX copy it was hidden behind is deleted', async () => {
+		seed([reply(200, inbox), copy(201, inbox, { dateInt: 1 }), copy(202, allMail, { dateInt: 1 })])
+		const view = mountThread({ params: { threadId: 200 } })
+		expect(shownIds(view)).toEqual([201, 200])
+
+		view.findAllComponents(ThreadEnvelope).find((envelope) => envelope.props('envelope').databaseId === 201).vm.$emit('delete')
+		store.removeEnvelopeMutation({ id: 201 })
+		await nextTick()
+
+		expect(shownIds(view)).toEqual([202, 200])
+	})
+
+	it('shows the All Mail copy after the INBOX copy is marked as spam and moved to junk', async () => {
+		const junkRole = 42
+		store.mailboxes[junkRole] = mailbox(junkRole, 'Junk', 'junk', ['junk'])
+		store.accountsUnmapped[100].mailboxes.push(junkRole)
+		seed([reply(200, inbox), copy(201, inbox, { dateInt: 1 }), copy(202, allMail, { dateInt: 1 })])
+		const view = mountThread({ params: { threadId: 200 } })
+		expect(shownIds(view)).toEqual([201, 200])
+
+		view.findAllComponents(ThreadEnvelope).find((envelope) => envelope.props('envelope').databaseId === 201).vm.$emit('delete')
+		store.removeEnvelopeMutation({ id: 201 })
+		store.envelopes[203] = { ...copy(203, junkRole, { dateInt: 1 }), accountId: 100, threadRootId: 'root', seen: true, flags: {}, tags: [], to: [], cc: [], subject: 'F34', from: [{ email: 'alice@static.test' }] }
+		await nextTick()
+
+		expect(shownIds(view)).toEqual([202, 200])
+	})
+
+	it('emits no delete when a copy is archived, and leaves the other copies in place', async () => {
+		seed([reply(200, inbox), copy(201, inbox, { dateInt: 1 }), copy(202, allMail, { dateInt: 1 })])
+		const view = mountThread({ params: { threadId: 200 } })
+
+		view.findAllComponents(ThreadEnvelope).find((envelope) => envelope.props('envelope').databaseId === 201).vm.$emit('archive')
+		store.removeEnvelopeMutation({ id: 201 })
+		await nextTick()
+
+		expect(view.emitted('delete')).toBeUndefined()
+		expect(shownIds(view)).toEqual([202, 200])
+	})
+
+	it('renders only the copies the collapse keeps', () => {
+		seed([reply(200, inbox), copy(201, inbox, { dateInt: 1 }), copy(202, allMail, { dateInt: 1 })])
+		const view = mountThread({ params: { threadId: 200 } })
+
+		expect(view.findAllComponents(ThreadEnvelope).map((envelope) => envelope.props('envelope').databaseId)).toEqual([201, 200])
+	})
+
+	it('does not hide the visible All Mail copy when the copy in the configured trash is deleted', async () => {
+		seed([reply(200, inbox), copy(201, configuredTrash, { dateInt: 1 }), copy(202, allMail, { dateInt: 1 })])
+		const view = mountThread({ params: { threadId: 200 } })
+		expect(shownIds(view)).toEqual([201, 202, 200])
+
+		view.findAllComponents(ThreadEnvelope).find((envelope) => envelope.props('envelope').databaseId === 201).vm.$emit('delete')
+		store.removeEnvelopeMutation({ id: 201 })
+		await nextTick()
+
+		expect(shownIds(view)).toEqual([202, 200])
+	})
+
+	it('keeps the other visible All Mail copy when one of two is deleted', async () => {
+		seed([reply(200, inbox), copy(202, allMail, { dateInt: 1 }), copy(203, allMail, { dateInt: 1 })])
+		const view = mountThread({ params: { threadId: 200 } })
+		expect(shownIds(view)).toEqual([202, 203, 200])
+
+		view.findAllComponents(ThreadEnvelope).find((envelope) => envelope.props('envelope').databaseId === 202).vm.$emit('delete')
+		store.removeEnvelopeMutation({ id: 202 })
+		await nextTick()
+
+		expect(shownIds(view)).toEqual([203, 200])
+	})
+
+	it('keeps the message visible after a label copy is deleted and the INBOX copy is archived', async () => {
+		seed([
+			reply(200, inbox),
+			copy(201, inbox, { dateInt: 1 }),
+			copy(202, allMail, { dateInt: 1 }),
+			copy(204, listA, { dateInt: 1 }),
+		])
+		const view = mountThread({ params: { threadId: 200 } })
+		expect(shownIds(view)).toEqual([201, 204, 200])
+
+		view.findAllComponents(ThreadEnvelope).find((envelope) => envelope.props('envelope').databaseId === 204).vm.$emit('delete')
+		store.removeEnvelopeMutation({ id: 204 })
+		await nextTick()
+		expect(shownIds(view)).toEqual([201, 200])
+
+		store.removeEnvelopeMutation({ id: 201 })
+		await nextTick()
+
+		expect(shownIds(view)).toEqual([202, 200])
+	})
+
+	it('excludes a second trash folder that has the trash special role from hiding', () => {
+		const secondTrash = 46
+		store.mailboxes[45] = mailbox(45, 'Old trash', 'trash', ['trash'])
+		store.mailboxes[secondTrash] = mailbox(secondTrash, 'Trash 2', 'trash', ['trash'])
+		store.accountsUnmapped[100].mailboxes = [45, secondTrash, ...store.accountsUnmapped[100].mailboxes]
+		seed([reply(200, inbox), copy(201, secondTrash, { dateInt: 1 }), copy(202, allMail, { dateInt: 1 })])
+
+		const view = mountThread({ params: { threadId: 200 } })
+
+		expect(shownIds(view)).toEqual([201, 202, 200])
+	})
+
+	it('excludes a second junk folder that has the junk special role from hiding', () => {
+		const firstJunk = 47
+		const secondJunk = 48
+		store.mailboxes[firstJunk] = mailbox(firstJunk, 'Junk', 'junk', ['junk'])
+		store.mailboxes[secondJunk] = mailbox(secondJunk, 'Spam', 'junk', ['junk'])
+		store.accountsUnmapped[100].mailboxes = [firstJunk, secondJunk, ...store.accountsUnmapped[100].mailboxes]
+		store.accountsUnmapped[100].junkMailboxId = firstJunk
+		seed([reply(200, inbox), copy(201, secondJunk, { dateInt: 1 }), copy(202, allMail, { dateInt: 1 })])
+
+		const view = mountThread({ params: { threadId: 200 } })
+
+		expect(shownIds(view)).toEqual([201, 202, 200])
+	})
+
+	it('collapses a copy opened from an ordinary folder other than INBOX', () => {
+		seed([copy(201, inbox, { dateInt: 1 }), copy(202, allMail, { dateInt: 1 }), copy(205, listA, { dateInt: 1 })])
+
+		const view = mountThread({ params: { threadId: 205 } })
+
+		expect(shownIds(view)).toEqual([201, 205])
 	})
 })

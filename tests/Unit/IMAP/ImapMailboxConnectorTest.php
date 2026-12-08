@@ -24,7 +24,7 @@ use OCA\Mail\Protocol\ProtocolFactory;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
-class ImapMailboxConnectorTest extends TestCase {
+final class ImapMailboxConnectorTest extends TestCase {
 	private ProtocolFactory&MockObject $protocolFactory;
 	private MailboxSync&MockObject $mailboxSync;
 	private FolderMapper&MockObject $folderMapper;
@@ -49,16 +49,22 @@ class ImapMailboxConnectorTest extends TestCase {
 	}
 
 	public function testCreateMapsSpecialUseToImapAttribute(): void {
-		$account = new Account(new MailAccount());
+		$mailAccount = new MailAccount();
+		$mailAccount->setPersonalNamespace('INBOX.');
+		$account = new Account($mailAccount);
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);
 		$mailbox = new Mailbox();
+		$folder = $this->createMock(Folder::class);
 
 		$this->protocolFactory->method('imapClient')
 			->willReturn($client);
 		$this->folderMapper->expects(self::once())
 			->method('createFolder')
 			->with($client, 'Drafts', [Horde_Imap_Client::SPECIALUSE_DRAFTS])
-			->willReturn($this->createMock(Folder::class));
+			->willReturn($folder);
+		$this->folderMapper->expects(self::once())
+			->method('detectFolderSpecialUse')
+			->with([$folder], 'INBOX.');
 		$this->mailboxMapper->expects(self::once())
 			->method('find')
 			->with($account, 'Drafts')
