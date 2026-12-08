@@ -296,6 +296,47 @@ describe('TextEditor', () => {
 		vi.useRealTimers()
 	})
 
+	it('removes its event bus listeners when it is unmounted', async () => {
+		const bus = mitt()
+		const wrapper = shallowMount(TextEditor, {
+			global: {
+				mixins: [Nextcloud],
+			},
+			props: {
+				modelValue: 'bonjour',
+				bus,
+			},
+		})
+
+		wrapper.vm.$refs.toolbarContainer = document.createElement('div')
+		wrapper.vm.$refs.editableContainer = document.createElement('div')
+
+		const editor = await VirtualTestEditor.create({
+			licenseKey: 'GPL',
+			initialData: '<p>bonjour</p>',
+			plugins: [Paragraph],
+		})
+		editor.ui = {
+			view: {
+				toolbar: {
+					element: document.createElement('div'),
+					items: [],
+				},
+				editable: { element: document.createElement('div') },
+			},
+		}
+
+		wrapper.vm.onEditorReady(editor)
+
+		expect(bus.all.get('append-to-body-at-cursor')).toHaveLength(1)
+		expect(bus.all.get('insert-text-block')).toHaveLength(1)
+
+		wrapper.unmount()
+
+		expect(bus.all.get('append-to-body-at-cursor')).toHaveLength(0)
+		expect(bus.all.get('insert-text-block')).toHaveLength(0)
+	})
+
 	describe('emitting the latest text', () => {
 		let wrapper
 		let editor

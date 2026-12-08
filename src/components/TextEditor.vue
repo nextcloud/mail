@@ -372,6 +372,8 @@ export default {
 	},
 
 	beforeUnmount() {
+		this.bus.off('append-to-body-at-cursor', this.appendToBodyAtCursor)
+		this.bus.off('insert-text-block', this.insertTextBlock)
 		this.unregisterSourceEditingInputListener()
 
 		if (this.editorInstance?.plugins.has('SourceEditing') && this.sourceEditingModeHandler) {
