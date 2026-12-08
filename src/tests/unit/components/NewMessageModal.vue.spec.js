@@ -356,4 +356,30 @@ describe('NewMessageModal', () => {
 			isHtml: false,
 		})
 	})
+
+	describe('full screen toggle', () => {
+		it('stores the size before the save request has finished', async () => {
+			const view = mountModal({ data: { isHtml: false }, composerOpen: true })
+			const { mainStore } = view.vm
+			mainStore.preferences.modalSize = 'normal'
+			mainStore.savePreference = vi.fn(() => new Promise(() => {}))
+
+			view.vm.onMaximize()
+
+			expect(view.vm.largerModal).toBe(true)
+			expect(mainStore.getPreference('modalSize')).toBe('large')
+		})
+
+		it('restores the previous size when saving fails', async () => {
+			const view = mountModal({ data: { isHtml: false }, composerOpen: true })
+			const { mainStore } = view.vm
+			mainStore.preferences.modalSize = 'normal'
+			mainStore.savePreference = vi.fn().mockRejectedValue(new Error('offline'))
+
+			await view.vm.onMaximize()
+
+			expect(view.vm.largerModal).toBe(false)
+			expect(mainStore.getPreference('modalSize')).toBe('normal')
+		})
+	})
 })

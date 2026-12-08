@@ -323,14 +323,20 @@ export default {
 		},
 
 		async onMaximize() {
+			const previousSize = this.largerModal ? 'large' : 'normal'
 			this.largerModal = !this.largerModal
+			const key = 'modalSize'
+			const value = this.largerModal ? 'large' : 'normal'
+
+			// Store the choice right away. A composer opened before the request
+			// finishes reads its size from the store.
+			this.mainStore.savePreferenceMutation({ key, value })
 			try {
-				await this.mainStore.savePreference({
-					key: 'modalSize',
-					value: this.largerModal ? 'large' : 'normal',
-				})
+				await this.mainStore.savePreference({ key, value })
 			} catch (error) {
 				logger.error('Failed to save preference', { error })
+				this.largerModal = previousSize === 'large'
+				this.mainStore.savePreferenceMutation({ key, value: previousSize })
 			}
 		},
 
