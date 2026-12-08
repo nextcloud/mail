@@ -527,11 +527,18 @@ final class MessagesControllerTest extends TestCase {
 		$file->expects($this->once())
 			->method('putContent')
 			->with('abcdefg');
+		$fileId = 42;
+		$file->expects($this->once())
+			->method('getId')
+			->willReturn($fileId);
 		$this->attachment->expects($this->once())
 			->method('getContent')
 			->willReturn('abcdefg');
 
-		$expected = new JSONResponse();
+		$expected = new JSONResponse([[
+			'fileId' => $fileId,
+			'path' => $targetPath,
+		]]);
 		$response = $this->controller->saveAttachment(
 			$id,
 			$attachmentId,
@@ -595,11 +602,18 @@ final class MessagesControllerTest extends TestCase {
 		$file->expects($this->once())
 			->method('putContent')
 			->with('abcdefg');
+		$fileId = 42;
+		$file->expects($this->once())
+			->method('getId')
+			->willReturn($fileId);
 		$this->attachment->expects($this->once())
 			->method('getContent')
 			->willReturn('abcdefg');
 
-		$expected = new JSONResponse();
+		$expected = new JSONResponse([[
+			'fileId' => $fileId,
+			'path' => $targetPath,
+		]]);
 		$response = $this->controller->saveAttachment(
 			$id,
 			$attachmentId,
