@@ -23,13 +23,14 @@
 				active: !isToggle && hasNextLine,
 			}">
 			<ComposerAttachment
-				v-for="attachment in attachments"
+				v-for="(attachment, index) in attachments"
 				ref="attachments"
 				:key="attachment.id"
 				:attachment="attachment"
 				:uploading="uploading"
+				:canPreview="canPreview(fileInfos[index])"
 				@onDeleteAttachment="onDelete(attachment)"
-				@preview="onPreviewAttachment" />
+				@preview="showViewer(fileInfos[index])" />
 		</ul>
 
 		<input
@@ -55,6 +56,7 @@ import ChevronDown from 'vue-material-design-icons/ChevronDown.vue'
 import ChevronUp from 'vue-material-design-icons/ChevronUp.vue'
 import ComposerAttachment from './ComposerAttachment.vue'
 import logger from '../logger.js'
+import AttachmentMixin, { isMimePreviewable } from '../mixins/AttachmentMixin.js'
 import { uploadLocalAttachment } from '../service/AttachmentService.js'
 import { getFileData, getFileDavUrl } from '../service/FileService.js'
 import { shareFile } from '../service/FileSharingService.js'
@@ -74,6 +76,8 @@ export default {
 		ChevronDown,
 		ChevronUp,
 	},
+
+	mixins: [AttachmentMixin],
 
 	props: {
 		modelValue: {
@@ -138,26 +142,23 @@ export default {
 			return total
 		},
 
-		previewableFilesInfos() {
-			return this.attachments
-				.filter((attachment) => {
-					const mime = attachment?.mime || attachment?.fileType
-					return mime
-						&& (
-							mime.startsWith('image/')
-							|| mime.startsWith('video/')
-							|| mime.startsWith('audio/')
-							|| mime === 'application/pdf'
-						)
-				})
-				.map((attachment) => ({
-					filename: attachment?.previewBlobUrl || attachment?.davSource,
-					source: attachment?.previewBlobUrl || attachment?.davSource,
-					basename: attachment?.fileName,
-					mime: attachment?.mime || attachment?.fileType,
-					etag: attachment?.etag || 'fixme',
-					hasPreview: attachment?.hasPreview || false,
-				}))
+		fileInfos() {
+			return this.attachments.map((attachment) => {
+				const isCloud = attachment.type === 'cloud'
+				const source = isCloud
+					? attachment.davSource
+					: (attachment.finished ? attachment.previewBlobUrl : null)
+
+				return {
+					filename: source,
+					source,
+					basename: attachment.fileName,
+					mime: attachment.mime || attachment.fileType || '',
+					etag: attachment.etag || 'fixme',
+					hasPreview: attachment.hasPreview || false,
+					...(isCloud && attachment.id !== null && attachment.id !== undefined ? { fileid: attachment.id } : {}),
+				}
+			})
 		},
 	},
 
@@ -543,51 +544,13 @@ export default {
 		},
 
 		generatePreviewBlobUrl(file) {
-			return this.isPreviewable(file)
+			return isMimePreviewable(file.type)
 				? URL.createObjectURL(file)
 				: null
 		},
 
-		isPreviewable(file) {
-			return file.type.startsWith('image/')
-				|| file.type.startsWith('video/')
-				|| file.type.startsWith('audio/')
-				|| file.type === 'application/pdf'
-		},
-
 		isImage(file) {
 			return file.type && mimes.indexOf(file.type) !== -1
-		},
-
-		onPreviewAttachment(attachment) {
-			if (!attachment.finished) {
-				return
-			}
-
-			const isCloudPreviewable = attachment?.type === 'cloud' && attachment?.hasPreview && attachment?.davSource
-			const isLocalPreviewable = attachment?.type !== 'cloud' && attachment?.previewBlobUrl
-
-			if (!isCloudPreviewable && !isLocalPreviewable) {
-				return
-			}
-
-			if (!OCA.Viewer) {
-				return
-			}
-
-			const fileInfo = {
-				filename: attachment?.previewBlobUrl || attachment?.davSource,
-				source: attachment?.previewBlobUrl || attachment?.davSource,
-				basename: attachment?.fileName,
-				mime: attachment?.mime || attachment?.fileType,
-				etag: attachment?.etag || 'fixme',
-				hasPreview: attachment?.hasPreview || false,
-			}
-
-			OCA.Viewer.open({
-				fileInfo,
-				list: this.previewableFilesInfos,
-			})
 		},
 
 	},

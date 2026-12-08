@@ -6,7 +6,7 @@
 import { showError } from '@nextcloud/dialogs'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import mitt from 'mitt'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ComposerAttachments from '../../../components/ComposerAttachments.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
 import { uploadLocalAttachment } from '../../../service/AttachmentService.js'
@@ -191,5 +191,86 @@ describe('ComposerAttachments', () => {
 		await view.vm.onAddCloudAttachmentLink([{ path: '/a.txt' }])
 
 		expect(view.vm.sharingLinks).toBe(false)
+	})
+
+	describe('attachment previews', () => {
+		afterEach(() => {
+			delete global.OCA
+		})
+
+		it('does not preview Files attachments the viewer cannot render', () => {
+			global.OCA = { Viewer: { mimetypes: ['image/png'], availableHandlers: [] } }
+			view.vm.attachments.push({
+				type: 'cloud',
+				id: 7,
+				fileName: '/notes.txt',
+				mime: 'text/plain',
+				hasPreview: true,
+				davSource: 'https://cloud.example.com/notes.txt',
+				finished: true,
+			})
+
+			expect(view.vm.previewableFileInfos).toEqual([])
+			expect(view.vm.canPreview(view.vm.fileInfos[0])).toBe(false)
+		})
+
+		it('previews Files images and passes the file id to the viewer', () => {
+			global.OCA = { Viewer: { mimetypes: ['image/png'], availableHandlers: [] } }
+			view.vm.attachments.push({
+				type: 'cloud',
+				id: 7,
+				fileName: '/cat.png',
+				mime: 'image/png',
+				hasPreview: false,
+				davSource: 'https://cloud.example.com/cat.png',
+				etag: 'abc',
+				finished: true,
+			})
+
+			expect(view.vm.fileInfos[0]).toMatchObject({
+				source: 'https://cloud.example.com/cat.png',
+				mime: 'image/png',
+				fileid: 7,
+			})
+			expect(view.vm.canPreview(view.vm.fileInfos[0])).toBe(true)
+			expect(view.vm.previewableFileInfos).toHaveLength(1)
+		})
+
+		it('does not preview local uploads until they finish', () => {
+			global.OCA = { Viewer: { mimetypes: ['image/png'], availableHandlers: [] } }
+			view.vm.attachments.push({
+				type: 'local',
+				fileName: 'cat.png',
+				fileType: 'image/png',
+				previewBlobUrl: 'blob:cat',
+				finished: false,
+			})
+
+			expect(view.vm.previewableFileInfos).toEqual([])
+
+			view.vm.attachments[0].finished = true
+
+			expect(view.vm.fileInfos[0].source).toBe('blob:cat')
+			expect(view.vm.previewableFileInfos).toHaveLength(1)
+		})
+
+		it('opens the viewer with the previewable list', () => {
+			const open = vi.fn()
+			global.OCA = { Viewer: { mimetypes: ['image/png'], availableHandlers: [], open } }
+			view.vm.attachments.push({
+				type: 'local',
+				fileName: 'cat.png',
+				fileType: 'image/png',
+				previewBlobUrl: 'blob:cat',
+				finished: true,
+			})
+
+			view.vm.showViewer(view.vm.fileInfos[0])
+
+			expect(open).toHaveBeenCalledWith({
+				fileInfo: view.vm.fileInfos[0],
+				list: view.vm.previewableFileInfos,
+			})
+		})
 	})
 })
