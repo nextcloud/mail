@@ -50,6 +50,17 @@ class Converter {
 	}
 
 	/**
+	 * @throws ValueError if mbstring rejects the charset name
+	 */
+	private function convertFrom(string $data, string $charset): string|false {
+		$normalizedCharset = $this->normalizeCharset($charset);
+		if (in_array($normalizedCharset, $this->mbEncodings(), true)) {
+			return mb_convert_encoding($data, 'UTF-8', $normalizedCharset);
+		}
+		return @iconv($normalizedCharset, 'UTF-8', $data);
+	}
+
+	/**
 	 * @param Horde_Mime_Part $p
 	 * @return string
 	 * @throws ServiceException
@@ -70,13 +81,8 @@ class Converter {
 
 		// The part specifies a charset
 		if ($charset !== null) {
-			$normalizedCharset = $this->normalizeCharset($charset);
 			try {
-				if (in_array($normalizedCharset, $this->mbEncodings(), true)) {
-					$converted = mb_convert_encoding($data, 'UTF-8', $normalizedCharset);
-				} else {
-					$converted = @iconv($normalizedCharset, 'UTF-8', $data);
-				}
+				$converted = $this->convertFrom($data, $charset);
 			} catch (ValueError) {
 				// Invalid charset name, treat as null to use auto-detection below
 				$charset = null;
@@ -97,6 +103,21 @@ class Converter {
 		// Still UTF8, no need to convert
 		if ($detectedCharset !== false && strtoupper($detectedCharset) === 'UTF-8') {
 			return $data;
+		}
+
+		// The MIME header gives no usable charset, but an HTML body can declare one itself
+		if ($p->getType() === 'text/html') {
+			$declaredCharset = HtmlCharset::detect($data);
+			if ($declaredCharset !== null && strtoupper($declaredCharset) !== 'UTF-8') {
+				try {
+					$converted = $this->convertFrom($data, $declaredCharset);
+				} catch (ValueError) {
+					$converted = false;
+				}
+				if (is_string($converted)) {
+					return $converted;
+				}
+			}
 		}
 
 		// Use detected charset when available, otherwise use original/normalized charset
