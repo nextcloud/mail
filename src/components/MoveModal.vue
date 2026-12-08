@@ -14,6 +14,7 @@
 </template>
 
 <script>
+import { showError, showSuccess } from '@nextcloud/dialogs'
 import { mapStores } from 'pinia'
 import MailboxPicker from './MailboxPicker.vue'
 import logger from '../logger.js'
@@ -90,6 +91,7 @@ export default {
 
 		async onTransfer() {
 			this.moving = true
+			let copied = false
 
 			try {
 				const envelopes = this.envelopes
@@ -121,18 +123,35 @@ export default {
 					}
 				}
 
-				await this.mainStore.syncEnvelopes({ mailboxId: this.destMailboxId })
 				if (this.isCopy) {
+					copied = true
+					showSuccess(this.copySuccessMessage(envelopes.length))
 					this.$emit('copy')
 				}
+				await this.mainStore.syncEnvelopes({ mailboxId: this.destMailboxId })
 			} catch (error) {
 				logger.error(`could not ${this.mode} messages`, {
 					error,
 				})
+				if (this.isCopy && !copied) {
+					showError(this.copyErrorMessage(this.envelopes.length))
+				}
 			} finally {
 				this.moving = false
 				this.$emit('close')
 			}
+		},
+
+		copySuccessMessage(count) {
+			return this.moveThread
+				? n('mail', 'Thread copied', '{count} threads copied', count, { count })
+				: n('mail', 'Message copied', '{count} messages copied', count, { count })
+		},
+
+		copyErrorMessage(count) {
+			return this.moveThread
+				? n('mail', 'Could not copy thread', 'Could not copy threads', count)
+				: n('mail', 'Could not copy message', 'Could not copy messages', count)
 		},
 	},
 }

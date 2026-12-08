@@ -162,7 +162,7 @@ export default {
 			if (envelope === undefined || this.mailboxRank(envelope) !== 0) {
 				return []
 			}
-			return hiddenCopies(this.threadEnvelopes, (candidate) => this.mailboxRank(candidate))
+			return hiddenCopies(this.threadEnvelopes, (candidate) => this.mailboxRank(candidate, envelope.mailboxId))
 		},
 
 		thread() {
@@ -275,7 +275,7 @@ export default {
 			}
 		},
 
-		mailboxRank(envelope) {
+		mailboxRank(envelope, currentMailboxId = envelope.mailboxId) {
 			const mailbox = this.mainStore.getMailbox(envelope.mailboxId)
 			const account = this.mainStore.getAccount(envelope.accountId)
 			const excluded = ['trash', 'junk'].includes(mailbox?.specialRole)
@@ -284,12 +284,30 @@ export default {
 				return null
 			}
 			if (mailbox?.specialUse?.includes('all')) {
-				return 1
+				return Number.MAX_SAFE_INTEGER - 1
 			}
 			if (mailbox?.specialUse?.includes('flagged')) {
+				return Number.MAX_SAFE_INTEGER
+			}
+			if (envelope.mailboxId === currentMailboxId) {
+				return 0
+			}
+			if (
+				['sent', 'drafts'].includes(mailbox?.specialRole)
+				|| mailbox?.specialUse?.includes('sent')
+				|| mailbox?.specialUse?.includes('drafts')
+				|| [account?.sentMailboxId, account?.draftsMailboxId].includes(envelope.mailboxId)
+			) {
+				return 1
+			}
+			if (
+				mailbox?.specialRole === 'inbox'
+				|| mailbox?.specialUse?.includes('inbox')
+				|| mailbox?.name?.toLowerCase() === 'inbox'
+			) {
 				return 2
 			}
-			return 0
+			return 3 + (envelope.mailboxId ?? 0)
 		},
 
 		async resetThread() {

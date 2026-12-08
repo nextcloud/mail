@@ -221,35 +221,24 @@ class ImapMessageConnector implements IMessageConnector {
 
 		$copiedMessages = [];
 		foreach ($messages as $message) {
-			try {
-				$newUid = $this->imapMessageMapper->copy($client, $sourceMailbox->getName(), $message->getUid(), $targetMailbox->getName());
-				if ($newUid === null) {
-					// The IMAP server does not support UIDPLUS and the message has no Message-ID
-					// header, so the new UID is unknown. It will be reconciled on the next sync.
-					$this->logger->debug('Copied message but could not determine its new UID', [
-						'userId' => $account->getUserId(),
-						'accountId' => $account->getId(),
-						'sourceMailboxId' => $sourceMailbox->getId(),
-						'targetMailboxId' => $targetMailbox->getId(),
-						'messageUid' => $message->getUid(),
-					]);
-					continue;
-				}
-				$copiedMessage = clone $message;
-				$copiedMessage->setId(0);
-				$copiedMessage->setUid($newUid);
-				$copiedMessage->setMailboxId($targetMailbox->getId());
-				$copiedMessages[] = $copiedMessage;
-			} catch (ServiceException $e) {
-				$this->logger->error('Could not copy message on remote IMAP server', [
-					'exception' => $e,
+			$newUid = $this->imapMessageMapper->copy($client, $sourceMailbox->getName(), $message->getUid(), $targetMailbox->getName());
+			if ($newUid === null) {
+				// The IMAP server does not support UIDPLUS and the message has no Message-ID
+				// header, so the new UID is unknown. It will be reconciled on the next sync.
+				$this->logger->debug('Copied message but could not determine its new UID', [
 					'userId' => $account->getUserId(),
 					'accountId' => $account->getId(),
 					'sourceMailboxId' => $sourceMailbox->getId(),
 					'targetMailboxId' => $targetMailbox->getId(),
 					'messageUid' => $message->getUid(),
 				]);
+				continue;
 			}
+			$copiedMessage = clone $message;
+			$copiedMessage->setId(0);
+			$copiedMessage->setUid($newUid);
+			$copiedMessage->setMailboxId($targetMailbox->getId());
+			$copiedMessages[] = $copiedMessage;
 		}
 
 		return $copiedMessages;

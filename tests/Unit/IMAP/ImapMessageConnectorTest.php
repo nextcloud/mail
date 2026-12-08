@@ -143,7 +143,7 @@ final class ImapMessageConnectorTest extends TestCase {
 		self::assertSame(0, $result[0]->getId());
 	}
 
-	public function testCopyMessagesCatchesServiceExceptionAndLogsError(): void {
+	public function testCopyMessagesPropagatesServiceException(): void {
 		$sourceMailbox = new Mailbox();
 		$sourceMailbox->setId(10);
 		$sourceMailbox->setName('INBOX');
@@ -158,16 +158,12 @@ final class ImapMessageConnectorTest extends TestCase {
 			->method('copy')
 			->willThrowException(new ServiceException('IMAP copy failed'));
 
-		$this->logger->expects(self::once())
-			->method('error')
-			->with('Could not copy message on remote IMAP server');
-
 		$this->client->expects(self::never())
 			->method('logout');
 
-		$result = $this->connector->copyMessages($this->account, $targetMailbox, $sourceMailbox, $message);
+		$this->expectException(ServiceException::class);
 
-		self::assertSame([], $result);
+		$this->connector->copyMessages($this->account, $targetMailbox, $sourceMailbox, $message);
 	}
 
 	public function testDeleteMessagesKeepsSharedClientWhenMapperThrows(): void {

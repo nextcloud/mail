@@ -462,13 +462,17 @@ class MailManager {
 		$messagesByMailbox = [];
 		foreach ($uids as $mailboxName => $messageUids) {
 			$sourceMailbox = $this->mailboxMapper->find($account, $mailboxName);
+			$messages = $this->dbMessageMapper->findByUids($sourceMailbox, $messageUids);
+			if ($messages === []) {
+				continue;
+			}
 			$messagesByMailbox[] = [
 				'mailbox' => $sourceMailbox,
-				'messages' => $this->dbMessageMapper->findByUids($sourceMailbox, $messageUids),
+				'messages' => $messages,
 			];
 		}
 
-		return $messagesByMailbox;
+		return $this->filterThreadCopies($account, $mailbox, $messagesByMailbox);
 	}
 
 	/**
@@ -483,7 +487,14 @@ class MailManager {
 		$messagesByMailbox = $this->fetchThread($srcAccount, $srcMailbox, $threadRootId);
 		$mutatedUids = [];
 		foreach ($messagesByMailbox as $group) {
+			if ($group['mailbox']->getId() === $dstMailbox->getId()) {
+				continue;
+			}
 			$mutatedUids[] = $this->moveMessages($srcAccount, $dstMailbox, $group['mailbox'], ...$group['messages']);
+		}
+
+		if ($mutatedUids === []) {
+			return [];
 		}
 
 		return array_merge(...$mutatedUids);
@@ -707,6 +718,129 @@ class MailManager {
 		}
 
 		return $this->tagMapper->delete($tag);
+	}
+
+	/**
+	 * Exclude trash/junk copies (unless acting inside that mailbox) and drop
+	 * duplicate message copies in lower-ranked mailboxes so thread operations
+	 * leave copied messages in other folders intact.
+	 *
+	 * @param list<array{mailbox: Mailbox, messages: Message[]}> $messagesByMailbox
+	 *
+	 * @return list<array{mailbox: Mailbox, messages: Message[]}>
+	 */
+	private function filterThreadCopies(Account $account, Mailbox $currentMailbox, array $messagesByMailbox): array {
+		if ($messagesByMailbox === []) {
+			return [];
+		}
+
+		$isTrash = $this->isTrashMailbox($account, $currentMailbox);
+		$isJunk = $this->isJunkMailbox($account, $currentMailbox);
+
+		$filteredByMailbox = [];
+		foreach ($messagesByMailbox as $group) {
+			$sourceMailbox = $group['mailbox'];
+			if ($isTrash || $isJunk) {
+				if ($sourceMailbox->getId() !== $currentMailbox->getId()) {
+					continue;
+				}
+			} elseif ($this->isTrashMailbox($account, $sourceMailbox) || $this->isJunkMailbox($account, $sourceMailbox)) {
+				continue;
+			}
+			$filteredByMailbox[] = $group;
+		}
+
+		if ($filteredByMailbox === [] || $isTrash || $isJunk || $currentMailbox->isSpecialUse('all') || $currentMailbox->isSpecialUse('flagged')) {
+			return $filteredByMailbox;
+		}
+
+		$bestRank = [];
+		$rankedGroups = [];
+		foreach ($filteredByMailbox as $group) {
+			$rank = $this->threadMailboxRank($account, $currentMailbox, $group['mailbox']);
+			$entries = [];
+			foreach ($group['messages'] as $message) {
+				$key = $this->messageCopyKey($message);
+				if ($key !== null && (!isset($bestRank[$key]) || $rank < $bestRank[$key])) {
+					$bestRank[$key] = $rank;
+				}
+				$entries[] = ['message' => $message, 'key' => $key];
+			}
+			$rankedGroups[] = [
+				'mailbox' => $group['mailbox'],
+				'rank' => $rank,
+				'entries' => $entries,
+			];
+		}
+
+		$result = [];
+		foreach ($rankedGroups as $rankedGroup) {
+			$keptMessages = [];
+			foreach ($rankedGroup['entries'] as $entry) {
+				$key = $entry['key'];
+				if ($key === null || $rankedGroup['rank'] <= $bestRank[$key]) {
+					$keptMessages[] = $entry['message'];
+				}
+			}
+			if ($keptMessages !== []) {
+				$result[] = [
+					'mailbox' => $rankedGroup['mailbox'],
+					'messages' => $keptMessages,
+				];
+			}
+		}
+
+		return $result;
+	}
+
+	private function threadMailboxRank(Account $account, Mailbox $currentMailbox, Mailbox $candidateMailbox): int {
+		if ($candidateMailbox->isSpecialUse('all')) {
+			return PHP_INT_MAX - 1;
+		}
+		if ($candidateMailbox->isSpecialUse('flagged')) {
+			return PHP_INT_MAX;
+		}
+		if ($candidateMailbox->getId() === $currentMailbox->getId()) {
+			return 0;
+		}
+		$mailAccount = $account->getMailAccount();
+		if (
+			$candidateMailbox->isSpecialUse('sent')
+			|| $candidateMailbox->isSpecialUse('drafts')
+			|| $candidateMailbox->getId() === $mailAccount->getSentMailboxId()
+			|| $candidateMailbox->getId() === $mailAccount->getDraftsMailboxId()
+		) {
+			return 1;
+		}
+		if ($candidateMailbox->isInbox() || $candidateMailbox->isSpecialUse('inbox')) {
+			return 2;
+		}
+
+		return 3 + ($candidateMailbox->getId() ?? 0);
+	}
+
+	private function messageCopyKey(Message $message): ?string {
+		$messageId = $message->getMessageId();
+		if ($messageId === null || $messageId === '') {
+			return null;
+		}
+
+		return \json_encode([
+			$messageId,
+			\strtolower($message->getFrom()->first()?->getEmail() ?? ''),
+			$message->getSubject() ?? '',
+			$message->getSentAt() ?? 0,
+		], JSON_THROW_ON_ERROR);
+	}
+
+	private function isTrashMailbox(Account $account, Mailbox $mailbox): bool {
+		return $mailbox->isSpecialUse('trash')
+			|| $mailbox->getId() === $account->getMailAccount()->getTrashMailboxId();
+	}
+
+	private function isJunkMailbox(Account $account, Mailbox $mailbox): bool {
+		return $mailbox->isSpecialUse('junk')
+			|| $mailbox->getId() === $account->getMailAccount()->getJunkMailboxId();
 	}
 
 }

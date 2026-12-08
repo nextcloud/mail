@@ -30,6 +30,7 @@ use JmapClient\Responses\Mail\MailPart as MailPartResponse;
 use JmapClient\Responses\Quota\QuotaParameters as QuotaParametersResponse;
 use JmapClient\Responses\ResponseBundle;
 use JmapClient\Responses\ResponseException;
+use JmapClient\Responses\ResponseSet;
 use JmapClient\Traversal\Traverser;
 use OCA\Mail\Account;
 use OCA\Mail\Attachment;
@@ -40,6 +41,7 @@ use OCA\Mail\JMAP\Exception\JmapException;
 use OCA\Mail\JMAP\Exception\JmapUnknownMethod;
 use OCA\Mail\JMAP\JmapMailboxAdapter;
 use OCA\Mail\JMAP\JmapMessageAdapter;
+use OCA\Mail\JMAP\Request\MailImport;
 use OCA\Mail\Protocol\ProtocolFactory;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -117,6 +119,7 @@ class JmapOperationsService {
 	 */
 	public function connect(Account $account): bool {
 		$this->dataStore = $this->protocolFactory->jmapClient($account);
+		$this->dataStore->configureResponseTypes('command', 'Email/import', ResponseSet::class);
 		try {
 			if (!$this->dataStore->sessionStatus()) {
 				$this->dataStore->connect();
@@ -1082,37 +1085,101 @@ class JmapOperationsService {
 	}
 
 	/**
+	 * Copy emails to another collection by importing their blobs as separate Email objects.
+	 *
 	 * @param string $target remote identifier of target collection to copy entities to
 	 * @param string ...$identifiers remote identifiers of entities to copy
 	 *
-	 * @return array<string, bool|string> map of remote identifiers to copy result (true for success, error type for failure)
+	 * @return array<string, string> map of source remote identifiers to newly created remote identifiers
+	 *
+	 * @throws JmapUnknownMethod
+	 * @throws ServiceException
 	 */
 	public function entityCopy(string $target, string ...$identifiers): array {
-		// construct set request
-		$r0 = new MailSet($this->account());
-		foreach ($identifiers as $id) {
-			$r0->patch($id)->path("mailboxIds/$target", true);
+		if ($identifiers === []) {
+			return [];
 		}
-		// transceive
-		$bundle = $this->transceive([$r0]);
-		// extract response
-		$response = $bundle->first();
-		// check for command error
-		if ($response instanceof ResponseException) {
-			if ($response->type() === 'unknownMethod') {
-				throw new JmapUnknownMethod($response->description(), 1);
-			} else {
-				throw new ServiceException($response->type() . ': ' . $response->description(), 1);
+
+		// Fetch blobId, keywords, and receivedAt so Email/import creates independent server-side copies
+		$getRequest = new MailGet($this->account());
+		$getRequest->target(...$identifiers);
+		$getRequest->property('id', 'blobId', 'keywords', 'receivedAt');
+		$getBundle = $this->transceive([$getRequest]);
+		$getResponse = $getBundle->first();
+		if ($getResponse instanceof ResponseException) {
+			if ($getResponse->type() === 'unknownMethod') {
+				throw new JmapUnknownMethod($getResponse->description(), 1);
+			}
+			throw new ServiceException($getResponse->type() . ': ' . $getResponse->description(), 1);
+		}
+
+		$entities = [];
+		foreach ($getResponse->objects() as $so) {
+			if (!$so instanceof MailParametersResponse) {
+				continue;
+			}
+			$id = $so->id();
+			if ($id !== null) {
+				$entities[$id] = $so;
 			}
 		}
 
-		$results = [];
-		// map successful and failed copies to their identifiers
-		foreach ($response->updateSuccesses() as $id => $data) {
-			$results[$id] = true;
+		$importRequest = new MailImport($this->account());
+		$creationMap = [];
+		foreach (array_values($identifiers) as $index => $identifier) {
+			$entity = $entities[$identifier] ?? null;
+			if (!$entity instanceof MailParametersResponse) {
+				throw new ServiceException("Could not copy message $identifier: message not found on remote JMAP server");
+			}
+			$blobId = $entity->blob();
+			if ($blobId === null || $blobId === '') {
+				throw new ServiceException("Could not copy message $identifier: message has no blobId");
+			}
+			$creationId = 'copy-' . $index;
+			$creationMap[$creationId] = $identifier;
+			$importRequest->email(
+				$creationId,
+				$blobId,
+				$target,
+				$entity->keywords(),
+				$entity->received(),
+			);
 		}
-		foreach ($response->updateFailures() as $id => $data) {
-			$results[$id] = $data['type'] ?? 'unknownError';
+
+		$importBundle = $this->transceive([$importRequest]);
+		$importResponse = $importBundle->first();
+		if ($importResponse instanceof ResponseException) {
+			if ($importResponse->type() === 'unknownMethod') {
+				throw new JmapUnknownMethod($importResponse->description(), 1);
+			}
+			throw new ServiceException($importResponse->type() . ': ' . $importResponse->description(), 1);
+		}
+
+		if ($importResponse instanceof ResponseSet) {
+			$created = $importResponse->createSuccesses();
+			$notCreated = $importResponse->createFailures();
+		} elseif (is_array($importResponse)) {
+			$created = $importResponse[1]['created'] ?? [];
+			$notCreated = $importResponse[1]['notCreated'] ?? [];
+		} else {
+			throw new ServiceException('Unexpected JMAP response for Email/import');
+		}
+
+		if ($notCreated !== []) {
+			$firstError = reset($notCreated);
+			$type = is_array($firstError) ? ($firstError['type'] ?? 'unknownError') : 'unknownError';
+			$description = is_array($firstError) ? ($firstError['description'] ?? '') : '';
+			$message = $description !== '' ? "$type: $description" : $type;
+			throw new ServiceException("Could not copy message on JMAP server: $message", 1);
+		}
+
+		$results = [];
+		foreach ($creationMap as $creationId => $sourceId) {
+			$newId = $created[$creationId]['id'] ?? null;
+			if (!is_string($newId) || $newId === '') {
+				throw new ServiceException("Could not copy message $sourceId: JMAP Email/import did not return a created message id");
+			}
+			$results[$sourceId] = $newId;
 		}
 
 		return $results;
