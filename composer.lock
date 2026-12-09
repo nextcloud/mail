@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "4f5f7f246eae6d4a90f9464a3b35be9f",
+    "content-hash": "4d578640029016784f0301d39c009f0f",
     "packages": [
         {
             "name": "amphp/amp",
@@ -834,16 +834,16 @@
         },
         {
             "name": "bytestream/horde-imap-client",
-            "version": "v2.34.5",
+            "version": "v2.34.6",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bytestream/Imap_Client.git",
-                "reference": "cbb30f679b9edc9bbe0654c0cdcd879baa879fbb"
+                "reference": "d6b5cebf348a57ea6c05345af1ef6821431f8a91"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/bytestream/Imap_Client/zipball/cbb30f679b9edc9bbe0654c0cdcd879baa879fbb",
-                "reference": "cbb30f679b9edc9bbe0654c0cdcd879baa879fbb",
+                "url": "https://api.github.com/repos/bytestream/Imap_Client/zipball/d6b5cebf348a57ea6c05345af1ef6821431f8a91",
+                "reference": "d6b5cebf348a57ea6c05345af1ef6821431f8a91",
                 "shasum": ""
             },
             "require": {
@@ -885,10 +885,10 @@
             "description": "Horde IMAP client library",
             "homepage": "https://www.horde.org/libraries/Horde_Imap_Client",
             "support": {
-                "source": "https://github.com/bytestream/Imap_Client/tree/v2.34.5"
+                "source": "https://github.com/bytestream/Imap_Client/tree/v2.34.6"
             },
-            "time": "2026-11-19T15:40:49+00:00",
-            "published-time": "2026-11-19T17:00:15+00:00"
+            "time": "2026-11-27T15:26:42+00:00",
+            "published-time": "2026-11-27T15:28:38+00:00"
         },
         {
             "name": "bytestream/horde-listheaders",
