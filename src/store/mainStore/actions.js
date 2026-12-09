@@ -2151,14 +2151,6 @@ export default function mainStoreActions() {
 		setComposerIndicatorDisabledMutation(disabled) {
 			this.newMessage.indicatorDisabled = disabled
 		},
-		convertComposerMessageToOutboxMutation({ message }) {
-			if (!this.newMessage) {
-				// If the message is dispatched in the background there is no newMessage data in state
-				return
-			}
-			Vue.set(this.newMessage, 'type', 'outbox')
-			Vue.set(this.newMessage.data, 'id', message.id)
-		},
 		addEnvelopesMutation({
 			query,
 			envelopes,
