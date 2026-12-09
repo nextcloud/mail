@@ -422,6 +422,10 @@ export default {
 			return this.mainStore.isEnvelopeJunk(this.envelope)
 		},
 
+		isSieveEnabled() {
+			return this.account?.sieveEnabled === true
+		},
+
 		hasMultipleRecipients() {
 			if (!this.account) {
 				logger.error('account is undefined', {
@@ -729,10 +733,6 @@ export default {
 			} finally {
 				this.savingToCloud = false
 			}
-		},
-
-		isSieveEnabled() {
-			return this.account.sieveEnabled
 		},
 	},
 }
