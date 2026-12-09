@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Mail\Service;
 
 use OCA\Mail\Account;
+use OCA\Mail\Db\ImipDataMapper;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
@@ -39,6 +40,7 @@ class IMipService {
 		private MessageMapper $messageMapper,
 		private ServerVersion $serverVersion,
 		private ProtocolFactory $protocolFactory,
+		private ImipDataMapper $imipDataMapper,
 	) {
 		$this->calendarManager = $manager;
 	}
@@ -100,7 +102,7 @@ class IMipService {
 					$message->setImipProcessed(true);
 					return $message;
 				}, $filteredMessages); // Silently drop from passing to DAV and mark as processed, so we won't run into these messages again.
-				$this->messageMapper->updateImipData(...$processedMessages);
+				$this->imipDataMapper->markProcessedBulk(...$processedMessages);
 				continue;
 			}
 
@@ -194,7 +196,7 @@ class IMipService {
 					$message->setImipError(true);
 				}
 			}
-			$this->messageMapper->updateImipData(...$filteredMessages);
+			$this->imipDataMapper->markProcessedBulk(...$filteredMessages);
 		}
 
 		foreach ($accounts as $account) {

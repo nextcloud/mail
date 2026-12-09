@@ -1022,6 +1022,36 @@ final class MessageMapperTest extends TestCase {
 		$this->assertSame([$recipientId], $this->findIds('mail_recipients'));
 	}
 
+	public function testFindIMipMessagesAscendingReturnsOnlyPendingInvitations(): void {
+		$mailbox = $this->insertMailboxOfUser('user');
+		$pendingId = $this->insertMessage(1, $mailbox->getId());
+		$processedId = $this->insertMessage(2, $mailbox->getId());
+		$erroredId = $this->insertMessage(3, $mailbox->getId());
+		$this->insertMessage(4, $mailbox->getId());
+
+		$this->insertImipRow($pendingId, false, null);
+		$this->insertImipRow($processedId, false, $this->timestamp);
+		$this->insertImipRow($erroredId, true, null);
+
+		$messages = $this->mapper->findIMipMessagesAscending();
+
+		$this->assertSame([$pendingId], array_map(static fn (Message $message): int => $message->getId(), $messages));
+	}
+
+	private function insertImipRow(int $id, bool $error, ?int $processedAt): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->insert('mail_messages_imip')
+			->values([
+				'id' => $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT),
+				'error' => $qb->createNamedParameter($error, IQueryBuilder::PARAM_BOOL),
+				'processed_at' => $qb->createNamedParameter(
+					$processedAt,
+					$processedAt === null ? IQueryBuilder::PARAM_NULL : IQueryBuilder::PARAM_INT
+				),
+			]);
+		$qb->executeStatement();
+	}
+
 	private function insertDeletedMailboxId(): int {
 		$mailbox = $this->insertMailboxOfUser('removed');
 		(new MailboxMapper($this->db, $this->time))->delete($mailbox);

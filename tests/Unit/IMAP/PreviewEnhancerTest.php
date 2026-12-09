@@ -15,6 +15,7 @@ use Horde_Imap_Client_Socket;
 use OCA\Mail\Account;
 use OCA\Mail\Address;
 use OCA\Mail\AddressList;
+use OCA\Mail\Db\ImipDataMapper;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
@@ -45,6 +46,8 @@ final class PreviewEnhancerTest extends TestCase {
 	private $previewEnhancer;
 	/** @var AttachmentService|MockObject */
 	private $attachmentService;
+	/** @var ImipDataMapper|MockObject */
+	private $imipDataMapper;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -55,6 +58,7 @@ final class PreviewEnhancerTest extends TestCase {
 		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->avatarService = $this->createMock(AvatarService::class);
 		$this->attachmentService = $this->createMock(AttachmentService::class);
+		$this->imipDataMapper = $this->createMock(ImipDataMapper::class);
 
 		$this->previewEnhancer = new PreviewEnhancer(
 			$this->protocolFactory,
@@ -62,7 +66,8 @@ final class PreviewEnhancerTest extends TestCase {
 			$this->dbMapper,
 			$this->logger,
 			$this->avatarService,
-			$this->attachmentService
+			$this->attachmentService,
+			$this->imipDataMapper
 		);
 	}
 
@@ -119,6 +124,30 @@ final class PreviewEnhancerTest extends TestCase {
 		$this->attachmentService->expects($this->once())
 			->method('getAttachmentNames')
 			->with($account, $mailbox, $this->callback(static fn (Message $message): bool => $message->getStructureAnalyzed()));
+
+		$this->previewEnhancer->process($account, $mailbox, [$message]);
+	}
+
+	public function testMarksImipMessages(): void {
+		[$account, $mailbox] = $this->createImapAccountAndMailbox();
+		$message = $this->createMessage(7);
+		$message->setId(42);
+		$this->imapMapper->method('getBodyStructureData')
+			->willReturn([7 => new MessageStructureData(false, 'Preview', true, false, false)]);
+		$this->imipDataMapper->expects($this->once())
+			->method('markAsImipMessage')
+			->with(42);
+
+		$this->previewEnhancer->process($account, $mailbox, [$message]);
+	}
+
+	public function testDoesNotMarkNonImipMessages(): void {
+		[$account, $mailbox] = $this->createImapAccountAndMailbox();
+		$message = $this->createMessage(7);
+		$this->imapMapper->method('getBodyStructureData')
+			->willReturn([7 => new MessageStructureData(false, 'Preview', false, false, false)]);
+		$this->imipDataMapper->expects($this->never())
+			->method('markAsImipMessage');
 
 		$this->previewEnhancer->process($account, $mailbox, [$message]);
 	}

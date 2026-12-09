@@ -11,6 +11,7 @@ namespace OCA\Mail\IMAP;
 
 use Horde_Imap_Client_Exception;
 use OCA\Mail\Account;
+use OCA\Mail\Db\ImipDataMapper;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper as DbMapper;
@@ -19,6 +20,7 @@ use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\Attachment\AttachmentService;
 use OCA\Mail\Service\Avatar\Avatar;
 use OCA\Mail\Service\AvatarService;
+use OCP\DB\Exception;
 use Psr\Log\LoggerInterface;
 use function array_chunk;
 use function array_filter;
@@ -35,6 +37,7 @@ class PreviewEnhancer {
 		private LoggerInterface $logger,
 		private AvatarService $avatarService,
 		private AttachmentService $attachmentService,
+		private ImipDataMapper $imipDataMapper,
 	) {
 	}
 
@@ -114,9 +117,18 @@ class PreviewEnhancer {
 				$message->setFlagAttachments($structureData->hasAttachments());
 				$message->setPreviewText($structureData->getPreviewText());
 				$message->setStructureAnalyzed(true);
-				$message->setImipMessage($structureData->isImipMessage());
 				$message->setEncrypted($structureData->isEncrypted());
 				$message->setMentionsMe($structureData->getMentionsMe());
+
+				if ($structureData->isImipMessage()) {
+					try {
+						$this->imipDataMapper->markAsImipMessage($message->getId());
+					} catch (Exception $e) {
+						$this->logger->warning('Could not mark message as imip: ' . $e->getMessage(), [
+							'exception' => $e,
+						]);
+					}
+				}
 			}
 
 			$this->mapper->updatePreviewDataBulk(...$chunk);
