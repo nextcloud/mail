@@ -38,6 +38,7 @@ describe('SearchMessages', () => {
 		store = useMainStore()
 		store.getAccount = vi.fn().mockReturnValue({ accountId: 1, emailAddress: 'user@example.com', searchBody: false })
 		store.getPreference = vi.fn().mockReturnValue('false')
+		store.getExposedTags = vi.fn().mockReturnValue([])
 	})
 
 	afterEach(() => {

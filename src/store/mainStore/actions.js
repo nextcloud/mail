@@ -124,6 +124,7 @@ import {
 	priorityImportantQuery,
 	priorityOtherQuery,
 } from '../../util/priorityInbox.js'
+import { isExposedTag } from '../../util/tag.js'
 import { wait } from '../../util/wait.js'
 import {
 	FOLLOW_UP_MAILBOX_ID,
@@ -2706,6 +2707,12 @@ export default function mainStoreActions() {
 		getEnvelopeTags(id) {
 			const tags = this.envelopes[id]?.tags ?? []
 			return tags.map((tagId) => this.tags[tagId])
+		},
+		getExposedTags() {
+			return this.getTags.filter((tag) => isExposedTag(tag))
+		},
+		getEnvelopeExposedTags(id) {
+			return this.getEnvelopeTags(id).filter((tag) => isExposedTag(tag))
 		},
 		getTag(id) {
 			return this.tags[id]

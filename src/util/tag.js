@@ -38,6 +38,10 @@ export function tagBackgroundColor(color) {
 	return `color-mix(in srgb, ${color} 20%, var(--color-background-dark))`
 }
 
+export function isExposedTag(tag) {
+	return !!tag.imapLabel && tag.imapLabel !== '$label1' && !(tag.displayName.toLowerCase() in hiddenTags)
+}
+
 export function validateTag(tagId, tagName, otherTags) {
 	const testableDisplayName = tagName.toLowerCase().trim()
 
