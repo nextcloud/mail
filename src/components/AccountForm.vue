@@ -292,6 +292,7 @@ import {
 } from '../service/AutoConfigService.js'
 import { generateOauthState } from '../service/OauthStateService.js'
 import useMainStore from '../store/mainStore.js'
+import { connectionErrorMessage } from '../util/account.js'
 
 export default {
 	name: 'AccountForm',
@@ -735,44 +736,16 @@ export default {
 			} catch (error) {
 				logger.error('could not save account details', { error })
 
-				if (error.data?.error === 'CONNECTION_ERROR') {
-					if (error.data.service === 'IMAP') {
-						this.feedback = t('mail', 'IMAP server is not reachable')
-					} else if (error.data.service === 'SMTP') {
-						this.feedback = t('mail', 'SMTP server is not reachable')
-					}
-				} else if (error.data?.error === 'ACCOUNT_EXISTS') {
+				if (error.data?.error === 'ACCOUNT_EXISTS') {
 					this.feedback = t('mail', 'Account already exists')
-				} else if (error.data?.error === 'AUTHENTICATION_WRONG_PASSWORD') {
-					if (error.data.service === 'IMAP') {
-						this.feedback = t('mail', 'IMAP username or password is wrong')
-					} else if (error.data.service === 'SMTP') {
-						this.feedback = t('mail', 'SMTP username or password is wrong')
-					}
-				} else if (error.data?.error === 'AUTHENTICATION_DENIED') {
-					if (error.data.service === 'IMAP') {
-						this.feedback = t('mail', 'IMAP server denied authentication')
-					} else if (error.data.service === 'SMTP') {
-						this.feedback = t('mail', 'SMTP server denied authentication')
-					}
-				} else if (error.data?.error === 'AUTHENTICATION') {
-					if (error.data.service === 'IMAP') {
-						this.feedback = t('mail', 'IMAP authentication error')
-					} else if (error.data.service === 'SMTP') {
-						this.feedback = t('mail', 'SMTP authentication error')
-					}
+				} else if (['IMAP', 'SMTP'].includes(error.data?.service)) {
+					this.feedback = connectionErrorMessage(error.data.error, error.data.service)
+				} else if (error.message === CONSENT_ABORTED) {
+					this.feedback = t('mail', 'Authorization pop-up closed')
+				} else if (error.response?.status === 429) {
+					this.feedback = t('mail', 'Configuration discovery temporarily not available. Please try again later.')
 				} else {
-					if (error.data?.service === 'IMAP') {
-						this.feedback = t('mail', 'IMAP connection failed')
-					} else if (error.data?.service === 'SMTP') {
-						this.feedback = t('mail', 'SMTP connection failed')
-					} else if (error.message === CONSENT_ABORTED) {
-						this.feedback = t('mail', 'Authorization pop-up closed')
-					} else if (error.response?.status === 429) {
-						this.feedback = t('mail', 'Configuration discovery temporarily not available. Please try again later.')
-					} else {
-						this.feedback = t('mail', 'There was an error while setting up your account')
-					}
+					this.feedback = t('mail', 'There was an error while setting up your account')
 				}
 			} finally {
 				this.loading = false

@@ -24,6 +24,7 @@ use OCA\Mail\Db\TagMapper;
 use OCA\Mail\Events\NewMessagesSynchronized;
 use OCA\Mail\Events\SynchronizationEvent;
 use OCA\Mail\Exception\ClientException;
+use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Exception\IncompleteSyncException;
 use OCA\Mail\Exception\MailboxDoesNotSupportModSequencesException;
 use OCA\Mail\Exception\MailboxLockedException;
@@ -192,11 +193,18 @@ class ImapToDbSynchronizer {
 		bool $batchSync = false): bool {
 
 		$rebuildThreads = true;
+		try {
+			// Also for folders that can't be selected, so that a successful sync proves the login.
+			// Fetching capabilities needs it as well.
+			$client->login();
+		} catch (Horde_Imap_Client_Exception $e) {
+			$mailAccount = $account->getMailAccount();
+			throw new CouldNotConnectException($e, 'IMAP', $mailAccount->getInboundHost(), $mailAccount->getInboundPort());
+		}
+
 		if ($mailbox->getSelectable() === false) {
 			return $rebuildThreads;
 		}
-
-		$client->login(); // Need to login before fetching capabilities.
 
 		// There is no partial sync when using QRESYNC. As per RFC the client will always pull
 		// all changes. This is a cheap operation when using QRESYNC as the server keeps track

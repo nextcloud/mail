@@ -15,6 +15,7 @@ use OCA\Mail\AppInfo\Application;
 use OCA\Mail\Contracts\IMailManager;
 use OCA\Mail\Contracts\IMailSearch;
 use OCA\Mail\Exception\ClientException;
+use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Exception\IncompleteSyncException;
 use OCA\Mail\Exception\MailboxNotCachedException;
 use OCA\Mail\Exception\NotImplemented;
@@ -33,6 +34,7 @@ use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IConfig;
 use OCP\IRequest;
+use Psr\Log\LoggerInterface;
 
 #[OpenAPI(scope: OpenAPI::SCOPE_IGNORE)]
 class MailboxesController extends Controller {
@@ -46,6 +48,7 @@ class MailboxesController extends Controller {
 		private readonly IConfig $config,
 		private readonly ITimeFactory $timeFactory,
 		private DelegationService $delegationService,
+		private LoggerInterface $logger,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -186,6 +189,16 @@ class MailboxesController extends Controller {
 			return new JSONResponse([], Http::STATUS_PRECONDITION_REQUIRED);
 		} catch (IncompleteSyncException $e) {
 			return \OCA\Mail\Http\JsonResponse::fail([], Http::STATUS_ACCEPTED);
+		} catch (CouldNotConnectException $e) {
+			$this->logger->info($e->getMessage(), [
+				'accountId' => $account->getId(),
+				'exception' => $e,
+			]);
+			return \OCA\Mail\Http\JsonResponse::fail([
+				'message' => $e->getMessage(),
+				'type' => CouldNotConnectException::class,
+				'reason' => $e->getReason(),
+			], Http::STATUS_SERVICE_UNAVAILABLE);
 		}
 
 		return new JSONResponse($syncResponse);

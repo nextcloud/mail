@@ -167,4 +167,29 @@ describe('AccountForm', () => {
 
 		expect(view.vm.manualConfig.smtpUser).toBe('tom@tom.turbo')
 	})
+
+	it.each([
+		[{ error: 'AUTHENTICATION_WRONG_PASSWORD', service: 'SMTP' }, 'SMTP username or password is wrong'],
+		[{ error: 'CONNECTION_ERROR', service: 'IMAP' }, 'IMAP server is not reachable'],
+		[{ error: 'AUTHENTICATION_DENIED', service: 'IMAP' }, 'IMAP server denied authentication'],
+		[{ error: 'ACCOUNT_EXISTS' }, 'Account already exists'],
+		[{}, 'There was an error while setting up your account'],
+	])('names why the account %o could not be saved', async (data, feedback) => {
+		view.vm.mode = 'manual'
+		Object.assign(view.vm.manualConfig, {
+			imapHost: 'imap.tom.turbo',
+			imapPort: 993,
+			imapUser: 'tom',
+			imapPassword: 'secret',
+			smtpHost: 'smtp.tom.turbo',
+			smtpPort: 465,
+			smtpUser: 'tom',
+			smtpPassword: 'secret',
+		})
+		vi.spyOn(store, 'startAccountSetup').mockRejectedValue({ data })
+
+		await view.vm.onSubmit()
+
+		expect(view.vm.feedback).toBe(feedback)
+	})
 })

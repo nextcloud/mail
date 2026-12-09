@@ -19,6 +19,7 @@ use OCA\Mail\Db\MailAccountMapper;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Events\MailboxesSynchronizedEvent;
+use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Folder;
 use OCP\AppFramework\Db\TTransactional;
@@ -66,6 +67,7 @@ class MailboxSync {
 	}
 
 	/**
+	 * @throws CouldNotConnectException if the login fails
 	 * @throws ServiceException
 	 */
 	public function sync(Account $account,
@@ -84,6 +86,13 @@ class MailboxSync {
 			$ownClient = false;
 		}
 		try {
+			try {
+				$client->login();
+			} catch (Horde_Imap_Client_Exception $e) {
+				$mailAccount = $account->getMailAccount();
+				throw new CouldNotConnectException($e, 'IMAP', $mailAccount->getInboundHost(), $mailAccount->getInboundPort());
+			}
+
 			try {
 				$namespaces = $client->getNamespaces([], [
 					'ob_return' => true,
