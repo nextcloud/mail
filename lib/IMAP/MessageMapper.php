@@ -822,8 +822,14 @@ class MessageMapper {
 			foreach ($contentType->params as $label => $data) {
 				$mimePart->setContentTypeParameter($label, $data);
 			}
-			if ($mimePart->getType() === 'text/calendar' && !isset($contentType['name'])) {
-				$mimePart->setContentTypeParameter('name', 'calendar.ics');
+			if ($mimePart->getType() === 'text/calendar') {
+				if (!isset($contentType['name'])) {
+					$mimePart->setContentTypeParameter('name', 'event.ics');
+				}
+				// The transmission only names parts with a disposition, a forwarded invitation would lose its file name
+				if ($mimePart->getDisposition() === '') {
+					$mimePart->setDisposition('attachment');
+				}
 			}
 		}
 
