@@ -7,7 +7,7 @@ declare(strict_types=1);
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-namespace OCA\Mail\Tests;
+namespace OCA\Mail\Tests\Unit;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use Horde_Mail_Rfc822_Address;
