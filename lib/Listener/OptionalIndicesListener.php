@@ -37,25 +37,38 @@ class OptionalIndicesListener implements IEventListener {
 			return;
 		}
 
+		$isMySql = $this->connection->getDatabaseProvider() === IDBConnection::PLATFORM_MYSQL;
+
 		if (version_compare($this->config->getSystemValue('version', '0.0.0'), '28.0.0', '>=')) {
+			if ($isMySql) {
+				$event->replaceIndex(
+					'mail_messages',
+					['mail_messages_msgid_idx'],
+					'mail_messages_msgid2_idx',
+					['message_id'],
+					false,
+					['lengths' => [64]],
+				);
+			} else {
+				$event->addMissingIndex(
+					'mail_messages',
+					'mail_messages_msgid_idx',
+					['message_id'],
+					['lengths' => [128]],
+				);
+			}
+		}
+
+		if ($isMySql) {
 			$event->replaceIndex(
-				'mail_messages',
-				['mail_messages_msgid_idx'],
-				'mail_messages_msgid2_idx',
-				['message_id'],
+				'mail_message_tags',
+				['mail_msg_imap_id_idx'],
+				'mail_msg_imap_id2_idx',
+				['imap_message_id'],
 				false,
 				['lengths' => [64]],
 			);
 		}
-
-		$event->replaceIndex(
-			'mail_message_tags',
-			['mail_msg_imap_id_idx'],
-			'mail_msg_imap_id2_idx',
-			['imap_message_id'],
-			false,
-			['lengths' => [64]],
-		);
 
 		$event->addMissingIndex(
 			'mail_messages',

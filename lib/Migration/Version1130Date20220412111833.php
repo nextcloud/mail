@@ -160,7 +160,7 @@ class Version1130Date20220412111833 extends SimpleMigrationStep {
 			['message_id'],
 			'mail_messages_msgid_idx',
 			[],
-			['lengths' => [128]],
+			['lengths' => [64]],
 		);
 
 		// Postgres doesn't need shortened indices

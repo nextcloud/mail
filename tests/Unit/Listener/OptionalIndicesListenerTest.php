@@ -44,6 +44,8 @@ final class OptionalIndicesListenerTest extends TestCase {
 		$this->config->method('getSystemValue')
 			->with('version', '0.0.0')
 			->willReturn('34.0.0');
+		$this->connection->method('getDatabaseProvider')
+			->willReturn(IDBConnection::PLATFORM_MYSQL);
 		$this->connection->method('getDatabasePlatform')
 			->willReturn($this->createMock(AbstractPlatform::class));
 		$event = new AddMissingIndicesEvent();
