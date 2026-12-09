@@ -70,4 +70,30 @@ final class AddressTest extends TestCase {
 
 		$this->assertFalse($equals);
 	}
+
+	public static function invalidUtf8LabelProvider(): array {
+		return [
+			'bytes that are no UTF-8 at all' => ["Ren\xC1\xBE Dupont", 'Ren?? Dupont'],
+			'one stray byte in UTF-8' => ["Grüße \x80 Team", 'Grüße ? Team'],
+		];
+	}
+
+	/**
+	 * @dataProvider invalidUtf8LabelProvider
+	 */
+	public function testGetLabelReplacesInvalidUtf8(string $raw, string $expected): void {
+		$address = Address::fromRaw($raw, 'sender@domain.tld');
+
+		$label = $address->getLabel();
+
+		$this->assertSame($expected, $label);
+	}
+
+	public function testGetLabelKeepsValidUtf8(): void {
+		$address = Address::fromRaw('Noël Café', 'noel@domain.tld');
+
+		$label = $address->getLabel();
+
+		$this->assertSame('Noël Café', $label);
+	}
 }
