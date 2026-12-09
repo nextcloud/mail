@@ -1126,6 +1126,42 @@ describe('Vuex store actions', () => {
 			expect(ids).toContain(UNIFIED_INBOX_ID)
 			expect(store.getMailbox(PRIORITY_INBOX_ID)).toBeDefined()
 		})
+
+		describe('default mailbox', () => {
+			const addAccountWithInbox = (id, inboxId) => {
+				const account = { id }
+				store.addAccountMutation(account)
+				store.addMailboxMutation({ account, mailbox: { name: 'INBOX', databaseId: inboxId, specialRole: 'inbox' } })
+			}
+
+			it('is the priority inbox while it is shown', () => {
+				addAccountWithInbox(13, 11)
+
+				expect(store.getDefaultMailboxId()).toBe(PRIORITY_INBOX_ID)
+			})
+
+			it('is the inbox of the only account when the priority inbox is hidden', () => {
+				addAccountWithInbox(13, 11)
+				store.savePreferenceMutation({ key: 'priority-inbox', value: 'false' })
+
+				expect(store.getDefaultMailboxId()).toBe(11)
+			})
+
+			it('is the unified inbox of several accounts when the priority inbox is hidden', () => {
+				addAccountWithInbox(13, 11)
+				addAccountWithInbox(26, 21)
+				store.savePreferenceMutation({ key: 'priority-inbox', value: 'false' })
+
+				expect(store.getDefaultMailboxId()).toBe(UNIFIED_INBOX_ID)
+			})
+
+			it('is the unified inbox when the only account has no inbox', () => {
+				store.addAccountMutation({ id: 13 })
+				store.savePreferenceMutation({ key: 'priority-inbox', value: 'false' })
+
+				expect(store.getDefaultMailboxId()).toBe(UNIFIED_INBOX_ID)
+			})
+		})
 	})
 
 	describe('inbox sync', () => {

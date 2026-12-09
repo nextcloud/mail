@@ -111,8 +111,8 @@ export default {
 			// The start ID is set but the mailbox doesn't exist anymore
 			startMailboxId = null
 		}
-		if (startMailboxId === PRIORITY_INBOX_ID && !this.mainStore.isPriorityInboxShown()) {
-			startMailboxId = null
+		if ((!startMailboxId || startMailboxId === PRIORITY_INBOX_ID) && !this.mainStore.isPriorityInboxShown()) {
+			startMailboxId = this.mainStore.getDefaultMailboxId()
 		}
 
 		if (this.$route.name === 'home' && accounts.length > 1 && startMailboxId) {

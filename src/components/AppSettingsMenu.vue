@@ -348,7 +348,7 @@ import List from './textBlocks/List.vue'
 import TextEditor from './TextEditor.vue'
 import TrustedSenders from './TrustedSenders.vue'
 import Logger from '../logger.js'
-import { PRIORITY_INBOX_ID, UNIFIED_INBOX_ID } from '../store/constants.js'
+import { PRIORITY_INBOX_ID } from '../store/constants.js'
 import useMainStore from '../store/mainStore.js'
 
 export default {
@@ -778,7 +778,7 @@ export default {
 				if (!enabled && this.$route.params.mailboxId === PRIORITY_INBOX_ID) {
 					await this.$router.push({
 						name: 'mailbox',
-						params: { mailboxId: UNIFIED_INBOX_ID },
+						params: { mailboxId: this.mainStore.getDefaultMailboxId() },
 					})
 				}
 			} catch (error) {

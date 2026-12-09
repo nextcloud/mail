@@ -2657,6 +2657,16 @@ export default function mainStoreActions() {
 		isPriorityInboxShown() {
 			return this.getPreference('priority-inbox', 'true') !== 'false'
 		},
+		getDefaultMailboxId() {
+			if (this.isPriorityInboxShown()) {
+				return PRIORITY_INBOX_ID
+			}
+			const accounts = this.getAccounts.filter((account) => account.id !== UNIFIED_ACCOUNT_ID)
+			if (accounts.length !== 1) {
+				return UNIFIED_INBOX_ID
+			}
+			return this.getInbox(accounts[0].id)?.databaseId ?? UNIFIED_INBOX_ID
+		},
 		getAccount(id) {
 			return this.accountsUnmapped[id]
 		},
