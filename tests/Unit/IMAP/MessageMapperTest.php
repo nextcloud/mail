@@ -933,7 +933,8 @@ final class MessageMapperTest extends TestCase {
 		);
 
 		$this->assertEquals('text/calendar', $attachment->getType());
-		$this->assertEquals('calendar.ics', $attachment->getName());
+		$this->assertEquals('event.ics', $attachment->getName());
+		$this->assertEquals('attachment', $attachment->disposition);
 	}
 
 	public function testGetAttachmentTextCalendarReportsTypeParameters(): void {

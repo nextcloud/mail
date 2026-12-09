@@ -718,6 +718,20 @@ export default function mainStoreActions() {
 				}
 			}
 
+			if (forward && original.scheduling && !original.attachments?.some((attachment) => attachment.mime === 'text/calendar')) {
+				for (const part of original.scheduling) {
+					attachments.push({
+						id: part.id,
+						fileName: 'event.ics',
+						mime: 'text/calendar',
+						size: part.contents.length,
+						mailboxId: original.mailboxId,
+						uid: part.messageId,
+						type: 'message-attachment',
+					})
+				}
+			}
+
 			if (original.inlineAttachments) {
 				for (const inlineAttachment of original.inlineAttachments) {
 					attachments.push({
