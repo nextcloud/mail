@@ -208,6 +208,10 @@ class JmapMessageConnector implements IMessageConnector {
 
 	#[\Override]
 	public function moveMessages(Account $account, Mailbox $targetMailbox, Mailbox $sourceMailbox, Message ...$messages): array {
+		$sourceRemoteId = $sourceMailbox->getRemoteId();
+		if ($sourceRemoteId === null) {
+			throw new ServiceException("Source mailbox {$sourceMailbox->getId()} does not have a remote id");
+		}
 		$targetRemoteId = $targetMailbox->getRemoteId();
 		if ($targetRemoteId === null) {
 			throw new ServiceException("Destination mailbox {$targetMailbox->getId()} does not have a remote id");
@@ -215,7 +219,7 @@ class JmapMessageConnector implements IMessageConnector {
 		$messages = $this->mapMessagesByRemoteId(...$messages);
 		// update remote store
 		$this->jmapOperationsService->connect($account);
-		$results = $this->jmapOperationsService->entityMove($targetRemoteId, ...array_keys($messages));
+		$results = $this->jmapOperationsService->entityMove($sourceRemoteId, $targetRemoteId, ...array_keys($messages));
 		// compute mutated messages with new mailbox id and uid if move was successful
 		$mutatedMessages = [];
 		$nextUid = ($this->dbMessageMapper->findHighestUid($targetMailbox) ?? 0) + 1;
