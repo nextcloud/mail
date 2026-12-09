@@ -828,6 +828,7 @@ export default {
 			requestMdnVal: this.requestMdn,
 			isAiGeneratedVal: this.isAiGenerated,
 			changeSignature: false,
+			smartReplyInserted: false,
 			loadingIndicatorTo: false,
 			loadingIndicatorCc: false,
 			loadingIndicatorBcc: false,
@@ -1460,11 +1461,18 @@ export default {
 			if (!this.isDraft || this.changeSignature) {
 				this.insertSignature()
 			}
-			// TODO: the editor is recreated on editorMode change, so this re-appends the
-			// smart reply and re-arms isAiGeneratedVal even after the user unchecked it.
-			if (this.smartReply) {
+			// The editor is recreated on editorMode change and the composer is
+			// kept alive while minimized, so onEditorReady runs again on every
+			// reopen and formatting switch. Only insert the smart reply once
+			// per composer session, otherwise it is appended again at the
+			// cursor and isAiGeneratedVal is re-armed even after the user
+			// unchecked it. The flag lives on the composer instance, which
+			// survives minimize/reopen inside <KeepAlive> and is discarded
+			// with the modal when the session ends.
+			if (this.smartReply && !this.smartReplyInserted) {
 				this.bus.emit('append-to-body-at-cursor', this.smartReply)
 				this.isAiGeneratedVal = true
+				this.smartReplyInserted = true
 			}
 		},
 

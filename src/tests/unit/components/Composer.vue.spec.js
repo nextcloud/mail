@@ -653,6 +653,75 @@ describe('Composer', () => {
 
 		expect(insertSignature).toHaveBeenCalled()
 	})
+	it('inserts the smart reply only once when the editor is recreated', () => {
+		const view = shallowMount(Composer, {
+			props: {
+				isFirstOpen: true,
+				smartReply: 'SMARTTEXT',
+				accounts: [
+					{
+						id: 123,
+						editorMode: 'plaintext',
+						isUnified: false,
+						aliases: [],
+					},
+				],
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route,
+				},
+			},
+		})
+		const insertSignature = vi.spyOn(view.vm, 'insertSignature').mockImplementation(() => {})
+		const appendToBody = vi.spyOn(view.vm.bus, 'emit')
+
+		// First editor creation (composer opened) and second creation
+		// (minimize/reopen or formatting switch recreates the editor).
+		view.vm.onEditorReady({ getData: () => '' })
+		view.vm.onEditorReady({ getData: () => '' })
+
+		expect(insertSignature).toHaveBeenCalled()
+		const smartReplyEmits = appendToBody.mock.calls.filter(([event, content]) => event === 'append-to-body-at-cursor' && content === 'SMARTTEXT')
+		expect(smartReplyEmits).toHaveLength(1)
+		expect(view.vm.isAiGeneratedVal).toBe(true)
+	})
+
+	it('does not re-arm the AI generated flag when the editor is recreated', () => {
+		const view = shallowMount(Composer, {
+			props: {
+				isFirstOpen: true,
+				smartReply: 'SMARTTEXT',
+				accounts: [
+					{
+						id: 123,
+						editorMode: 'plaintext',
+						isUnified: false,
+						aliases: [],
+					},
+				],
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route,
+				},
+			},
+		})
+		const insertSignature = vi.spyOn(view.vm, 'insertSignature').mockImplementation(() => {})
+		const appendToBody = vi.spyOn(view.vm.bus, 'emit')
+
+		view.vm.onEditorReady({ getData: () => '' })
+		// The user unchecks "Mark as AI generated" after the first insert.
+		view.vm.isAiGeneratedVal = false
+		view.vm.onEditorReady({ getData: () => '' })
+
+		const smartReplyEmits = appendToBody.mock.calls.filter(([event, content]) => event === 'append-to-body-at-cursor' && content === 'SMARTTEXT')
+		expect(smartReplyEmits).toHaveLength(1)
+		expect(view.vm.isAiGeneratedVal).toBe(false)
+	})
+
 	it('starts in rich text when the signature contains an image', () => {
 		const view = shallowMount(Composer, {
 			props: {
