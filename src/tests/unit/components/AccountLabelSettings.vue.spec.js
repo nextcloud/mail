@@ -126,6 +126,46 @@ describe('AccountLabelSettings', () => {
 
 		expect(showError).toHaveBeenCalled()
 		expect(view.vm.label).toBe('Home')
-		expect(view.vm.saving).toBe(false)
+	})
+
+	it('saves the account name switch while the label is still being saved', async () => {
+		let finishLabel
+		store.setAccountUnifiedLabel = vi.fn()
+			.mockImplementationOnce(() => new Promise((resolve) => {
+				finishLabel = resolve
+			}))
+			.mockResolvedValueOnce()
+		const view = mountSettings()
+		view.vm.label = 'Work'
+
+		const labelSave = view.vm.save()
+		account.unifiedLabel = 'Work'
+		await view.vm.onAsNameChange(true)
+		finishLabel()
+		await labelSave
+
+		expect(store.setAccountUnifiedLabel).toHaveBeenLastCalledWith({ accountId: 13, label: 'Work', color: '', asName: true })
+		expect(view.vm.asName).toBe(true)
+	})
+
+	it('keeps newer input when an earlier save fails', async () => {
+		let failLabel
+		store.setAccountUnifiedLabel = vi.fn()
+			.mockImplementationOnce(() => new Promise((resolve, reject) => {
+				failLabel = reject
+			}))
+			.mockResolvedValueOnce()
+		const view = mountSettings()
+		view.vm.label = 'Work'
+
+		const labelSave = view.vm.save()
+		account.unifiedLabel = 'Work'
+		await view.vm.onAsNameChange(true)
+		failLabel(new Error('network down'))
+		await labelSave
+
+		expect(showError).toHaveBeenCalled()
+		expect(view.vm.label).toBe('Work')
+		expect(view.vm.asName).toBe(true)
 	})
 })

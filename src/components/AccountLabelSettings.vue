@@ -14,7 +14,6 @@
 				class="account-label-settings__label"
 				:label="t('mail', 'Label')"
 				:maxlength="maxLength"
-				:disabled="saving"
 				@keyup.enter="save"
 				@blur="save" />
 			<div class="account-label-settings__color">
@@ -25,8 +24,7 @@
 					@closed="onColorPickerClosed">
 					<NcButton
 						variant="tertiary"
-						:aria-label="t('mail', 'Choose a color for the label')"
-						:disabled="saving">
+						:aria-label="t('mail', 'Choose a color for the label')">
 						<template #icon>
 							<span
 								class="account-label-settings__swatch"
@@ -39,14 +37,13 @@
 			<NcButton
 				v-if="account.unifiedLabel || account.unifiedLabelColor"
 				variant="tertiary"
-				:disabled="saving"
 				@click="clear">
 				{{ t('mail', 'Remove label') }}
 			</NcButton>
 		</div>
 		<NcCheckboxRadioSwitch
 			:modelValue="asName"
-			:disabled="saving || !label.trim()"
+			:disabled="!label.trim()"
 			type="switch"
 			@update:modelValue="onAsNameChange">
 			{{ t('mail', 'Use label as account name') }}
@@ -89,7 +86,7 @@ export default {
 			pickerColor: this.account.unifiedLabelColor,
 			asName: this.account.unifiedLabelAsName,
 			maxLength: UNIFIED_LABEL_MAX_LENGTH,
-			saving: false,
+			latestSave: 0,
 		}
 	},
 
@@ -128,7 +125,9 @@ export default {
 				return
 			}
 
-			this.saving = true
+			this.label = label
+			this.asName = asName
+			const save = ++this.latestSave
 			try {
 				await this.mainStore.setAccountUnifiedLabel({
 					accountId: this.account.id,
@@ -136,17 +135,16 @@ export default {
 					color: this.color,
 					asName,
 				})
-				this.label = label
-				this.asName = asName
 			} catch (error) {
 				logger.error('could not save the account label', { error })
 				showError(t('mail', 'Could not save the label'))
+				if (save !== this.latestSave) {
+					return
+				}
 				this.label = this.account.unifiedLabel
 				this.color = this.account.unifiedLabelColor
 				this.pickerColor = this.account.unifiedLabelColor
 				this.asName = this.account.unifiedLabelAsName
-			} finally {
-				this.saving = false
 			}
 		},
 	},
