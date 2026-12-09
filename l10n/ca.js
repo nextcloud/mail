@@ -645,6 +645,7 @@ OC.L10N.register(
     "Host" : "Servidor",
     "Port" : "Port",
     "SMTP" : "SMTP",
+    "OpenID Connect" : "OpenID Connect",
     "Domain Match: {provisioningDomain}" : "Concordança de domini: {provisioningDomain}",
     "Email: {email}" : "Correu: {email}",
     "IMAP: {user} on {host}:{port} ({ssl} encryption)" : "IMAP: {user} a {host}:{port} (xifrat {ssl})",
