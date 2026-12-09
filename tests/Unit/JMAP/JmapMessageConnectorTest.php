@@ -68,6 +68,31 @@ final class JmapMessageConnectorTest extends TestCase {
 		], $properties));
 	}
 
+	public function testMoveMessagesPassesSourceAndTargetRemoteIds(): void {
+		$target = new Mailbox();
+		$target->setId(8);
+		$target->setRemoteId('target-mailbox');
+		$message = $this->message('remote-email-1');
+		$message->setMailboxId($this->mailbox->getId());
+		$message->setUid(3);
+		$this->jmapOperationsService->expects(self::once())
+			->method('entityMove')
+			->with('mailbox-1', 'target-mailbox', 'remote-email-1')
+			->willReturn(['remote-email-1' => true]);
+		$this->dbMessageMapper->method('findHighestUid')->with($target)->willReturn(4);
+
+		self::assertSame([$message], $this->connector->moveMessages($this->account, $target, $this->mailbox, $message));
+		self::assertSame(8, $message->getMailboxId());
+		self::assertSame(5, $message->getUid());
+	}
+
+	public function testMoveMessagesRejectsSourceWithoutRemoteId(): void {
+		$this->mailbox->setRemoteId(null);
+		$this->jmapOperationsService->expects(self::never())->method('entityMove');
+		$this->expectException(ServiceException::class);
+		$this->connector->moveMessages($this->account, $this->mailbox, $this->mailbox, $this->message('remote-email-1'));
+	}
+
 	public function testGetQuotaWithoutQuotas(): void {
 		$this->jmapOperationsService->expects(self::once())
 			->method('connect')

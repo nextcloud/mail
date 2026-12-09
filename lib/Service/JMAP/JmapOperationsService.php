@@ -1045,16 +1045,23 @@ class JmapOperationsService {
 	/**
 	 * Move entity to another collection in remote storage
 	 *
+	 * @param string $source remote identifier of source collection to move entities from
 	 * @param string $target remote identifier of target collection to move entities to
 	 * @param string ...$identifiers remote identifiers of entities to move
 	 *
 	 * @return array<string, bool|string> map of remote identifiers to move result (true for success, error type for failure)
 	 */
-	public function entityMove(string $target, string ...$identifiers): array {
-		// construct set request
+	public function entityMove(string $source, string $target, string ...$identifiers): array {
+		// Patch only the two memberships involved in the move. Replacing mailboxIds
+		// would remove unrelated labels from servers that support them.
+		$escapeMailboxId = static fn (string $id): string => str_replace(['~', '/'], ['~0', '~1'], $id);
+		$sourcePath = 'mailboxIds/' . $escapeMailboxId($source);
+		$targetPath = 'mailboxIds/' . $escapeMailboxId($target);
 		$r0 = new MailSet($this->account());
 		foreach ($identifiers as $id) {
-			$r0->update($id)->in($target);
+			$r0->patch($id)
+				->path($sourcePath, null)
+				->path($targetPath, true);
 		}
 		// transceive
 		$bundle = $this->transceive([$r0]);

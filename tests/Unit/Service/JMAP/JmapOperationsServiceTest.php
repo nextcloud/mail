@@ -71,6 +71,31 @@ final class JmapOperationsServiceTest extends TestCase {
 		$dataAccountProperty->setValue($this->service, 'account1');
 	}
 
+	public function testEntityMovePatchesOnlySourceAndTargetMemberships(): void {
+		$this->dataStore->expects(self::once())
+			->method('perform')
+			->willReturnCallback(function (array $requests): ResponseBundle {
+				$wire = $requests[0]->jsonSerialize();
+				self::assertSame('Email/set', $wire[0]);
+				self::assertSame('account1', $wire[1]['accountId']);
+				self::assertEquals((object)[
+					'mailboxIds/source~0folder~1id' => null,
+					'mailboxIds/target~1folder~0id' => true,
+				], $wire[1]['update']->{'remote-email-1'});
+				self::assertFalse(isset($wire[1]['update']->{'remote-email-1'}->mailboxIds));
+				return new ResponseBundle([
+					'methodResponses' => [
+						['Email/set', ['updated' => ['remote-email-1' => null]], 'c0'],
+					],
+				]);
+			});
+
+		self::assertSame(
+			['remote-email-1' => true],
+			$this->service->entityMove('source~folder/id', 'target/folder~id', 'remote-email-1'),
+		);
+	}
+
 	public function testAttachmentUpload(): void {
 		$content = 'hello world';
 
