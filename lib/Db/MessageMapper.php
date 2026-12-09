@@ -628,50 +628,6 @@ class MessageMapper extends QBMapper {
 		return $messages;
 	}
 
-	/**
-	 * @param Message ...$messages
-	 *
-	 * @return Message[]
-	 */
-	public function updateImipData(Message ...$messages): array {
-		$this->db->beginTransaction();
-
-		try {
-			$query = $this->db->getQueryBuilder();
-			$query->update($this->getTableName())
-				->set('imip_message', $query->createParameter('imip_message'))
-				->set('imip_error', $query->createParameter('imip_error'))
-				->set('imip_processed', $query->createParameter('imip_processed'))
-				->where($query->expr()->andX(
-					$query->expr()->eq('uid', $query->createParameter('uid')),
-					$query->expr()->eq('mailbox_id', $query->createParameter('mailbox_id'))
-				));
-
-			foreach ($messages as $message) {
-				if (empty($message->getUpdatedFields())) {
-					// Micro optimization
-					continue;
-				}
-
-				$query->setParameter('uid', $message->getUid(), IQueryBuilder::PARAM_INT);
-				$query->setParameter('mailbox_id', $message->getMailboxId(), IQueryBuilder::PARAM_INT);
-				$query->setParameter('imip_message', $message->isImipMessage(), IQueryBuilder::PARAM_BOOL);
-				$query->setParameter('imip_error', $message->isImipError(), IQueryBuilder::PARAM_BOOL);
-				$query->setParameter('imip_processed', $message->isImipProcessed(), IQueryBuilder::PARAM_BOOL);
-				$query->executeStatement();
-			}
-
-			$this->db->commit();
-		} catch (Throwable $e) {
-			// Make sure to always roll back, otherwise the outer code runs in a failed transaction
-			$this->db->rollBack();
-
-			throw $e;
-		}
-
-		return $messages;
-	}
-
 	public function resetPreviewDataFlag(): void {
 		$qb = $this->db->getQueryBuilder();
 		$update = $qb->update($this->getTableName())
@@ -1708,7 +1664,7 @@ class MessageMapper extends QBMapper {
 
 		$select = $qb->select('m.*')
 			->from($this->getTableName(), 'm')
-			->join('m', 'mail_messages_imip', 'i', $qb->expr()->eq('i.imip_message_id', 'm.id'))
+			->join('m', 'mail_messages_imip', 'i', $qb->expr()->eq('i.id', 'm.id'))
 			->where(
 				$qb->expr()->eq('i.error', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
 				$qb->expr()->isNull('i.processed_at'),
