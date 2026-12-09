@@ -37,4 +37,14 @@ describe('MenuEnvelope', () => {
 
 		expect(isJunk(envelope)).toBe(true)
 	})
+
+	describe('isSieveEnabled', () => {
+		it('is false for an account without Sieve', () => {
+			expect(MenuEnvelope.computed.isSieveEnabled.call({ account: { sieveEnabled: false } })).toBe(false)
+		})
+
+		it('is true for an account with Sieve', () => {
+			expect(MenuEnvelope.computed.isSieveEnabled.call({ account: { sieveEnabled: true } })).toBe(true)
+		})
+	})
 })
