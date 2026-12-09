@@ -1882,14 +1882,16 @@ export default {
 // Same look as the tags of a message
 .envelope__account-label {
 	position: relative;
-	flex: 0 0 auto;
-	max-width: 50%;
+	flex: 0 1 auto;
+	min-width: calc(var(--default-clickable-area) * 1.5);
 	margin-inline-start: calc(var(--default-grid-baseline) * 2);
 	border-radius: var(--border-radius-pill);
 	overflow: hidden;
 	line-height: normal;
 
 	&--dot {
+		flex: none;
+		min-width: 0;
 		width: calc(var(--default-grid-baseline) * 2);
 		height: calc(var(--default-grid-baseline) * 2);
 	}
