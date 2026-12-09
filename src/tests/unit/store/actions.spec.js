@@ -2111,5 +2111,51 @@ describe('Vuex store actions', () => {
 			expect(DraftService.moveDraft).toHaveBeenCalledWith(7)
 			expect(OutboxService.updateMessage).not.toHaveBeenCalled()
 		})
+
+	describe('markMailboxRead', () => {
+		it('marks the inbox of every account as read for the unified inbox', async () => {
+			const account13 = {
+				id: 13,
+			}
+			const account26 = {
+				id: 26,
+			}
+
+			store.addAccountMutation(account13)
+			store.addAccountMutation(account26)
+			store.addMailboxMutation({
+				account: account13,
+				mailbox: {
+					name: 'INBOX',
+					databaseId: 11,
+					specialRole: 'inbox',
+					unread: 5,
+				},
+			})
+			store.addMailboxMutation({
+				account: account26,
+				mailbox: {
+					name: 'INBOX',
+					databaseId: 21,
+					specialRole: 'inbox',
+					unread: 3,
+				},
+			})
+
+			store.syncEnvelopes = vi.fn(async () => {})
+
+			await store.markMailboxRead({
+				accountId: 0,
+				mailboxId: UNIFIED_INBOX_ID,
+			})
+
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledTimes(2)
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledWith(11)
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledWith(21)
+			expect(store.mailboxes[11].unread).toBe(0)
+			expect(store.mailboxes[21].unread).toBe(0)
+			expect(store.syncEnvelopes).toHaveBeenCalledTimes(2)
+		})
+	})
 	})
 })
