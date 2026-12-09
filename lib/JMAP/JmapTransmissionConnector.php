@@ -23,6 +23,7 @@ use OCA\Mail\Db\Recipient;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\JMAP\Exception\JmapException;
 use OCA\Mail\Service\AliasesService;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\JMAP\JmapOperationsService;
 use OCA\Mail\Service\TransmissionService;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -36,6 +37,7 @@ class JmapTransmissionConnector implements ITransmissionConnector {
 		private AliasesService $aliasesService,
 		private MailboxMapper $mailboxMapper,
 		private LoggerInterface $logger,
+		private GovernanceLabelService $governanceLabelService,
 	) {
 	}
 
@@ -92,6 +94,11 @@ class JmapTransmissionConnector implements ITransmissionConnector {
 		$attachments = $this->collectAttachments($account, $message);
 		$jMessage = $this->convertLocalMessage($from, $to, $cc, $bcc, $message);
 		$jMessage->draft(true)->seen(true);
+		$governanceLabelId = $message->getGovernanceLabelId();
+		if ($governanceLabelId !== null && $this->governanceLabelService->canAssign($account->getUserId(), $governanceLabelId)) {
+			// asRaw values start right after the header colon
+			$jMessage->headers([GovernanceLabelService::HEADER => ' ' . $this->governanceLabelService->buildHeaderValue($governanceLabelId)]);
+		}
 
 		try {
 			$this->jmapOperationsService->entitySend(

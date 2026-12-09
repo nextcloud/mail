@@ -2035,6 +2035,7 @@ $composer-text-inset: calc(var(--default-grid-baseline) * 2);
 	&--subject {
 		display: flex;
 		flex-direction: row;
+		flex-wrap: nowrap;
 		align-items: center;
 	}
 

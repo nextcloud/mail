@@ -139,6 +139,29 @@ class MessageMapper extends QBMapper {
 	}
 
 	/**
+	 * @param int[] $ids
+	 *
+	 * @return int[] IDs of the messages that belong to an account of the user
+	 */
+	public function findIdsByUserId(string $userId, array $ids): array {
+		$query = $this->db->getQueryBuilder();
+
+		$query->select('m.id')
+			->from($this->getTableName(), 'm')
+			->join('m', 'mail_mailboxes', 'mb', $query->expr()->eq('m.mailbox_id', 'mb.id', IQueryBuilder::PARAM_INT))
+			->join('m', 'mail_accounts', 'a', $query->expr()->eq('mb.account_id', 'a.id', IQueryBuilder::PARAM_INT))
+			->where(
+				$query->expr()->eq('a.user_id', $query->createNamedParameter($userId)),
+				$query->expr()->in('m.id', $query->createParameter('ids'))
+			);
+
+		return array_flat_map(function (array $chunk) use ($query) {
+			$query->setParameter('ids', $chunk, IQueryBuilder::PARAM_INT_ARRAY);
+			return $this->findIds($query);
+		}, array_chunk($ids, self::MAX_IN_PARAMETERS));
+	}
+
+	/**
 	 * @throws DoesNotExistException
 	 */
 	public function findAccountIdForMessage(int $messageId): int {
@@ -291,6 +314,7 @@ class MessageMapper extends QBMapper {
 			$qb1->setValue('flag_notjunk', $qb1->createParameter('flag_notjunk'));
 			$qb1->setValue('flag_important', $qb1->createParameter('flag_important'));
 			$qb1->setValue('flag_mdnsent', $qb1->createParameter('flag_mdnsent'));
+			$qb1->setValue('governance_label_id', $qb1->createParameter('governance_label_id'));
 			$qb2 = $this->db->getQueryBuilder();
 
 			$qb2->insert('mail_recipients')
@@ -322,6 +346,8 @@ class MessageMapper extends QBMapper {
 				$qb1->setParameter('flag_notjunk', $message->getFlagNotjunk(), IQueryBuilder::PARAM_BOOL);
 				$qb1->setParameter('flag_important', $message->getFlagImportant(), IQueryBuilder::PARAM_BOOL);
 				$qb1->setParameter('flag_mdnsent', $message->getFlagMdnsent(), IQueryBuilder::PARAM_BOOL);
+				$governanceLabelId = $message->getGovernanceLabelId();
+				$qb1->setParameter('governance_label_id', $governanceLabelId, $governanceLabelId === null ? IQueryBuilder::PARAM_NULL : IQueryBuilder::PARAM_STR);
 				$qb1->executeStatement();
 
 				$message->setId($qb1->getLastInsertId());

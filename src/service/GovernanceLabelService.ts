@@ -3,31 +3,29 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import type { GovernanceLabel } from '../models/governanceLabel.ts'
+
 import axios from '@nextcloud/axios'
 import { loadState } from '@nextcloud/initial-state'
 import { generateUrl } from '@nextcloud/router'
 
 /**
- * Fetch all governance labels available for mails.
- *
- * @return {Promise<{id: string, type: string, name: string, priority: number, description: string, color: string, scopes: string[]}[]>}
+ * Fetch the sensitivity labels the current user may see for mails.
  */
-export async function fetchGovernanceLabels() {
+export async function fetchGovernanceLabels(): Promise<GovernanceLabel[]> {
 	const url = generateUrl('/apps/mail/api/governance/labels')
 
 	const response = await axios.get(url)
 	return response.data.data
 }
 
-let labelsPromise = null
+let labelsPromise: Promise<GovernanceLabel[]> | null = null
 
 /**
  * Fetch governance labels once and cache them for the session.
  * Resolves to an empty list when the governance app is not available.
- *
- * @return {Promise<{id: string, type: string, name: string, priority: number, description: string, color: string, scopes: string[]}[]>}
  */
-export function getGovernanceLabels() {
+export function getGovernanceLabels(): Promise<GovernanceLabel[]> {
 	if (!loadState('mail', 'governance-labels-available', false)) {
 		return Promise.resolve([])
 	}

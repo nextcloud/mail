@@ -374,6 +374,7 @@ class JmapMessageConnector implements IMessageConnector {
 		$target->setPreviewText($source->getPreviewText());
 		$target->setFlagAttachments($source->getFlagAttachments());
 		$target->setStructureAnalyzed($source->getStructureAnalyzed() === true);
+		$target->setGovernanceLabelId($source->getGovernanceLabelId());
 		$target->setUpdatedAt($source->getUpdatedAt());
 		$target->setFrom($source->getFrom());
 		$target->setTo($source->getTo());

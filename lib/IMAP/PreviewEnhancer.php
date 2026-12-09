@@ -119,9 +119,9 @@ class PreviewEnhancer {
 				$message->setImipMessage($structureData->isImipMessage());
 				$message->setEncrypted($structureData->isEncrypted());
 				$message->setMentionsMe($structureData->getMentionsMe());
-			$message->setGovernanceLabelId(
-				$this->governanceLabelService->resolveHeaderLabelId($structureData->getGovernanceLabelHeader())
-			);
+				$message->setGovernanceLabelId(
+					$this->governanceLabelService->parseHeaderLabelId($structureData->getGovernanceLabelHeader())
+				);
 			}
 
 			$this->mapper->updatePreviewDataBulk(...$chunk);

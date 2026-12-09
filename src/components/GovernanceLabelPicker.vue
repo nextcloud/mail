@@ -4,51 +4,60 @@
 -->
 
 <template>
-	<NcSelect
-		v-if="governanceAvailable && labels.length"
+	<span
+		v-if="labels.length"
 		class="governance-label-picker"
-		:style="{ '--governance-label-color': labelColor(selectedLabel) ?? 'var(--color-main-text)' }"
-		:modelValue="selectedLabel"
-		:options="options"
-		label="name"
-		:searchable="false"
-		:clearable="false"
-		placement="bottom-end"
-		:aria-label-combobox="t('mail', 'Sensitivity label')"
-		@option:selected="selectLabel">
-		<template #selected-option="option">
-			<span class="governance-label-picker__selected">
-				<IconSecurity :size="16" />
-				{{ option.name }}
-			</span>
-		</template>
-
-		<template #option="option">
-			<span class="governance-label-picker__option">
-				<span
-					v-if="option.color"
-					class="governance-label-picker__dot"
-					:style="{ backgroundColor: labelColor(option) }" />
-				<MinusIcon v-else :size="16" />
-				{{ option.name }}
-			</span>
-		</template>
-	</NcSelect>
+		:class="{ 'governance-label-picker--labelled': selectedLabel }"
+		:style="{ '--governance-label-color': selectedLabel?.color ?? 'var(--color-main-text)' }">
+		<NcActions
+			:menuName="selectedLabel?.name ?? t('mail', 'No label')"
+			:aria-label="t('mail', 'Sensitivity label')"
+			variant="tertiary">
+			<template #icon>
+				<IconSecurity class="governance-label-picker__icon" :size="20" />
+			</template>
+			<NcActionButton
+				v-for="label in labels"
+				:key="label.id"
+				type="radio"
+				:modelValue="label.id === selectedLabel?.id"
+				closeAfterClick
+				@update:modelValue="selectLabel(label.id)">
+				<template #icon>
+					<span
+						class="governance-label-picker__dot"
+						:style="{ color: label.color ?? 'var(--color-main-text)' }" />
+				</template>
+				{{ label.name }}
+			</NcActionButton>
+			<NcActionButton
+				type="radio"
+				:modelValue="selectedLabel === undefined"
+				closeAfterClick
+				@update:modelValue="selectLabel(null)">
+				<template #icon>
+					<MinusIcon :size="20" />
+				</template>
+				{{ t('mail', 'No label') }}
+			</NcActionButton>
+		</NcActions>
+	</span>
 </template>
 
 <script>
-import { loadState } from '@nextcloud/initial-state'
 import { translate as t } from '@nextcloud/l10n'
-import NcSelect from '@nextcloud/vue/components/NcSelect'
+import NcActionButton from '@nextcloud/vue/components/NcActionButton'
+import NcActions from '@nextcloud/vue/components/NcActions'
 import MinusIcon from 'vue-material-design-icons/Minus.vue'
 import IconSecurity from 'vue-material-design-icons/Security.vue'
 import logger from '../logger.js'
-import { getGovernanceLabels } from '../service/GovernanceLabelService.js'
+import { getGovernanceLabels } from '../service/GovernanceLabelService.ts'
 
 export default {
 	name: 'GovernanceLabelPicker',
 	components: {
-		NcSelect,
+		NcActionButton,
+		NcActions,
 		IconSecurity,
 		MinusIcon,
 	},
@@ -64,49 +73,30 @@ export default {
 
 	data() {
 		return {
-			governanceAvailable: loadState('mail', 'governance-labels-available', false),
 			labels: [],
 		}
 	},
 
 	computed: {
-		noLabelOption() {
-			return {
-				id: null,
-				name: t('mail', 'No label'),
-				color: null,
-			}
-		},
-
-		options() {
-			return [...this.labels, this.noLabelOption]
-		},
-
 		selectedLabel() {
-			return this.labels.find((label) => label.id === this.modelValue) ?? this.noLabelOption
+			return this.labels.find((label) => label.id === this.modelValue)
 		},
 	},
 
 	async mounted() {
-		if (!this.governanceAvailable) {
-			return
-		}
-
 		try {
-			this.labels = await getGovernanceLabels()
+			const labels = await getGovernanceLabels()
+			this.labels = labels.filter((label) => label.assignable)
 		} catch (error) {
 			logger.error('Could not fetch governance labels', { error })
 		}
 	},
 
 	methods: {
-		labelColor(option) {
-			// governance stores hex colors without the leading '#'
-			return option.color ? `#${option.color}` : null
-		},
+		t,
 
-		selectLabel(option) {
-			this.$emit('update:modelValue', option.id)
+		selectLabel(id) {
+			this.$emit('update:modelValue', id)
 		},
 	},
 }
@@ -114,60 +104,32 @@ export default {
 
 <style lang="scss" scoped>
 .governance-label-picker {
-	// NcSelect forces min-width: 260px, size to the label instead
-	&.v-select.select {
-		min-width: fit-content;
-	}
+	flex-shrink: 0;
+	border-radius: var(--border-radius-element);
 
-	:deep(.vs__dropdown-toggle) {
-		border: none;
+	&--labelled {
 		background-color: color-mix(in srgb, var(--governance-label-color) 12%, transparent);
 	}
 
-	:deep(.vs__selected),
-	:deep(.vs__open-indicator) {
+	&__icon {
 		color: var(--governance-label-color);
-		fill: var(--governance-label-color);
-	}
-
-	// keep the selected label visible while the menu is open,
-	// vue-select only hides it to make room for the search input
-	&.vs--open :deep(.vs__selected) {
-		position: static;
-		opacity: 1;
-	}
-
-	// the select is not searchable, collapse the hidden search input:
-	// it otherwise stretches the toggle while open and the floating
-	// menu copies that inflated width
-	:deep(.vs__search) {
-		flex-grow: 0;
-		width: 0;
-		min-width: 0;
-		margin: 0;
-		padding: 0;
-		border: none;
-	}
-
-	// __selected/__option also render inside the dropdown menu, which is
-	// appended to <body>; keep these selectors flat (no ancestor) so they
-	// still match there
-	&__selected,
-	&__option {
-		display: flex;
-		align-items: center;
-		justify-content: flex-start;
-		width: 100%;
-		gap: var(--default-grid-baseline);
-		text-align: start;
 	}
 
 	&__dot {
-		display: block;
+		display: flex;
 		flex-shrink: 0;
-		width: calc(var(--default-grid-baseline) * 3);
-		height: calc(var(--default-grid-baseline) * 3);
-		border-radius: 50%;
+		align-items: center;
+		justify-content: center;
+		width: var(--default-clickable-area);
+		height: var(--default-clickable-area);
+
+		&::before {
+			width: calc(var(--default-grid-baseline) * 3);
+			height: calc(var(--default-grid-baseline) * 3);
+			border-radius: 50%;
+			background-color: currentColor;
+			content: '';
+		}
 	}
 }
 </style>

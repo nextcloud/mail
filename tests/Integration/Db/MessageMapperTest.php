@@ -159,6 +159,39 @@ final class MessageMapperTest extends TestCase {
 		return (new MailboxMapper($this->db, $this->time))->insert($mailbox);
 	}
 
+	public function testFindIdsByUserId(): void {
+		$aliceMailbox = $this->insertMailboxOfUser('message-mapper-alice');
+		$bobMailbox = $this->insertMailboxOfUser('message-mapper-bob');
+		$aliceMessageId = $this->insertMessage(1, $aliceMailbox->getId());
+		$bobMessageId = $this->insertMessage(1, $bobMailbox->getId());
+
+		$ids = $this->mapper->findIdsByUserId('message-mapper-alice', [$aliceMessageId, $bobMessageId]);
+
+		self::assertSame([$aliceMessageId], $ids);
+	}
+
+	public function testInsertBulkStoresGovernanceLabel(): void {
+		$mailbox = $this->insertMailboxOfUser('message-mapper-alice');
+		$message = new Message();
+		$message->setUid(1);
+		$message->setMessageId('<labelled@example.com>');
+		$message->setMailboxId($mailbox->getId());
+		$message->setSubject('TEST');
+		$message->setSentAt($this->time->getTime());
+		$message->setGovernanceLabelId('42');
+
+		$this->mapper->insertBulk($this->createMock(Account::class), $message);
+
+		$stored = $this->mapper->findByUserId('message-mapper-alice', $message->getId());
+		self::assertSame('42', $stored->getGovernanceLabelId());
+	}
+
+	public function testFindIdsByUserIdWithoutIds(): void {
+		$ids = $this->mapper->findIdsByUserId('message-mapper-alice', []);
+
+		self::assertSame([], $ids);
+	}
+
 	private function insertTag(string $imapMessageId, int $tagId): void {
 		$qb = $this->db->getQueryBuilder();
 		$qb->insert('mail_message_tags')

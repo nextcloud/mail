@@ -9,58 +9,69 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Service;
 
-use OCA\Governance\Db\LabelScope;
-use OCA\Governance\Model\BaseLabelModel;
-use OCA\Governance\Service\ResolverService;
-use OCP\App\IAppManager;
+use NCU\Governance\ILabelManager;
+use NCU\Governance\LabelModification;
+use NCU\Governance\LabelType;
+use NCU\Governance\ResourceLabel;
+use OCA\Mail\Resource\MessageResourceType;
+use OCP\Actor\Actor;
+use OCP\Actor\Principal;
 use OCP\IConfig;
 use Psr\Container\ContainerInterface;
-use function class_exists;
+use function interface_exists;
 
+/**
+ * @psalm-type MailGovernanceLabel = array{id: string, name: string, description: ?string, color: ?string, priority: int, assignable: bool}
+ */
 class GovernanceLabelService {
 	public const HEADER = 'X-NC-Governance-Label';
 
-	/** @var array<int, array<string, array>> */
+	/** @var array<string, array<array-key, MailGovernanceLabel>> */
 	private array $labelsCache = [];
 
 	public function __construct(
-		private IAppManager $appManager,
 		private ContainerInterface $container,
 		private IConfig $config,
 	) {
 	}
 
 	public function isGovernanceAvailable(): bool {
-		return $this->appManager->isEnabledForAnyone('governance')
-			&& class_exists(ResolverService::class);
+		return $this->getLabelManager()?->isAvailable() ?? false;
 	}
 
 	/**
-	 * List all governance labels with a MAILS scope (or all scopes), with their metadata.
+	 * List the sensitivity labels the user may see for mails.
 	 *
-	 * @return array<string, array{id: string, type: string, name: string, priority: int, description: string, color: string, scopes: list<string>}> indexed by label ID
+	 * @return array<array-key, MailGovernanceLabel> indexed by label ID
 	 */
-	public function getLabels(bool $allScopes = false): array {
-		if (!$this->isGovernanceAvailable()) {
+	public function getLabels(string $userId): array {
+		if (isset($this->labelsCache[$userId])) {
+			return $this->labelsCache[$userId];
+		}
+
+		$labelManager = $this->getLabelManager();
+		if ($labelManager === null) {
 			return [];
 		}
 
-		if (isset($this->labelsCache[(int)$allScopes])) {
-			return $this->labelsCache[(int)$allScopes];
-		}
-
-		/** @var ResolverService $resolver */
-		$resolver = $this->container->get(ResolverService::class);
-		// Index by label ID explicitly: governance returns renumbered integer
-		// keys because PHP casts the numeric snowflake IDs to int array keys
 		$labels = [];
-		foreach ($allScopes ? LabelScope::cases() : [LabelScope::MAILS] as $scope) {
-			foreach ($resolver->getAllLabelsForScope($scope) as $label) {
-				$labels[$label->id] = $this->serializeLabel($label);
-			}
+		$resourceLabels = $labelManager->getAssignableLabelsForResourceType(
+			Actor::of(Principal::user($userId)),
+			MessageResourceType::ID,
+			LabelType::Sensitivity,
+		);
+		foreach ($resourceLabels as $label) {
+			$labels[$label->id] = $this->serializeLabel($label);
 		}
 
-		return $this->labelsCache[(int)$allScopes] = $labels;
+		return $this->labelsCache[$userId] = $labels;
+	}
+
+	/**
+	 * Whether the user may mark an outgoing message with the label.
+	 */
+	public function canAssign(string $userId, string $labelId): bool {
+		return $this->getLabels($userId)[$labelId]['assignable'] ?? false;
 	}
 
 	/**
@@ -76,9 +87,9 @@ class GovernanceLabelService {
 
 	/**
 	 * Parse a X-NC-Governance-Label header value and return the label ID if
-	 * it originates from this instance and the label still exists.
+	 * it originates from this instance.
 	 */
-	public function resolveHeaderLabelId(?string $headerValue): ?string {
+	public function parseHeaderLabelId(?string $headerValue): ?string {
 		if ($headerValue === null || $headerValue === '') {
 			return null;
 		}
@@ -92,28 +103,30 @@ class GovernanceLabelService {
 			return null;
 		}
 
-		return $this->getLabel($labelId, true) !== null ? $labelId : null;
+		return $labelId;
+	}
+
+	private function getLabelManager(): ?ILabelManager {
+		if (!interface_exists(ILabelManager::class)) {
+			return null;
+		}
+
+		return $this->container->get(ILabelManager::class);
 	}
 
 	/**
-	 * @return array{id: string, type: string, name: string, priority: int, description: string, color: string, scopes: list<string>}|null
+	 * @return MailGovernanceLabel
 	 */
-	public function getLabel(string $id, bool $allScopes = false): ?array {
-		return $this->getLabels($allScopes)[$id] ?? null;
-	}
-
-	/**
-	 * @return array{id: string, type: string, name: string, priority: int, description: string, color: string, scopes: list<string>}
-	 */
-	private function serializeLabel(BaseLabelModel $label): array {
+	private function serializeLabel(ResourceLabel $label): array {
 		return [
 			'id' => $label->id,
-			'type' => $label->getType(),
 			'name' => $label->displayName,
+			'description' => $label->description,
+			// Governance stores hex colors without the leading '#'
+			'color' => $label->color === null ? null : '#' . ltrim($label->color, '#'),
 			'priority' => $label->priority,
-			'description' => $label->userDescription,
-			'color' => $label->color,
-			'scopes' => array_map(static fn ($scope) => $scope->getValue(), $label->scopes),
+			// A reason cannot be recorded for a label that only travels in a mail header
+			'assignable' => $label->canAssign === LabelModification::Yes,
 		];
 	}
 }

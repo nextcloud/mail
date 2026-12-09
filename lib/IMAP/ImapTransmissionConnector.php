@@ -143,7 +143,7 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 			$fccHeaders->addHeader(LocalMessage::HEADER_AI_GENERATED, '1');
 		}
 		$governanceLabelId = $message->getGovernanceLabelId();
-		if ($governanceLabelId !== null && $this->governanceLabelService->getLabel($governanceLabelId, true) !== null) {
+		if ($governanceLabelId !== null && $this->governanceLabelService->canAssign($account->getUserId(), $governanceLabelId)) {
 			$fccHeaders->addHeader(
 				GovernanceLabelService::HEADER,
 				$this->governanceLabelService->buildHeaderValue($governanceLabelId),

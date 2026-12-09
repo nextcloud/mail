@@ -26,6 +26,7 @@ class GovernanceLabelsController extends Controller {
 		string $appName,
 		IRequest $request,
 		private GovernanceLabelService $governanceLabelService,
+		private ?string $userId,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -34,20 +35,12 @@ class GovernanceLabelsController extends Controller {
 	#[NoAdminRequired]
 	#[Route(Route::TYPE_FRONTPAGE, verb: 'GET', url: '/api/governance/labels')]
 	public function index(): JsonResponse {
-		return JsonResponse::success(
-			array_values($this->governanceLabelService->getLabels(true)),
-		);
-	}
-
-	#[TrapError]
-	#[NoAdminRequired]
-	#[Route(Route::TYPE_FRONTPAGE, verb: 'GET', url: '/api/governance/labels/{id}')]
-	public function show(string $id): JsonResponse {
-		$label = $this->governanceLabelService->getLabel($id);
-		if ($label === null) {
-			return JsonResponse::fail([], Http::STATUS_NOT_FOUND);
+		if ($this->userId === null) {
+			return JsonResponse::fail([], Http::STATUS_UNAUTHORIZED);
 		}
 
-		return JsonResponse::success($label);
+		return JsonResponse::success(
+			array_values($this->governanceLabelService->getLabels($this->userId)),
+		);
 	}
 }

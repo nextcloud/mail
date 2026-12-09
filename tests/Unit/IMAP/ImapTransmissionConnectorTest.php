@@ -550,9 +550,9 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$this->smtpClientFactory->method('create')
 			->willReturn(new Horde_Mail_Transport_Null());
 		$this->governanceLabelService->expects(self::once())
-			->method('getLabel')
-			->with('label-1', true)
-			->willReturn(['id' => 'label-1']);
+			->method('canAssign')
+			->with('bob', 'label-1')
+			->willReturn(true);
 		$this->governanceLabelService->expects(self::once())
 			->method('buildHeaderValue')
 			->with('label-1')
@@ -563,15 +563,15 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$this->assertStringContainsString(GovernanceLabelService::HEADER . ': id=label-1; origin=instance', (string)$localMessage->getRaw());
 	}
 
-	public function testSendMessageSkipsUnknownGovernanceLabel(): void {
+	public function testSendMessageSkipsUnassignableGovernanceLabel(): void {
 		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
 		$localMessage->setGovernanceLabelId('deleted-label');
 		$this->smtpClientFactory->method('create')
 			->willReturn(new Horde_Mail_Transport_Null());
 		$this->governanceLabelService->expects(self::once())
-			->method('getLabel')
-			->with('deleted-label', true)
-			->willReturn(null);
+			->method('canAssign')
+			->with('bob', 'deleted-label')
+			->willReturn(false);
 		$this->governanceLabelService->expects(self::never())
 			->method('buildHeaderValue');
 

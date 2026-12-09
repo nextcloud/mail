@@ -7,7 +7,7 @@
 	<span
 		v-if="label"
 		class="governance-label-chip"
-		:style="{ '--governance-label-color': `#${label.color}` }"
+		:style="{ '--governance-label-color': label.color ?? 'var(--color-main-text)' }"
 		:title="label.description">
 		<IconSecurity :size="16" />
 		{{ label.name }}
@@ -17,7 +17,7 @@
 <script>
 import IconSecurity from 'vue-material-design-icons/Security.vue'
 import logger from '../logger.js'
-import { getGovernanceLabels } from '../service/GovernanceLabelService.js'
+import { getGovernanceLabels } from '../service/GovernanceLabelService.ts'
 
 export default {
 	name: 'GovernanceLabelChip',

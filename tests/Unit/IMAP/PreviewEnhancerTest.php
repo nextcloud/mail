@@ -47,7 +47,7 @@ final class PreviewEnhancerTest extends TestCase {
 	/** @var AttachmentService|MockObject */
 	private $attachmentService;
 
-	private $governanceLabelService;
+	private GovernanceLabelService&MockObject $governanceLabelService;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -126,6 +126,20 @@ final class PreviewEnhancerTest extends TestCase {
 			->with($account, $mailbox, $this->callback(static fn (Message $message): bool => $message->getStructureAnalyzed()));
 
 		$this->previewEnhancer->process($account, $mailbox, [$message]);
+	}
+
+	public function testStoresGovernanceLabelOfAnalyzedMessage(): void {
+		[$account, $mailbox] = $this->createImapAccountAndMailbox();
+		$message = $this->createMessage(7);
+		$this->imapMapper->method('getBodyStructureData')
+			->willReturn([7 => new MessageStructureData(false, 'Preview', false, false, false, 'id=42; origin=abc123')]);
+		$this->governanceLabelService->method('parseHeaderLabelId')
+			->with('id=42; origin=abc123')
+			->willReturn('42');
+
+		$this->previewEnhancer->process($account, $mailbox, [$message]);
+
+		$this->assertSame('42', $message->getGovernanceLabelId());
 	}
 
 	public function testAnalyzesStructureInChunks(): void {
