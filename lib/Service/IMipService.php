@@ -103,7 +103,6 @@ class IMipService {
 					return $message;
 				}, $filteredMessages); // Silently drop from passing to DAV and mark as processed, so we won't run into these messages again.
 				$this->imipDataMapper->markProcessedBulk(...$processedMessages);
-
 				continue;
 			}
 

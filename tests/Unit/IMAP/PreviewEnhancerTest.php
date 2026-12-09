@@ -128,6 +128,30 @@ final class PreviewEnhancerTest extends TestCase {
 		$this->previewEnhancer->process($account, $mailbox, [$message]);
 	}
 
+	public function testMarksImipMessages(): void {
+		[$account, $mailbox] = $this->createImapAccountAndMailbox();
+		$message = $this->createMessage(7);
+		$message->setId(42);
+		$this->imapMapper->method('getBodyStructureData')
+			->willReturn([7 => new MessageStructureData(false, 'Preview', true, false, false)]);
+		$this->imipDataMapper->expects($this->once())
+			->method('markAsImipMessage')
+			->with(42);
+
+		$this->previewEnhancer->process($account, $mailbox, [$message]);
+	}
+
+	public function testDoesNotMarkNonImipMessages(): void {
+		[$account, $mailbox] = $this->createImapAccountAndMailbox();
+		$message = $this->createMessage(7);
+		$this->imapMapper->method('getBodyStructureData')
+			->willReturn([7 => new MessageStructureData(false, 'Preview', false, false, false)]);
+		$this->imipDataMapper->expects($this->never())
+			->method('markAsImipMessage');
+
+		$this->previewEnhancer->process($account, $mailbox, [$message]);
+	}
+
 	public function testAnalyzesStructureInChunks(): void {
 		[$account, $mailbox] = $this->createImapAccountAndMailbox();
 		$uids = range(1, 2 * PreviewEnhancer::CHUNK_SIZE + 1);

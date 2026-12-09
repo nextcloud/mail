@@ -26,7 +26,7 @@ class ImipData extends Entity {
 	/** @var int|null */
 	protected $processedAt;
 
-	/** @var string */
+	/** @var string|null */
 	protected $errorMessage;
 
 	public function __construct() {

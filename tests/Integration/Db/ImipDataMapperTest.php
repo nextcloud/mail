@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * SPDX-FileCopyrightText: 2019-2024 Nextcloud GmbH and Nextcloud contributors
+ * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
@@ -28,7 +28,6 @@ class ImipDataMapperTest extends TestCase {
 	private $time;
 
 	private int $timestamp = 1234567890;
-
 
 	public function setUp(): void {
 		parent::setUp();
@@ -79,6 +78,23 @@ class ImipDataMapperTest extends TestCase {
 		$this->assertSame($messageId, (int)$row['id']);
 		$this->assertFalse((bool)$row['error']);
 		$this->assertNull($row['processed_at']);
+		$this->assertNull($row['error_message']);
+	}
+
+	public function testMarkAsImipMessageIsIdempotent(): void {
+		$messageId = $this->insertMessage(104, 1);
+
+		$this->mapper->markAsImipMessage($messageId);
+		$this->mapper->markAsImipMessage($messageId);
+
+		$qb = $this->db->getQueryBuilder();
+		$qb->select($qb->func()->count('*'))
+			->from('mail_messages_imip')
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($messageId, IQueryBuilder::PARAM_INT)));
+
+		$result = $qb->executeQuery();
+		$this->assertSame(1, (int)$result->fetchOne());
+		$result->closeCursor();
 	}
 
 	public function testMarkProcessed(): void {
@@ -116,6 +132,5 @@ class ImipDataMapperTest extends TestCase {
 		$row2 = $this->findImipRow($messageId2);
 		$this->assertNull($row2['processed_at'], 'Message with no updated fields should not be marked processed');
 	}
-
 
 }

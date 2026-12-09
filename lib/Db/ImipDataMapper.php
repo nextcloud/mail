@@ -9,8 +9,8 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Db;
 
-use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\QBMapper;
+use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
 use OCP\DB\QueryBuilder\IQueryBuilder;
@@ -21,6 +21,7 @@ use Throwable;
  * @template-extends QBMapper<ImipData>
  */
 class ImipDataMapper extends QBMapper {
+	use TTransactional;
 
 	/**
 	 * @param IDBConnection $db
@@ -30,21 +31,6 @@ class ImipDataMapper extends QBMapper {
 		private ITimeFactory $timeFactory,
 	) {
 		parent::__construct($db, 'mail_messages_imip');
-	}
-
-	public function findByMessageId(int $messageId): ?ImipData {
-		$qb = $this->db->getQueryBuilder();
-		$qb->select('*')
-			->from($this->getTableName())
-			->where(
-				$qb->expr()->eq('id', $qb->createNamedParameter($messageId, IQueryBuilder::PARAM_INT))
-			);
-
-		try {
-			return $this->findEntity($qb);
-		} catch (DoesNotExistException) {
-			return null;
-		}
 	}
 
 	private function hasImipData(int $id): bool {
@@ -90,17 +76,14 @@ class ImipDataMapper extends QBMapper {
 			);
 
 		$update->executeStatement();
-
 	}
 
 	/**
 	 * @throws Exception
 	 * @throws Throwable
 	 */
-	public function markProcessedBulk(Message ...$messages): array {
-		$this->db->beginTransaction();
-
-		try {
+	public function markProcessedBulk(Message ...$messages): void {
+		$this->atomic(function () use ($messages): void {
 			foreach ($messages as $message) {
 				if (empty($message->getUpdatedFields())) {
 					continue;
@@ -108,15 +91,7 @@ class ImipDataMapper extends QBMapper {
 
 				$this->markProcessed($message->getId(), $message->isImipError());
 			}
-
-			$this->db->commit();
-		} catch (Throwable $e) {
-			$this->db->rollBack();
-
-			throw $e;
-		}
-
-		return $messages;
+		}, $this->db);
 	}
 
 }
