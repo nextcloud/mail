@@ -23,6 +23,7 @@ use OCA\Mail\IMAP\MailboxSync;
 use OCA\Mail\IMAP\PreviewEnhancer;
 use OCA\Mail\IMAP\Sync\Response;
 use OCA\Mail\Protocol\ProtocolFactory;
+use OCA\Mail\Service\MessagePermissionService;
 use OCA\Mail\Service\Search\FilterStringParser;
 use OCA\Mail\Service\Search\SearchQuery;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -46,6 +47,7 @@ class SyncService {
 		private MailboxSync $mailboxSync,
 		private ITimeFactory $timeFactory,
 		private IMailSearch $mailSearch,
+		private MessagePermissionService $messagePermissionService,
 	) {
 	}
 
@@ -201,6 +203,7 @@ class SyncService {
 
 		$stillKnownIds = array_map(static fn (Message $msg) => $msg->getId(), $changed);
 		$vanished = array_values(array_diff($knownIds, $stillKnownIds));
+		$this->messagePermissionService->applyDownloadAllowed($account->getUserId(), [...$new, ...$changed]);
 
 		return new Response(
 			$this->previewEnhancer->process($account, $mailbox, $new),

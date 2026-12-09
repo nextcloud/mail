@@ -7,7 +7,7 @@
 	<div class="attachment" :class="{ 'message-attachment--can-preview': canPreview }">
 		<div class="mail-attachment-img--wrapper" @click="$emit('open', $event)">
 			<img
-				v-if="isImage"
+				v-if="isImage && !downloadRestricted"
 				class="mail-attached-image"
 				:src="url">
 			<img v-else class="attachment-icon" :src="mimeUrl">
@@ -19,7 +19,7 @@
 			</span>
 			<span class="attachment-size">{{ humanReadable(size) }}</span>
 		</div>
-		<NcActions :boundariesElement="boundariesElement">
+		<NcActions v-if="!downloadRestricted" :boundariesElement="boundariesElement">
 			<template v-if="!showCalendarPopover">
 				<NcActionButton
 					v-if="isCalendarEvent"
@@ -167,6 +167,11 @@ export default {
 		},
 
 		canPreview: {
+			type: Boolean,
+			default: false,
+		},
+
+		downloadRestricted: {
 			type: Boolean,
 			default: false,
 		},

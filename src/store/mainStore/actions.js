@@ -706,7 +706,7 @@ export default function mainStoreActions() {
 		prepareAttachments(original, forward = false) {
 			const attachments = []
 
-			if (forward && original.attachments) {
+			if (forward && original.attachments && this.getEnvelope(original.databaseId)?.downloadAllowed !== false) {
 				for (const attachment of original.attachments) {
 					attachments.push({
 						...attachment,

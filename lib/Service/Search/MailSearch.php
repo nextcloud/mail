@@ -21,6 +21,7 @@ use OCA\Mail\Exception\MailboxNotCachedException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\IMAP\PreviewEnhancer;
 use OCA\Mail\Service\MailManager;
+use OCA\Mail\Service\MessagePermissionService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IUser;
@@ -35,6 +36,7 @@ class MailSearch implements IMailSearch {
 		private MessageMapper $messageMapper,
 		private PreviewEnhancer $previewEnhancer,
 		ITimeFactory $timeFactory,
+		private MessagePermissionService $messagePermissionService,
 	) {
 		$this->timeFactory = $timeFactory;
 	}
@@ -51,6 +53,7 @@ class MailSearch implements IMailSearch {
 		if ($processed === []) {
 			throw new DoesNotExistException('Message does not exist');
 		}
+		$this->messagePermissionService->applyDownloadAllowed($account->getUserId(), $processed);
 		return $processed[0];
 	}
 
@@ -101,13 +104,15 @@ class MailSearch implements IMailSearch {
 			$query->addFlag(Flag::not(Flag::DELETED));
 		}
 
-		$messages = $this->messageMapper->findByIds($account->getUserId(),
+		$accountUserId = $account->getUserId();
+		$messages = $this->messageMapper->findByIds($accountUserId,
 			$this->getIdsLocally($account, $mailbox, $query, $sortOrder, $limit, $matchUnreadThreads),
 			$sortOrder,
 		);
 		if ($query->getThreaded() && $matchUnreadThreads) {
 			$messages = $this->messageMapper->findThreadUnreadState($messages);
 		}
+		$this->messagePermissionService->applyDownloadAllowed($accountUserId, $messages);
 
 		return $this->previewEnhancer->process(
 			$account,

@@ -154,6 +154,8 @@ class Message extends Entity implements JsonSerializable {
 
 	private ?bool $threadHasUnread = null;
 
+	private bool $downloadAllowed = true;
+
 	public function __construct() {
 		$this->from = new AddressList([]);
 		$this->to = new AddressList([]);
@@ -341,6 +343,14 @@ class Message extends Entity implements JsonSerializable {
 		return $this->attachments;
 	}
 
+	public function isDownloadAllowed(): bool {
+		return $this->downloadAllowed;
+	}
+
+	public function setDownloadAllowed(bool $downloadAllowed): void {
+		$this->downloadAllowed = $downloadAllowed;
+	}
+
 	#[\Override]
 	#[ReturnTypeWillChange]
 	public function jsonSerialize() {
@@ -390,6 +400,7 @@ class Message extends Entity implements JsonSerializable {
 			'fetchAvatarFromClient' => $this->fetchAvatarFromClient,
 			'attachments' => $this->getAttachments(),
 			'governanceLabelId' => $this->getGovernanceLabelId(),
+			'downloadAllowed' => $this->downloadAllowed,
 		];
 	}
 }

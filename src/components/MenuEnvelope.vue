@@ -134,6 +134,7 @@
 				{{ t('mail', 'More actions') }}
 			</NcActionButton>
 			<NcActionButton
+				v-if="downloadAllowed"
 				:closeAfterClick="true"
 				@click.prevent="forwardSelectedAsAttachment">
 				<template #icon>
@@ -175,7 +176,7 @@
 				{{ t('mail', 'Create task') }}
 			</NcActionButton>
 			<NcActionButton
-				v-if="withShowSource"
+				v-if="withShowSource && downloadAllowed"
 				:closeAfterClick="true"
 				@click.prevent="$emit('showSourceModal')">
 				<template #icon>
@@ -186,6 +187,7 @@
 				{{ t('mail', 'View source') }}
 			</NcActionButton>
 			<NcActionButton
+				v-if="downloadAllowed"
 				:closeAfterClick="true"
 				@click="onPrint">
 				<template #icon>
@@ -194,6 +196,7 @@
 				{{ t('mail', 'Print message') }}
 			</NcActionButton>
 			<NcActionLink
+				v-if="downloadAllowed"
 				:closeAfterClick="true"
 				:href="exportMessageLink">
 				<template #icon>
@@ -202,6 +205,7 @@
 				{{ t('mail', 'Download message') }}
 			</NcActionLink>
 			<NcActionButton
+				v-if="downloadAllowed"
 				class="message-save-to-cloud"
 				:disabled="savingToCloud"
 				:closeAfterClick="true"
@@ -487,6 +491,10 @@ export default {
 		 *
 		 * @return {string}
 		 */
+		downloadAllowed() {
+			return this.envelope.downloadAllowed !== false
+		},
+
 		exportMessageLink() {
 			return generateUrl('/apps/mail/api/messages/{id}/export', {
 				id: this.envelope.databaseId,

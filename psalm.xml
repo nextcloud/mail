@@ -81,6 +81,9 @@
 				<referencedClass name="NCU\Resource\IResourceType" />
 				<referencedClass name="NCU\Resource\Permission\AccessEntry" />
 				<referencedClass name="NCU\Resource\Permission\CorePermission" />
+				<referencedClass name="NCU\Resource\Permission\IPermissionManager" />
+				<referencedClass name="NCU\Resource\Permission\ResourceAccess" />
+				<referencedClass name="NCU\Resource\ResourceReference" />
 				<referencedClass name="OCP\Actor\Actor" />
 				<referencedClass name="OCP\Actor\Principal" />
 				<referencedClass name="OCP\Actor\PrincipalType" />

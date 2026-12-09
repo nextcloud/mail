@@ -45,6 +45,7 @@ class MessageResourceType implements IResourceType {
 	public function getPermissionIds(): array {
 		return [
 			CorePermission::Read->value,
+			CorePermission::DOWNLOAD,
 			CorePermission::Update->value,
 			CorePermission::Delete->value,
 		];
@@ -69,11 +70,16 @@ class MessageResourceType implements IResourceType {
 
 		$access = [];
 		foreach ($this->messageMapper->findIdsByUserId($principal->id, array_keys($keysById)) as $id) {
-			$access[$keysById[$id]] = [
-				new AccessEntry(AccessEntry::RECIPIENT_USER, $principal->id, $this->getPermissionIds()),
-			];
+			$access[$keysById[$id]] = [$this->getOwnerAccess($principal->id)];
 		}
 
 		return $access;
+	}
+
+	/**
+	 * Access of the user owning the account of a message.
+	 */
+	public function getOwnerAccess(string $userId): AccessEntry {
+		return new AccessEntry(AccessEntry::RECIPIENT_USER, $userId, $this->getPermissionIds());
 	}
 }
