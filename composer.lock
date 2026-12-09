@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "f6be6053184639062fcc81129872781b",
+    "content-hash": "a1ca6bcb3220299197fcf515b4328b1c",
     "packages": [
         {
             "name": "amphp/amp",
@@ -3063,16 +3063,16 @@
         },
         {
             "name": "sebastiankrupinski/jmap-client-php",
-            "version": "v2.8.0",
+            "version": "v2.9.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/SebastianKrupinski/jmap-client-php.git",
-                "reference": "9f06631375e42b54b3f94c8e3984eac95468db3e"
+                "reference": "e012180cecb6d418c831c3f98dd492de54ad54e0"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/SebastianKrupinski/jmap-client-php/zipball/9f06631375e42b54b3f94c8e3984eac95468db3e",
-                "reference": "9f06631375e42b54b3f94c8e3984eac95468db3e",
+                "url": "https://api.github.com/repos/SebastianKrupinski/jmap-client-php/zipball/e012180cecb6d418c831c3f98dd492de54ad54e0",
+                "reference": "e012180cecb6d418c831c3f98dd492de54ad54e0",
                 "shasum": ""
             },
             "require": {
@@ -3122,8 +3122,8 @@
                 "issues": "https://github.com/SebastianKrupinski/jmap-client-php/issues",
                 "source": "https://github.com/SebastianKrupinski/jmap-client-php"
             },
-            "time": "2026-12-01T05:01:36+00:00",
-            "published-time": "2026-12-01T05:05:36+00:00"
+            "time": "2026-12-08T03:10:01+00:00",
+            "published-time": "2026-12-08T03:13:11+00:00"
         },
         {
             "name": "symfony/deprecation-contracts",
