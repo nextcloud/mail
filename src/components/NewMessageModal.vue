@@ -225,7 +225,6 @@ export default {
 			modalFirstOpen: true,
 			cookedComposerData: undefined,
 			changed: false,
-			largerModal: false,
 			additionalTrapElements: [],
 			recipient: {
 				name: '',
@@ -279,6 +278,10 @@ export default {
 			return this.composerData?.smartReply ?? null
 		},
 
+		largerModal() {
+			return this.mainStore.getPreference('modalSize') === 'large'
+		},
+
 		showRecipientPane() {
 			return this.composerData.to
 				&& this.composerData.to.length > 0
@@ -305,7 +308,6 @@ export default {
 	async mounted() {
 		await this.$nextTick()
 		this.updateCookedComposerData()
-		await this.openModalSize()
 	},
 
 	beforeUnmount() {
@@ -313,30 +315,13 @@ export default {
 	},
 
 	methods: {
-		async openModalSize() {
-			try {
-				const sizePreference = this.mainStore.getPreference('modalSize')
-				this.largerModal = sizePreference === 'large'
-			} catch (error) {
-				logger.error('Error getting modal size preference', { error })
-			}
-		},
-
 		async onMaximize() {
-			const previousSize = this.largerModal ? 'large' : 'normal'
-			this.largerModal = !this.largerModal
-			const key = 'modalSize'
-			const value = this.largerModal ? 'large' : 'normal'
-
-			// Store the choice right away. A composer opened before the request
-			// finishes reads its size from the store.
-			this.mainStore.savePreferenceMutation({ key, value })
 			try {
-				await this.mainStore.savePreference({ key, value })
+				await this.mainStore.saveModalSize(this.largerModal ? 'normal' : 'large')
 			} catch (error) {
-				logger.error('Failed to save preference', { error })
-				this.largerModal = previousSize === 'large'
-				this.mainStore.savePreferenceMutation({ key, value: previousSize })
+				logger.error('Failed to save the composer size', { error })
+				// TRANSLATORS The composer can be shown in a larger size ("full screen"). This choice is saved on the server.
+				showError(t('mail', 'Could not save the composer size'))
 			}
 		},
 
