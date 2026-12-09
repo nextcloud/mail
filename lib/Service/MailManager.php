@@ -38,6 +38,7 @@ use function array_map;
 use function array_values;
 
 class MailManager {
+	public const BULK_OPERATION_CHUNK_SIZE = 1000;
 
 	public function __construct(
 		private readonly MailboxMapper $mailboxMapper,
@@ -376,12 +377,16 @@ class MailManager {
 	 * @throws ServiceException
 	 */
 	public function markFolderAsRead(Account $account, Mailbox $mailbox): void {
-		// find all messages in mailbox with their remote ids
-		$messages = $this->dbMessageMapper->findByUids($mailbox, $this->dbMessageMapper->findAllUids($mailbox));
-		if ($messages === []) {
-			return;
+		// messages synced while the remote is updated may not be read on the remote
+		$highestId = $this->dbMessageMapper->findHighestId($mailbox);
+
+		$this->protocolFactory
+			->messageConnector($account)
+			->markFolderRead($account, $mailbox);
+
+		if ($highestId !== null) {
+			$this->dbMessageMapper->markReadUpToId($mailbox, $highestId);
 		}
-		$this->flagMessages($account, $mailbox, 'seen', true, ...$messages);
 	}
 
 	public function getThread(Account $account, string $threadRootId): array {

@@ -261,26 +261,68 @@ final class MailManagerTest extends TestCase {
 		$this->manager->flagMessages($account, $mailbox, 'seen', true, $message);
 	}
 
-	public function testMarkFolderAsReadDoesNotUpdateTags(): void {
+	public function testMarkFolderAsReadUpdatesCacheUpToTheHighestIdBeforeTheRemote(): void {
 		$account = $this->createStub(Account::class);
 		$mailbox = new Mailbox();
-		$message = new Message();
-		$message->setUid(123);
-		$this->dbMessageMapper->method('findAllUids')
+		$calls = [];
+		$this->dbMessageMapper->expects(self::once())
+			->method('findHighestId')
 			->with($mailbox)
-			->willReturn([123]);
-		$this->dbMessageMapper->method('findByUids')
-			->with($mailbox, [123])
-			->willReturn([$message]);
+			->willReturnCallback(static function () use (&$calls): int {
+				$calls[] = 'findHighestId';
+				return 42;
+			});
 		$messageConnector = $this->createMock(IMessageConnector::class);
 		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
 		$messageConnector->expects(self::once())
-			->method('flagMessages')
-			->with($account, $mailbox, 'seen', true, $message)
-			->willReturn([$message]);
+			->method('markFolderRead')
+			->with($account, $mailbox)
+			->willReturnCallback(static function () use (&$calls): void {
+				$calls[] = 'remote';
+			});
 		$this->dbMessageMapper->expects(self::once())
-			->method('updateBulk')
-			->with($account, false, $message);
+			->method('markReadUpToId')
+			->with($mailbox, 42)
+			->willReturnCallback(static function () use (&$calls): void {
+				$calls[] = 'markReadUpToId';
+			});
+		$this->eventDispatcher->expects(self::never())
+			->method('dispatchTyped');
+
+		$this->manager->markFolderAsRead($account, $mailbox);
+
+		self::assertSame(['findHighestId', 'remote', 'markReadUpToId'], $calls);
+	}
+
+	public function testMarkFolderAsReadWithEmptyCacheStillUpdatesTheRemote(): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = new Mailbox();
+		$this->dbMessageMapper->method('findHighestId')
+			->willReturn(null);
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
+		$messageConnector->expects(self::once())
+			->method('markFolderRead')
+			->with($account, $mailbox);
+		$this->dbMessageMapper->expects(self::never())
+			->method('markReadUpToId');
+
+		$this->manager->markFolderAsRead($account, $mailbox);
+	}
+
+	public function testMarkFolderAsReadKeepsCacheWhenTheRemoteFails(): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = new Mailbox();
+		$this->dbMessageMapper->method('findHighestId')
+			->willReturn(42);
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
+		$messageConnector->method('markFolderRead')
+			->willThrowException(new ServiceException('remote failed'));
+		$this->dbMessageMapper->expects(self::never())
+			->method('markReadUpToId');
+
+		$this->expectException(ServiceException::class);
 
 		$this->manager->markFolderAsRead($account, $mailbox);
 	}

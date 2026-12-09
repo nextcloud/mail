@@ -181,7 +181,7 @@ class SyncService {
 		if ($query !== null) {
 			$newIds = $this->messageMapper->findIdsByQuery($mailbox, $query, $order, null, null, $newIds, $threaded);
 		}
-		$new = $this->messageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $newIds);
+		$new = $this->messageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $newIds, true);
 
 		// TODO: $changed = $this->messageMapper->findChanged($account, $mailbox, $uids);
 		if ($query !== null) {
@@ -189,7 +189,7 @@ class SyncService {
 		} else {
 			$changedIds = $knownIds;
 		}
-		$changed = $this->messageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $changedIds);
+		$changed = $this->messageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $changedIds, true);
 		if (!$mailbox->isSpecialUse(Horde_Imap_Client::SPECIALUSE_TRASH)) {
 			$new = $this->withoutDeleted($new);
 			$changed = $this->withoutDeleted($changed);

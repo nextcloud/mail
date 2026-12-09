@@ -119,6 +119,40 @@ class MessageMapper extends QBMapper {
 		return $max;
 	}
 
+	public function findHighestId(Mailbox $mailbox): ?int {
+		$query = $this->db->getQueryBuilder();
+
+		$query->select($query->func()->max('id'))
+			->from($this->getTableName())
+			->where($query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT));
+
+		$result = $query->executeQuery();
+		$max = (int)$result->fetchOne();
+		$result->closeCursor();
+
+		if ($max === 0) {
+			return null;
+		}
+		return $max;
+	}
+
+	/**
+	 * Mark the cached messages of a mailbox up to the given id as read
+	 */
+	public function markReadUpToId(Mailbox $mailbox, int $maxId): void {
+		$query = $this->db->getQueryBuilder();
+
+		$query->update($this->getTableName())
+			->set('flag_seen', $query->createNamedParameter(true, IQueryBuilder::PARAM_BOOL))
+			->set('updated_at', $query->createNamedParameter($this->timeFactory->getTime(), IQueryBuilder::PARAM_INT))
+			->where(
+				$query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
+				$query->expr()->lte('id', $query->createNamedParameter($maxId, IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
+				$query->expr()->eq('flag_seen', $query->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
+			);
+		$query->executeStatement();
+	}
+
 	public function findByUserId(string $userId, int $id): Message {
 		$query = $this->db->getQueryBuilder();
 
@@ -1311,10 +1345,11 @@ class MessageMapper extends QBMapper {
 	 * @param Mailbox $mailbox
 	 * @param string $userId
 	 * @param int[] $ids
+	 * @param bool $withRelatedData whether to load recipients and tags
 	 *
 	 * @return Message[]
 	 */
-	public function findByMailboxAndIds(Mailbox $mailbox, string $userId, array $ids): array {
+	public function findByMailboxAndIds(Mailbox $mailbox, string $userId, array $ids, bool $withRelatedData = false): array {
 		if ($ids === []) {
 			return [];
 		}
@@ -1331,7 +1366,11 @@ class MessageMapper extends QBMapper {
 		$results = [];
 		foreach (array_chunk($ids, 1000) as $chunk) {
 			$qb->setParameter('ids', $chunk, IQueryBuilder::PARAM_INT_ARRAY);
-			$results[] = $this->findRelatedData($this->findEntities($qb), $userId);
+			$messages = $this->findEntities($qb);
+			if ($withRelatedData) {
+				$messages = $this->findRelatedData($messages, $userId);
+			}
+			$results[] = $messages;
 		}
 		return array_merge([], ...$results);
 	}

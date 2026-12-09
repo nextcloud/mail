@@ -293,6 +293,17 @@ class ImapMessageConnector implements IMessageConnector {
 	}
 
 	#[\Override]
+	public function markFolderRead(Account $account, Mailbox $mailbox): void {
+		// with the Horde cache, the store uses several times the memory on large mailboxes
+		$client = $this->protocolFactory->imapClient($account, false);
+		try {
+			$this->imapMessageMapper->markAllRead($client, $mailbox->getName());
+		} catch (Horde_Imap_Client_Exception $e) {
+			throw new ServiceException('Could not mark mailbox as read on remote IMAP server: ' . $e->getMessage(), $e->getCode(), $e);
+		}
+	}
+
+	#[\Override]
 	public function getQuota(Account $account): ?Quota {
 		$client = $this->protocolFactory->imapClient($account);
 		try {

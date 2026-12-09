@@ -147,6 +147,41 @@ final class ImapMessageConnectorTest extends TestCase {
 		$this->connector->flagMessages($this->account, $mailbox, 'seen', true, $message);
 	}
 
+	public function testMarkFolderReadUsesTheClientWithoutCache(): void {
+		$protocolFactory = $this->createMock(ProtocolFactory::class);
+		$connector = new ImapMessageConnector(
+			$protocolFactory,
+			$this->synchronizer,
+			$this->imapMailboxMapper,
+			$this->imapMessageMapper,
+			$this->logger,
+		);
+		$mailbox = new Mailbox();
+		$mailbox->setName('INBOX');
+		$protocolFactory->expects(self::once())
+			->method('imapClient')
+			->with($this->account, false)
+			->willReturn($this->client);
+		$this->imapMessageMapper->expects(self::once())
+			->method('markAllRead')
+			->with($this->client, 'INBOX');
+
+		$connector->markFolderRead($this->account, $mailbox);
+	}
+
+	public function testMarkFolderReadKeepsSharedClientWhenMapperThrows(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setName('INBOX');
+		$this->imapMessageMapper->method('markAllRead')
+			->willThrowException(new Horde_Imap_Client_Exception('store failed'));
+		$this->client->expects(self::never())
+			->method('logout');
+
+		$this->expectException(ServiceException::class);
+
+		$this->connector->markFolderRead($this->account, $mailbox);
+	}
+
 	public function testTagMessagesKeepsSharedClientWhenPermflagsCheckThrows(): void {
 		$mailbox = new Mailbox();
 		$mailbox->setName('INBOX');

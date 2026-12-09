@@ -239,8 +239,12 @@ final class SyncServiceTest extends TestCase {
 			->method('findNewIds')
 			->with($mailbox, [1, 2], null, 'DESC')
 			->willReturn([3]);
-		$this->messageMapper->method('findByMailboxAndIds')
-			->willReturn([]);
+		$this->messageMapper->expects($this->exactly(2))
+			->method('findByMailboxAndIds')
+			->willReturnCallback(function (Mailbox $requestedMailbox, string $userId, array $ids, bool $withRelatedData): array {
+				$this->assertTrue($withRelatedData);
+				return [];
+			});
 
 		$this->syncService->syncMailbox(
 			$account,

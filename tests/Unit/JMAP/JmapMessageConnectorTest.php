@@ -286,4 +286,73 @@ final class JmapMessageConnectorTest extends TestCase {
 			yield $page;
 		}
 	}
+
+	public function testFlagMessagesSkipsMessagesThatNoLongerExist(): void {
+		$existing = new Message();
+		$existing->setRemoteId('r1');
+		$existing->setFlagSeen(false);
+		$gone = new Message();
+		$gone->setRemoteId('r2');
+		$this->jmapOperationsService->expects(self::once())
+			->method('entityModifyFlags')
+			->with(['$seen' => true], 'r1', 'r2')
+			->willReturn(['r1' => true, 'r2' => 'notFound']);
+
+		$result = $this->connector->flagMessages($this->account, $this->mailbox, 'seen', true, $existing, $gone);
+
+		self::assertSame([$existing], $result);
+		self::assertTrue($existing->getFlagSeen());
+	}
+
+	public function testFlagMessagesThrowsOnOtherErrors(): void {
+		$message = new Message();
+		$message->setRemoteId('r1');
+		$this->jmapOperationsService->method('entityModifyFlags')
+			->willReturn(['r1' => 'forbidden']);
+
+		$this->expectException(ServiceException::class);
+
+		$this->connector->flagMessages($this->account, $this->mailbox, 'seen', true, $message);
+	}
+
+	public function testMarkFolderReadFlagsTheUnreadMessagesOfTheMailbox(): void {
+		$this->jmapOperationsService->expects(self::once())
+			->method('entityIdentifiers')
+			->with('mailbox-1', [['attribute' => 'tagAbsent', 'value' => '$seen']])
+			->willReturn(['state' => 's1', 'list' => ['r1', 'r2']]);
+		$this->jmapOperationsService->expects(self::once())
+			->method('entityModifyFlags')
+			->with(['$seen' => true], 'r1', 'r2')
+			->willReturn(['r1' => true, 'r2' => 'notFound']);
+
+		$this->connector->markFolderRead($this->account, $this->mailbox);
+	}
+
+	public function testMarkFolderReadWithoutUnreadMessages(): void {
+		$this->jmapOperationsService->method('entityIdentifiers')
+			->willReturn(['state' => 's1', 'list' => []]);
+		$this->jmapOperationsService->expects(self::never())
+			->method('entityModifyFlags');
+
+		$this->connector->markFolderRead($this->account, $this->mailbox);
+	}
+
+	public function testMarkFolderReadWithoutRemoteId(): void {
+		$mailbox = new Mailbox();
+		$this->jmapOperationsService->expects(self::never())
+			->method('entityIdentifiers');
+
+		$this->connector->markFolderRead($this->account, $mailbox);
+	}
+
+	public function testMarkFolderReadThrowsOnOtherErrors(): void {
+		$this->jmapOperationsService->method('entityIdentifiers')
+			->willReturn(['state' => 's1', 'list' => ['r1', 'r2']]);
+		$this->jmapOperationsService->method('entityModifyFlags')
+			->willReturn(['r1' => 'forbidden', 'r2' => true]);
+
+		$this->expectException(ServiceException::class);
+
+		$this->connector->markFolderRead($this->account, $this->mailbox);
+	}
 }
