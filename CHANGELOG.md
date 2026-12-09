@@ -1,3 +1,52 @@
+## [5.13.6](https://github.com/nextcloud/mail/compare/v5.13.5...v5.13.6) (2026-12-09)
+
+
+### Bug Fixes
+
+* **composer:** keep unrelated outbox mails out of the open composer ([09f41d1](https://github.com/nextcloud/mail/commit/09f41d11b98647f9939e4ea383ec8e12bff7ba34))
+* **db:** widen IMAP, SMTP and Sieve user columns to 255 ([aad1a14](https://github.com/nextcloud/mail/commit/aad1a149b71fb77154d0bb40a93e7618d22477a2)), closes [#14319](https://github.com/nextcloud/mail/issues/14319) [#5762](https://github.com/nextcloud/mail/issues/5762) [#9978](https://github.com/nextcloud/mail/issues/9978)
+* **deps:** bump dompurify from ^3.4.15 to v3.5.0 ([39e7351](https://github.com/nextcloud/mail/commit/39e7351394d56f7cef7743956d6ab8219654bda3))
+* **deps:** bump node-forge from ^1.4.0 to v1.4.4 ([20f669c](https://github.com/nextcloud/mail/commit/20f669ccdb77da91ee1e6135de92af4eb4ca62a6))
+* **deps:** Fix npm audit ([02c22ce](https://github.com/nextcloud/mail/commit/02c22ce6ef65f118098bd45679636e70b5211f57))
+* **dns:** Update public suffix list ([24c2337](https://github.com/nextcloud/mail/commit/24c2337675cf2da537226c52a1fd7c021982a2ff))
+* do not type again password on account update ([24c1afe](https://github.com/nextcloud/mail/commit/24c1afec4c0b7ed47803c30f34eb3edf9d913cbe))
+* **html:** keep the text of nested links ([3d940ce](https://github.com/nextcloud/mail/commit/3d940ceb58fa6068763b7aac6cb43c3adbcdb94e)), closes [#14282](https://github.com/nextcloud/mail/issues/14282)
+* **imap:** only guess special use for top-level mailboxes ([523c5b6](https://github.com/nextcloud/mail/commit/523c5b6f8ec6e377bdd9712764509c76b2e103af)), closes [#4042](https://github.com/nextcloud/mail/issues/4042) [#4404](https://github.com/nextcloud/mail/issues/4404)
+* **imap:** reset the rate limit after a login ([5d4af18](https://github.com/nextcloud/mail/commit/5d4af186725796678b49d1c40151ada7de23c7e8))
+* **l10n:** Update translations from Transifex ([bbcc1f3](https://github.com/nextcloud/mail/commit/bbcc1f35f7010a2f5f18c708636f81786f976b01))
+* **l10n:** Update translations from Transifex ([960e023](https://github.com/nextcloud/mail/commit/960e0232c48a09a6d97a9d2f3bf7c0d7195c6556))
+* **l10n:** Update translations from Transifex ([4a82fca](https://github.com/nextcloud/mail/commit/4a82fcac81f0c0da97068964d38bf6ecfea9647b))
+* **l10n:** Update translations from Transifex ([bd67244](https://github.com/nextcloud/mail/commit/bd672448f85111ccfafde6d43f3a305e8923d3ef))
+* **l10n:** Update translations from Transifex ([a5744cc](https://github.com/nextcloud/mail/commit/a5744cc04f33a718f33707fe621fa5c71a177006))
+* **l10n:** Update translations from Transifex ([d3a86f6](https://github.com/nextcloud/mail/commit/d3a86f6e2a1e37446ed3775e68fb77ab5e6f9bc7))
+* **l10n:** Update translations from Transifex ([bee8992](https://github.com/nextcloud/mail/commit/bee89924563d811b2686a008a3982dc5ccc38357))
+* **l10n:** Update translations from Transifex ([7c7c872](https://github.com/nextcloud/mail/commit/7c7c8720a77dbb409b692f51c9104b513afc76dd))
+* **oauth:** treat a cleared Microsoft tenant ID as common ([39b5842](https://github.com/nextcloud/mail/commit/39b5842fdef969823385abe100d398fbd75f51c2))
+* **outbox:** stop retrying a failing message after a day ([eb62fd0](https://github.com/nextcloud/mail/commit/eb62fd0668d23152afdedf66d77b2dfaf92787cf)), closes [#8166](https://github.com/nextcloud/mail/issues/8166) [#10591](https://github.com/nextcloud/mail/issues/10591)
+* restore previous reply-to header handling behaviour ([1af03b3](https://github.com/nextcloud/mail/commit/1af03b3f21fa73a0916ca07c4cfe7f1b07bb409d))
+* **sieve:** fix handling of empty existing sieve scripts ([392921b](https://github.com/nextcloud/mail/commit/392921b0340d8436f34f0870f5fe260fa701afad))
+* **sync:** check the sync locks before connecting to the mail server ([f1b1520](https://github.com/nextcloud/mail/commit/f1b152043a6341de51d32803b502e59cd3c6558f))
+* **sync:** return the first page to a client without a list ([72d72a9](https://github.com/nextcloud/mail/commit/72d72a93727f49f7dabee980a552fb738f5c86cc)), closes [#14242](https://github.com/nextcloud/mail/issues/14242)
+* **sync:** show when an account cannot log in ([dd2d59e](https://github.com/nextcloud/mail/commit/dd2d59eb92bf6ba50e7e48b1d8247132673dc715)), closes [#14431](https://github.com/nextcloud/mail/issues/14431)
+* **sync:** treat messages flagged deleted as vanished ([e3d575b](https://github.com/nextcloud/mail/commit/e3d575bbf3cd6a2e3a6987486349ecc17154febb)), closes [#5651](https://github.com/nextcloud/mail/issues/5651) [#2216](https://github.com/nextcloud/mail/issues/2216)
+* **threads:** find unread messages inside threads ([f5ddff2](https://github.com/nextcloud/mail/commit/f5ddff2220e084f0f668416e065b482400b09cb8)), closes [#7551](https://github.com/nextcloud/mail/issues/7551) [#10579](https://github.com/nextcloud/mail/issues/10579) [#10555](https://github.com/nextcloud/mail/issues/10555)
+* **ui:** check sender trust when a message is opened ([ac9bffd](https://github.com/nextcloud/mail/commit/ac9bffd416a28f0c2869a65bc6bc198f2cf9eaaf)), closes [#5139](https://github.com/nextcloud/mail/issues/5139)
+* **ui:** hide All Mail and Starred copies in threads ([84a9e0b](https://github.com/nextcloud/mail/commit/84a9e0b122d806ef667a8f10f6801a6718d607ae)), closes [#6380](https://github.com/nextcloud/mail/issues/6380)
+* **ui:** keep the read receipt note after a reload ([7e552d2](https://github.com/nextcloud/mail/commit/7e552d22a4c46a4daf7f2d17064f01005a7a420d))
+* **ui:** load priority inbox sections that mount later ([26e4d2c](https://github.com/nextcloud/mail/commit/26e4d2cef3acf878cf96c191fa38e0c00cf33a33)), closes [#10426](https://github.com/nextcloud/mail/issues/10426)
+* **ui:** only offer Create mail filter for accounts with Sieve ([3c69a3d](https://github.com/nextcloud/mail/commit/3c69a3d80c6ef88e1066d4573e9bf1fee0f7eed2))
+* **ui:** overlapping recipients in mail composer ([23e7106](https://github.com/nextcloud/mail/commit/23e71068004210ce24bb42fd4ed2b09677f545f9))
+* **ui:** scroll the message list to the message opened by keyboard ([4876897](https://github.com/nextcloud/mail/commit/48768970202be14314502680f1b442e0dbd8c053)), closes [#4798](https://github.com/nextcloud/mail/issues/4798)
+* **ui:** select a range on shift click of compact checkbox ([2ad0907](https://github.com/nextcloud/mail/commit/2ad09078ad493904ca8384d597e948168b96323e))
+* **ui:** store unsubscribe emails in the outbox before sending ([22c9a5a](https://github.com/nextcloud/mail/commit/22c9a5a3c8002398eae676ebc55024cc0ca68656))
+
+
+### Performance Improvements
+
+* **tags:** add index on mail_message_tags.tag_id ([#14453](https://github.com/nextcloud/mail/issues/14453)) ([428863b](https://github.com/nextcloud/mail/commit/428863b12f6943c0e310030b945a7a61af1ef7c0))
+
+
+
 ## [5.13.5](https://github.com/nextcloud/mail/compare/v5.13.4...v5.13.5) (2026-12-01)
 
 
