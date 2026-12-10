@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "586f0f0f01c2317d8cdc2e1ec7c398ee",
+    "content-hash": "76a7c09305267cb04452b962bb54c6ff",
     "packages": [
         {
             "name": "amphp/amp",
@@ -2499,7 +2499,8 @@
                 "issues": "https://github.com/php-http/discovery/issues",
                 "source": "https://github.com/php-http/discovery/tree/1.20.0"
             },
-            "time": "2024-10-02T11:20:13+00:00"
+            "time": "2024-10-02T11:20:13+00:00",
+            "published-time": "2024-10-02T11:21:00+00:00"
         },
         {
             "name": "phpmailer/dkimvalidator",
@@ -2608,7 +2609,8 @@
             "support": {
                 "source": "https://github.com/php-fig/http-client"
             },
-            "time": "2023-09-23T14:17:50+00:00"
+            "time": "2023-09-23T14:17:50+00:00",
+            "published-time": "2023-09-23T14:18:12+00:00"
         },
         {
             "name": "psr/http-factory",
@@ -2663,7 +2665,8 @@
             "support": {
                 "source": "https://github.com/php-fig/http-factory"
             },
-            "time": "2024-04-15T12:06:14+00:00"
+            "time": "2024-04-15T12:06:14+00:00",
+            "published-time": "2024-05-10T07:32:19+00:00"
         },
         {
             "name": "psr/http-message",
@@ -2716,7 +2719,8 @@
             "support": {
                 "source": "https://github.com/php-fig/http-message/tree/2.0"
             },
-            "time": "2023-04-04T09:54:51+00:00"
+            "time": "2023-04-04T09:54:51+00:00",
+            "published-time": "2023-04-04T09:55:35+00:00"
         },
         {
             "name": "rubix/ml",
@@ -3059,16 +3063,16 @@
         },
         {
             "name": "sebastiankrupinski/jmap-client-php",
-            "version": "v2.7.4",
+            "version": "v2.8.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/SebastianKrupinski/jmap-client-php.git",
-                "reference": "b9135653b6141c2913edfc7e5a73bf6988c591ef"
+                "reference": "9f06631375e42b54b3f94c8e3984eac95468db3e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/SebastianKrupinski/jmap-client-php/zipball/b9135653b6141c2913edfc7e5a73bf6988c591ef",
-                "reference": "b9135653b6141c2913edfc7e5a73bf6988c591ef",
+                "url": "https://api.github.com/repos/SebastianKrupinski/jmap-client-php/zipball/9f06631375e42b54b3f94c8e3984eac95468db3e",
+                "reference": "9f06631375e42b54b3f94c8e3984eac95468db3e",
                 "shasum": ""
             },
             "require": {
@@ -3118,7 +3122,8 @@
                 "issues": "https://github.com/SebastianKrupinski/jmap-client-php/issues",
                 "source": "https://github.com/SebastianKrupinski/jmap-client-php"
             },
-            "time": "2026-11-19T02:37:45+00:00"
+            "time": "2026-12-01T05:01:36+00:00",
+            "published-time": "2026-12-01T05:05:36+00:00"
         },
         {
             "name": "symfony/deprecation-contracts",
@@ -4228,9 +4233,9 @@
         "php": ">=8.2 <8.7",
         "ext-openssl": "*"
     },
-    "platform-dev": [],
+    "platform-dev": {},
     "platform-overrides": {
         "php": "8.2"
     },
-    "plugin-api-version": "2.6.0"
+    "plugin-api-version": "2.11.0"
 }
