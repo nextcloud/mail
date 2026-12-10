@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "76a7c09305267cb04452b962bb54c6ff",
+    "content-hash": "f6be6053184639062fcc81129872781b",
     "packages": [
         {
             "name": "amphp/amp",
@@ -3555,30 +3555,31 @@
         },
         {
             "name": "youthweb/urllinker",
-            "version": "2.2.1",
+            "version": "2.3.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Art4/urllinker.git",
-                "reference": "1e9345cb2f85fecb87514c2ce4578660b81c44fb"
+                "reference": "cda4b58ffada4f81589a764e786e856841eadb5d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Art4/urllinker/zipball/1e9345cb2f85fecb87514c2ce4578660b81c44fb",
-                "reference": "1e9345cb2f85fecb87514c2ce4578660b81c44fb",
+                "url": "https://api.github.com/repos/Art4/urllinker/zipball/cda4b58ffada4f81589a764e786e856841eadb5d",
+                "reference": "cda4b58ffada4f81589a764e786e856841eadb5d",
                 "shasum": ""
             },
             "require": {
                 "php": "^8.2"
             },
             "require-dev": {
-                "friendsofphp/php-cs-fixer": "^3.95",
-                "phpstan/extension-installer": "^1.4",
-                "phpstan/phpstan": "^2.0",
-                "phpstan/phpstan-deprecation-rules": "^2.0",
-                "phpstan/phpstan-phpunit": "^2.0",
-                "phpstan/phpstan-strict-rules": "^2.0",
-                "phpunit/phpunit": "^11.0 || ^12.0",
-                "rector/rector": "^2.1"
+                "friendsofphp/php-cs-fixer": "3.95.32",
+                "phpmd/phpmd": "3.0.0",
+                "phpstan/extension-installer": "1.4.3",
+                "phpstan/phpstan": "2.3.7",
+                "phpstan/phpstan-deprecation-rules": "2.0.5",
+                "phpstan/phpstan-phpunit": "2.1.2",
+                "phpstan/phpstan-strict-rules": "2.1.1",
+                "phpunit/phpunit": "^11.5 || ^12.5 || ^13.4",
+                "rector/rector": "2.8.5"
             },
             "type": "library",
             "autoload": {
@@ -3608,9 +3609,10 @@
             "homepage": "https://github.com/Art4/urllinker",
             "support": {
                 "issues": "https://github.com/Art4/urllinker/issues",
-                "source": "https://github.com/Art4/urllinker/tree/2.2.1"
+                "source": "https://github.com/Art4/urllinker/tree/2.3.0"
             },
-            "time": "2026-08-19T19:39:51+00:00"
+            "time": "2026-11-21T14:42:49+00:00",
+            "published-time": "2026-11-21T14:43:59+00:00"
         }
     ],
     "packages-dev": [
