@@ -88,7 +88,7 @@
     "@typescript/native": "npm:typescript@~7.0.2",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vue/test-utils": "^2.6.0",
-    "autoprefixer": "^10.6.2",
+    "autoprefixer": "^10.7.1",
     "babel-loader": "^10.1.1",
     "babel-loader-exclude-node-modules-except": "^1.2.4",
     "css-loader": "^7.1.5",
