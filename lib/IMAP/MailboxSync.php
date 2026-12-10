@@ -257,7 +257,11 @@ class MailboxSync {
 			if ($namespace->name === '') {
 				continue;
 			}
-			if (in_array($namespace->type, self::NON_PERSONAL_NAMESPACE_TYPES, true) && str_starts_with($mailbox->getName(), $namespace->name)) {
+			if (!in_array($namespace->type, self::NON_PERSONAL_NAMESPACE_TYPES, true)) {
+				continue;
+			}
+			// The prefix ends with the delimiter, so the namespace's root itself only matches its base
+			if ($mailbox->getName() === $namespace->base || str_starts_with($mailbox->getName(), $namespace->name)) {
 				return true;
 			}
 		}

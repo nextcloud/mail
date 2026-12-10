@@ -35,6 +35,7 @@ use OCA\Mail\IMAP\MailboxSync;
 use OCA\Mail\IMAP\MessageMapper as ImapMessageMapper;
 use OCA\Mail\Service\MailManager;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\DB\Exception;
 use OCP\EventDispatcher\IEventDispatcher;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
@@ -153,6 +154,50 @@ class MailManagerTest extends TestCase {
 		$created = $this->manager->createMailbox($account, 'new');
 
 		$this->assertEquals($mailbox, $created);
+	}
+
+	public function testDeleteSyncsTheRemainingMailboxes(): void {
+		$account = new Account(new MailAccount());
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$mailbox = new Mailbox();
+		$mailbox->setName('Archive/2024');
+		$this->imapClientFactory->method('getClient')
+			->willReturn($client);
+		$this->folderMapper->expects(self::once())
+			->method('delete')
+			->with($client, 'Archive/2024');
+		$this->mailboxMapper->expects(self::once())
+			->method('delete')
+			->with($mailbox);
+		$this->mailboxSync->expects(self::once())
+			->method('sync')
+			->with($account, self::anything(), true, $client);
+
+		$this->manager->deleteMailbox($account, $mailbox);
+	}
+
+	public static function provideSyncFailures(): \Iterator {
+		yield 'IMAP' => [new ServiceException('LIST failed')];
+		yield 'database' => [new Exception('Duplicate entry')];
+	}
+
+	/** @dataProvider provideSyncFailures */
+	public function testDeleteSucceedsWhenTheMailboxesCannotBeSynced(\Exception $exception): void {
+		$account = new Account(new MailAccount());
+		$mailbox = new Mailbox();
+		$mailbox->setName('Archive/2024');
+		$this->imapClientFactory->method('getClient')
+			->willReturn($this->createMock(Horde_Imap_Client_Socket::class));
+		$this->mailboxMapper->expects(self::once())
+			->method('delete')
+			->with($mailbox);
+		$this->mailboxSync->method('sync')
+			->willThrowException($exception);
+		$this->logger->expects(self::once())
+			->method('info')
+			->with(self::anything(), ['exception' => $exception]);
+
+		$this->manager->deleteMailbox($account, $mailbox);
 	}
 
 	public function testDeleteMessageSourceFolderNotFound(): void {

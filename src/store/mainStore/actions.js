@@ -339,7 +339,9 @@ export default function mainStoreActions() {
 		async deleteMailbox({ mailbox }) {
 			return handleHttpAuthErrors(async () => {
 				await deleteMailbox(mailbox.databaseId)
+				const parent = this.getParentMailbox(mailbox.databaseId)
 				this.removeMailboxMutation({ id: mailbox.databaseId })
+				this.removeEmptyLevelsMutation({ id: parent?.databaseId })
 			})
 		},
 		async clearMailbox({ mailbox }) {
@@ -1504,11 +1506,16 @@ export default function mainStoreActions() {
 				})
 
 				logger.debug(`mailbox ${mailbox.databaseId} renamed to ${newName}`, { mailbox })
+				const parent = this.getParentMailbox(mailbox.databaseId)
 				this.removeMailboxMutation({ id: mailbox.databaseId })
 				this.addMailboxMutation({
 					account,
 					mailbox: newMailbox,
 				})
+				// The server keeps the parent while the renamed mailbox is below it, even where the levels in between are missing in the store
+				if (parent !== undefined && !newMailbox.name.startsWith(parent.name + parent.delimiter)) {
+					this.removeEmptyLevelsMutation({ id: parent.databaseId })
+				}
 			})
 		},
 		async moveMessage({
@@ -2065,6 +2072,11 @@ export default function mainStoreActions() {
 			account,
 			mailbox,
 		}) {
+			// A level without a mailbox of its own keeps its database ID when a mailbox of the same name is created
+			if (this.mailboxes[mailbox.databaseId] !== undefined) {
+				this.updateMailboxMutation({ mailbox })
+				return
+			}
 			addMailboxesToState(this.mailboxes, account, [mailbox])
 		},
 		updateMailboxMutation({ mailbox }) {
@@ -2102,6 +2114,15 @@ export default function mainStoreActions() {
 				parent.mailboxes.map((mbid) => removeRec(this.mailboxes[mbid]))
 			}
 			removeRec(account)
+		},
+		removeEmptyLevelsMutation({ id }) {
+			// A level without a mailbox of its own only exists for the sub-mailboxes below it
+			let level = this.mailboxes[id]
+			while (level?.attributes?.includes('\\nonexistent') && level.mailboxes.length === 0) {
+				const parent = this.getParentMailbox(level.databaseId)
+				this.removeMailboxMutation({ id: level.databaseId })
+				level = parent
+			}
 		},
 		/**
 		 * Start a new composer session and open the modal.
@@ -2561,20 +2582,20 @@ export default function mainStoreActions() {
 			return this.accountsUnmapped[accountId].mailboxes.map((id) => this.mailboxes[id])
 		},
 		* getRecursiveMailboxIterator(accountId) {
-			for (const mailbox of this.getMailboxes(accountId)) {
-				yield mailbox
-
-				for (const subMailboxId of mailbox.mailboxes) {
-					yield this.getMailbox(subMailboxId)
+			const iterate = function* (store, mailboxes) {
+				for (const mailbox of mailboxes) {
+					yield mailbox
+					yield* iterate(store, mailbox.mailboxes.map((id) => store.getMailbox(id)))
 				}
 			}
+			yield* iterate(this, this.getMailboxes(accountId))
 		},
 		getSubMailboxes(id) {
 			const mailbox = this.getMailbox(id)
 			return mailbox.mailboxes.map((id) => this.mailboxes[id])
 		},
 		getParentMailbox(id) {
-			for (const mailbox of this.getMailboxes(this.getMailbox(id).accountId)) {
+			for (const mailbox of this.getRecursiveMailboxIterator(this.getMailbox(id).accountId)) {
 				if (mailbox.mailboxes.includes(id)) {
 					return mailbox
 				}

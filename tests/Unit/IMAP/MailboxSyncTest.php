@@ -250,7 +250,13 @@ class MailboxSyncTest extends TestCase {
 		$this->sync->sync($account, new NullLogger());
 	}
 
-	public function testSyncSharedNamespaceWithoutPrefix(): void {
+	public static function provideSharedNamespaceData(): \Iterator {
+		yield 'namespace without prefix' => ['', 'INBOX', false];
+		yield 'root of a namespace with prefix' => ['shared/', 'shared', true];
+	}
+
+	/** @dataProvider provideSharedNamespaceData */
+	public function testSyncSharedNamespace(string $prefix, string $mailboxName, bool $expectedShared): void {
 		$account = $this->createMock(Account::class);
 		$mailAccount = new MailAccount();
 		$mailAccount->setLastMailboxSync(0);
@@ -264,7 +270,8 @@ class MailboxSyncTest extends TestCase {
 		$personal->name = '';
 		$personal->type = Horde_Imap_Client_Data_Namespace::NS_PERSONAL;
 		$shared = new Horde_Imap_Client_Data_Namespace();
-		$shared->name = '';
+		$shared->name = $prefix;
+		$shared->delimiter = '/';
 		$shared->type = Horde_Imap_Client_Data_Namespace::NS_SHARED;
 		$client->method('getNamespaces')
 			->willReturn(new Horde_Imap_Client_Namespace_List([
@@ -272,25 +279,22 @@ class MailboxSyncTest extends TestCase {
 				$shared,
 			]));
 		$folder = $this->createMock(Folder::class);
-		$folder->method('getMailbox')->willReturn('INBOX');
-		$folder->method('getStatus')->willReturn(['unseen' => 10, 'messages' => 42]);
+		$folder->method('getMailbox')->willReturn($mailboxName);
 		$this->folderMapper->method('getFolders')
 			->with($account, $client)
 			->willReturn([$folder]);
-		$inbox = new Mailbox();
-		$inbox->setId(101);
-		$inbox->setName('INBOX');
+		$mailbox = new Mailbox();
+		$mailbox->setId(101);
+		$mailbox->setName($mailboxName);
 		$this->mailboxMapper->method('findAll')
 			->with($account)
-			->willReturn([$inbox]);
-		$this->folderMapper->method('getFolderStatus')
-			->willReturn(new MailboxStats(1, 2));
+			->willReturn([$mailbox]);
 		$this->mailboxMapper->method('update')
 			->willReturnArgument(0);
 
 		$this->sync->sync($account, new NullLogger());
 
-		$this->assertFalse($inbox->isShared());
+		$this->assertSame($expectedShared, $mailbox->isShared());
 	}
 
 	public function testSyncWithClient(): void {
