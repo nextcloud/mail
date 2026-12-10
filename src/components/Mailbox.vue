@@ -258,7 +258,6 @@ export default {
 			logger.debug(`syncing folder ${this.mailbox.databaseId} (${this.query}) during cache initialization`)
 			try {
 				await this.sync(true)
-				this.syncedMailboxes.add(this.mailbox.databaseId + (this.searchQuery ?? ''))
 			} catch (error) {
 				await matchError(error, {
 					[MailboxLockedError.getName()]: () => {
