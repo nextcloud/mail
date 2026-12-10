@@ -28,6 +28,7 @@ use OCA\Mail\Service\ContextChat\ContextChatSettingsService;
 use OCA\Mail\Service\InternalAddressService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\OutboxService;
+use OCA\Mail\Service\Provisioning\Manager as ProvisioningManager;
 use OCA\Mail\Service\QuickActionsService;
 use OCA\Mail\Service\SmimeService;
 use OCA\Viewer\Event\LoadViewer;
@@ -40,9 +41,6 @@ use OCP\AppFramework\Http\ContentSecurityPolicy;
 use OCP\AppFramework\Http\RedirectResponse;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
-use OCP\Authentication\Exceptions\CredentialsUnavailableException;
-use OCP\Authentication\Exceptions\PasswordUnavailableException;
-use OCP\Authentication\LoginCredentials\IStore as ICredentialStore;
 use OCP\Collaboration\Reference\RenderReferenceEvent;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IAppConfig;
@@ -67,7 +65,6 @@ class PageController extends Controller {
 	private IUserSession $userSession;
 	private IInitialState $initialStateService;
 	private IEventDispatcher $dispatcher;
-	private ICredentialstore $credentialStore;
 	private IUserManager $userManager;
 	private IAvailabilityCoordinator $availabilityCoordinator;
 
@@ -87,7 +84,6 @@ class PageController extends Controller {
 		private LoggerInterface $logger,
 		private OutboxService $outboxService,
 		IEventDispatcher $dispatcher,
-		ICredentialStore $credentialStore,
 		private SmimeService $smimeService,
 		private AiIntegrationsService $aiIntegrationsService,
 		IUserManager $userManager,
@@ -100,6 +96,7 @@ class PageController extends Controller {
 		private IAppConfig $appConfig,
 		private OidcIntegration $oidcIntegration,
 		private MicrosoftIntegration $microsoftIntegration,
+		private ProvisioningManager $provisioningManager,
 	) {
 		parent::__construct($appName, $request);
 
@@ -108,7 +105,6 @@ class PageController extends Controller {
 		$this->userSession = $userSession;
 		$this->initialStateService = $initialStateService;
 		$this->dispatcher = $dispatcher;
-		$this->credentialStore = $credentialStore;
 		$this->userManager = $userManager;
 		$this->availabilityCoordinator = $availabilityCoordinator;
 	}
@@ -154,10 +150,11 @@ class PageController extends Controller {
 		foreach ($mailAccounts as $mailAccount) {
 			$json = $mailAccount->jsonSerialize();
 			$json['isDelegated'] = false;
+			$json['isDisabled'] = $this->provisioningManager->isMissingPassword($mailAccount);
 			$json['aliases'] = $this->aliasesService->findAll($mailAccount->getId(),
 				$this->userId);
 			try {
-				$mailboxes = $this->mailManager->getMailboxes($mailAccount);
+				$mailboxes = $json['isDisabled'] ? [] : $this->mailManager->getMailboxes($mailAccount);
 				$json['mailboxes'] = $mailboxes;
 			} catch (Throwable $ex) {
 				$this->logger->critical('Could not load account mailboxes: ' . $ex->getMessage(), [
@@ -225,17 +222,6 @@ class PageController extends Controller {
 		$this->initialStateService->provideInitialState(
 			'sort-order',
 			$this->preferences->getPreference($this->userId, 'sort-order', 'newest')
-		);
-
-		try {
-			$password = $this->credentialStore->getLoginCredentials()->getPassword();
-			$passwordIsUnavailable = $password === null || $password === '';
-		} catch (CredentialsUnavailableException|PasswordUnavailableException $e) {
-			$passwordIsUnavailable = true;
-		}
-		$this->initialStateService->provideInitialState(
-			'password-is-unavailable',
-			$passwordIsUnavailable,
 		);
 
 		$response = new TemplateResponse($this->appName, 'index');

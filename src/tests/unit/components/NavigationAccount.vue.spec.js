@@ -146,8 +146,14 @@ describe('NavigationAccount', () => {
 		expect(view.find('.navigation-account-header__name').text()).toBe('jane@example.com')
 	})
 
+	it('has no actions menu for a disabled account', () => {
+		const view = mountAccount({ folded: false, isDisabled: true })
+
+		expect(view.find('.navigation-account-header__actions').exists()).toBe(false)
+	})
+
 	it('does not link the name of a disabled account', () => {
-		const view = mountAccount({ folded: false }, { isDisabled: true })
+		const view = mountAccount({ folded: false, isDisabled: true })
 
 		expect(view.findComponent(RouterLinkStub).exists()).toBe(false)
 	})
@@ -177,7 +183,7 @@ describe('NavigationAccount', () => {
 	})
 
 	it('does not offer folding for a disabled account', () => {
-		const view = mountAccount({ folded: false }, { isDisabled: true })
+		const view = mountAccount({ folded: false, isDisabled: true })
 
 		expect(view.find('.navigation-account-header__toggle').exists()).toBe(false)
 	})
