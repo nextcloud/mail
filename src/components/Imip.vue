@@ -47,12 +47,12 @@
 			<div
 				v-if="!isExistingEvent"
 				class="imip__more-options__row imip__more-options__row--calendar">
-				<label for="targetCalendarPickerId">{{ t('mail', 'Save to') }}</label>
+				<label :for="calendarsForPicker.length > 1 ? targetCalendarPickerId : undefined">{{ t('mail', 'Save to') }}</label>
 				<div class="imip__more-options__row">
 					<NcSelect
 						v-if="calendarsForPicker.length > 1"
-						:id="targetCalendarPickerId"
 						v-model="targetCalendar"
+						:inputId="targetCalendarPickerId"
 						labelOutside
 						:clearable="false"
 						:aria-label-combobox="t('mail', 'Select')"
@@ -69,7 +69,7 @@
 				</div>
 			</div>
 			<div class="imip__more-options__row imip__more-options__row--comment">
-				<label for="commentFieldId">{{ t('mail', 'Comment') }}</label>
+				<label :for="commentFieldId">{{ t('mail', 'Comment') }}</label>
 				<textarea :id="commentFieldId" v-model="comment" rows="3" />
 			</div>
 		</div>
