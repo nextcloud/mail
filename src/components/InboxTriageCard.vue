@@ -53,10 +53,25 @@
 						v-for="message in group.messages"
 						:key="message.databaseId"
 						class="inbox-triage__row">
-						<router-link class="inbox-triage__message" :to="messageRoute(message)">
-							<span class="inbox-triage__sender">{{ senderName(message) }}</span>
-							<span class="inbox-triage__subject">{{ message.subject || t('mail', 'No subject') }}</span>
-						</router-link>
+						<div class="inbox-triage__entry">
+							<router-link class="inbox-triage__message" :to="messageRoute(message)">
+								<span class="inbox-triage__sender">{{ senderName(message) }}</span>
+								<span class="inbox-triage__subject">{{ message.subject || t('mail', 'No subject') }}</span>
+							</router-link>
+							<NcButton
+								v-if="group.category === 'reply' && !reviewed.includes(message.databaseId)"
+								class="inbox-triage__draft"
+								variant="tertiary"
+								size="small"
+								:disabled="drafting.includes(message.databaseId)"
+								@click="onDraft(message)">
+								<template #icon>
+									<NcLoadingIcon v-if="drafting.includes(message.databaseId)" :size="16" />
+									<NcAssistantIcon v-else :size="16" />
+								</template>
+								{{ draftLabel(message) }}
+							</NcButton>
+						</div>
 						<NcActions
 							class="inbox-triage__move"
 							variant="tertiary"
@@ -98,7 +113,7 @@ import IconChevronRight from 'vue-material-design-icons/ChevronRight.vue'
 import IconClose from 'vue-material-design-icons/Close.vue'
 import IconSwapHorizontal from 'vue-material-design-icons/SwapHorizontal.vue'
 import logger from '../logger.js'
-import { fetchInboxTriage, moveInboxTriageMessage } from '../service/InboxTriageService.js'
+import { draftInboxTriageReply, fetchInboxTriage, moveInboxTriageMessage } from '../service/InboxTriageService.js'
 import useMainStore from '../store/mainStore.js'
 
 const POLL_INTERVAL = 10 * 1000
@@ -136,6 +151,9 @@ export default {
 			messages: [],
 			expanded: ['reply'],
 			moving: [],
+			drafting: [],
+			drafts: {},
+			reviewed: [],
 			polls: 0,
 			pollTimeout: undefined,
 		}
@@ -246,6 +264,35 @@ export default {
 			}
 		},
 
+		draftLabel(message) {
+			if (this.drafting.includes(message.databaseId)) {
+				return t('mail', 'Writing draft …')
+			}
+			if (this.drafts[message.databaseId]) {
+				return t('mail', 'Draft ready – Review')
+			}
+			return t('mail', 'Draft a reply')
+		},
+
+		async onDraft(message) {
+			const draft = this.drafts[message.databaseId]
+			if (draft) {
+				// The composer takes over the draft and moves it to the drafts mailbox when closed
+				this.reviewed.push(message.databaseId)
+				await this.mainStore.startComposerSession({ data: { ...draft } })
+				return
+			}
+			this.drafting.push(message.databaseId)
+			try {
+				this.drafts[message.databaseId] = await draftInboxTriageReply(message.databaseId)
+			} catch (error) {
+				logger.error('Could not draft a reply with AI', { error })
+				showError(t('mail', 'Could not draft a reply'))
+			} finally {
+				this.drafting = this.drafting.filter((id) => id !== message.databaseId)
+			}
+		},
+
 		dismiss() {
 			window.localStorage.setItem(DISMISSED_KEY, today())
 			this.dismissed = true
@@ -336,9 +383,16 @@ export default {
 		}
 	}
 
-	&__message {
+	&__entry {
 		flex: 1 1 auto;
 		min-width: 0;
+	}
+
+	&__draft {
+		margin-inline-start: var(--default-grid-baseline);
+	}
+
+	&__message {
 		display: flex;
 		flex-direction: column;
 		padding: var(--default-grid-baseline) calc(var(--default-grid-baseline) * 2);

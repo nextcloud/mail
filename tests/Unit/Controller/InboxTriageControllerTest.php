@@ -10,9 +10,14 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Unit\Controller;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use OCA\Mail\Account;
 use OCA\Mail\Controller\InboxTriageController;
+use OCA\Mail\Db\LocalMessage;
+use OCA\Mail\Db\MailAccount;
+use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Http\JsonResponse;
+use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AiIntegrations\InboxTriageService;
 use OCA\Mail\Service\MailManager;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -24,16 +29,18 @@ final class InboxTriageControllerTest extends TestCase {
 
 	private InboxTriageService&MockObject $triageService;
 	private MailManager&MockObject $mailManager;
+	private AccountService&MockObject $accountService;
 
 	protected function setUp(): void {
 		parent::setUp();
 
 		$this->triageService = $this->createMock(InboxTriageService::class);
 		$this->mailManager = $this->createMock(MailManager::class);
+		$this->accountService = $this->createMock(AccountService::class);
 	}
 
 	private function createController(?string $userId): InboxTriageController {
-		return new InboxTriageController('mail', $this->createMock(IRequest::class), $userId, $this->triageService, $this->mailManager);
+		return new InboxTriageController('mail', $this->createMock(IRequest::class), $userId, $this->triageService, $this->mailManager, $this->accountService);
 	}
 
 	public function testIndex(): void {
@@ -101,5 +108,45 @@ final class InboxTriageControllerTest extends TestCase {
 		$response = $this->createController(null)->update(12, 'invoice');
 
 		self::assertSame(Http::STATUS_UNAUTHORIZED, $response->getStatus());
+	}
+
+	public function testDraft(): void {
+		$message = new Message();
+		$message->setMailboxId(6);
+		$mailbox = new Mailbox();
+		$mailbox->setAccountId(1);
+		$account = new Account(new MailAccount());
+		$draft = new LocalMessage();
+		$this->triageService->method('isAvailable')->willReturn(true);
+		$this->mailManager->method('getMessage')->with('alice', 4)->willReturn($message);
+		$this->mailManager->method('getMailbox')->with('alice', 6)->willReturn($mailbox);
+		$this->accountService->method('find')->with('alice', 1)->willReturn($account);
+		$this->triageService->expects(self::once())
+			->method('draftReply')
+			->with($account, $mailbox, $message)
+			->willReturn($draft);
+
+		$response = $this->createController('alice')->draft(4);
+
+		self::assertEquals(JsonResponse::success($draft, Http::STATUS_CREATED), $response);
+	}
+
+	public function testDraftUnavailable(): void {
+		$this->triageService->method('isAvailable')->willReturn(false);
+		$this->triageService->expects(self::never())->method('draftReply');
+
+		$response = $this->createController('alice')->draft(4);
+
+		self::assertSame(Http::STATUS_NOT_FOUND, $response->getStatus());
+	}
+
+	public function testDraftForeignMessage(): void {
+		$this->triageService->method('isAvailable')->willReturn(true);
+		$this->mailManager->method('getMessage')->willThrowException(new DoesNotExistException(''));
+		$this->triageService->expects(self::never())->method('draftReply');
+
+		$response = $this->createController('alice')->draft(4);
+
+		self::assertSame(Http::STATUS_NOT_FOUND, $response->getStatus());
 	}
 }

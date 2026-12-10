@@ -7,13 +7,13 @@ import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from '@vue/te
 import { createPinia, setActivePinia } from 'pinia'
 import InboxTriageCard from '../../../components/InboxTriageCard.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
-import { fetchInboxTriage, moveInboxTriageMessage } from '../../../service/InboxTriageService.js'
+import { draftInboxTriageReply, fetchInboxTriage, moveInboxTriageMessage } from '../../../service/InboxTriageService.js'
 import useMainStore from '../../../store/mainStore.js'
 
 vi.mock('@nextcloud/initial-state', () => ({ loadState: vi.fn(() => true) }))
 vi.mock('@nextcloud/auth', () => ({ getCurrentUser: () => ({ displayName: 'Alice Martin' }) }))
 vi.mock('@nextcloud/dialogs', async (importOriginal) => ({ ...await importOriginal(), showError: vi.fn() }))
-vi.mock('../../../service/InboxTriageService.js', () => ({ fetchInboxTriage: vi.fn(), moveInboxTriageMessage: vi.fn() }))
+vi.mock('../../../service/InboxTriageService.js', () => ({ draftInboxTriageReply: vi.fn(), fetchInboxTriage: vi.fn(), moveInboxTriageMessage: vi.fn() }))
 
 function message(databaseId, triageCategory, label) {
 	return {
@@ -38,6 +38,7 @@ describe('InboxTriageCard', () => {
 		store.accountsUnmapped[1] = { accountId: 1, triageEnabled: true }
 		fetchInboxTriage.mockReset()
 		moveInboxTriageMessage.mockReset()
+		draftInboxTriageReply.mockReset()
 		window.localStorage.clear()
 	})
 
@@ -148,5 +149,27 @@ describe('InboxTriageCard', () => {
 		await view.vm.move(view.vm.messages[0], 'fyi')
 
 		expect(view.vm.messages[0].triageCategory).toBe('newsletter')
+	})
+
+	it('drafts a reply and opens it for review', async () => {
+		const draft = { id: 7, subject: 'Re: Subject 1', isAiGenerated: true }
+		fetchInboxTriage.mockResolvedValue({ pending: false, messages: [message(1, 'reply', 'Tom'), message(2, 'fyi', 'Facilities')] })
+		draftInboxTriageReply.mockResolvedValue(draft)
+		store.startComposerSession = vi.fn()
+		const view = await mountCard()
+		const draftButton = () => view.find('.inbox-triage__draft')
+		expect(view.findAll('.inbox-triage__draft')).toHaveLength(1)
+
+		await draftButton().trigger('click')
+		await flushPromises()
+
+		expect(draftInboxTriageReply).toHaveBeenCalledWith(1)
+		expect(draftButton().text()).toBe('Draft ready – Review')
+
+		await draftButton().trigger('click')
+
+		expect(draftInboxTriageReply).toHaveBeenCalledTimes(1)
+		expect(store.startComposerSession).toHaveBeenCalledWith({ data: draft })
+		expect(view.find('.inbox-triage__draft').exists()).toBe(false)
 	})
 })
