@@ -97,7 +97,7 @@
     "jsdom": "^31.0.1",
     "node-polyfill-webpack-plugin": "^4.1.0",
     "patch-package": "^8.0.1",
-    "postcss": "^8.5.33",
+    "postcss": "^8.5.34",
     "postcss-loader": "^4.3.0",
     "sass": "^1.108.2",
     "sass-loader": "^17.1.0",
