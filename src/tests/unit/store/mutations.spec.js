@@ -725,6 +725,74 @@ describe('Pinia store mutations', () => {
 		})
 	})
 
+	it('keeps the sub-mailboxes and envelope lists of an updated mailbox', () => {
+		store.$patch({
+			accountsUnmapped: {
+				13: {
+					accountId: 13,
+					id: 13,
+					mailboxes: [27],
+				},
+			},
+			mailboxes: {
+				27: {
+					accountId: 13,
+					databaseId: 27,
+					name: 'Work',
+					delimiter: '/',
+					attributes: [],
+					syncInBackground: false,
+					mailboxes: [28],
+					envelopeLists: { '': [100] },
+				},
+			},
+		})
+
+		store.updateMailboxMutation({
+			mailbox: {
+				accountId: 13,
+				databaseId: 27,
+				name: 'Work',
+				delimiter: '/',
+				attributes: ['\\subscribed'],
+				syncInBackground: true,
+				mailboxes: [],
+			},
+		})
+
+		expect(store.mailboxes[27]).toMatchObject({
+			syncInBackground: true,
+			mailboxes: [28],
+			envelopeLists: { '': [100] },
+		})
+		expect(store.mailboxes[27].isSubscribed).toBe(true)
+	})
+
+	it('ignores the update of a mailbox removed in the meantime', () => {
+		store.$patch({
+			accountsUnmapped: {
+				13: {
+					accountId: 13,
+					id: 13,
+					mailboxes: [],
+				},
+			},
+		})
+
+		store.updateMailboxMutation({
+			mailbox: {
+				accountId: 13,
+				databaseId: 27,
+				name: 'Work',
+				delimiter: '/',
+				attributes: [],
+				mailboxes: [],
+			},
+		})
+
+		expect(store.mailboxes[27]).toBeUndefined()
+	})
+
 	it('adds envelopes', () => {
 		store.$patch({
 			accountsUnmapped: {
