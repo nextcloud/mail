@@ -338,7 +338,7 @@ final class PageControllerTest extends TestCase {
 			->method('getValueBool')
 			->with(Application::APP_ID, ConfigLexicon::ALLOW_NEW_MAIL_ACCOUNTS, true)
 			->willReturn(true);
-		$this->aiIntegrationsService->expects(self::exactly(4))
+		$this->aiIntegrationsService->expects(self::exactly(5))
 			->method('isLlmProcessingEnabled')
 			->willReturn(false);
 
@@ -367,7 +367,7 @@ final class PageControllerTest extends TestCase {
 		$this->classificationSettingsService->expects(($this->once()))
 			->method(('isClassificationEnabledByDefault'))
 			->willReturn(true);
-		$this->initialState->expects($this->exactly(27))
+		$this->initialState->expects($this->exactly(28))
 			->method('provideInitialState')
 			->withConsecutive(
 				['debug', true],
@@ -421,6 +421,7 @@ final class PageControllerTest extends TestCase {
 				['llm_translation_enabled', false],
 				['llm_freeprompt_available', false],
 				['llm_followup_available', false],
+				['llm_triage_available', false],
 				['context_chat_available', true],
 				['smime-certificates', []],
 				['enable-system-out-of-office', true],

@@ -79,6 +79,17 @@
 				@update:modelValue="onToggleClassification">
 				{{ t('mail', 'Enable mark as important classification') }}
 			</NcCheckboxRadioSwitch>
+			<NcCheckboxRadioSwitch
+				v-if="triageAvailable"
+				id="inbox-triage-enabled"
+				:modelValue="account.triageEnabled"
+				:disabled="loadingTriageToggle"
+				@update:modelValue="onToggleTriage">
+				{{ t('mail', 'Sort unread messages in the priority inbox with AI') }}
+				<template #description>
+					{{ t('mail', 'Sender, subject and first lines of unread inbox messages are sent to the configured AI provider.') }}
+				</template>
+			</NcCheckboxRadioSwitch>
 		</NcAppSettingsSection>
 		<!-- TRANSLATORS: Settings for searching in a folder -->
 		<NcAppSettingsSection id="mailbox_search" key="mailbox_search" :name="t('mail', 'Folder search')">
@@ -147,6 +158,7 @@
 </template>
 
 <script>
+import { loadState } from '@nextcloud/initial-state'
 import { mapStores } from 'pinia'
 import NcAppSettingsDialog from '@nextcloud/vue/components/NcAppSettingsDialog'
 import NcAppSettingsSection from '@nextcloud/vue/components/NcAppSettingsSection'
@@ -223,6 +235,8 @@ export default {
 		return {
 			trapElements: [],
 			loadingClassificationToggle: false,
+			loadingTriageToggle: false,
+			triageAvailable: loadState('mail', 'llm_triage_available', false),
 			systemVersion: parseInt(OC.config.version.split('.')[0], 10),
 		}
 	},
@@ -280,6 +294,17 @@ export default {
 			this.loadingClassificationToggle = true
 			await this.mainStore.patchAccount({ account: this.account, data: { classificationEnabled } })
 			this.loadingClassificationToggle = false
+		},
+
+		async onToggleTriage(triageEnabled) {
+			this.loadingTriageToggle = true
+			try {
+				await this.mainStore.patchAccount({ account: this.account, data: { triageEnabled } })
+			} catch (error) {
+				logger.error('could not change inbox triage', { error })
+			} finally {
+				this.loadingTriageToggle = false
+			}
 		},
 	},
 }
