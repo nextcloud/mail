@@ -65,6 +65,7 @@
 							<CalendarPickerOption v-bind="option" />
 						</template>
 					</NcSelect>
+					<CalendarPickerOption v-else-if="targetCalendar" :color="targetCalendar.color" :displayname="targetCalendar.displayname" />
 				</div>
 			</div>
 			<div class="imip__more-options__row imip__more-options__row--comment">
