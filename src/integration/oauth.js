@@ -8,6 +8,10 @@ import logger from '../logger.js'
 
 export const CONSENT_BLOCKED = 'OAUTH_CONSENT_BLOCKED'
 export const CONSENT_ABORTED = 'OAUTH_CONSENT_ABORTED'
+export const CONSENT_FAILED = 'OAUTH_CONSENT_FAILED'
+
+export const POPUP_MESSAGE_DONE = 'DONE'
+export const POPUP_MESSAGE_FAILED = 'FAILED'
 
 export async function getUserConsent(redirectUrl) {
 	const ssoWindow = window.open(
@@ -24,10 +28,14 @@ export async function getUserConsent(redirectUrl) {
 			const { data } = event
 			logger.debug('Child window message received', { event })
 
-			if (data === 'DONE') {
+			if (data === POPUP_MESSAGE_DONE) {
 				logger.info('OAUTH2 user consent given')
 				ssoWindow.close()
 				resolve()
+			} else if (data === POPUP_MESSAGE_FAILED) {
+				logger.warn('OAUTH2 authorization failed')
+				ssoWindow.close()
+				reject(new Error(CONSENT_FAILED))
 			}
 		})
 		const windowClosedTimer = setInterval(() => {

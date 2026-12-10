@@ -13,6 +13,7 @@ use OCA\Mail\AppInfo\Application;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\InvalidOauthStateException;
 use OCA\Mail\Http\JsonResponse;
+use OCA\Mail\Http\OauthDoneResponse;
 use OCA\Mail\Integration\MicrosoftIntegration;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\OauthStateService;
@@ -22,7 +23,6 @@ use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\OpenAPI;
 use OCP\AppFramework\Http\Response;
-use OCP\AppFramework\Http\StandaloneTemplateResponse;
 use OCP\IRequest;
 use Psr\Log\LoggerInterface;
 
@@ -76,30 +76,28 @@ class MicrosoftIntegrationController extends Controller {
 	 * @param string|null $state
 	 * @param string|null $session_state
 	 * @param string|null $error
+	 * @param string|null $error_description
 	 *
 	 * @return Response
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
-	public function oauthRedirect(?string $code, ?string $state, ?string $session_state, ?string $error): Response {
+	public function oauthRedirect(?string $code, ?string $state, ?string $session_state, ?string $error, ?string $error_description = null): Response {
 		if ($this->userId === null) {
 			// TODO: redirect to main nextcloud page
-			return new StandaloneTemplateResponse(
-				Application::APP_ID,
-				'oauth_done',
-				[],
-				'guest',
-			);
+			return new OauthDoneResponse(failed: true);
+		}
+
+		if ($error !== null) {
+			$this->logger->warning('Cannot link Microsoft account: authorization failed with {error}: {description}', [
+				'error' => $error,
+				'description' => $error_description ?? '',
+			]);
+			return new OauthDoneResponse(failed: true);
 		}
 
 		if (!isset($code, $state)) {
-			// TODO: handle error
-			return new StandaloneTemplateResponse(
-				Application::APP_ID,
-				'oauth_done',
-				[],
-				'guest',
-			);
+			return new OauthDoneResponse(failed: true);
 		}
 		try {
 			$accountId = $this->oauthStateService->validateAndConsume($state, $this->userId);
@@ -109,12 +107,7 @@ class MicrosoftIntegrationController extends Controller {
 				'exception' => $e,
 			]);
 			// TODO: redirect to main nextcloud page
-			return new StandaloneTemplateResponse(
-				Application::APP_ID,
-				'oauth_done',
-				[],
-				'guest',
-			);
+			return new OauthDoneResponse(failed: true);
 		}
 
 		$updated = $this->microsoftIntegration->finishConnect(
@@ -123,11 +116,6 @@ class MicrosoftIntegrationController extends Controller {
 		);
 		$this->accountService->update($updated->getMailAccount());
 
-		return new StandaloneTemplateResponse(
-			Application::APP_ID,
-			'oauth_done',
-			[],
-			'guest',
-		);
+		return new OauthDoneResponse();
 	}
 }

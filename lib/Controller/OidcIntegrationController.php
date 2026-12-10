@@ -15,6 +15,7 @@ use OCA\Mail\Exception\InvalidOauthStateException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\ValidationException;
 use OCA\Mail\Http\JsonResponse as HttpJsonResponse;
+use OCA\Mail\Http\OauthDoneResponse;
 use OCA\Mail\Http\TrapError;
 use OCA\Mail\IMAP\MailboxSync;
 use OCA\Mail\Integration\OidcIntegration;
@@ -28,7 +29,6 @@ use OCP\AppFramework\Http\Attribute\OpenAPI;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\RedirectResponse;
 use OCP\AppFramework\Http\Response;
-use OCP\AppFramework\Http\StandaloneTemplateResponse;
 use OCP\IRequest;
 use Psr\Log\LoggerInterface;
 
@@ -92,7 +92,7 @@ class OidcIntegrationController extends Controller {
 			$this->logger->warning('Cannot start OIDC consent flow: unknown provider {providerId}', [
 				'providerId' => $providerId,
 			]);
-			return $this->done();
+			return new OauthDoneResponse(failed: true);
 		}
 
 		try {
@@ -102,7 +102,7 @@ class OidcIntegrationController extends Controller {
 				'exception' => $e,
 				'providerId' => $providerId,
 			]);
-			return $this->done();
+			return new OauthDoneResponse(failed: true);
 		}
 
 		return new RedirectResponse($url);
@@ -115,9 +115,21 @@ class OidcIntegrationController extends Controller {
 	#[TrapError]
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
-	public function oauthRedirect(?string $code, ?string $state, ?string $error): Response {
-		if ($this->userId === null || !isset($code, $state)) {
-			return $this->done();
+	public function oauthRedirect(?string $code, ?string $state, ?string $error, ?string $error_description = null): Response {
+		if ($this->userId === null) {
+			return new OauthDoneResponse(failed: true);
+		}
+
+		if ($error !== null) {
+			$this->logger->warning('Cannot link OIDC account: authorization failed with {error}: {description}', [
+				'error' => $error,
+				'description' => $error_description ?? '',
+			]);
+			return new OauthDoneResponse(failed: true);
+		}
+
+		if (!isset($code, $state)) {
+			return new OauthDoneResponse(failed: true);
 		}
 
 		try {
@@ -127,7 +139,7 @@ class OidcIntegrationController extends Controller {
 			$this->logger->warning('Cannot link OIDC account: invalid OAuth state', [
 				'exception' => $e,
 			]);
-			return $this->done();
+			return new OauthDoneResponse(failed: true);
 		}
 
 		$provider = $this->oidcIntegration->getProviderForAccount($account);
@@ -135,7 +147,7 @@ class OidcIntegrationController extends Controller {
 			$this->logger->warning('Cannot link OIDC account {accountId}: no provider matches its email domain', [
 				'accountId' => $account->getId(),
 			]);
-			return $this->done();
+			return new OauthDoneResponse(failed: true);
 		}
 
 		$updated = $this->oidcIntegration->finishConnect($provider, $account, $code);
@@ -147,15 +159,6 @@ class OidcIntegrationController extends Controller {
 				'exception' => $e,
 			]);
 		}
-		return $this->done();
-	}
-
-	private function done(): StandaloneTemplateResponse {
-		return new StandaloneTemplateResponse(
-			Application::APP_ID,
-			'oauth_done',
-			[],
-			'guest',
-		);
+		return new OauthDoneResponse();
 	}
 }
