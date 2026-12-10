@@ -14,6 +14,7 @@ use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\InvalidOauthStateException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Http\JsonResponse;
+use OCA\Mail\Http\OauthDoneResponse;
 use OCA\Mail\IMAP\MailboxSync;
 use OCA\Mail\Integration\GoogleIntegration;
 use OCA\Mail\Service\AccountService;
@@ -24,7 +25,6 @@ use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\OpenAPI;
 use OCP\AppFramework\Http\Response;
-use OCP\AppFramework\Http\StandaloneTemplateResponse;
 use OCP\IRequest;
 use Psr\Log\LoggerInterface;
 
@@ -77,25 +77,22 @@ class GoogleIntegrationController extends Controller {
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
-	public function oauthRedirect(?string $code, ?string $state, ?string $scope, ?string $error): Response {
+	public function oauthRedirect(?string $code, ?string $state, ?string $scope, ?string $error, ?string $error_description = null): Response {
 		if ($this->userId === null) {
 			// TODO: redirect to main nextcloud page
-			return new StandaloneTemplateResponse(
-				Application::APP_ID,
-				'oauth_done',
-				[],
-				'guest',
-			);
+			return new OauthDoneResponse(failed: true);
+		}
+
+		if ($error !== null) {
+			$this->logger->warning('Cannot link Google account: authorization failed with {error}: {description}', [
+				'error' => $error,
+				'description' => $error_description ?? '',
+			]);
+			return new OauthDoneResponse(failed: true);
 		}
 
 		if (!isset($code, $state, $scope)) {
-			// TODO: handle error
-			return new StandaloneTemplateResponse(
-				Application::APP_ID,
-				'oauth_done',
-				[],
-				'guest',
-			);
+			return new OauthDoneResponse(failed: true);
 		}
 		try {
 			$accountId = $this->oauthStateService->validateAndConsume($state, $this->userId);
@@ -105,12 +102,7 @@ class GoogleIntegrationController extends Controller {
 				'exception' => $e,
 			]);
 			// TODO: redirect to main nextcloud page
-			return new StandaloneTemplateResponse(
-				Application::APP_ID,
-				'oauth_done',
-				[],
-				'guest',
-			);
+			return new OauthDoneResponse(failed: true);
 		}
 
 		$updated = $this->googleIntegration->finishConnect(
@@ -125,11 +117,6 @@ class GoogleIntegrationController extends Controller {
 				'exception' => $e,
 			]);
 		}
-		return new StandaloneTemplateResponse(
-			Application::APP_ID,
-			'oauth_done',
-			[],
-			'guest',
-		);
+		return new OauthDoneResponse();
 	}
 }

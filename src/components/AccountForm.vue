@@ -171,7 +171,7 @@ import IconCheck from 'vue-material-design-icons/Check.vue'
 import AccountFormDiscoveryProgress from './AccountFormDiscoveryProgress.vue'
 import AccountFormImap from './AccountFormImap.vue'
 import AccountFormJmap from './AccountFormJmap.vue'
-import { CONSENT_ABORTED, getUserConsent } from '../integration/oauth.js'
+import { CONSENT_ABORTED, CONSENT_FAILED, getUserConsent } from '../integration/oauth.js'
 import logger from '../logger.js'
 import { PROTOCOL_IMAP, PROTOCOL_JMAP } from '../models/accountServerConfig.ts'
 import { discover, DiscoveryError } from '../service/DiscoveryService.ts'
@@ -734,6 +734,8 @@ export default {
 				this.feedback = connectionErrorMessage(error.data.error, error.data.service)
 			} else if (error.message === CONSENT_ABORTED) {
 				this.feedback = t('mail', 'Authorization pop-up closed')
+			} else if (error.message === CONSENT_FAILED) {
+				this.feedback = t('mail', 'Authorization failed')
 			} else if (error.response?.status === 429 || (error instanceof DiscoveryError && error.status === 429)) {
 				this.feedback = t('mail', 'Configuration discovery temporarily not available. Please try again later.')
 			} else {
