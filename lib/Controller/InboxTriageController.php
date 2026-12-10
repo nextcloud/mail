@@ -12,11 +12,14 @@ namespace OCA\Mail\Controller;
 use OCA\Mail\Http\JsonResponse;
 use OCA\Mail\Http\TrapError;
 use OCA\Mail\Service\AiIntegrations\InboxTriageService;
+use OCA\Mail\Service\MailManager;
 use OCP\AppFramework\Controller;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\OpenAPI;
 use OCP\IRequest;
+use function in_array;
 
 #[OpenAPI(scope: OpenAPI::SCOPE_IGNORE)]
 class InboxTriageController extends Controller {
@@ -26,6 +29,7 @@ class InboxTriageController extends Controller {
 		IRequest $request,
 		private ?string $userId,
 		private InboxTriageService $triageService,
+		private MailManager $mailManager,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -41,5 +45,27 @@ class InboxTriageController extends Controller {
 		}
 
 		return JsonResponse::success($this->triageService->getTriage($this->userId));
+	}
+
+	/**
+	 * Move a message to another inbox triage category
+	 */
+	#[TrapError]
+	#[NoAdminRequired]
+	public function update(int $id, string $category): JsonResponse {
+		if ($this->userId === null) {
+			return JsonResponse::fail([], Http::STATUS_UNAUTHORIZED);
+		}
+		if (!in_array($category, InboxTriageService::CATEGORIES, true)) {
+			return JsonResponse::fail(['category' => 'Unknown category'], Http::STATUS_UNPROCESSABLE_ENTITY);
+		}
+		try {
+			$message = $this->mailManager->getMessage($this->userId, $id);
+		} catch (DoesNotExistException $e) {
+			return JsonResponse::fail([], Http::STATUS_NOT_FOUND);
+		}
+
+		$this->triageService->moveMessage($this->userId, $message, $category);
+		return JsonResponse::success();
 	}
 }

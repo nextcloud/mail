@@ -17,3 +17,16 @@ export async function fetchInboxTriage() {
 	const response = await axios.get(url)
 	return response.data.data
 }
+
+/**
+ * Move a message to another inbox triage group. Later messages from the same sender go there too.
+ *
+ * @param {number} id The message database id.
+ * @param {string} category One of reply, fyi, invoice or newsletter.
+ * @return {Promise<void>}
+ */
+export async function moveInboxTriageMessage(id, category) {
+	const url = generateUrl('/apps/mail/api/inbox-triage/{id}', { id })
+
+	await axios.put(url, { category })
+}

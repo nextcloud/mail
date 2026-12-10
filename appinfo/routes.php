@@ -516,6 +516,11 @@ return [
 			'verb' => 'GET',
 		],
 		[
+			'name' => 'inboxTriage#update',
+			'url' => '/api/inbox-triage/{id}',
+			'verb' => 'PUT',
+		],
+		[
 			'name' => 'delegation#getDelegatedUsers',
 			'url' => '/api/delegations/{accountId}',
 			'verb' => 'GET',

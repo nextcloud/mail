@@ -49,11 +49,31 @@
 					v-show="isExpanded(group.category)"
 					:id="`inbox-triage-${group.category}`"
 					class="inbox-triage__messages">
-					<li v-for="message in group.messages" :key="message.databaseId">
+					<li
+						v-for="message in group.messages"
+						:key="message.databaseId"
+						class="inbox-triage__row">
 						<router-link class="inbox-triage__message" :to="messageRoute(message)">
 							<span class="inbox-triage__sender">{{ senderName(message) }}</span>
 							<span class="inbox-triage__subject">{{ message.subject || t('mail', 'No subject') }}</span>
 						</router-link>
+						<NcActions
+							class="inbox-triage__move"
+							variant="tertiary"
+							:disabled="moving.includes(message.databaseId)"
+							:aria-label="t('mail', 'Move {subject} to another group', { subject: message.subject }, undefined, { escape: false })">
+							<template #icon>
+								<IconSwapHorizontal :size="20" />
+							</template>
+							<NcActionCaption :name="t('mail', 'Move to')" />
+							<NcActionButton
+								v-for="target in categories.filter((c) => c.category !== group.category)"
+								:key="target.category"
+								closeAfterClick
+								@click="move(message, target.category)">
+								{{ target.label }}
+							</NcActionButton>
+						</NcActions>
 					</li>
 				</ul>
 			</li>
@@ -63,17 +83,22 @@
 
 <script>
 import { getCurrentUser } from '@nextcloud/auth'
+import { showError } from '@nextcloud/dialogs'
 import { loadState } from '@nextcloud/initial-state'
 import { n, t } from '@nextcloud/l10n'
 import { mapStores } from 'pinia'
+import NcActionButton from '@nextcloud/vue/components/NcActionButton'
+import NcActionCaption from '@nextcloud/vue/components/NcActionCaption'
+import NcActions from '@nextcloud/vue/components/NcActions'
 import NcAssistantIcon from '@nextcloud/vue/components/NcAssistantIcon'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import IconChevronDown from 'vue-material-design-icons/ChevronDown.vue'
 import IconChevronRight from 'vue-material-design-icons/ChevronRight.vue'
 import IconClose from 'vue-material-design-icons/Close.vue'
+import IconSwapHorizontal from 'vue-material-design-icons/SwapHorizontal.vue'
 import logger from '../logger.js'
-import { fetchInboxTriage } from '../service/InboxTriageService.js'
+import { fetchInboxTriage, moveInboxTriageMessage } from '../service/InboxTriageService.js'
 import useMainStore from '../store/mainStore.js'
 
 const POLL_INTERVAL = 10 * 1000
@@ -91,12 +116,16 @@ function today() {
 export default {
 	name: 'InboxTriageCard',
 	components: {
+		NcActionButton,
+		NcActionCaption,
+		NcActions,
 		NcAssistantIcon,
 		NcButton,
 		NcLoadingIcon,
 		IconChevronDown,
 		IconChevronRight,
 		IconClose,
+		IconSwapHorizontal,
 	},
 
 	data() {
@@ -106,6 +135,7 @@ export default {
 			pending: false,
 			messages: [],
 			expanded: ['reply'],
+			moving: [],
 			polls: 0,
 			pollTimeout: undefined,
 		}
@@ -128,13 +158,17 @@ export default {
 			return this.enabled && (this.pending || this.unreadMessages.length > 0)
 		},
 
-		groups() {
+		categories() {
 			return [
 				{ category: 'reply', label: t('mail', 'Needs a reply') },
 				{ category: 'fyi', label: t('mail', 'FYI') },
 				{ category: 'invoice', label: t('mail', 'Invoices') },
 				{ category: 'newsletter', label: t('mail', 'Newsletters') },
-			].map((group) => ({
+			]
+		},
+
+		groups() {
+			return this.categories.map((group) => ({
 				...group,
 				messages: this.unreadMessages.filter((message) => message.triageCategory === group.category),
 			})).filter((group) => group.messages.length > 0)
@@ -195,6 +229,21 @@ export default {
 			this.expanded = this.isExpanded(category)
 				? this.expanded.filter((c) => c !== category)
 				: [...this.expanded, category]
+		},
+
+		async move(message, category) {
+			const previous = message.triageCategory
+			this.moving.push(message.databaseId)
+			message.triageCategory = category
+			try {
+				await moveInboxTriageMessage(message.databaseId, category)
+			} catch (error) {
+				logger.error('Could not move the message to another inbox triage group', { error })
+				message.triageCategory = previous
+				showError(t('mail', 'Could not move the message to another group'))
+			} finally {
+				this.moving = this.moving.filter((id) => id !== message.databaseId)
+			}
 		},
 
 		dismiss() {
@@ -276,7 +325,20 @@ export default {
 		margin-bottom: var(--default-grid-baseline);
 	}
 
+	&__row {
+		display: flex;
+		align-items: center;
+	}
+
+	@media (hover: hover) {
+		&__row:not(:hover, :focus-within) &__move:not(.action-item--open) {
+			opacity: 0;
+		}
+	}
+
 	&__message {
+		flex: 1 1 auto;
+		min-width: 0;
 		display: flex;
 		flex-direction: column;
 		padding: var(--default-grid-baseline) calc(var(--default-grid-baseline) * 2);
