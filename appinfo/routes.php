@@ -511,6 +511,11 @@ return [
 			'verb' => 'POST',
 		],
 		[
+			'name' => 'inboxTriage#index',
+			'url' => '/api/inbox-triage',
+			'verb' => 'GET',
+		],
+		[
 			'name' => 'delegation#getDelegatedUsers',
 			'url' => '/api/delegations/{accountId}',
 			'verb' => 'GET',

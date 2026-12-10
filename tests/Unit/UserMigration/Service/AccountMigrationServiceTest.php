@@ -586,6 +586,16 @@ final class AccountMigrationServiceTest extends TestCase {
 		self::assertTrue($this->savedAccount->getSaveSentCopy());
 	}
 
+	public function testImportRestoresTriageEnabled(): void {
+		$this->expectAccountFileToBeImported($this->getExportedAccountData());
+		$this->expectAccountToBeSaved();
+		$this->expectMailboxesAndAliasesToBeImported();
+
+		$this->migrationService->importAccounts($this->user, $this->importSource, $this->output, []);
+
+		self::assertTrue($this->savedAccount->getTriageEnabled());
+	}
+
 	public function testImportAliasWithoutName(): void {
 		$accountData = $this->getExportedAccountData();
 		$accountData['aliases'][0]['name'] = null;
@@ -1092,6 +1102,7 @@ final class AccountMigrationServiceTest extends TestCase {
 			'classificationEnabled' => true,
 			'searchBody' => false,
 			'saveSentCopy' => false,
+			'triageEnabled' => true,
 			'personalNamespace' => 'INBOX.',
 			'signature' => 'Jane',
 			'signatureAboveQuote' => true,
