@@ -4,7 +4,9 @@
  */
 
 import { createTestingPinia } from '@pinia/testing'
-import { enableAutoUnmount, shallowMount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, shallowMount } from '@vue/test-utils'
+import NcButton from '@nextcloud/vue/components/NcButton'
+import CalendarPickerOption from '../../../components/CalendarPickerOption.vue'
 import Imip from '../../../components/Imip.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
 import useMainStore from '../../../store/mainStore.js'
@@ -31,7 +33,7 @@ function ics(attendee) {
 describe('Imip', () => {
 	enableAutoUnmount(afterEach)
 
-	function mountImip({ attendee, accounts, calendarUserAddressSet = ['mailto:bob@example.com'] }) {
+	function mountImip({ attendee, accounts, calendarUserAddressSet = ['mailto:bob@example.com'], calendars = [] }) {
 		const pinia = createTestingPinia({
 			initialState: {
 				main: {
@@ -43,7 +45,7 @@ describe('Imip', () => {
 			},
 		})
 		const store = useMainStore(pinia)
-		store.getClonedWriteableCalendars = []
+		store.getClonedWriteableCalendars = calendars
 		store.getAccounts = accounts
 
 		return shallowMount(Imip, {
@@ -100,5 +102,41 @@ describe('Imip', () => {
 		})
 
 		expect(wrapper.vm.userIsAttendee).toBe(true)
+	})
+
+	function mountWithCalendar() {
+		return mountImip({
+			attendee: 'bob@example.com',
+			accounts: [],
+			calendars: [{
+				displayname: 'Personal',
+				color: '#0082c9',
+				order: 0,
+				currentUserPrivilegeSet: ['{DAV:}write'],
+				url: '/remote.php/dav/calendars/bob/personal/',
+				calendarQuery: vi.fn().mockResolvedValue([]),
+			}],
+		})
+	}
+
+	it('shows the only writable calendar as target', async () => {
+		const wrapper = mountWithCalendar()
+		await flushPromises()
+
+		await wrapper.setData({ showMoreOptions: true })
+
+		expect(wrapper.findComponent(CalendarPickerOption).props('displayname')).toBe('Personal')
+	})
+
+	it('closes more options again', async () => {
+		const wrapper = mountWithCalendar()
+		await flushPromises()
+		const moreOptions = wrapper.findAllComponents(NcButton).at(-1)
+
+		await moreOptions.trigger('click')
+		await moreOptions.trigger('click')
+
+		expect(wrapper.vm.showMoreOptions).toBe(false)
+		expect(moreOptions.attributes('aria-expanded')).toBe('false')
 	})
 })
