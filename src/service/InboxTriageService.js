@@ -30,3 +30,16 @@ export async function moveInboxTriageMessage(id, category) {
 
 	await axios.put(url, { category })
 }
+
+/**
+ * Let AI write a reply to a message and save it as a draft. Nothing is sent.
+ *
+ * @param {number} id The message database id.
+ * @return {Promise<object>} The saved draft.
+ */
+export async function draftInboxTriageReply(id) {
+	const url = generateUrl('/apps/mail/api/inbox-triage/{id}/draft', { id })
+
+	const response = await axios.post(url)
+	return response.data.data
+}

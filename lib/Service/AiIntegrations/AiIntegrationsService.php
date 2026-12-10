@@ -15,6 +15,7 @@ use OCA\Mail\AppInfo\Application;
 use OCA\Mail\ConfigLexicon;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
+use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\PotentialPromptInjectionException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Model\EventData;
@@ -427,6 +428,47 @@ class AiIntegrationsService {
 			}
 		}
 		return $categories;
+	}
+
+	/**
+	 * Write the text of a reply to a message from the account owner's point of view.
+	 *
+	 * @throws ClientException
+	 * @throws ServiceException
+	 */
+	public function generateReplyDraft(Account $account, Mailbox $mailbox, Message $message): string {
+		if (!$this->isLlmAvailable(TextToText::ID)) {
+			throw new ServiceException('No language model available for reply drafts');
+		}
+
+		$imapMessage = $this->mailManager->getImapMessage($account, $mailbox, $message, true);
+		if ($imapMessage->isEncrypted()) {
+			throw new ServiceException('Encrypted messages cannot be answered by AI');
+		}
+		$body = $imapMessage->getPlainBody();
+		try {
+			self::assertNoPromptInjection($body);
+		} catch (PotentialPromptInjectionException $e) {
+			throw new ServiceException('Message body contains prompt delimiters', previous: $e);
+		}
+
+		$user = $this->userManager->get($account->getUserId());
+		$language = explode('_', $this->l10nFactory->getUserLanguage($user))[0];
+		$prompt = sprintf(
+			DefaultPrompts::REPLY_DRAFT,
+			$language,
+			$account->getName(),
+			$message->getFrom()->first()?->toHorde()->writeAddress() ?? '',
+			$message->getSubject(),
+			$body,
+		);
+		$task = new TaskProcessingTask(TextToText::ID, ['input' => $prompt], Application::APP_ID, $account->getUserId());
+		$task = $this->runTask($task);
+		$output = $task->getOutput()['output'] ?? null;
+		if ($task->getStatus() === TaskProcessingTask::STATUS_FAILED || !is_string($output) || trim($output) === '') {
+			throw new ServiceException('Reply draft task returned no usable output');
+		}
+		return trim($output);
 	}
 
 	public function isLlmAvailable(string $taskType): bool {

@@ -16,6 +16,7 @@ use OCA\Mail\Address;
 use OCA\Mail\AddressList;
 use OCA\Mail\BackgroundJob\InboxTriageJob;
 use OCA\Mail\Contracts\IUserPreferences;
+use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
@@ -24,6 +25,7 @@ use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\AiIntegrations\InboxTriageService;
+use OCA\Mail\Service\DraftsService;
 use OCA\Mail\Service\Search\SearchQuery;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
@@ -38,6 +40,7 @@ final class InboxTriageServiceTest extends TestCase {
 	private MessageMapper&MockObject $messageMapper;
 	private IJobList&MockObject $jobList;
 	private IUserPreferences&MockObject $preferences;
+	private DraftsService&MockObject $draftsService;
 	private InboxTriageService $service;
 
 	protected function setUp(): void {
@@ -50,6 +53,7 @@ final class InboxTriageServiceTest extends TestCase {
 		$this->jobList = $this->createMock(IJobList::class);
 		$this->preferences = $this->createMock(IUserPreferences::class);
 		$this->preferences->method('getPreference')->willReturnArgument(2);
+		$this->draftsService = $this->createMock(DraftsService::class);
 		$timeFactory = $this->createMock(ITimeFactory::class);
 		$timeFactory->method('getDateTime')->willReturnCallback(static fn () => new DateTime('2026-12-10 08:00:00'));
 
@@ -61,6 +65,7 @@ final class InboxTriageServiceTest extends TestCase {
 			$this->jobList,
 			$timeFactory,
 			$this->preferences,
+			$this->draftsService,
 		);
 	}
 
@@ -202,6 +207,7 @@ final class InboxTriageServiceTest extends TestCase {
 			$this->jobList,
 			$this->createMock(ITimeFactory::class),
 			$this->preferences,
+			$this->draftsService,
 		);
 		$this->messageMapper->expects(self::once())->method('update')->with($message);
 		$this->preferences->expects(self::once())
@@ -229,6 +235,7 @@ final class InboxTriageServiceTest extends TestCase {
 			$this->jobList,
 			$timeFactory,
 			$this->preferences,
+			$this->draftsService,
 		);
 		$this->mailboxMapper->method('findSpecialUseMailbox')->willReturn(new Mailbox());
 		$this->messageMapper->method('findIdsByQuery')->willReturn([1, 2]);
@@ -242,5 +249,46 @@ final class InboxTriageServiceTest extends TestCase {
 
 		self::assertSame('newsletter', $known->getTriageCategory());
 		self::assertSame('reply', $unknown->getTriageCategory());
+	}
+
+	public function testDraftReply(): void {
+		$account = $this->createAccount(1, true);
+		$mailbox = new Mailbox();
+		$message = $this->createMessage(4, 100, 'reply', 'tom@example.com');
+		$message->setSubject('Budget numbers');
+		$message->setMessageId('<budget@example.com>');
+		$this->aiService->method('generateReplyDraft')
+			->with($account, $mailbox, $message)
+			->willReturn('Hi Tom, I will check them.');
+		$this->draftsService->expects(self::once())
+			->method('saveMessage')
+			->with(
+				$account,
+				self::callback(static fn (LocalMessage $draft) => $draft->getType() === LocalMessage::TYPE_DRAFT
+					&& $draft->getAccountId() === 1
+					&& $draft->getSubject() === 'Re: Budget numbers'
+					&& $draft->getBodyPlain() === 'Hi Tom, I will check them.'
+					&& $draft->getInReplyToMessageId() === '<budget@example.com>'
+					&& $draft->isAiGenerated() === true),
+				[['label' => 'tom@example.com', 'email' => 'tom@example.com']],
+				[],
+				[],
+			)
+			->willReturnArgument(1);
+
+		$draft = $this->service->draftReply($account, $mailbox, $message);
+
+		self::assertFalse($draft->isHtml());
+	}
+
+	public function testDraftReplyKeepsReplySubject(): void {
+		$message = $this->createMessage(4, 100, 'reply');
+		$message->setSubject('RE: Budget numbers');
+		$this->aiService->method('generateReplyDraft')->willReturn('Thanks!');
+		$this->draftsService->method('saveMessage')->willReturnArgument(1);
+
+		$draft = $this->service->draftReply($this->createAccount(1, true), new Mailbox(), $message);
+
+		self::assertSame('RE: Budget numbers', $draft->getSubject());
 	}
 }

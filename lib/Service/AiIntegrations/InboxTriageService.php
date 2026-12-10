@@ -13,12 +13,15 @@ use DateInterval;
 use OCA\Mail\Account;
 use OCA\Mail\BackgroundJob\InboxTriageJob;
 use OCA\Mail\Contracts\IUserPreferences;
+use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
+use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Service\AccountService;
+use OCA\Mail\Service\DraftsService;
 use OCA\Mail\Service\Search\Flag;
 use OCA\Mail\Service\Search\SearchQuery;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -31,6 +34,7 @@ use function in_array;
 use function is_array;
 use function json_decode;
 use function json_encode;
+use function str_starts_with;
 use function strtolower;
 use function usort;
 
@@ -59,6 +63,7 @@ class InboxTriageService {
 		private IJobList $jobList,
 		private ITimeFactory $timeFactory,
 		private IUserPreferences $preferences,
+		private DraftsService $draftsService,
 	) {
 	}
 
@@ -134,6 +139,37 @@ class InboxTriageService {
 			self::SENDERS_PREFERENCE,
 			json_encode(array_slice($senders, -self::MAX_REMEMBERED_SENDERS, preserve_keys: true), JSON_THROW_ON_ERROR),
 		);
+	}
+
+	/**
+	 * Let the language model write a reply to a message and save it as a
+	 * draft that is marked as AI-generated. Nothing is sent.
+	 *
+	 * @throws ClientException
+	 * @throws ServiceException
+	 */
+	public function draftReply(Account $account, Mailbox $mailbox, Message $message): LocalMessage {
+		$text = $this->aiService->generateReplyDraft($account, $mailbox, $message);
+
+		$subject = $message->getSubject();
+		$draft = new LocalMessage();
+		$draft->setType(LocalMessage::TYPE_DRAFT);
+		$draft->setAccountId($account->getId());
+		$draft->setSubject(str_starts_with(strtolower($subject), 're:') ? $subject : 'Re: ' . $subject);
+		$draft->setBodyPlain($text);
+		$draft->setEditorBody($text);
+		$draft->setHtml(false);
+		$draft->setInReplyToMessageId($message->getMessageId());
+		$draft->setAiGenerated(true);
+		$draft->setUpdatedAt($this->timeFactory->getTime());
+
+		$to = [];
+		$sender = $message->getFrom()->first();
+		$email = $sender?->getEmail();
+		if ($sender !== null && $email !== null) {
+			$to[] = ['label' => $sender->getLabel() ?? $email, 'email' => $email];
+		}
+		return $this->draftsService->saveMessage($account, $draft, $to, [], []);
 	}
 
 	/**
