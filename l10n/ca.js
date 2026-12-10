@@ -657,6 +657,7 @@ OC.L10N.register(
     "User" : "Usuari",
     "Master password" : "Contrasenya mestra",
     "Use master password" : "Utilitzeu la contrasenya mestra",
+    "e.g. {example}" : "p. ex. {example}",
     "Sieve" : "Filtre Sieve",
     "Enable sieve integration" : "Habilita la integració de filtres sieve",
     "LDAP aliases integration" : "Integració d'àlies LDAP",
