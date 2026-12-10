@@ -1475,6 +1475,37 @@ describe('Vuex store actions', () => {
 		it('returns empty array when message has no attachments', () => {
 			expect(store.prepareAttachments({})).toEqual([])
 		})
+
+		describe('with an invitation', () => {
+			const scheduling = [{ id: '1.2', messageId: 42, method: 'REQUEST', contents: 'BEGIN:VCALENDAR' }]
+
+			it('forward adds an unnamed invitation as event.ics', () => {
+				const result = store.prepareAttachments({ mailboxId: 1, attachments: [], scheduling }, true)
+
+				expect(result).toEqual([{
+					id: '1.2',
+					fileName: 'event.ics',
+					mime: 'text/calendar',
+					size: 15,
+					mailboxId: 1,
+					uid: 42,
+					type: 'message-attachment',
+				}])
+			})
+
+			it('forward does not duplicate a named invitation', () => {
+				const attachments = [{ id: '2', messageId: 42, fileName: 'event.ics', mime: 'text/calendar' }]
+
+				const result = store.prepareAttachments({ mailboxId: 1, attachments, scheduling }, true)
+
+				expect(result).toHaveLength(1)
+				expect(result[0]).toMatchObject({ id: '2', fileName: 'event.ics' })
+			})
+
+			it('reply does not add the invitation', () => {
+				expect(store.prepareAttachments({ mailboxId: 1, attachments: [], scheduling })).toEqual([])
+			})
+		})
 	})
 
 	describe('startComposerSession from a template message', () => {
