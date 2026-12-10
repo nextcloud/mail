@@ -13,6 +13,7 @@ use ChristophWurst\Nextcloud\Testing\ServiceMockObject;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OC\BackgroundJob\JobList;
 use OCA\Mail\Account;
+use OCA\Mail\AppInfo\Application;
 use OCA\Mail\BackgroundJob\SyncJob;
 use OCA\Mail\Contracts\IMailboxConnector;
 use OCA\Mail\Contracts\IMessageConnector;
@@ -39,15 +40,11 @@ final class SyncJobTest extends TestCase {
 		$this->serviceMock->getParameter('time')
 			->method('getTime')
 			->willReturn(500000);
-		// Set our common argument
-		$this->job->setArgument([
-			'accountId' => 123,
-		]);
 	}
 
 	public function testAccountDoesntExist(): void {
 		$this->serviceMock->getParameter('accountService')
-			->expects(self::once())
+			->expects(self::exactly(2))
 			->method('findById')
 			->with(123)
 			->willThrowException(new DoesNotExistException(''));
@@ -79,7 +76,7 @@ final class SyncJobTest extends TestCase {
 		$account->method('getMailAccount')->willReturn($mailAccount);
 
 		$this->serviceMock->getParameter('accountService')
-			->expects(self::once())
+			->expects(self::exactly(2))
 			->method('findById')
 			->with(123)
 			->willReturn($account);
@@ -109,7 +106,7 @@ final class SyncJobTest extends TestCase {
 		$account->method('getUserId')->willReturn('user123');
 		$account->method('getMailAccount')->willReturn($mailAccount);
 		$this->serviceMock->getParameter('accountService')
-			->expects(self::once())
+			->expects(self::exactly(2))
 			->method('findById')
 			->with(123)
 			->willReturn($account);
@@ -165,6 +162,9 @@ final class SyncJobTest extends TestCase {
 			->method('releaseClients')
 			->with($account);
 
+		$this->job->setArgument([
+			'accountId' => 123,
+		]);
 		$this->job->start($this->createMock(JobList::class));
 	}
 
@@ -180,6 +180,9 @@ final class SyncJobTest extends TestCase {
 			->method('releaseClients')
 			->with($account);
 
+		$this->job->setArgument([
+			'accountId' => 123,
+		]);
 		$this->job->start($this->createMock(JobList::class));
 	}
 
@@ -200,5 +203,53 @@ final class SyncJobTest extends TestCase {
 			->method('findById');
 
 		$serviceMock->getService()->start($this->createMock(JobList::class));
+	}
+
+	public function testInactiveAccountUsesSixHourIntervalBeforeRun(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setInboundPassword('secret');
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user123');
+		$account->method('getMailAccount')->willReturn($mailAccount);
+		$this->serviceMock->getParameter('accountService')
+			->expects(self::once())
+			->method('findById')
+			->with(123)
+			->willReturn($account);
+		$this->serviceMock->getParameter('config')
+			->expects(self::once())
+			->method('getUserValue')
+			->with('user123', Application::APP_ID, 'ui-heartbeat', 500001)
+			->willReturn((string)(500000 - 4 * 24 * 3600));
+
+		$this->job->setArgument([
+			'accountId' => 123,
+		]);
+
+		self::assertSame(6 * 3600, $this->job->getInterval());
+	}
+
+	public function testActiveAccountUsesFifteenMinuteIntervalBeforeRun(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setInboundPassword('secret');
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user123');
+		$account->method('getMailAccount')->willReturn($mailAccount);
+		$this->serviceMock->getParameter('accountService')
+			->expects(self::once())
+			->method('findById')
+			->with(123)
+			->willReturn($account);
+		$this->serviceMock->getParameter('config')
+			->expects(self::once())
+			->method('getUserValue')
+			->with('user123', Application::APP_ID, 'ui-heartbeat', 500001)
+			->willReturn((string)(500000 - 3600));
+
+		$this->job->setArgument([
+			'accountId' => 123,
+		]);
+
+		self::assertSame(15 * 60, $this->job->getInterval());
 	}
 }
