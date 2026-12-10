@@ -100,7 +100,7 @@
     "postcss": "^8.5.34",
     "postcss-loader": "^4.3.0",
     "sass": "^1.108.2",
-    "sass-loader": "^17.1.0",
+    "sass-loader": "^17.1.1",
     "style-loader": "^4.0.0",
     "stylelint": "^17.16.0",
     "svg-inline-loader": "^0.8.2",
