@@ -12,6 +12,7 @@ namespace OCA\Mail\Service\AiIntegrations;
 use DateInterval;
 use OCA\Mail\Account;
 use OCA\Mail\BackgroundJob\InboxTriageJob;
+use OCA\Mail\Contracts\IUserPreferences;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
@@ -24,8 +25,13 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
 use OCP\TaskProcessing\TaskTypes\TextToText;
 use function array_filter;
+use function array_slice;
 use function array_values;
 use function in_array;
+use function is_array;
+use function json_decode;
+use function json_encode;
+use function strtolower;
 use function usort;
 
 class InboxTriageService {
@@ -42,6 +48,8 @@ class InboxTriageService {
 	];
 
 	private const MAX_MESSAGES = 50;
+	private const SENDERS_PREFERENCE = 'inbox-triage-senders';
+	private const MAX_REMEMBERED_SENDERS = 200;
 
 	public function __construct(
 		private AiIntegrationsService $aiService,
@@ -50,6 +58,7 @@ class InboxTriageService {
 		private MessageMapper $messageMapper,
 		private IJobList $jobList,
 		private ITimeFactory $timeFactory,
+		private IUserPreferences $preferences,
 	) {
 	}
 
@@ -107,8 +116,30 @@ class InboxTriageService {
 	}
 
 	/**
-	 * Classify the unread inbox messages that have no category yet. Messages
-	 * the model skipped or put into an unknown category count as FYI.
+	 * Move a message to another category and remember the choice for its sender.
+	 */
+	public function moveMessage(string $userId, Message $message, string $category): void {
+		$message->setTriageCategory($category);
+		$this->messageMapper->update($message);
+
+		$sender = $this->getSenderEmail($message);
+		if ($sender === null) {
+			return;
+		}
+		$senders = $this->getRememberedSenders($userId);
+		unset($senders[$sender]);
+		$senders[$sender] = $category;
+		$this->preferences->setPreference(
+			$userId,
+			self::SENDERS_PREFERENCE,
+			json_encode(array_slice($senders, -self::MAX_REMEMBERED_SENDERS, preserve_keys: true), JSON_THROW_ON_ERROR),
+		);
+	}
+
+	/**
+	 * Classify the unread inbox messages that have no category yet. Senders
+	 * the user moved before keep their category, messages the model skipped
+	 * or put into an unknown category count as FYI.
 	 *
 	 * @throws ServiceException
 	 */
@@ -125,12 +156,43 @@ class InboxTriageService {
 			return;
 		}
 
-		$categories = $this->aiService->triageMessages($account, $messages);
+		$senders = $this->getRememberedSenders($account->getUserId());
+		$unknownSenders = [];
 		foreach ($messages as $message) {
+			$category = $senders[$this->getSenderEmail($message) ?? ''] ?? null;
+			if ($category === null) {
+				$unknownSenders[] = $message;
+				continue;
+			}
+			$message->setTriageCategory($category);
+			$this->messageMapper->update($message);
+		}
+		if ($unknownSenders === []) {
+			return;
+		}
+
+		$categories = $this->aiService->triageMessages($account, $unknownSenders);
+		foreach ($unknownSenders as $message) {
 			$category = $categories[$message->getId()] ?? self::CATEGORY_FYI;
 			$message->setTriageCategory(in_array($category, self::CATEGORIES, true) ? $category : self::CATEGORY_FYI);
 			$this->messageMapper->update($message);
 		}
+	}
+
+	/**
+	 * @return array<string, string> category by sender e-mail address
+	 */
+	private function getRememberedSenders(string $userId): array {
+		$senders = json_decode((string)$this->preferences->getPreference($userId, self::SENDERS_PREFERENCE, '{}'), true);
+		if (!is_array($senders)) {
+			return [];
+		}
+		return array_filter($senders, static fn ($category) => in_array($category, self::CATEGORIES, true));
+	}
+
+	private function getSenderEmail(Message $message): ?string {
+		$email = $message->getFrom()->first()?->getEmail();
+		return $email === null ? null : strtolower($email);
 	}
 
 	/**

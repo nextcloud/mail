@@ -12,7 +12,10 @@ namespace OCA\Mail\Tests\Unit\Service\AiIntegrations;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use DateTime;
 use OCA\Mail\Account;
+use OCA\Mail\Address;
+use OCA\Mail\AddressList;
 use OCA\Mail\BackgroundJob\InboxTriageJob;
+use OCA\Mail\Contracts\IUserPreferences;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
@@ -34,6 +37,7 @@ final class InboxTriageServiceTest extends TestCase {
 	private MailboxMapper&MockObject $mailboxMapper;
 	private MessageMapper&MockObject $messageMapper;
 	private IJobList&MockObject $jobList;
+	private IUserPreferences&MockObject $preferences;
 	private InboxTriageService $service;
 
 	protected function setUp(): void {
@@ -44,6 +48,8 @@ final class InboxTriageServiceTest extends TestCase {
 		$this->mailboxMapper = $this->createMock(MailboxMapper::class);
 		$this->messageMapper = $this->createMock(MessageMapper::class);
 		$this->jobList = $this->createMock(IJobList::class);
+		$this->preferences = $this->createMock(IUserPreferences::class);
+		$this->preferences->method('getPreference')->willReturnArgument(2);
 		$timeFactory = $this->createMock(ITimeFactory::class);
 		$timeFactory->method('getDateTime')->willReturnCallback(static fn () => new DateTime('2026-12-10 08:00:00'));
 
@@ -54,6 +60,7 @@ final class InboxTriageServiceTest extends TestCase {
 			$this->messageMapper,
 			$this->jobList,
 			$timeFactory,
+			$this->preferences,
 		);
 	}
 
@@ -65,11 +72,12 @@ final class InboxTriageServiceTest extends TestCase {
 		return new Account($mailAccount);
 	}
 
-	private function createMessage(int $id, int $sentAt, ?string $category): Message {
+	private function createMessage(int $id, int $sentAt, ?string $category, string $sender = 'sender@example.com'): Message {
 		$message = new Message();
 		$message->setId($id);
 		$message->setSentAt($sentAt);
 		$message->setTriageCategory($category);
+		$message->setFrom(new AddressList([Address::fromRaw($sender, $sender)]));
 		return $message;
 	}
 
@@ -180,5 +188,59 @@ final class InboxTriageServiceTest extends TestCase {
 		$this->aiService->expects(self::never())->method('triageMessages');
 
 		$this->service->classify($this->createAccount(1, true));
+	}
+
+	public function testMoveMessageRemembersSender(): void {
+		$message = $this->createMessage(1, 100, 'fyi', 'Tom@Example.com');
+		$this->preferences = $this->createMock(IUserPreferences::class);
+		$this->preferences->method('getPreference')->willReturn('{"tom@example.com":"fyi","anna@example.com":"invoice"}');
+		$service = new InboxTriageService(
+			$this->aiService,
+			$this->accountService,
+			$this->mailboxMapper,
+			$this->messageMapper,
+			$this->jobList,
+			$this->createMock(ITimeFactory::class),
+			$this->preferences,
+		);
+		$this->messageMapper->expects(self::once())->method('update')->with($message);
+		$this->preferences->expects(self::once())
+			->method('setPreference')
+			->with('alice', 'inbox-triage-senders', '{"anna@example.com":"invoice","tom@example.com":"reply"}');
+
+		$service->moveMessage('alice', $message, 'reply');
+
+		self::assertSame('reply', $message->getTriageCategory());
+	}
+
+	public function testClassifyUsesRememberedSenders(): void {
+		$account = $this->createAccount(1, true);
+		$known = $this->createMessage(1, 100, null, 'news@shop.example');
+		$unknown = $this->createMessage(2, 90, null);
+		$this->preferences = $this->createMock(IUserPreferences::class);
+		$this->preferences->method('getPreference')->willReturn('{"news@shop.example":"newsletter","bad@example.com":"spam"}');
+		$timeFactory = $this->createMock(ITimeFactory::class);
+		$timeFactory->method('getDateTime')->willReturnCallback(static fn () => new DateTime('2026-12-10 08:00:00'));
+		$service = new InboxTriageService(
+			$this->aiService,
+			$this->accountService,
+			$this->mailboxMapper,
+			$this->messageMapper,
+			$this->jobList,
+			$timeFactory,
+			$this->preferences,
+		);
+		$this->mailboxMapper->method('findSpecialUseMailbox')->willReturn(new Mailbox());
+		$this->messageMapper->method('findIdsByQuery')->willReturn([1, 2]);
+		$this->messageMapper->method('findByIds')->willReturn([$known, $unknown]);
+		$this->aiService->expects(self::once())
+			->method('triageMessages')
+			->with($account, [$unknown])
+			->willReturn([2 => 'reply']);
+
+		$service->classify($account);
+
+		self::assertSame('newsletter', $known->getTriageCategory());
+		self::assertSame('reply', $unknown->getTriageCategory());
 	}
 }

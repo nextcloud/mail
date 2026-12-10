@@ -11,8 +11,11 @@ namespace OCA\Mail\Tests\Unit\Controller;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Controller\InboxTriageController;
+use OCA\Mail\Db\Message;
 use OCA\Mail\Http\JsonResponse;
 use OCA\Mail\Service\AiIntegrations\InboxTriageService;
+use OCA\Mail\Service\MailManager;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
 use OCP\IRequest;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -20,15 +23,17 @@ use PHPUnit\Framework\MockObject\MockObject;
 final class InboxTriageControllerTest extends TestCase {
 
 	private InboxTriageService&MockObject $triageService;
+	private MailManager&MockObject $mailManager;
 
 	protected function setUp(): void {
 		parent::setUp();
 
 		$this->triageService = $this->createMock(InboxTriageService::class);
+		$this->mailManager = $this->createMock(MailManager::class);
 	}
 
 	private function createController(?string $userId): InboxTriageController {
-		return new InboxTriageController('mail', $this->createMock(IRequest::class), $userId, $this->triageService);
+		return new InboxTriageController('mail', $this->createMock(IRequest::class), $userId, $this->triageService, $this->mailManager);
 	}
 
 	public function testIndex(): void {
@@ -57,6 +62,43 @@ final class InboxTriageControllerTest extends TestCase {
 		$this->triageService->expects(self::never())->method('getTriage');
 
 		$response = $this->createController(null)->index();
+
+		self::assertSame(Http::STATUS_UNAUTHORIZED, $response->getStatus());
+	}
+
+	public function testUpdate(): void {
+		$message = new Message();
+		$this->mailManager->method('getMessage')->with('alice', 12)->willReturn($message);
+		$this->triageService->expects(self::once())
+			->method('moveMessage')
+			->with('alice', $message, 'invoice');
+
+		$response = $this->createController('alice')->update(12, 'invoice');
+
+		self::assertSame(Http::STATUS_OK, $response->getStatus());
+	}
+
+	public function testUpdateUnknownCategory(): void {
+		$this->triageService->expects(self::never())->method('moveMessage');
+
+		$response = $this->createController('alice')->update(12, 'spam');
+
+		self::assertSame(Http::STATUS_UNPROCESSABLE_ENTITY, $response->getStatus());
+	}
+
+	public function testUpdateForeignMessage(): void {
+		$this->mailManager->method('getMessage')->willThrowException(new DoesNotExistException(''));
+		$this->triageService->expects(self::never())->method('moveMessage');
+
+		$response = $this->createController('alice')->update(12, 'invoice');
+
+		self::assertSame(Http::STATUS_NOT_FOUND, $response->getStatus());
+	}
+
+	public function testUpdateWithoutUser(): void {
+		$this->triageService->expects(self::never())->method('moveMessage');
+
+		$response = $this->createController(null)->update(12, 'invoice');
 
 		self::assertSame(Http::STATUS_UNAUTHORIZED, $response->getStatus());
 	}
