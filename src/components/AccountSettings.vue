@@ -50,9 +50,10 @@
 			<TrashRetentionSettings :account="account" />
 		</NcAppSettingsSection>
 		<NcAppSettingsSection
-			v-if="account"
+			v-if="account && !account.error"
 			id="out-of-office-replies"
 			key="out-of-office-replies"
+			:order="7"
 			:name="t('mail', 'Autoresponder')">
 			<p class="settings-hint">
 				{{ t('mail', 'Automated reply to incoming messages. If someone sends you several messages, this automated reply will be sent at most once every 4 days.') }}
@@ -64,6 +65,7 @@
 			v-if="account && systemVersion >= 33"
 			id="calendar-settings"
 			key="calendar-settings"
+			:order="8"
 			:name="t('mail', 'Calendar settings')">
 			<CalendarSettings :account="account" />
 		</NcAppSettingsSection>
@@ -92,9 +94,10 @@
 			<Settings :key="account.accountId" ref="quickActions" :account="account" />
 		</NcAppSettingsSection>
 		<NcAppSettingsSection
-			v-if="account"
+			v-if="account && !account.error"
 			id="mail-filters"
 			key="mail-filters"
+			:order="12"
 			:name="t('mail', 'Filters')">
 			<p class="settings-hint">
 				{{ t('mail', 'Rules that are applied to incoming messages, for example to move them into a folder or flag them.') }}
@@ -109,6 +112,7 @@
 			id="mail-server"
 			key="mail-server"
 			ref="mail-server"
+			:order="13"
 			:name="t('mail', 'Mail server')">
 			<div id="mail-settings">
 				<AccountForm
@@ -132,7 +136,7 @@
 			</div>
 		</NcAppSettingsSection>
 		<NcAppSettingsSection
-			v-if="account && account.sieveEnabled"
+			v-if="canUseSieve"
 			id="sieve-filter"
 			key="sieve-filter"
 			:name="t('mail', 'Sieve script editor')">
@@ -240,9 +244,21 @@ export default {
 		email() {
 			return this.account.emailAddress
 		},
+
+		canUseSieve() {
+			return this.account.sieveEnabled && !this.account.error
+		},
 	},
 
 	watch: {
+		'account.error': function() {
+			if (!this.canUseSieve) {
+				return
+			}
+
+			this.loadActiveSieveScript()
+		},
+
 		scrollToSection: {
 			immediate: true,
 			handler(newState) {
@@ -257,15 +273,19 @@ export default {
 	},
 
 	mounted() {
-		if (this.account.sieveEnabled) {
-			logger.debug(`Load active sieve script for account ${this.account.accountId}`)
-			this.mainStore.fetchActiveSieveScript({
-				accountId: this.account.id,
-			})
+		if (this.canUseSieve) {
+			this.loadActiveSieveScript()
 		}
 	},
 
 	methods: {
+		loadActiveSieveScript() {
+			logger.debug(`Load active sieve script for account ${this.account.accountId}`)
+			this.mainStore.fetchActiveSieveScript({
+				accountId: this.account.id,
+			})
+		},
+
 		scrollToAccountSettings() {
 			this.$refs.accountForm?.$el.scrollIntoView({
 				behavior: 'smooth',
