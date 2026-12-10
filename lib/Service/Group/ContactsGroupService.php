@@ -87,7 +87,7 @@ class ContactsGroupService implements IGroupService {
 			$groups = explode(',', $r['CATEGORIES']);
 
 			// search matches substring but we only want full match
-			if (!in_array($groupId, $groups)) {
+			if (!in_array($groupId, $groups, true)) {
 				continue;
 			}
 
