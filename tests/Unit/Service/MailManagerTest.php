@@ -1151,4 +1151,283 @@ final class MailManagerTest extends TestCase {
 		self::assertEquals([$messageInInbox], $tagCalls[1]);
 		self::assertEquals([$messageInArchive], $tagCalls[2]);
 	}
+
+	public function testCopyMessageAcrossDifferentAccountsThrows(): void {
+		$mailAccount1 = new MailAccount();
+		$mailAccount1->setId(1);
+		$srcAccount = new Account($mailAccount1);
+
+		$mailAccount2 = new MailAccount();
+		$mailAccount2->setId(2);
+		$dstAccount = new Account($mailAccount2);
+
+		$this->expectException(ServiceException::class);
+		$this->expectExceptionMessage('It is not possible to copy across accounts yet');
+
+		$this->manager->copyMessage($srcAccount, new Mailbox(), new Message(), $dstAccount, new Mailbox());
+	}
+
+	public function testCopyMessagesReturnsCopiedUids(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setId(1);
+		$account = new Account($mailAccount);
+
+		$srcMailbox = new Mailbox();
+		$srcMailbox->setId(1);
+		$dstMailbox = new Mailbox();
+		$dstMailbox->setId(2);
+
+		$msg1 = new Message();
+		$msg1->setId(10);
+		$msg1->setUid(100);
+
+		$copiedMsg1 = new Message();
+		$copiedMsg1->setId(0);
+		$copiedMsg1->setUid(200);
+		$copiedMsg1->setMailboxId(2);
+
+		$connector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->expects(self::once())
+			->method('messageConnector')
+			->with($account)
+			->willReturn($connector);
+
+		$connector->expects(self::once())
+			->method('copyMessages')
+			->with($account, $dstMailbox, $srcMailbox, $msg1)
+			->willReturn([$copiedMsg1]);
+
+		$result = $this->manager->copyMessages($account, $dstMailbox, $srcMailbox, $msg1);
+
+		self::assertSame([200], $result);
+	}
+
+	public function testCopyMessagesEmptyArrayReturnsEarly(): void {
+		$mailAccount = new MailAccount();
+		$account = new Account($mailAccount);
+
+		$this->protocolFactory->expects(self::never())
+			->method('messageConnector');
+
+		$result = $this->manager->copyMessages($account, new Mailbox(), new Mailbox());
+
+		self::assertSame([], $result);
+	}
+
+	public function testCopyMessageCallsCopyMessagesAndReturnsNewUid(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setId(1);
+		$account = new Account($mailAccount);
+
+		$srcMailbox = new Mailbox();
+		$srcMailbox->setId(1);
+		$dstMailbox = new Mailbox();
+		$dstMailbox->setId(2);
+
+		$message = new Message();
+		$message->setUid(100);
+
+		$copiedMessage = new Message();
+		$copiedMessage->setUid(200);
+
+		$connector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->expects(self::once())
+			->method('messageConnector')
+			->with($account)
+			->willReturn($connector);
+
+		$connector->expects(self::once())
+			->method('copyMessages')
+			->with($account, $dstMailbox, $srcMailbox, $message)
+			->willReturn([$copiedMessage]);
+
+		$newUid = $this->manager->copyMessage($account, $srcMailbox, $message, $account, $dstMailbox);
+
+		self::assertSame(200, $newUid);
+	}
+
+	public function testCopyThreadAcrossDifferentAccountsThrows(): void {
+		$mailAccount1 = new MailAccount();
+		$mailAccount1->setId(1);
+		$srcAccount = new Account($mailAccount1);
+
+		$mailAccount2 = new MailAccount();
+		$mailAccount2->setId(2);
+		$dstAccount = new Account($mailAccount2);
+
+		$this->expectException(ServiceException::class);
+		$this->expectExceptionMessage('It is not possible to copy across accounts yet');
+
+		$this->manager->copyThread($srcAccount, new Mailbox(), $dstAccount, new Mailbox(), 'thread-root');
+	}
+
+	public function testCopyThreadSkipsMessagesInDestinationMailbox(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setId(1);
+		$account = new Account($mailAccount);
+
+		$inbox = new Mailbox();
+		$inbox->setId(1);
+		$inbox->setName('INBOX');
+
+		$archive = new Mailbox();
+		$archive->setId(2);
+		$archive->setName('Archive');
+
+		$target = new Mailbox();
+		$target->setId(2);
+		$target->setName('Archive');
+
+		$inboxMessage = new Message();
+		$inboxMessage->setMailboxId(1);
+		$inboxMessage->setUid(101);
+
+		$archiveMessage = new Message();
+		$archiveMessage->setMailboxId(2);
+		$archiveMessage->setUid(201);
+
+		$this->threadMapper->expects(self::once())
+			->method('findMessageUidsAndMailboxNamesByAccountAndThreadRoot')
+			->with($mailAccount, 'thread-root', false)
+			->willReturn([
+				['messageUid' => 101, 'mailboxName' => 'INBOX'],
+				['messageUid' => 201, 'mailboxName' => 'Archive'],
+			]);
+
+		$this->mailboxMapper->expects(self::exactly(2))
+			->method('find')
+			->willReturnMap([
+				[$account, 'INBOX', $inbox],
+				[$account, 'Archive', $archive],
+			]);
+
+		$this->dbMessageMapper->expects(self::exactly(2))
+			->method('findByUids')
+			->willReturnMap([
+				[$inbox, [101], [$inboxMessage]],
+				[$archive, [201], [$archiveMessage]],
+			]);
+
+		$copiedInboxMessage = new Message();
+		$copiedInboxMessage->setUid(301);
+
+		$connector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->expects(self::once())
+			->method('messageConnector')
+			->with($account)
+			->willReturn($connector);
+
+		$connector->expects(self::once())
+			->method('copyMessages')
+			->with($account, $target, $inbox, $inboxMessage)
+			->willReturn([$copiedInboxMessage]);
+
+		$result = $this->manager->copyThread($account, $inbox, $account, $target, 'thread-root');
+
+		self::assertSame([301], $result);
+	}
+
+	public static function copiedThreadOperations(): \Iterator {
+		yield 'move from INBOX' => ['move', 'INBOX', ['INBOX', 'Sent'], [110, 220]];
+		yield 'delete from INBOX' => ['delete', 'INBOX', ['INBOX', 'Sent'], []];
+		yield 'move from Shared' => ['move', 'Shared', ['Shared'], [330, 331]];
+		yield 'delete from Shared' => ['delete', 'Shared', ['Shared'], []];
+	}
+
+	/**
+	 * @dataProvider copiedThreadOperations
+	 * @param list<string> $expectedSourceNames
+	 * @param list<int> $expectedMoveUids
+	 */
+	public function testThreadOperationLeavesCopiesInOtherFoldersUntouched(
+		string $operation,
+		string $originName,
+		array $expectedSourceNames,
+		array $expectedMoveUids,
+	): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setId(1);
+		$mailAccount->setSentMailboxId(2);
+		$mailAccount->setTrashMailboxId(4);
+		$account = new Account($mailAccount);
+
+		$inbox = $this->createMailbox(1, 'INBOX');
+		$sent = $this->createMailbox(2, 'Sent', '["sent"]');
+		$shared = $this->createMailbox(3, 'Shared');
+		$target = $this->createMailbox(4, 'Trash');
+		$mailboxes = ['INBOX' => $inbox, 'Sent' => $sent, 'Shared' => $shared];
+
+		$m1Inbox = $this->createThreadMessage(1, 10, '<msg1@example.com>', 'Hello', 1000);
+		$m2Sent = $this->createThreadMessage(2, 20, '<msg2@example.com>', 'Re: Hello', 2000);
+		$m1Shared = $this->createThreadMessage(3, 30, '<msg1@example.com>', 'Hello', 1000);
+		$m2Shared = $this->createThreadMessage(3, 31, '<msg2@example.com>', 'Re: Hello', 2000);
+
+		$this->threadMapper->expects(self::once())
+			->method('findMessageUidsAndMailboxNamesByAccountAndThreadRoot')
+			->with($mailAccount, 'thread-root', false)
+			->willReturn([
+				['messageUid' => 10, 'mailboxName' => 'INBOX'],
+				['messageUid' => 20, 'mailboxName' => 'Sent'],
+				['messageUid' => 30, 'mailboxName' => 'Shared'],
+				['messageUid' => 31, 'mailboxName' => 'Shared'],
+			]);
+		$this->mailboxMapper->expects(self::exactly(3))
+			->method('find')
+			->willReturnMap([
+				[$account, 'INBOX', $inbox],
+				[$account, 'Sent', $sent],
+				[$account, 'Shared', $shared],
+			]);
+		$this->mailboxMapper->method('findById')->with(4)->willReturn($target);
+		$this->dbMessageMapper->expects(self::exactly(3))
+			->method('findByUids')
+			->willReturnMap([
+				[$inbox, [10], [$m1Inbox]],
+				[$sent, [20], [$m2Sent]],
+				[$shared, [30, 31], [$m1Shared, $m2Shared]],
+			]);
+
+		$movedFrom = [];
+		$connector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')->with($account)->willReturn($connector);
+		$connector->expects(self::exactly(count($expectedSourceNames)))
+			->method('moveMessages')
+			->willReturnCallback(static function (Account $a, Mailbox $destination, Mailbox $source, Message ...$messages) use (&$movedFrom, $target): array {
+				self::assertSame($target, $destination);
+				$movedFrom[] = $source->getName();
+				foreach ($messages as $message) {
+					$message->setUid($source->getId() * 100 + $message->getUid());
+					$message->setMailboxId($target->getId());
+				}
+				return $messages;
+			});
+
+		$origin = $mailboxes[$originName];
+		if ($operation === 'move') {
+			self::assertSame($expectedMoveUids, $this->manager->moveThread($account, $origin, $account, $target, 'thread-root'));
+		} else {
+			$this->manager->deleteThread($account, $origin, 'thread-root');
+		}
+		self::assertSame($expectedSourceNames, $movedFrom);
+	}
+
+	private function createMailbox(int $id, string $name, string $specialUse = '[]'): Mailbox {
+		$mailbox = new Mailbox();
+		$mailbox->setId($id);
+		$mailbox->setName($name);
+		$mailbox->setSpecialUse($specialUse);
+
+		return $mailbox;
+	}
+
+	private function createThreadMessage(int $mailboxId, int $uid, string $messageId, string $subject, int $sentAt): Message {
+		$message = new Message();
+		$message->setMailboxId($mailboxId);
+		$message->setUid($uid);
+		$message->setMessageId($messageId);
+		$message->setSubject($subject);
+		$message->setSentAt($sentAt);
+
+		return $message;
+	}
 }

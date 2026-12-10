@@ -863,6 +863,88 @@ final class JmapOperationsServiceTest extends TestCase {
 		iterator_to_array($this->service->entityFetchMessagePages('m1'), false);
 	}
 
+	public function testEntityCopyImportsBlobIntoTargetMailbox(): void {
+		$capturedRequests = [];
+		$this->dataStore->expects(self::exactly(2))
+			->method('perform')
+			->willReturnCallback(function (array $commands) use (&$capturedRequests): ResponseBundle {
+				$capturedRequests[] = $commands[0]->jsonSerialize();
+				if (count($capturedRequests) === 1) {
+					return new ResponseBundle([
+						'methodResponses' => [
+							['Email/get', [
+								'state' => 'state-1',
+								'list' => [[
+									'id' => 'email-1',
+									'blobId' => 'blob-1',
+									'keywords' => ['$seen' => true, '$flagged' => true],
+									'receivedAt' => '2026-12-01T10:00:00Z',
+								]],
+								'notFound' => [],
+							], 'c0'],
+						],
+					]);
+				}
+				return new ResponseBundle([
+					'methodResponses' => [
+						['Email/import', [
+							'created' => [
+								'copy-0' => ['id' => 'email-copy-1', 'blobId' => 'blob-1'],
+							],
+							'notCreated' => [],
+						], 'c1'],
+					],
+				]);
+			});
+
+		$results = $this->service->entityCopy('mailbox-target', 'email-1');
+
+		$this->assertSame(['email-1' => 'email-copy-1'], $results);
+		$this->assertSame('Email/get', $capturedRequests[0][0]);
+		$this->assertSame(['id', 'blobId', 'keywords', 'receivedAt'], $capturedRequests[0][1]['properties']);
+		$this->assertSame('Email/import', $capturedRequests[1][0]);
+		$importEntry = $capturedRequests[1][1]['emails']['copy-0'];
+		$this->assertSame('blob-1', $importEntry['blobId']);
+		$this->assertEquals((object)['mailbox-target' => true], $importEntry['mailboxIds']);
+		$this->assertEquals((object)['$seen' => true, '$flagged' => true], $importEntry['keywords']);
+		$this->assertSame('2026-12-01T10:00:00Z', $importEntry['receivedAt']);
+	}
+
+	public function testEntityCopyThrowsWhenImportFails(): void {
+		$this->dataStore->expects(self::exactly(2))
+			->method('perform')
+			->willReturnOnConsecutiveCalls(
+				new ResponseBundle([
+					'methodResponses' => [
+						['Email/get', [
+							'state' => 'state-1',
+							'list' => [[
+								'id' => 'email-1',
+								'blobId' => 'blob-1',
+								'keywords' => [],
+							]],
+							'notFound' => [],
+						], 'c0'],
+					],
+				]),
+				new ResponseBundle([
+					'methodResponses' => [
+						['Email/import', [
+							'created' => [],
+							'notCreated' => [
+								'copy-0' => ['type' => 'invalidProperties', 'description' => 'Mailbox does not exist'],
+							],
+						], 'c1'],
+					],
+				]),
+			);
+
+		$this->expectException(ServiceException::class);
+		$this->expectExceptionMessage('invalidProperties: Mailbox does not exist');
+
+		$this->service->entityCopy('missing-mailbox', 'email-1');
+	}
+
 	/**
 	 * @return list<string>
 	 */

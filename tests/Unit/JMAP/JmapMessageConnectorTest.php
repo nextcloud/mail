@@ -272,6 +272,38 @@ final class JmapMessageConnectorTest extends TestCase {
 		$this->assertSame([], $this->connector->findMessages($this->account, $this->mailbox, new SearchQuery()));
 	}
 
+	public function testCopyMessagesSetsNewRemoteIdAndTargetMailbox(): void {
+		$targetMailbox = new Mailbox();
+		$targetMailbox->setId(99);
+		$targetMailbox->setRemoteId('mailbox-target');
+
+		$source = $this->message('m1');
+		$source->setId(15);
+		$source->setMailboxId(7);
+		$source->setUid(4);
+
+		$this->jmapOperationsService->expects(self::once())
+			->method('connect')
+			->with($this->account);
+		$this->jmapOperationsService->expects(self::once())
+			->method('entityCopy')
+			->with('mailbox-target', 'm1')
+			->willReturn(['m1' => 'm1-copy']);
+		$this->dbMessageMapper->expects(self::once())
+			->method('findHighestUid')
+			->with($targetMailbox)
+			->willReturn(40);
+
+		$copied = $this->connector->copyMessages($this->account, $targetMailbox, $this->mailbox, $source);
+
+		$this->assertCount(1, $copied);
+		$this->assertSame(0, $copied[0]->getId());
+		$this->assertSame(99, $copied[0]->getMailboxId());
+		$this->assertSame(41, $copied[0]->getUid());
+		$this->assertSame('m1-copy', $copied[0]->getRemoteId());
+		$this->assertSame('m1', $source->getRemoteId());
+	}
+
 	private function message(string $remoteId): Message {
 		$message = new Message();
 		$message->setRemoteId($remoteId);

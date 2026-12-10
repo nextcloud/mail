@@ -1062,7 +1062,8 @@ describe('Thread with a message stored in several mailboxes', () => {
 		expect(shownIds(view)).toEqual([203, 200])
 	})
 
-	it('keeps the message visible after a label copy is deleted and the INBOX copy is archived', async () => {
+	it('keeps the message visible after the INBOX copy is archived and a folder copy is deleted', async () => {
+		store.fetchThread.mockResolvedValue([{}])
 		seed([
 			reply(200, inbox),
 			copy(201, inbox, { dateInt: 1 }),
@@ -1070,14 +1071,14 @@ describe('Thread with a message stored in several mailboxes', () => {
 			copy(204, listA, { dateInt: 1 }),
 		])
 		const view = mountThread({ params: { threadId: 200 } })
-		expect(shownIds(view)).toEqual([201, 204, 200])
-
-		view.findAllComponents(ThreadEnvelope).find((envelope) => envelope.props('envelope').databaseId === 204).vm.$emit('delete')
-		store.removeEnvelopeMutation({ id: 204 })
-		await nextTick()
 		expect(shownIds(view)).toEqual([201, 200])
 
 		store.removeEnvelopeMutation({ id: 201 })
+		await nextTick()
+		expect(shownIds(view)).toEqual([204, 200])
+
+		view.findAllComponents(ThreadEnvelope).find((envelope) => envelope.props('envelope').databaseId === 204).vm.$emit('delete')
+		store.removeEnvelopeMutation({ id: 204 })
 		await nextTick()
 
 		expect(shownIds(view)).toEqual([202, 200])
@@ -1109,11 +1110,37 @@ describe('Thread with a message stored in several mailboxes', () => {
 		expect(shownIds(view)).toEqual([201, 202, 200])
 	})
 
-	it('collapses a copy opened from an ordinary folder other than INBOX', () => {
+	it('collapses INBOX and All Mail copies when opened from another ordinary folder', () => {
 		seed([copy(201, inbox, { dateInt: 1 }), copy(202, allMail, { dateInt: 1 }), copy(205, listA, { dateInt: 1 })])
 
 		const view = mountThread({ params: { threadId: 205 } })
 
-		expect(shownIds(view)).toEqual([201, 205])
+		expect(shownIds(view)).toEqual([205])
+	})
+
+	it('hides copies in another folder when viewing a thread from INBOX with a Sent reply', () => {
+		seed([
+			copy(201, inbox, { messageId: '<msg1@static.test>', dateInt: 1 }),
+			copy(202, sent, { messageId: '<msg2@static.test>', dateInt: 2 }),
+			copy(203, listA, { messageId: '<msg1@static.test>', dateInt: 1 }),
+			copy(204, listA, { messageId: '<msg2@static.test>', dateInt: 2 }),
+		])
+
+		const view = mountThread({ params: { threadId: 201 } })
+
+		expect(shownIds(view)).toEqual([201, 202])
+	})
+
+	it('shows the folder copies and hides INBOX and Sent originals when opened from that folder', () => {
+		seed([
+			copy(201, inbox, { messageId: '<msg1@static.test>', dateInt: 1 }),
+			copy(202, sent, { messageId: '<msg2@static.test>', dateInt: 2 }),
+			copy(203, listA, { messageId: '<msg1@static.test>', dateInt: 1 }),
+			copy(204, listA, { messageId: '<msg2@static.test>', dateInt: 2 }),
+		])
+
+		const view = mountThread({ params: { threadId: 203 } })
+
+		expect(shownIds(view)).toEqual([203, 204])
 	})
 })

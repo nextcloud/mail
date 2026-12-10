@@ -20,8 +20,9 @@ export function copyKey(envelope) {
 }
 
 /**
- * Find the copies of a message in an \All or \Flagged mailbox that a copy in a better-ranked
- * mailbox of the thread already shows. Copies of equal rank never hide each other.
+ * Find duplicate copies of a message in lower-ranked mailboxes (such as copies
+ * in other folders, \All, or \Flagged) that a copy in a better-ranked mailbox
+ * of the thread already shows. Copies of equal rank never hide each other.
  *
  * @param {object[]} envelopes the thread envelopes
  * @param {(envelope: object) => number|null} rankOf rank of the envelope's mailbox, lower is better, null is never hidden

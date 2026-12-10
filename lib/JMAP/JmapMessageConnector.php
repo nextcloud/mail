@@ -231,6 +231,47 @@ class JmapMessageConnector implements IMessageConnector {
 		return $mutatedMessages;
 	}
 
+	/**
+	 * @param Account $account
+	 * @param Mailbox $targetMailbox
+	 * @param Mailbox $sourceMailbox
+	 * @param Message ...$messages
+	 *
+	 * @return Message[]
+	 *
+	 * @throws ServiceException
+	 */
+	#[\Override]
+	public function copyMessages(Account $account, Mailbox $targetMailbox, Mailbox $sourceMailbox, Message ...$messages): array {
+		if ($messages === []) {
+			return [];
+		}
+		$targetRemoteId = $targetMailbox->getRemoteId();
+		if ($targetRemoteId === null) {
+			throw new ServiceException("Destination mailbox {$targetMailbox->getId()} does not have a remote id");
+		}
+		$messages = $this->mapMessagesByRemoteId(...$messages);
+		// update remote store
+		$this->jmapOperationsService->connect($account);
+		$results = $this->jmapOperationsService->entityCopy($targetRemoteId, ...array_keys($messages));
+		// compute copied messages with new mailbox id, remote id, and uid
+		$copiedMessages = [];
+		$nextUid = ($this->dbMessageMapper->findHighestUid($targetMailbox) ?? 0) + 1;
+		foreach ($results as $remoteId => $newRemoteId) {
+			if (!isset($messages[$remoteId])) {
+				continue;
+			}
+			$copied = clone $messages[$remoteId];
+			$copied->setId(0);
+			$copied->setMailboxId($targetMailbox->getId());
+			$copied->setUid($nextUid++);
+			$copied->setRemoteId($newRemoteId);
+			$copiedMessages[] = $copied;
+		}
+
+		return $copiedMessages;
+	}
+
 	#[\Override]
 	public function deleteMessages(Account $account, Mailbox $mailbox, Message ...$messages): array {
 		if ($messages === []) {
