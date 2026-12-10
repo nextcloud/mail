@@ -112,16 +112,16 @@ class ProvisioningMapper extends QBMapper {
 
 		$provisioning = new Provisioning();
 		$provisioning->setId($data['id'] ?? null);
-		$provisioning->setProvisioningDomain($data['provisioningDomain']);
-		$provisioning->setEmailTemplate($data['emailTemplate']);
-		$provisioning->setImapUser($data['imapUser']);
-		$provisioning->setImapHost($data['imapHost']);
+		$provisioning->setProvisioningDomain($data['provisioningDomain'] ?? '');
+		$provisioning->setEmailTemplate($data['emailTemplate'] ?? '');
+		$provisioning->setImapUser($data['imapUser'] ?? '');
+		$provisioning->setImapHost($data['imapHost'] ?? '');
 		$provisioning->setImapPort((int)$data['imapPort']);
-		$provisioning->setImapSslMode($data['imapSslMode']);
-		$provisioning->setSmtpUser($data['smtpUser']);
-		$provisioning->setSmtpHost($data['smtpHost']);
+		$provisioning->setImapSslMode($data['imapSslMode'] ?? '');
+		$provisioning->setSmtpUser($data['smtpUser'] ?? '');
+		$provisioning->setSmtpHost($data['smtpHost'] ?? '');
 		$provisioning->setSmtpPort((int)$data['smtpPort']);
-		$provisioning->setSmtpSslMode($data['smtpSslMode']);
+		$provisioning->setSmtpSslMode($data['smtpSslMode'] ?? '');
 		$provisioning->setSieveEnabled((bool)$data['sieveEnabled']);
 		$provisioning->setSieveHost($data['sieveHost'] ?? '');
 		$provisioning->setSieveUser($data['sieveUser'] ?? '');
