@@ -1,0 +1,150 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\Mail\Service\AiIntegrations;
+
+use DateInterval;
+use OCA\Mail\Account;
+use OCA\Mail\BackgroundJob\InboxTriageJob;
+use OCA\Mail\Db\Mailbox;
+use OCA\Mail\Db\MailboxMapper;
+use OCA\Mail\Db\Message;
+use OCA\Mail\Db\MessageMapper;
+use OCA\Mail\Exception\ServiceException;
+use OCA\Mail\Service\AccountService;
+use OCA\Mail\Service\Search\Flag;
+use OCA\Mail\Service\Search\SearchQuery;
+use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\BackgroundJob\IJobList;
+use OCP\TaskProcessing\TaskTypes\TextToText;
+use function array_filter;
+use function array_values;
+use function in_array;
+use function usort;
+
+class InboxTriageService {
+
+	public const CATEGORY_REPLY = 'reply';
+	public const CATEGORY_FYI = 'fyi';
+	public const CATEGORY_INVOICE = 'invoice';
+	public const CATEGORY_NEWSLETTER = 'newsletter';
+	public const CATEGORIES = [
+		self::CATEGORY_REPLY,
+		self::CATEGORY_FYI,
+		self::CATEGORY_INVOICE,
+		self::CATEGORY_NEWSLETTER,
+	];
+
+	private const MAX_MESSAGES = 50;
+
+	public function __construct(
+		private AiIntegrationsService $aiService,
+		private AccountService $accountService,
+		private MailboxMapper $mailboxMapper,
+		private MessageMapper $messageMapper,
+		private IJobList $jobList,
+		private ITimeFactory $timeFactory,
+	) {
+	}
+
+	public function isAvailable(): bool {
+		return $this->aiService->isLlmProcessingEnabled()
+			&& $this->aiService->isLlmAvailable(TextToText::ID);
+	}
+
+	/**
+	 * The classified unread messages of all accounts with inbox triage enabled,
+	 * newest first. Unclassified messages are queued for classification.
+	 *
+	 * @return array{pending: bool, messages: Message[]}
+	 */
+	public function getTriage(string $userId): array {
+		$pending = false;
+		$classified = [];
+		foreach ($this->accountService->findByUserId($userId) as $account) {
+			if (!$account->getMailAccount()->getTriageEnabled()) {
+				continue;
+			}
+			$inbox = $this->mailboxMapper->findSpecialUseMailbox($account, 'inbox');
+			if ($inbox === null) {
+				continue;
+			}
+			$accountPending = false;
+			foreach ($this->findUnreadMessages($userId, $inbox) as $message) {
+				if ($message->getTriageCategory() === null) {
+					$accountPending = true;
+				} else {
+					$classified[] = $message;
+				}
+			}
+			if ($accountPending) {
+				$this->scheduleClassification($account);
+				$pending = true;
+			}
+		}
+		usort($classified, static fn (Message $a, Message $b) => $b->getSentAt() <=> $a->getSentAt());
+
+		return [
+			'pending' => $pending,
+			'messages' => $classified,
+		];
+	}
+
+	public function scheduleClassification(Account $account): void {
+		$arguments = [
+			InboxTriageJob::PARAM_USER_ID => $account->getUserId(),
+			InboxTriageJob::PARAM_ACCOUNT_ID => $account->getId(),
+		];
+		if (!$this->jobList->has(InboxTriageJob::class, $arguments)) {
+			$this->jobList->add(InboxTriageJob::class, $arguments);
+		}
+	}
+
+	/**
+	 * Classify the unread inbox messages that have no category yet. Messages
+	 * the model skipped or put into an unknown category count as FYI.
+	 *
+	 * @throws ServiceException
+	 */
+	public function classify(Account $account): void {
+		$inbox = $this->mailboxMapper->findSpecialUseMailbox($account, 'inbox');
+		if ($inbox === null) {
+			return;
+		}
+		$messages = array_values(array_filter(
+			$this->findUnreadMessages($account->getUserId(), $inbox),
+			static fn (Message $message) => $message->getTriageCategory() === null,
+		));
+		if ($messages === []) {
+			return;
+		}
+
+		$categories = $this->aiService->triageMessages($account, $messages);
+		foreach ($messages as $message) {
+			$category = $categories[$message->getId()] ?? self::CATEGORY_FYI;
+			$message->setTriageCategory(in_array($category, self::CATEGORIES, true) ? $category : self::CATEGORY_FYI);
+			$this->messageMapper->update($message);
+		}
+	}
+
+	/**
+	 * @return Message[]
+	 */
+	private function findUnreadMessages(string $userId, Mailbox $inbox): array {
+		$notBefore = $this->timeFactory->getDateTime()
+			->sub(new DateInterval(AiIntegrationsService::RECENT_MESSAGE_MAX_AGE))
+			->getTimestamp();
+		$query = new SearchQuery();
+		$query->setThreaded(false);
+		$query->addFlag(Flag::not(Flag::SEEN));
+		$query->setStart((string)$notBefore);
+		$ids = $this->messageMapper->findIdsByQuery($inbox, $query, 'DESC', self::MAX_MESSAGES);
+		return $this->messageMapper->findByIds($userId, $ids, 'DESC');
+	}
+}

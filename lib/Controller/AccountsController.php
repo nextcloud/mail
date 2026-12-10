@@ -209,6 +209,7 @@ class AccountsController extends Controller {
 		?bool $classificationEnabled = null,
 		?bool $imipCreate = null,
 		?bool $saveSentCopy = null,
+		?bool $triageEnabled = null,
 	): JSONResponse {
 		$effectiveUserId = $this->delegationService->resolveAccountUserId($id, $this->userId);
 		$account = $this->accountService->find($effectiveUserId, $id);
@@ -272,6 +273,9 @@ class AccountsController extends Controller {
 		}
 		if ($saveSentCopy !== null) {
 			$dbAccount->setSaveSentCopy($saveSentCopy);
+		}
+		if ($triageEnabled !== null) {
+			$dbAccount->setTriageEnabled($triageEnabled);
 		}
 		$result = new JSONResponse(
 			new Account($this->accountService->save($dbAccount))
