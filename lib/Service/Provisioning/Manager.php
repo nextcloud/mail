@@ -162,12 +162,8 @@ class Manager {
 	 *
 	 * @throws \OCP\DB\Exception
 	 */
-	private function createNewAliases(string $userId, int $accountId, array $newAliases, string $displayName, string $accountEmail): void {
+	private function createNewAliases(string $userId, int $accountId, array $newAliases, string $displayName): void {
 		foreach ($newAliases as $newAlias) {
-			if ($newAlias === $accountEmail) {
-				continue; // skip alias when identical to account email
-			}
-
 			try {
 				$this->aliasMapper->findByAlias($newAlias, $userId);
 			} catch (DoesNotExistException $e) {
@@ -278,14 +274,19 @@ class Manager {
 			return true;
 		}
 
+		$aliases = array_values(array_filter(
+			$provisioning->getAliases(),
+			static fn (string $alias): bool => strcasecmp($alias, $mailAccount->getEmail()) !== 0,
+		));
+
 		try {
-			$this->deleteOrphanedAliases($user->getUID(), $mailAccount->getId(), $provisioning->getAliases());
+			$this->deleteOrphanedAliases($user->getUID(), $mailAccount->getId(), $aliases);
 		} catch (\Throwable $e) {
 			$this->logger->warning('Deleting orphaned aliases failed', ['exception' => $e]);
 		}
 
 		try {
-			$this->createNewAliases($user->getUID(), $mailAccount->getId(), $provisioning->getAliases(), $this->userManager->getDisplayName($user->getUID()), $mailAccount->getEmail());
+			$this->createNewAliases($user->getUID(), $mailAccount->getId(), $aliases, $this->userManager->getDisplayName($user->getUID()));
 		} catch (\Throwable $e) {
 			$this->logger->warning('Creating new aliases failed', ['exception' => $e]);
 		}
