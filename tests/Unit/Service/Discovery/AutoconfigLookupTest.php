@@ -205,8 +205,8 @@ final class AutoconfigLookupTest extends TestCase {
 	}
 
 	public function testFallsBackToMxDomain(): void {
-		$this->mx = [['pri' => 10, 'target' => 'mx1.mailhost.net']];
-		$this->resolver->method('registrableDomain')->with('mx1.mailhost.net')->willReturn('mailhost.net');
+		$this->mx = [['pri' => 10, 'target' => 'mx1.eu.mailhost.net']];
+		$this->resolver->method('registrableDomain')->with('mx1.eu.mailhost.net')->willReturn('mailhost.net');
 		$this->responses = [
 			'https://autoconfig.mailhost.net/mail/config-v1.1.xml?emailaddress=user%40example.org' => self::fixture('autoconfig-posteo.xml'),
 		];
@@ -219,8 +219,32 @@ final class AutoconfigLookupTest extends TestCase {
 			'https://autoconfig.example.org/mail/config-v1.1.xml?emailaddress=user%40example.org',
 			'https://example.org/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=user%40example.org',
 			'https://autoconfig.thunderbird.net/v1.1/example.org',
+			'https://autoconfig.thunderbird.net/v1.1/eu.mailhost.net',
+			'https://autoconfig.thunderbird.net/v1.1/mailhost.net',
+			'https://autoconfig.eu.mailhost.net/.well-known/client-autoconfig.xml?emailaddress=user%40example.org',
+			'https://autoconfig.eu.mailhost.net/mail/config-v1.1.xml?emailaddress=user%40example.org',
+			'https://eu.mailhost.net/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=user%40example.org',
 			'https://autoconfig.mailhost.net/.well-known/client-autoconfig.xml?emailaddress=user%40example.org',
 			'https://autoconfig.mailhost.net/mail/config-v1.1.xml?emailaddress=user%40example.org',
+		], $this->requested);
+	}
+
+	public function testQueriesIspdbFirstForMxDomain(): void {
+		$this->mx = [['pri' => 0, 'target' => 'example-org.mail.protection.outlook.com']];
+		$this->resolver->method('registrableDomain')->with('example-org.mail.protection.outlook.com')->willReturn('outlook.com');
+		$this->responses = [
+			'https://autoconfig.thunderbird.net/v1.1/mail.protection.outlook.com' => self::fixture('autoconfig-outlook.xml'),
+		];
+
+		$result = $this->lookup->lookup($this->context());
+
+		self::assertSame('outlook.office365.com', $result?->getImap()?->getIncoming()->getHost());
+		self::assertSame([
+			'https://autoconfig.example.org/.well-known/client-autoconfig.xml?emailaddress=user%40example.org',
+			'https://autoconfig.example.org/mail/config-v1.1.xml?emailaddress=user%40example.org',
+			'https://example.org/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=user%40example.org',
+			'https://autoconfig.thunderbird.net/v1.1/example.org',
+			'https://autoconfig.thunderbird.net/v1.1/mail.protection.outlook.com',
 		], $this->requested);
 	}
 
@@ -239,13 +263,7 @@ final class AutoconfigLookupTest extends TestCase {
 			'https://autoconfig.example.org/mail/config-v1.1.xml?emailaddress=user%40example.org',
 			'https://example.org/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=user%40example.org',
 			'https://autoconfig.thunderbird.net/v1.1/example.org',
-			'https://autoconfig.l.google.com/.well-known/client-autoconfig.xml?emailaddress=user%40example.org',
-			'https://autoconfig.l.google.com/mail/config-v1.1.xml?emailaddress=user%40example.org',
-			'https://l.google.com/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=user%40example.org',
 			'https://autoconfig.thunderbird.net/v1.1/l.google.com',
-			'https://autoconfig.google.com/.well-known/client-autoconfig.xml?emailaddress=user%40example.org',
-			'https://autoconfig.google.com/mail/config-v1.1.xml?emailaddress=user%40example.org',
-			'https://google.com/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=user%40example.org',
 			'https://autoconfig.thunderbird.net/v1.1/google.com',
 		], $this->requested);
 	}
