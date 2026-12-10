@@ -138,18 +138,21 @@ class IspDbTest extends TestCase {
 			->with('company.org', DNS_MX)
 			->willReturn([
 				[
-					'target' => 'mx.company.org',
+					'target' => 'company-org.mail.protection.outlook.com',
 				]
 			]);
 		$this->dnsResolver->expects(self::once())
 			->method('isSuffix')
-			->with('company.org')
+			->with('mail.protection.outlook.com')
 			->willReturn(false);
-		$contactedServer = false;
+		$requested = [];
 		$this->client->method('get')
-			->willReturnCallback(function ($url) use (&$contactedServer) {
-				if (str_starts_with($url, 'https://autoconfig.company.org')) {
-					$contactedServer = true;
+			->willReturnCallback(function ($url) use (&$requested) {
+				$requested[] = $url;
+				if ($url === 'https://autoconfig.thunderbird.net/v1.1/mail.protection.outlook.com') {
+					$response = $this->createMock(IResponse::class);
+					$response->method('getBody')->willReturn(file_get_contents(__DIR__ . '/../../../resources/autoconfig-outlook.xml'));
+					return $response;
 				}
 				throw new Exception('Random error');
 			});
@@ -157,8 +160,115 @@ class IspDbTest extends TestCase {
 		$email = new Horde_Mail_Rfc822_Address('test@company.org');
 		$configuration = $this->ispDb->query('company.org', $email);
 
-		self::assertTrue($contactedServer, 'Should have contacted the server');
+		self::assertNotNull($configuration);
+		self::assertSame('https://autoconfig.thunderbird.net/v1.1/mail.protection.outlook.com', end($requested));
+		self::assertCount(6, $requested);
+		foreach ($requested as $url) {
+			self::assertStringNotContainsString('company-org.mail.protection.outlook.com', $url);
+		}
+	}
+
+	public function testQueryByMxFallsBackToProviderAutoconfig(): void {
+		$this->dnsResolver->expects(self::once())
+			->method('resolve')
+			->with('company.org', DNS_MX)
+			->willReturn([
+				[
+					'target' => 'mx1.mailhost.net',
+				]
+			]);
+		$this->dnsResolver->expects(self::once())
+			->method('isSuffix')
+			->with('mailhost.net')
+			->willReturn(false);
+		$requested = [];
+		$this->client->method('get')
+			->willReturnCallback(function ($url) use (&$requested) {
+				$requested[] = $url;
+				if ($url === 'https://autoconfig.mailhost.net/mail/config-v1.1.xml?emailaddress=test@company.org') {
+					$response = $this->createMock(IResponse::class);
+					$response->method('getBody')->willReturn(file_get_contents(__DIR__ . '/../../../resources/autoconfig-posteo.xml'));
+					return $response;
+				}
+				throw new Exception('Random error');
+			});
+
+		$email = new Horde_Mail_Rfc822_Address('test@company.org');
+		$configuration = $this->ispDb->query('company.org', $email);
+
+		self::assertNotNull($configuration);
+		self::assertSame([
+			'https://autoconfig.company.org/mail/config-v1.1.xml?emailaddress=test@company.org',
+			'https://company.org/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=test@company.org',
+			'https://autoconfig.thunderbird.net/v1.1/company.org',
+			'http://autoconfig.company.org/mail/config-v1.1.xml?emailaddress=test@company.org',
+			'http://company.org/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress=test@company.org',
+			'https://autoconfig.thunderbird.net/v1.1/mailhost.net',
+			'https://autoconfig.mailhost.net/mail/config-v1.1.xml?emailaddress=test@company.org',
+		], $requested);
+	}
+
+	public function testQueryByMxOnOwnDomain(): void {
+		$this->dnsResolver->expects(self::once())
+			->method('resolve')
+			->with('company.org', DNS_MX)
+			->willReturn([
+				[
+					'target' => 'mx.company.org',
+				]
+			]);
+		$this->dnsResolver->expects(self::once())
+			->method('isSuffix')
+			->with('company.org')
+			->willReturn(false);
+		$requested = [];
+		$this->client->method('get')
+			->willReturnCallback(function ($url) use (&$requested) {
+				$requested[] = $url;
+				throw new Exception('Random error');
+			});
+
+		$email = new Horde_Mail_Rfc822_Address('test@company.org');
+		$configuration = $this->ispDb->query('company.org', $email);
+
 		self::assertNull($configuration);
+		self::assertCount(5, $requested);
+		foreach ($requested as $url) {
+			self::assertStringNotContainsString('mx.company.org', $url);
+		}
+	}
+
+	public function testQueryByMxOnBareDomain(): void {
+		$this->dnsResolver->expects(self::once())
+			->method('resolve')
+			->with('company.org', DNS_MX)
+			->willReturn([
+				[
+					'target' => 'mailhost.net',
+				]
+			]);
+		$this->dnsResolver->expects(self::once())
+			->method('isSuffix')
+			->with('net')
+			->willReturn(true);
+		$requested = [];
+		$this->client->method('get')
+			->willReturnCallback(function ($url) use (&$requested) {
+				$requested[] = $url;
+				if ($url === 'https://autoconfig.thunderbird.net/v1.1/mailhost.net') {
+					$response = $this->createMock(IResponse::class);
+					$response->method('getBody')->willReturn(file_get_contents(__DIR__ . '/../../../resources/autoconfig-posteo.xml'));
+					return $response;
+				}
+				throw new Exception('Random error');
+			});
+
+		$email = new Horde_Mail_Rfc822_Address('test@company.org');
+		$configuration = $this->ispDb->query('company.org', $email);
+
+		self::assertNotNull($configuration);
+		self::assertSame('https://autoconfig.thunderbird.net/v1.1/mailhost.net', end($requested));
+		self::assertCount(6, $requested);
 	}
 
 	public function testQueryByMxSameDomain(): void {
