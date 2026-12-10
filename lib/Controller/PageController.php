@@ -352,6 +352,12 @@ class PageController extends Controller {
 		);
 
 		$this->initialStateService->provideInitialState(
+			'llm_triage_available',
+			$this->aiIntegrationsService->isLlmProcessingEnabled()
+			&& $this->aiIntegrationsService->isLlmAvailable(TextToText::ID)
+		);
+
+		$this->initialStateService->provideInitialState(
 			'context_chat_available',
 			$this->appManager->isEnabledForUser('context_chat')
 		);

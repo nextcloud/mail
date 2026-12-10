@@ -276,6 +276,10 @@
 				:placeholder="t('mail', 'Subject …')"
 				@input="saveDraftDebounced">
 		</div>
+		<p v-if="isAiGeneratedVal" class="ai-generated-hint">
+			<NcAssistantIcon :size="16" />
+			{{ t('mail', 'Marked as AI-generated. Check the text before sending.') }}
+		</p>
 		<div v-if="noReply" class="warning noreply-warning">
 			{{ t('mail', 'This message came from a noreply address so your reply will probably not be read.') }}
 		</div>
@@ -567,6 +571,7 @@ import NcActionCheckbox from '@nextcloud/vue/components/NcActionCheckbox'
 import NcActionInput from '@nextcloud/vue/components/NcActionInput'
 import NcActionRadio from '@nextcloud/vue/components/NcActionRadio'
 import NcActions from '@nextcloud/vue/components/NcActions'
+import NcAssistantIcon from '@nextcloud/vue/components/NcAssistantIcon'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcListItemIcon from '@nextcloud/vue/components/NcListItemIcon'
@@ -615,6 +620,7 @@ export default {
 		NcActionCheckbox,
 		NcActionInput,
 		NcActionRadio,
+		NcAssistantIcon,
 		NcButton,
 		ComposerAttachments,
 		TextBlockModal,
@@ -2162,6 +2168,15 @@ $composer-text-inset: calc(var(--default-grid-baseline) * 2);
 
 .subject {
 	border: none !important;
+}
+
+.ai-generated-hint {
+	display: flex;
+	align-items: center;
+	gap: var(--default-grid-baseline);
+	padding-inline: calc(var(--default-grid-baseline) * 3);
+	color: var(--color-text-maxcontrast);
+	font-size: var(--font-size-small);
 }
 
 #from{

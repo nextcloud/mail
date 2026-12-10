@@ -41,6 +41,7 @@ use OCA\Mail\Listener\AddressCollectionListener;
 use OCA\Mail\Listener\DeleteDraftListener;
 use OCA\Mail\Listener\FollowUpClassifierListener;
 use OCA\Mail\Listener\HamReportListener;
+use OCA\Mail\Listener\InboxTriageListener;
 use OCA\Mail\Listener\InteractionListener;
 use OCA\Mail\Listener\MailboxesSynchronizedSpecialMailboxesUpdater;
 use OCA\Mail\Listener\MessageKnownSinceListener;
@@ -145,6 +146,7 @@ final class Application extends App implements IBootstrap {
 		$context->registerEventListener(SynchronizationEvent::class, AccountSynchronizedThreadUpdaterListener::class);
 		$context->registerEventListener(UserDeletedEvent::class, UserDeletedListener::class);
 		$context->registerEventListener(NewMessagesSynchronized::class, FollowUpClassifierListener::class);
+		$context->registerEventListener(NewMessagesSynchronized::class, InboxTriageListener::class);
 		$context->registerEventListener(OutOfOfficeStartedEvent::class, OutOfOfficeListener::class);
 		$context->registerEventListener(OutOfOfficeEndedEvent::class, OutOfOfficeListener::class);
 		$context->registerEventListener(OutOfOfficeChangedEvent::class, OutOfOfficeListener::class);

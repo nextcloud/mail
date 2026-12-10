@@ -616,6 +616,22 @@ final class AccountsControllerTest extends TestCase {
 		$this->controller->patchAccount($this->accountId, saveSentCopy: false);
 	}
 
+	public function testPatchAccountTriageEnabled(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setId($this->accountId);
+		$mailAccount->setUserId($this->userId);
+		$this->accountService->expects(self::once())
+			->method('find')
+			->with($this->userId, $this->accountId)
+			->willReturn(new Account($mailAccount));
+		$this->accountService->expects(self::once())
+			->method('save')
+			->with(self::callback(static fn (MailAccount $account): bool => $account->getTriageEnabled() === true))
+			->willReturnArgument(0);
+
+		$this->controller->patchAccount($this->accountId, triageEnabled: true);
+	}
+
 	public function testPatchAccountSpecialMailboxNotDelegated(): void {
 		$mailAccount = new MailAccount();
 		$mailAccount->setId($this->accountId);

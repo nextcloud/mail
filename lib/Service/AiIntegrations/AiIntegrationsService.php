@@ -15,6 +15,7 @@ use OCA\Mail\AppInfo\Application;
 use OCA\Mail\ConfigLexicon;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
+use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\PotentialPromptInjectionException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Model\EventData;
@@ -362,6 +363,112 @@ class AiIntegrationsService {
 
 		// Can't use json_decode() here because the output contains additional garbage
 		return preg_match('/{\s*"expectsReply"\s*:\s*true\s*}/i', $output) === 1;
+	}
+
+	/**
+	 * Sort messages into inbox triage categories based on their sender, subject and preview text.
+	 *
+	 * @param Message[] $messages
+	 * @return array<int, string> the category the model chose, by message id
+	 *
+	 * @throws ServiceException
+	 */
+	public function triageMessages(Account $account, array $messages): array {
+		if (!$this->isLlmAvailable(TextToText::ID)) {
+			throw new ServiceException('No language model available for inbox triage');
+		}
+
+		$entries = [];
+		foreach ($messages as $message) {
+			$entry = sprintf(
+				"Id: %d\nFrom: %s\nSubject: %s\nFirst lines: %s",
+				$message->getId(),
+				$message->getFrom()->first()?->toHorde()->writeAddress() ?? '',
+				$message->getSubject(),
+				$message->getPreviewText() ?? '',
+			);
+			try {
+				self::assertNoPromptInjection($entry);
+			} catch (PotentialPromptInjectionException $e) {
+				$this->logger->warning('Skipped inbox triage of message: potential prompt injection', ['exception' => $e, 'messageId' => $message->getId()]);
+				continue;
+			}
+			$entries[] = "***START_OF_E-MAIL***\n$entry\n***END_OF_E-MAIL***";
+		}
+		if ($entries === []) {
+			return [];
+		}
+
+		$task = new TaskProcessingTask(
+			TextToText::ID,
+			['input' => sprintf(DefaultPrompts::TRIAGE_MESSAGES, implode("\n\n", $entries))],
+			Application::APP_ID,
+			$account->getUserId(),
+			'triage:' . $account->getId(),
+		);
+		$task = $this->runTask($task);
+		$output = $task->getOutput()['output'] ?? null;
+		if ($task->getStatus() === TaskProcessingTask::STATUS_FAILED || !is_string($output)) {
+			throw new ServiceException('Inbox triage task returned no usable output');
+		}
+		$cleaned = preg_replace('/^\s*```json\s*|\s*```\s*$/', '', $output) ?? $output;
+		try {
+			$decoded = json_decode($cleaned, true, 512, JSON_THROW_ON_ERROR);
+		} catch (JsonException $e) {
+			throw new ServiceException('Failed to decode inbox triage JSON output', previous: $e);
+		}
+		if (!is_array($decoded)) {
+			throw new ServiceException('Inbox triage output has an unexpected structure');
+		}
+
+		$categories = [];
+		foreach ($decoded as $id => $category) {
+			if (is_string($category)) {
+				$categories[(int)$id] = $category;
+			}
+		}
+		return $categories;
+	}
+
+	/**
+	 * Write the text of a reply to a message from the account owner's point of view.
+	 *
+	 * @throws ClientException
+	 * @throws ServiceException
+	 */
+	public function generateReplyDraft(Account $account, Mailbox $mailbox, Message $message): string {
+		if (!$this->isLlmAvailable(TextToText::ID)) {
+			throw new ServiceException('No language model available for reply drafts');
+		}
+
+		$imapMessage = $this->mailManager->getImapMessage($account, $mailbox, $message, true);
+		if ($imapMessage->isEncrypted()) {
+			throw new ServiceException('Encrypted messages cannot be answered by AI');
+		}
+		$body = $imapMessage->getPlainBody();
+		try {
+			self::assertNoPromptInjection($body);
+		} catch (PotentialPromptInjectionException $e) {
+			throw new ServiceException('Message body contains prompt delimiters', previous: $e);
+		}
+
+		$user = $this->userManager->get($account->getUserId());
+		$language = explode('_', $this->l10nFactory->getUserLanguage($user))[0];
+		$prompt = sprintf(
+			DefaultPrompts::REPLY_DRAFT,
+			$language,
+			$account->getName(),
+			$message->getFrom()->first()?->toHorde()->writeAddress() ?? '',
+			$message->getSubject(),
+			$body,
+		);
+		$task = new TaskProcessingTask(TextToText::ID, ['input' => $prompt], Application::APP_ID, $account->getUserId());
+		$task = $this->runTask($task);
+		$output = $task->getOutput()['output'] ?? null;
+		if ($task->getStatus() === TaskProcessingTask::STATUS_FAILED || !is_string($output) || trim($output) === '') {
+			throw new ServiceException('Reply draft task returned no usable output');
+		}
+		return trim($output);
 	}
 
 	public function isLlmAvailable(string $taskType): bool {

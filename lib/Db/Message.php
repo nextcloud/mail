@@ -61,6 +61,8 @@ use function json_encode;
  * @method null|string getPreviewText()
  * @method void setSummary(?string $summary)
  * @method null|string getSummary()
+ * @method void setTriageCategory(?string $triageCategory)
+ * @method null|string getTriageCategory()
  * @method void setUpdatedAt(int $time)
  * @method int getUpdatedAt()
  * @method bool isImipMessage()
@@ -115,6 +117,7 @@ class Message extends Entity implements JsonSerializable {
 	protected $flagMdnsent;
 	protected $previewText;
 	protected $summary;
+	protected ?string $triageCategory = null;
 	protected $imipMessage = false;
 	protected $imipProcessed = false;
 	protected $imipError = false;
@@ -381,6 +384,7 @@ class Message extends Entity implements JsonSerializable {
 			'imipMessage' => $this->isImipMessage(),
 			'previewText' => $this->getPreviewText(),
 			'summary' => $this->getSummary(),
+			'triageCategory' => $this->getTriageCategory(),
 			'encrypted' => ($this->isEncrypted() === true),
 			'mentionsMe' => $this->getMentionsMe(),
 			'avatar' => $this->avatar?->jsonSerialize(),
