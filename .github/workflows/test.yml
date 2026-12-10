@@ -212,7 +212,7 @@ jobs:
                   --health-timeout 5s
                   --health-retries 5
           redis:
-              image: ghcr.io/nextcloud/continuous-integration-redis:latest@sha256:4ae220629fc544cd1396b35723137628a4cf7e5355b1d86649073f30249d7cbe
+              image: ghcr.io/nextcloud/continuous-integration-redis:latest@sha256:734a2db33a80543dde9512d46e836c1445baf82fe9753efeffe1d32e3b7092af
               options: >-
                 --health-cmd "redis-cli ping"
                 --health-interval 10s
