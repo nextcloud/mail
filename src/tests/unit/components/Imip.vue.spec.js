@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { NcButton } from '@nextcloud/vue'
 import { createTestingPinia } from '@pinia/testing'
 import { createLocalVue, shallowMount } from '@vue/test-utils'
 import { PiniaVuePlugin, setActivePinia } from 'pinia'
@@ -72,5 +73,19 @@ describe('Imip', () => {
 		await wrapper.setData({ showMoreOptions: true })
 
 		expect(wrapper.findComponent(CalendarPickerOption).props('displayname')).toBe('Personal')
+	})
+
+	it('closes more options again', async () => {
+		const wrapper = mountWithCalendar()
+		await flushPromises()
+		const moreOptions = wrapper.findAllComponents(NcButton).at(-1)
+
+		moreOptions.vm.$emit('click')
+		await wrapper.vm.$nextTick()
+		moreOptions.vm.$emit('click')
+		await wrapper.vm.$nextTick()
+
+		expect(wrapper.vm.showMoreOptions).toBe(false)
+		expect(moreOptions.attributes('aria-expanded')).toBe('false')
 	})
 })
