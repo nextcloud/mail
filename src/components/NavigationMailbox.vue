@@ -186,7 +186,7 @@
 
 <script>
 
-import { showError, showInfo } from '@nextcloud/dialogs'
+import { showConfirmation, showError, showInfo } from '@nextcloud/dialogs'
 import { n } from '@nextcloud/l10n'
 import { mapStores } from 'pinia'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
@@ -592,59 +592,54 @@ export default {
 			}
 		},
 
-		clearMailbox() {
-			const id = this.mailbox.databaseId
-			OC.dialogs.confirmDestructive(
-				t('mail', 'All messages in mailbox will be deleted.'),
-				t('mail', 'Clear mailbox {name}', { name: this.mailbox.displayName }),
-				{
-					type: OC.dialogs.YES_NO_BUTTONS,
-					confirm: t('mail', 'Clear folder'),
-					confirmClasses: 'error',
-					cancel: t('mail', 'Cancel'),
-				},
-				(result) => {
-					if (result) {
-						return this.mainStore.clearMailbox({ mailbox: this.mailbox })
-							.then(() => {
-								logger.info(`mailbox ${id} cleared`)
-							})
-							.catch((error) => logger.error('could not clear folder', { error }))
-					}
-				},
-			)
+		async clearMailbox() {
+			const result = await showConfirmation({
+				name: t('mail', 'Clear mailbox {name}', { name: this.mailbox.displayName }),
+				text: t('mail', 'All messages in mailbox will be deleted.'),
+				labelConfirm: t('mail', 'Clear folder'),
+				labelReject: t('mail', 'Cancel'),
+				severity: 'warning',
+			})
+
+			if (result) {
+				try {
+					const id = this.mailbox.databaseId
+					await this.mainStore.clearMailbox({ mailbox: this.mailbox })
+					logger.info(`mailbox ${id} cleared`)
+				} catch (error) {
+					logger.error('could not clear folder', { error })
+				}
+			}
 		},
 
-		deleteMailbox() {
-			const id = this.mailbox.databaseId
+		async deleteMailbox() {
 			logger.info('delete folder', { mailbox: this.mailbox })
-			OC.dialogs.confirmDestructive(
-				t('mail', 'The folder and all messages in it will be deleted.'),
-				t('mail', 'Delete folder'),
-				{
-					type: OC.dialogs.YES_NO_BUTTONS,
-					confirm: t('mail', 'Delete folder {name}', { name: this.mailbox.displayName }),
-					confirmClasses: 'error',
-					cancel: t('mail', 'Cancel'),
-				},
-				(result) => {
-					if (result) {
-						return this.mainStore.deleteMailbox({ mailbox: this.mailbox })
-							.then(() => {
-								logger.info(`mailbox ${id} deleted`)
-								if (parseInt(this.$route.params.mailboxId, 10) === this.mailbox.databaseId) {
-									this.$router.push({
-										name: 'mailbox',
-										params: {
-											mailboxId: PRIORITY_INBOX_ID,
-										},
-									})
-								}
-							})
-							.catch((error) => logger.error('could not delete folder', { error }))
+
+			const result = await showConfirmation({
+				name: t('mail', 'Delete folder'),
+				text: t('mail', 'The folder and all messages in it will be deleted.'),
+				labelConfirm: t('mail', 'Delete folder {name}', { name: this.mailbox.displayName }),
+				labelReject: t('mail', 'Cancel'),
+				severity: 'warning',
+			})
+
+			if (result) {
+				try {
+					const id = this.mailbox.databaseId
+					await this.mainStore.deleteMailbox({ mailbox: this.mailbox })
+					logger.info(`mailbox ${id} deleted`)
+					if (parseInt(this.$route.params.mailboxId, 10) === this.mailbox.databaseId) {
+						this.$router.push({
+							name: 'mailbox',
+							params: {
+								mailboxId: PRIORITY_INBOX_ID,
+							},
+						})
 					}
-				},
-			)
+				} catch (error) {
+					logger.error('could not delete folder', { error })
+				}
+			}
 		},
 
 		async renameMailbox() {

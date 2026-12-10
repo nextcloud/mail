@@ -553,7 +553,7 @@
 </template>
 
 <script>
-import { showError, showWarning } from '@nextcloud/dialogs'
+import { showConfirmation, showError, showWarning } from '@nextcloud/dialogs'
 import { getCanonicalLocale, getFirstDay, getLocale, t } from '@nextcloud/l10n'
 import moment from '@nextcloud/moment'
 import debouncePromise from 'debounce-promise'
@@ -1796,22 +1796,18 @@ export default {
 			this.editorMode = EDITOR_MODE_HTML
 		},
 
-		setEditorModeText() {
-			OC.dialogs.confirmDestructive(
-				t('mail', 'Any existing formatting (for example bold, italic, underline or inline images) will be removed.'),
-				t('mail', 'Turn off formatting'),
-				{
-					type: OC.dialogs.YES_NO_BUTTONS,
-					confirm: t('mail', 'Turn off and remove formatting'),
-					confirmClasses: 'error',
-					cancel: t('mail', 'Keep formatting'),
-				},
-				(decision) => {
-					if (decision) {
-						this.editorMode = EDITOR_MODE_TEXT
-					}
-				},
-			)
+		async setEditorModeText() {
+			const decision = await showConfirmation({
+				name: t('mail', 'Turn off formatting'),
+				text: t('mail', 'Any existing formatting (for example bold, italic, underline or inline images) will be removed.'),
+				labelConfirm: t('mail', 'Turn off and remove formatting'),
+				labelReject: t('mail', 'Keep formatting'),
+				severity: 'warning',
+			})
+
+			if (decision) {
+				this.editorMode = EDITOR_MODE_TEXT
+			}
 		},
 
 		/**
