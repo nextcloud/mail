@@ -20,8 +20,9 @@
 					:isCalendarEvent="attachment.isCalendarEvent"
 					:mime="attachment.mime"
 					:mimeUrl="attachment.mimeUrl"
-					:canPreview="canPreview(fileInfos[idx])"
-					@open="showViewer(fileInfos[idx])" />
+					:canPreview="downloadAllowed && canPreview(fileInfos[idx])"
+					:downloadRestricted="!downloadAllowed"
+					@open="downloadAllowed && showViewer(fileInfos[idx])" />
 			</div>
 		</div>
 
@@ -44,7 +45,7 @@
 			</span>
 		</NcButton>
 
-		<p v-if="moreThanOne" class="attachments-button-wrapper">
+		<p v-if="moreThanOne && downloadAllowed" class="attachments-button-wrapper">
 			<NcButton
 				variant="tertiary"
 				size="small"
@@ -127,6 +128,10 @@ export default {
 
 		moreThanOne() {
 			return this.attachments.length > 1
+		},
+
+		downloadAllowed() {
+			return this.envelope.downloadAllowed !== false
 		},
 
 		zipUrl() {

@@ -48,6 +48,7 @@ class MessageResourceTypeTest extends TestCase {
 			$owned->key() => [
 				new AccessEntry(AccessEntry::RECIPIENT_USER, 'alice', [
 					CorePermission::Read->value,
+					CorePermission::DOWNLOAD,
 					CorePermission::Update->value,
 					CorePermission::Delete->value,
 				]),

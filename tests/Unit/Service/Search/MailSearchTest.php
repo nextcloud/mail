@@ -19,6 +19,7 @@ use OCA\Mail\Exception\MailboxLockedException;
 use OCA\Mail\Exception\MailboxNotCachedException;
 use OCA\Mail\IMAP\PreviewEnhancer;
 use OCA\Mail\Service\MailManager;
+use OCA\Mail\Service\MessagePermissionService;
 use OCA\Mail\Service\Search\FilterStringParser;
 use OCA\Mail\Service\Search\Flag;
 use OCA\Mail\Service\Search\MailSearch;
@@ -59,7 +60,8 @@ final class MailSearchTest extends TestCase {
 			$this->mailManager,
 			$this->messageMapper,
 			$this->previewEnhancer,
-			$this->timeFactory
+			$this->timeFactory,
+			$this->createMock(MessagePermissionService::class),
 		);
 	}
 

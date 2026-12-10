@@ -39,6 +39,7 @@ use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\ItineraryService;
 use OCA\Mail\Service\MailManager;
+use OCA\Mail\Service\MessagePermissionService;
 use OCA\Mail\Service\SmimeService;
 use OCA\Mail\Service\SnoozeService;
 use OCP\App\IAppManager;
@@ -138,6 +139,9 @@ final class MessagesControllerTest extends TestCase {
 
 	private IAppManager&MockObject $appManager;
 
+	private MessagePermissionService&MockObject $messagePermissionService;
+	private bool $downloadAllowed = true;
+
 	private IFilenameValidator&MockObject $filenameValidator;
 
 	protected function setUp(): void {
@@ -175,6 +179,9 @@ final class MessagesControllerTest extends TestCase {
 		$this->delegationService->method('resolveMailboxUserId')->willReturn($this->userId);
 
 		$this->appManager = $this->createMock(IAppManager::class);
+		$this->messagePermissionService = $this->createMock(MessagePermissionService::class);
+		$this->messagePermissionService->method('canDownload')->willReturnCallback(fn (): bool => $this->downloadAllowed);
+		$this->messagePermissionService->method('canDownloadAttachment')->willReturnCallback(fn (): bool => $this->downloadAllowed);
 
 		$this->filenameValidator = $this->createMock(IFilenameValidator::class);
 		$this->filenameValidator->method('sanitizeFilename')
@@ -213,6 +220,7 @@ final class MessagesControllerTest extends TestCase {
 			$this->cacheFactory,
 			$this->delegationService,
 			$this->appManager,
+			$this->messagePermissionService,
 		);
 	}
 
@@ -456,6 +464,24 @@ final class MessagesControllerTest extends TestCase {
 		$this->assertSame($expected->getHeaders()['Content-Disposition'], $response->getHeaders()['Content-Disposition']);
 		$this->assertSame($expected->getHeaders()['Content-Type'], $response->getHeaders()['Content-Type']);
 		$this->assertCachedFor($response, 60 * 60);
+	}
+
+	public function testDownloadAttachmentWithoutDownloadPermission(): void {
+		$message = new DbMessage();
+		$message->setMailboxId(987);
+		$mailbox = new Mailbox();
+		$mailbox->setAccountId(17);
+		$this->mailManager->method('getMessage')->willReturn($message);
+		$this->mailManager->method('getMailbox')->willReturn($mailbox);
+		$this->mailManager->method('getMailAttachment')->willReturn($this->attachment);
+		$this->accountService->method('find')->willReturn($this->account);
+		$this->downloadAllowed = false;
+		$this->attachment->expects($this->never())
+			->method('getContent');
+
+		$response = $this->controller->downloadAttachment(123, '3');
+
+		self::assertSame(Http::STATUS_FORBIDDEN, $response->getStatus());
 	}
 
 	public function testDownloadEmbeddedMessageAttachment(): void {
@@ -1316,6 +1342,24 @@ final class MessagesControllerTest extends TestCase {
 		$actualResponse = $this->controller->export($messageId);
 
 		$this->assertEquals($expectedResponse, $actualResponse);
+	}
+
+	public function testExportWithoutDownloadPermission(): void {
+		$this->account->method('getId')->willReturn(17);
+		$mailbox = new \OCA\Mail\Db\Mailbox();
+		$mailbox->setAccountId(17);
+		$message = new \OCA\Mail\Db\Message();
+		$message->setMailboxId(13);
+		$this->mailManager->method('getMessage')->willReturn($message);
+		$this->mailManager->method('getMailbox')->willReturn($mailbox);
+		$this->accountService->method('find')->willReturn($this->account);
+		$this->downloadAllowed = false;
+		$this->mailManager->expects($this->never())
+			->method('getSource');
+
+		$response = $this->controller->export(4321);
+
+		self::assertSame(Http::STATUS_FORBIDDEN, $response->getStatus());
 	}
 
 	public function testSaveFile(): void {
