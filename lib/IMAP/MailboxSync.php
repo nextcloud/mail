@@ -268,14 +268,15 @@ class MailboxSync {
 		/** @var array{0: Mailbox[], 1: Mailbox[]} */
 		[$sync, $doNotSync] = array_reduce($mailboxes, function (array $carry, Mailbox $mailbox) use ($personalNamespace): array {
 			[$sync, $doNotSync] = $carry;
+			if ($mailbox->getSelectable() === false) {
+				return [$sync, $doNotSync];
+			}
 			$inboxName = $personalNamespace === null ? 'INBOX' : ($personalNamespace . $mailbox->getDelimiter() . 'INBOX');
 			if ($inboxName === $mailbox->getName() || $mailbox->getSyncInBackground()) {
 				return [
 					array_merge($sync, [$mailbox]),
 					$doNotSync,
 				];
-			} elseif ($mailbox->getSelectable() === false) {
-				return [$sync, $doNotSync];
 			}
 			return [
 				$sync,

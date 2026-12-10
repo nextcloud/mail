@@ -3,12 +3,18 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { NcAppNavigationItem, NcCounterBubble } from '@nextcloud/vue'
 import { createTestingPinia } from '@pinia/testing'
 import { createLocalVue, shallowMount } from '@vue/test-utils'
 import { PiniaVuePlugin, setActivePinia } from 'pinia'
 import NavigationMailbox from '../../../components/NavigationMailbox.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
+import { getMailboxStatus } from '../../../service/MailboxService.js'
 import useMainStore from '../../../store/mainStore.js'
+
+vi.mock('../../../service/MailboxService.js')
+// The stubbed navigation item renders no link to attach the drop listeners to
+vi.mock('../../../directives/drag-and-drop/droppable-mailbox/index.js', () => ({ DroppableMailboxDirective: {} }))
 
 const localVue = createLocalVue()
 localVue.use(PiniaVuePlugin)
@@ -82,6 +88,117 @@ describe('NavigationMailbox', () => {
 
 		expect(view.vm.showUnreadCounter).toBe(true)
 		expect(view.vm.subCounter).toBe(7)
+	})
+
+	describe('selectable and non-selectable mailboxes', () => {
+		/**
+		 * @param {string[]} attributes IMAP attributes of the mailbox
+		 * @param {object} mailbox other properties of the mailbox
+		 * @param {object} stubs components to replace
+		 * @return {object} the mounted wrapper
+		 */
+		function mountMailbox(attributes, mailbox = {}, stubs = {}) {
+			return shallowMount(NavigationMailbox, {
+				propsData: {
+					account: { showSubscribedOnly: false },
+					mailbox: { databaseId: 5, attributes, specialUse: [], ...mailbox },
+				},
+				localVue,
+				mocks: { $route: { params: {} } },
+				stubs,
+			})
+		}
+
+		beforeEach(() => {
+			getMailboxStatus.mockClear()
+		})
+
+		it('opens a selectable mailbox', () => {
+			const view = mountMailbox([])
+			const event = { preventDefault: vi.fn() }
+
+			view.findComponent(NcAppNavigationItem).vm.$emit('click', event)
+
+			expect(view.vm.to).toMatchObject({ name: 'mailbox', params: { mailboxId: 5 } })
+			expect(event.preventDefault).not.toHaveBeenCalled()
+			expect(view.vm.showSubMailboxes).toBe(false)
+		})
+
+		it.each([
+			['shows own and sub-folders\' unread messages of a selectable mailbox', [], '1\u00a0(2)'],
+			['shows only the sub-folders\' unread messages of a non-selectable mailbox', ['\\noselect'], '(2)'],
+		])('%s', (_, attributes, counter) => {
+			store.getSubMailboxes = vi.fn((id) => (id === 5 ? [{ databaseId: 6, unread: 2 }] : []))
+
+			const view = mountMailbox(attributes, { unread: 1 }, {
+				NcAppNavigationItem: { template: '<div><slot name="counter" /></div>' },
+			})
+
+			expect(view.findComponent(NcCounterBubble).text()).toBe(counter)
+		})
+
+		it('shows no unread messages of a non-selectable mailbox itself', () => {
+			store.getSubMailboxes = vi.fn().mockReturnValue([])
+
+			const view = mountMailbox(['\\noselect'], { unread: 3 })
+
+			expect(view.vm.showUnreadCounter).toBe(false)
+		})
+
+		it('expands a non-selectable mailbox instead of following its link', () => {
+			store.getSubMailboxes = vi.fn((id) => (id === 5 ? [{ databaseId: 6, unread: 0 }] : []))
+			const view = mountMailbox(['\\noselect'])
+			const event = { preventDefault: vi.fn() }
+
+			view.findComponent(NcAppNavigationItem).vm.$emit('click', event)
+
+			expect(view.vm.to).toBeUndefined()
+			expect(event.preventDefault).toHaveBeenCalled()
+			expect(view.vm.showSubMailboxes).toBe(true)
+		})
+
+		it('does nothing on a click on a non-selectable mailbox without sub-folders', () => {
+			const view = mountMailbox(['\\noselect'])
+			const event = { preventDefault: vi.fn() }
+
+			view.findComponent(NcAppNavigationItem).vm.$emit('click', event)
+
+			expect(event.preventDefault).toHaveBeenCalled()
+			expect(view.vm.showSubMailboxes).toBe(false)
+		})
+
+		it('accepts drops and offers message actions on a selectable mailbox', () => {
+			const view = mountMailbox([])
+
+			expect(view.vm.isValidDropTarget).toBe(true)
+			expect(view.vm.hasMessageActions).toBe(true)
+			expect(view.vm.hasMessageStats).toBe(true)
+		})
+
+		it('accepts no drops and offers no message actions on a non-selectable mailbox', () => {
+			const view = mountMailbox(['\\noselect'])
+
+			expect(view.vm.isValidDropTarget).toBe(false)
+			expect(view.vm.hasMessageActions).toBe(false)
+			expect(view.vm.hasMessageStats).toBe(false)
+		})
+
+		it('loads the stats of a selectable mailbox when its menu opens', () => {
+			getMailboxStatus.mockResolvedValue({ total: 2, unread: 1 })
+			const view = mountMailbox([])
+
+			view.vm.onMenuToggle(true)
+
+			expect(getMailboxStatus).toHaveBeenCalledWith(5)
+		})
+
+		it('loads no stats of a non-selectable mailbox when its menu opens', () => {
+			const view = mountMailbox(['\\noselect'])
+
+			view.vm.onMenuToggle(true)
+
+			expect(getMailboxStatus).not.toHaveBeenCalled()
+		})
 	})
 
 	it('allows rename with no ACLs set', () => {

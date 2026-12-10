@@ -144,6 +144,33 @@ final class SyncServiceTest extends TestCase {
 		$this->syncService->syncMailbox($account, $mailbox, 0, false, null);
 	}
 
+	public function testSyncMailboxSyncsStatsOfSelectableMailbox(): void {
+		$account = $this->createStub(Account::class);
+		$client = $this->createStub(\Horde_Imap_Client_Socket::class);
+		$mailbox = $this->createCachedMailbox();
+		$mailbox->setSelectable(true);
+		$this->clientFactory->method('getClient')
+			->with($account)
+			->willReturn($client);
+		$this->mailboxSync->expects($this->once())
+			->method('syncStats')
+			->with($client, $mailbox);
+
+		$this->syncService->syncMailbox($account, $mailbox, 0, false, null);
+	}
+
+	public function testSyncMailboxSkipsStatsOfNonSelectableMailbox(): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = $this->createCachedMailbox();
+		$mailbox->setSelectable(false);
+		$this->clientFactory->method('getClient')
+			->willReturn($this->createStub(\Horde_Imap_Client_Socket::class));
+		$this->mailboxSync->expects($this->never())
+			->method('syncStats');
+
+		$this->syncService->syncMailbox($account, $mailbox, 0, false, null);
+	}
+
 	public function testSyncMailboxReturnsFolderStats(): void {
 		$account = $this->createMock(Account::class);
 		$account->method('getUserId')->willReturn('user');

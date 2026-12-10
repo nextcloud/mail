@@ -20,6 +20,7 @@
 		:name="title"
 		:to="to"
 		:open.sync="showSubMailboxes"
+		@click="onClick"
 		@update:menuOpen="onMenuToggle">
 		<template #icon="{ active }">
 			<div>
@@ -33,7 +34,7 @@
 		<!-- actions -->
 		<template #actions>
 			<NcActionText
-				v-if="!account.isUnified && mailbox.specialRole !== 'flagged'"
+				v-if="hasMessageStats"
 				:name="mailbox.name">
 				<template #icon>
 					<IconInfo
@@ -44,7 +45,7 @@
 			</NcActionText>
 
 			<NcActionButton
-				v-if="notVirtual && hasSeenAcl"
+				v-if="hasMessageActions && hasSeenAcl"
 				:name="t('mail', 'Mark all as read')"
 				:disabled="loadingMarkAsRead"
 				@click="markAsRead">
@@ -109,7 +110,7 @@
 				{{ t('mail', 'Move folder') }}
 			</NcActionButton>
 			<NcActionButton
-				v-if="notVirtual"
+				v-if="hasMessageActions"
 				:disabled="repairing"
 				@click="repair">
 				<template #icon>
@@ -118,7 +119,7 @@
 				{{ t('mail', 'Repair folder') }}
 			</NcActionButton>
 			<NcActionButton
-				v-if="debug && notVirtual"
+				v-if="debug && hasMessageActions"
 				:name="t('mail', 'Clear cache')"
 				:disabled="clearingCache"
 				@click="clearCache">
@@ -137,7 +138,7 @@
 			</NcActionCheckbox>
 
 			<NcActionCheckbox
-				v-if="notVirtual && notInbox"
+				v-if="hasMessageActions && notInbox"
 				:model-value="mailbox.syncInBackground"
 				:disabled="changingSyncInBackground"
 				@update:checked="changeSyncInBackground">
@@ -145,7 +146,7 @@
 			</NcActionCheckbox>
 
 			<NcActionButton
-				v-if="notVirtual && hasClearMailboxAcl"
+				v-if="hasMessageActions && hasClearMailboxAcl"
 				:close-after-click="true"
 				@click="clearMailbox">
 				<template #icon>
@@ -165,7 +166,7 @@
 		</template>
 		<template #counter>
 			<NcCounterBubble v-if="showUnreadCounter && subCounter">
-				{{ mailbox.unread }}&nbsp;({{ subCounter }})
+				{{ unreadWithSubCounter }}
 			</NcCounterBubble>
 			<NcCounterBubble v-else-if="showUnreadCounter">
 				{{ mailbox.unread }}
@@ -302,6 +303,14 @@ export default {
 			return this.notVirtual && !this.mailbox.specialRole
 		},
 
+		hasMessageActions() {
+			return this.notVirtual && this.isSelectable
+		},
+
+		hasMessageStats() {
+			return !this.account.isUnified && this.mailbox.specialRole !== 'flagged' && this.isSelectable
+		},
+
 		title() {
 			if (this.filter === 'starred') {
 				// Little hack to trick the translation logic into a different path
@@ -313,7 +322,14 @@ export default {
 			return translateMailboxName(this.mailbox)
 		},
 
+		isSelectable() {
+			return !this.mailbox.attributes?.includes('\\noselect')
+		},
+
 		to() {
+			if (!this.isSelectable) {
+				return undefined
+			}
 			return {
 				name: 'mailbox',
 				params: {
@@ -368,7 +384,7 @@ export default {
 		},
 
 		isValidDropTarget() {
-			if (this.isActive || !this.hasInsertAcl) {
+			if (this.isActive || !this.isSelectable || !this.hasInsertAcl) {
 				return false
 			}
 			return this.isDroppableSpecialMailbox || (!this.mailbox.specialRole && !this.account.isUnified)
@@ -385,11 +401,18 @@ export default {
 			if (this.filter === 'starred' || this.mailbox.specialRole === 'trash') {
 				return false
 			}
-			return this.mailbox.unread > 0 || this.subCounter > 0
+			return (this.isSelectable && this.mailbox.unread > 0) || this.subCounter > 0
 		},
 
 		subCounter() {
 			return this.subMailboxes.reduce((carry, mb) => carry + mb.unread, 0)
+		},
+
+		unreadWithSubCounter() {
+			if (!this.isSelectable) {
+				return `(${this.subCounter})`
+			}
+			return `${this.mailbox.unread}\u00a0(${this.subCounter})`
 		},
 
 		hasRenameAcl() {
@@ -449,6 +472,17 @@ export default {
 			return 'folder-' + mailbox.databaseId
 		},
 
+		onClick(event) {
+			if (this.isSelectable) {
+				return
+			}
+			event.preventDefault()
+			if (!this.hasSubMailboxes) {
+				return
+			}
+			this.showSubMailboxes = !this.showSubMailboxes
+		},
+
 		/**
 		 * On menu toggle, fetch stats
 		 *
@@ -475,7 +509,7 @@ export default {
 		 */
 		async fetchMailboxStats() {
 			this.mailboxStats = null
-			if (this.account.isUnified || this.mailbox.specialRole === 'flagged') {
+			if (!this.hasMessageStats) {
 				return
 			}
 
