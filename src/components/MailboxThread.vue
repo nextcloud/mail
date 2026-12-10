@@ -77,6 +77,7 @@
 					</template>
 
 					<template v-else>
+						<InboxTriageCard />
 						<div
 							v-if="sortFavorites"
 							v-show="hasFavoriteEnvelopes"
@@ -212,6 +213,7 @@ import NcAppContentList from '@nextcloud/vue/components/NcAppContentList'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcPopover from '@nextcloud/vue/components/NcPopover'
 import IconInfo from 'vue-material-design-icons/InformationOutline.vue'
+import InboxTriageCard from './InboxTriageCard.vue'
 import Mailbox from './Mailbox.vue'
 import NoMessageSelected from './NoMessageSelected.vue'
 import SearchMessages from './SearchMessages.vue'
@@ -247,6 +249,7 @@ export default {
 		NcAppContentList,
 		NcButton,
 		IconInfo,
+		InboxTriageCard,
 		Mailbox,
 		NoMessageSelected,
 		NcPopover,
