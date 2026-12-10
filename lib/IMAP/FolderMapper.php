@@ -231,7 +231,7 @@ class FolderMapper {
 		$lowercaseId = strtolower($name);
 
 		foreach ($specialFoldersDict as $specialRole => $specialNames) {
-			if (in_array($lowercaseId, $specialNames)) {
+			if (in_array($lowercaseId, $specialNames, true)) {
 				$folder->addSpecialUse($specialRole);
 			}
 		}
