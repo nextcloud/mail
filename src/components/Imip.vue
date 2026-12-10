@@ -100,12 +100,11 @@
 					{{ t('mail', 'Tentatively accept') }}
 				</NcButton>
 				<NcButton
-					v-if="!showMoreOptions"
 					variant="tertiary"
 					:disabled="loading"
-					:aria-label="t('mail', 'More options')"
-					@click="showMoreOptions = true">
-					{{ t('mail', 'More options') }}
+					:aria-expanded="showMoreOptions"
+					@click="showMoreOptions = !showMoreOptions">
+					{{ showMoreOptions ? t('mail', 'Fewer options') : t('mail', 'More options') }}
 				</NcButton>
 				<NcLoadingIcon v-if="loading" />
 			</div>

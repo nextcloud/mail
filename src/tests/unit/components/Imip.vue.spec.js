@@ -5,6 +5,7 @@
 
 import { createTestingPinia } from '@pinia/testing'
 import { enableAutoUnmount, flushPromises, shallowMount } from '@vue/test-utils'
+import NcButton from '@nextcloud/vue/components/NcButton'
 import CalendarPickerOption from '../../../components/CalendarPickerOption.vue'
 import Imip from '../../../components/Imip.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
@@ -125,5 +126,17 @@ describe('Imip', () => {
 		await wrapper.setData({ showMoreOptions: true })
 
 		expect(wrapper.findComponent(CalendarPickerOption).props('displayname')).toBe('Personal')
+	})
+
+	it('closes more options again', async () => {
+		const wrapper = mountWithCalendar()
+		await flushPromises()
+		const moreOptions = wrapper.findAllComponents(NcButton).at(-1)
+
+		await moreOptions.trigger('click')
+		await moreOptions.trigger('click')
+
+		expect(wrapper.vm.showMoreOptions).toBe(false)
+		expect(moreOptions.attributes('aria-expanded')).toBe('false')
 	})
 })
