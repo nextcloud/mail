@@ -47,12 +47,12 @@
 			<div
 				v-if="!isExistingEvent"
 				class="imip__more-options__row imip__more-options__row--calendar">
-				<label for="targetCalendarPickerId">{{ t('mail', 'Save to') }}</label>
+				<label :for="calendarsForPicker.length > 1 ? targetCalendarPickerId : undefined">{{ t('mail', 'Save to') }}</label>
 				<div class="imip__more-options__row">
 					<NcSelect
 						v-if="calendarsForPicker.length > 1"
-						:id="targetCalendarPickerId"
 						v-model="targetCalendar"
+						:input-id="targetCalendarPickerId"
 						:aria-label-combobox="t('mail', 'Select')"
 						label="displayname"
 						:options="calendarsForPicker">
@@ -63,10 +63,11 @@
 							<CalendarPickerOption v-bind="option" />
 						</template>
 					</NcSelect>
+					<CalendarPickerOption v-else-if="targetCalendar" :color="targetCalendar.color" :displayname="targetCalendar.displayname" />
 				</div>
 			</div>
 			<div class="imip__more-options__row imip__more-options__row--comment">
-				<label for="commentFieldId">{{ t('mail', 'Comment') }}</label>
+				<label :for="commentFieldId">{{ t('mail', 'Comment') }}</label>
 				<textarea :id="commentFieldId" v-model="comment" rows="3" />
 			</div>
 		</div>
@@ -97,12 +98,11 @@
 					{{ t('mail', 'Tentatively accept') }}
 				</NcButton>
 				<NcButton
-					v-if="!showMoreOptions"
 					variant="tertiary"
 					:disabled="loading"
-					:aria-label="t('mail', 'More options')"
-					@click="showMoreOptions = true">
-					{{ t('mail', 'More options') }}
+					:aria-expanded="showMoreOptions.toString()"
+					@click="showMoreOptions = !showMoreOptions">
+					{{ showMoreOptions ? t('mail', 'Fewer options') : t('mail', 'More options') }}
 				</NcButton>
 				<NcLoadingIcon v-if="loading" />
 			</div>
