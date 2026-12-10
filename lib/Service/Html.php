@@ -276,7 +276,7 @@ class Html {
 		$content = preg_replace([
 			'/<!DOCTYPE[^>]*>/i',
 			'/<!--.*?-->/s',
-			'/<head\b[^>]*>.*?<\/head\s*>/is',
+			'/<\/?head\b[^>]*>/i',
 			'/<script\b[^>]*>.*?<\/script\s*>/is',
 			'/<title\b[^>]*>.*?<\/title\s*>/is',
 			'/<\/?(?:html|body)\b[^>]*>/i',

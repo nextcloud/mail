@@ -333,6 +333,26 @@ class HtmlTest extends TestCase {
 		$this->assertStringNotContainsString('Second report', $result);
 	}
 
+	public function testSanitizeHtmlMailBodyKeepsContentWhenDocumentOmitsHeadClose(): void {
+		$urlGenerator = $this->createStub(IURLGenerator::class);
+		$request = $this->createStub(IRequest::class);
+		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
+		// Omitting </head> is allowed in HTML; the first document's head must not
+		// swallow everything up to the second document's </head>.
+		$mailBody = <<<'HTML'
+			<html><head><meta charset="utf-8"><body><p>First doc</p></body></html>
+			<p>Between</p>
+			<html><head><title>T2</title></head><body><p>Second doc</p></body></html>
+			HTML;
+
+		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$result = $html->sanitizeHtmlMailBody(42, $mailBody, []);
+
+		$this->assertStringContainsString('First doc', $result);
+		$this->assertStringContainsString('Between', $result);
+		$this->assertStringContainsString('Second doc', $result);
+	}
+
 	public function testSanitizeHtmlMailBodyDoesNotRewriteNormalDocuments(): void {
 		$urlGenerator = $this->createStub(IURLGenerator::class);
 		$request = $this->createStub(IRequest::class);
