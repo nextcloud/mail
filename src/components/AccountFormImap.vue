@@ -7,9 +7,10 @@
 import type { ImapServerConfig, ImapSslMode } from '../models/accountServerConfig.ts'
 
 import { t } from '@nextcloud/l10n'
-import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcInputField from '@nextcloud/vue/components/NcInputField'
 import NcPasswordField from '@nextcloud/vue/components/NcPasswordField'
+import NcRadioGroup from '@nextcloud/vue/components/NcRadioGroup'
+import NcRadioGroupButton from '@nextcloud/vue/components/NcRadioGroupButton'
 
 const props = withDefaults(defineProps<{
 	disabled?: boolean
@@ -99,20 +100,20 @@ function unsyncCredentials(): void {
 			{{ t('mail', 'IMAP Security') }}
 		</h4>
 		<div class="account-form-imap__security">
-			<NcCheckboxRadioSwitch
-				v-for="mode in securityModes"
-				:id="`man-imap-sec-${mode.value}`"
-				:key="mode.value"
-				:buttonVariant="true"
+			<NcRadioGroup
 				:modelValue="modelValue.imapSslMode"
-				type="radio"
 				name="man-imap-sec"
-				:disabled="disabled"
-				:value="mode.value"
-				buttonVariantGrouped="horizontal"
+				:label="t('mail', 'IMAP Security')"
+				hideLabel
 				@update:modelValue="onImapSslModeChange">
-				{{ mode.label }}
-			</NcCheckboxRadioSwitch>
+				<NcRadioGroupButton
+					v-for="mode in securityModes"
+					:key="mode.value"
+					:value="mode.value"
+					:disabled="disabled">
+					{{ mode.label }}
+				</NcRadioGroupButton>
+			</NcRadioGroup>
 		</div>
 		<NcInputField
 			id="man-imap-port"
@@ -160,20 +161,20 @@ function unsyncCredentials(): void {
 			{{ t('mail', 'SMTP Security') }}
 		</h4>
 		<div class="account-form-imap__security">
-			<NcCheckboxRadioSwitch
-				v-for="mode in securityModes"
-				:id="`man-smtp-sec-${mode.value}`"
-				:key="mode.value"
-				:buttonVariant="true"
+			<NcRadioGroup
 				:modelValue="modelValue.smtpSslMode"
-				type="radio"
 				name="man-smtp-sec"
-				:disabled="disabled"
-				:value="mode.value"
-				buttonVariantGrouped="horizontal"
+				:label="t('mail', 'SMTP Security')"
+				hideLabel
 				@update:modelValue="onSmtpSslModeChange">
-				{{ mode.label }}
-			</NcCheckboxRadioSwitch>
+				<NcRadioGroupButton
+					v-for="mode in securityModes"
+					:key="mode.value"
+					:value="mode.value"
+					:disabled="disabled">
+					{{ mode.label }}
+				</NcRadioGroupButton>
+			</NcRadioGroup>
 		</div>
 		<NcInputField
 			id="man-smtp-port"
