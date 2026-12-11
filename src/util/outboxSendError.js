@@ -5,6 +5,7 @@
 
 import { getLanguage, n, t } from '@nextcloud/l10n'
 import {
+	STATUS_GOVERNANCE_LABEL_FAIL,
 	STATUS_IMAP_SENT_MAILBOX_FAIL,
 	STATUS_NO_SENT_MAILBOX,
 	STATUS_RATELIMIT,
@@ -50,6 +51,8 @@ export function getSendErrorMessage(message) {
 			return t('mail', 'The mail server could not accept the message right now. It will be sent again automatically later.')
 		case STATUS_IMAP_SENT_MAILBOX_FAIL:
 			return t('mail', 'Could not copy to "Sent" folder')
+		case STATUS_GOVERNANCE_LABEL_FAIL:
+			return t('mail', 'The sensitivity label could not be applied. Choose another label or try again later.')
 	}
 
 	if (SMIME_STATUSES.includes(message?.status)) {

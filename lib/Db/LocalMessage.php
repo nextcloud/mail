@@ -55,6 +55,12 @@ use function array_filter;
  * @method setRequestMdn(bool $mdn)
  * @method bool isAiGenerated()
  * @method void setAiGenerated(bool $aiGenerated)
+ * @method string|null getGovernanceLabelId()
+ * @method void setGovernanceLabelId(?string $governanceLabelId)
+ * @method string|null getGovernanceLabelReason()
+ * @method void setGovernanceLabelReason(?string $governanceLabelReason)
+ * @method string|null getGovernanceRef()
+ * @method void setGovernanceRef(?string $governanceRef)
  */
 class LocalMessage extends Entity implements JsonSerializable {
 	public const TYPE_OUTGOING = 0;
@@ -77,6 +83,7 @@ class LocalMessage extends Entity implements JsonSerializable {
 	public const STATUS_IMAP_SENT_MAILBOX_FAIL = 11;
 	public const STATUS_PROCESSED = 12;
 	public const STATUS_ERROR = 13;
+	public const STATUS_GOVERNANCE_LABEL_FAIL = 14;
 	/**
 	 * @var int<1,13>
 	 * @psalm-var self::TYPE_*
@@ -149,6 +156,15 @@ class LocalMessage extends Entity implements JsonSerializable {
 	/** @var bool */
 	protected $aiGenerated;
 
+	/** @var string|null */
+	protected $governanceLabelId;
+
+	/** @var string|null */
+	protected $governanceLabelReason;
+
+	/** @var string|null */
+	protected $governanceRef;
+
 	/** @var list<string> */
 	private array $rejectedRecipients = [];
 
@@ -208,6 +224,8 @@ class LocalMessage extends Entity implements JsonSerializable {
 			'raw' => $this->getRaw(),
 			'requestMdn' => $this->getRequestMdn(),
 			'isAiGenerated' => $this->isAiGenerated(),
+			'governanceLabelId' => $this->getGovernanceLabelId(),
+			'governanceLabelReason' => $this->getGovernanceLabelReason(),
 		];
 	}
 

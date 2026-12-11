@@ -36,6 +36,7 @@ use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\DelegationService;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\ItineraryService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\SmimeService;
@@ -193,6 +194,7 @@ final class MessagesControllerTest extends TestCase {
 			$this->cacheFactory,
 			$this->delegationService,
 			$this->appManager,
+			$this->createMock(GovernanceLabelService::class),
 		);
 	}
 
