@@ -31,6 +31,7 @@ jobs:
       matrix:
         branches:
           - ${{ github.event.repository.default_branch }}
+          - 'stable6.0'
           - 'stable5.13'
 
     name: npm-audit-fix-${{ matrix.branches }}
