@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { showError, TOAST_DEFAULT_TIMEOUT } from '@nextcloud/dialogs'
+import { showConfirmation, showError, TOAST_DEFAULT_TIMEOUT } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
 import DOMPurify from 'dompurify'
 import escapeRegExp from 'lodash/fp/escapeRegExp.js'
@@ -550,20 +550,15 @@ export default function mainStoreActions() {
 			// Silently close old session if already saved and show a discard modal otherwise
 			if (this.composerSessionId && !this.composerMessageIsSaved) {
 				// TODO: Nice to have: Add button to save current pending message
-				const discard = await new Promise((resolve) => OC.dialogs.confirmDestructive(
-					t('mail', 'There is already a message in progress. All unsaved changes will be lost if you continue!'),
-					t('mail', 'Discard changes'),
-					{
-						type: OC.dialogs.YES_NO_BUTTONS,
-						confirm: t('mail', 'Discard unsaved changes'),
-						confirmClasses: 'error',
-						cancel: t('mail', 'Keep editing message'),
-					},
-					(decision) => {
-						resolve(decision)
-					},
-				))
-				if (!discard) {
+				const decision = await showConfirmation({
+					name: t('mail', 'Discard changes'),
+					text: t('mail', 'There is already a message in progress. All unsaved changes will be lost if you continue!'),
+					labelConfirm: t('mail', 'Discard unsaved changes'),
+					labelReject: t('mail', 'Keep editing message'),
+					severity: 'warning',
+				})
+
+				if (!decision) {
 					this.showMessageComposer()
 					return
 				}
