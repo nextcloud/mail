@@ -11,16 +11,19 @@ namespace OCA\Mail\Tests\Unit\BackgroundJob;
 
 use ChristophWurst\Nextcloud\Testing\ServiceMockObject;
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use Horde_Imap_Client_Exception;
 use OC\BackgroundJob\JobList;
 use OCA\Mail\Account;
 use OCA\Mail\BackgroundJob\SyncJob;
 use OCA\Mail\Contracts\IMailboxConnector;
 use OCA\Mail\Contracts\IMessageConnector;
 use OCA\Mail\Db\MailAccount;
+use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Exception\ServiceException;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\IConfig;
 use OCP\IUser;
+use Throwable;
 
 final class SyncJobTest extends TestCase {
 	/** @var ServiceMockObject */
@@ -179,6 +182,74 @@ final class SyncJobTest extends TestCase {
 		$protocolFactory->expects(self::once())
 			->method('releaseClients')
 			->with($account);
+
+		$this->job->start($this->createMock(JobList::class));
+	}
+
+	private function mockFailingSync(Throwable $exception): void {
+		$this->mockSyncableAccount();
+		$mailboxConnector = $this->createMock(IMailboxConnector::class);
+		$mailboxConnector->method('syncAll')
+			->willThrowException($exception);
+		$this->serviceMock->getParameter('protocolFactory')
+			->method('mailboxConnector')
+			->willReturn($mailboxConnector);
+	}
+
+	public function testLogsUnreachableServerAtInfo(): void {
+		$exception = new CouldNotConnectException(
+			new Horde_Imap_Client_Exception('Error connecting to mail server.', Horde_Imap_Client_Exception::SERVER_CONNECT),
+			'IMAP',
+			'imap.example.com',
+			993,
+		);
+		$this->mockFailingSync($exception);
+		$logger = $this->serviceMock->getParameter('logger');
+		$logger->expects(self::once())
+			->method('info')
+			->with('Cron mail sync could not reach or log in to the mail server of account {accountId}', [
+				'accountId' => 123,
+				'exception' => $exception,
+			]);
+		$logger->expects(self::never())
+			->method('error');
+
+		$this->job->start($this->createMock(JobList::class));
+	}
+
+	public function testLogsAuthenticationFailureAtInfo(): void {
+		$exception = new CouldNotConnectException(
+			new Horde_Imap_Client_Exception('Authentication failed.', Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED),
+			'IMAP',
+			'imap.example.com',
+			993,
+		);
+		$this->mockFailingSync($exception);
+		$logger = $this->serviceMock->getParameter('logger');
+		$logger->expects(self::once())
+			->method('info')
+			->with('Cron mail sync authentication failed for account {accountId}', [
+				'accountId' => 123,
+				'exception' => $exception,
+			]);
+		$logger->expects(self::never())
+			->method('error');
+
+		$this->job->start($this->createMock(JobList::class));
+	}
+
+	public function testLogsOtherSyncFailuresAtError(): void {
+		$exception = new ServiceException('IMAP error');
+		$this->mockFailingSync($exception);
+		$logger = $this->serviceMock->getParameter('logger');
+		$logger->expects(self::once())
+			->method('error')
+			->with('Cron mail sync failed for account {accountId}', [
+				'accountId' => 123,
+				'exception' => $exception,
+			]);
+		$logger->expects(self::never())
+			->method('info');
 
 		$this->job->start($this->createMock(JobList::class));
 	}
