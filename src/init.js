@@ -38,10 +38,6 @@ export default function initAfterAppCreation() {
 		value: Number.parseInt(preferences['attachment-size-limit'], 10),
 	})
 	mainStore.savePreferenceMutation({
-		key: 'version',
-		value: preferences['config-installed-version'],
-	})
-	mainStore.savePreferenceMutation({
 		key: 'external-avatars',
 		value: preferences['external-avatars'],
 	})
