@@ -27,7 +27,7 @@ import { showError, showSuccess } from '@nextcloud/dialogs'
 import { translate as t } from '@nextcloud/l10n'
 import { mapStores } from 'pinia'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
-import { CONSENT_ABORTED } from '../integration/oauth.js'
+import { CONSENT_ABORTED, CONSENT_BLOCKED } from '../integration/oauth.js'
 import logger from '../logger.js'
 import useMainStore from '../store/mainStore.js'
 import { findProviderForEmail, loadOidcProviders, openOidcConsent } from '../util/oidc.js'
@@ -126,6 +126,10 @@ export default {
 			} catch (error) {
 				if (error === CONSENT_ABORTED || error?.message === CONSENT_ABORTED) {
 					logger.info('OIDC re-authentication aborted by the user')
+					return
+				}
+				if (error?.message === CONSENT_BLOCKED) {
+					showError(t('mail', 'Authorization pop-up blocked. Allow pop-ups for this site and try again.'))
 					return
 				}
 				logger.error('Could not reconnect OIDC account', { error })
