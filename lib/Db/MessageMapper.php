@@ -59,10 +59,6 @@ class MessageMapper extends QBMapper {
 	 */
 	private const MAX_IN_PARAMETERS = 1000;
 
-	/** sent_at is a 4-byte INTEGER column; bounds must stay within its range across all supported DBs */
-	private const SENT_AT_MIN = -2147483648;
-	private const SENT_AT_MAX = 2147483647;
-
 	/** @var ITimeFactory */
 	private $timeFactory;
 
@@ -1534,39 +1530,17 @@ class MessageMapper extends QBMapper {
 	}
 
 	/**
-	 * @param Mailbox $mailbox
-	 * @param array $ids
-	 * @param int|null $lastMessageTimestamp
+	 * @param int[] $ids
 	 * @param IMailSearch::ORDER_* $sortOrder
 	 *
 	 * @return int[]
 	 */
 	public function findNewIds(Mailbox $mailbox, array $ids, ?int $lastMessageTimestamp, string $sortOrder): array {
-		$select = $this->db->getQueryBuilder();
-		$subSelect = $this->db->getQueryBuilder();
-
-		// MIN/MAX return NULL when no known id matches, so COALESCE to a bound that keeps all rows.
-		// sent_at is a 4-byte INTEGER column, so the bound must stay within its range (PHP_INT_MIN/MAX
-		// overflow PostgreSQL's native integer type and get rejected).
-		if ($sortOrder === IMailSearch::ORDER_NEWEST_FIRST) {
-			$fallback = (string)$select->createNamedParameter(self::SENT_AT_MIN, IQueryBuilder::PARAM_INT);
-			$aggregate = (string)$subSelect->func()->min('sent_at');
-			$sentAtBound = $subSelect->createFunction('COALESCE(' . $aggregate . ', ' . $fallback . ')');
-		} else {
-			$fallback = (string)$select->createNamedParameter(self::SENT_AT_MAX, IQueryBuilder::PARAM_INT);
-			$aggregate = (string)$subSelect->func()->max('sent_at');
-			$sentAtBound = $subSelect->createFunction('COALESCE(' . $aggregate . ', ' . $fallback . ')');
+		if ($ids === []) {
+			return [];
 		}
-		$subSelect
-			->select($sentAtBound)
-			->from($this->getTableName())
-			->where(
-				$subSelect->expr()->eq('mailbox_id', $select->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT)),
-				$subSelect->expr()->orX(
-					$subSelect->expr()->in('id', $select->createParameter('ids'), IQueryBuilder::PARAM_INT_ARRAY)
-				)
-			);
 
+		$select = $this->db->getQueryBuilder();
 		$selfJoin = $select->expr()->andX(
 			$select->expr()->eq('m.mailbox_id', 'm2.mailbox_id', IQueryBuilder::PARAM_INT),
 			$select->expr()->eq('m.thread_root_id', 'm2.thread_root_id', IQueryBuilder::PARAM_INT),
@@ -1581,13 +1555,14 @@ class MessageMapper extends QBMapper {
 			),
 		);
 		$wheres = [$select->expr()->eq('m.mailbox_id', $select->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT)),
-			$select->expr()->andX($subSelect->expr()->notIn('m.id', $select->createParameter('ids'), IQueryBuilder::PARAM_INT_ARRAY)),
 			$select->expr()->isNull('m2.id'),
 		];
-		if ($sortOrder === IMailSearch::ORDER_NEWEST_FIRST) {
-			$wheres[] = $select->expr()->gt('m.sent_at', $select->createFunction('(' . $subSelect->getSQL() . ')'), IQueryBuilder::PARAM_INT);
-		} else {
-			$wheres[] = $select->expr()->lt('m.sent_at', $select->createFunction('(' . $subSelect->getSQL() . ')'), IQueryBuilder::PARAM_INT);
+		$sentAtBound = $this->findSentAtBound($mailbox, $ids, $sortOrder);
+		if ($sentAtBound !== null) {
+			$bound = $select->createNamedParameter($sentAtBound, IQueryBuilder::PARAM_INT);
+			$wheres[] = $sortOrder === IMailSearch::ORDER_NEWEST_FIRST
+				? $select->expr()->gt('m.sent_at', $bound, IQueryBuilder::PARAM_INT)
+				: $select->expr()->lt('m.sent_at', $bound, IQueryBuilder::PARAM_INT);
 		}
 
 		if ($lastMessageTimestamp !== null && $sortOrder === IMailSearch::ORDER_OLDEST_FIRST) {
@@ -1602,13 +1577,41 @@ class MessageMapper extends QBMapper {
 			->where(...$wheres)
 			->orderBy('m.sent_at', $sortOrder === IMailSearch::ORDER_NEWEST_FIRST ? 'desc' : 'asc');
 
-		$results = [];
-		foreach (array_chunk($ids, 1000) as $chunk) {
-			$select->setParameter('ids', $chunk, IQueryBuilder::PARAM_INT_ARRAY);
-			$results[] = $this->findIds($select);
+		return array_values(array_diff($this->findIds($select), $ids));
+	}
+
+	/**
+	 * @param int[] $ids
+	 * @param IMailSearch::ORDER_* $sortOrder
+	 *
+	 * @return int|null null if none of the messages is in the mailbox
+	 */
+	private function findSentAtBound(Mailbox $mailbox, array $ids, string $sortOrder): ?int {
+		$newestFirst = $sortOrder === IMailSearch::ORDER_NEWEST_FIRST;
+		$select = $this->db->getQueryBuilder();
+		$select
+			->select($newestFirst ? $select->func()->min('sent_at') : $select->func()->max('sent_at'))
+			->from($this->getTableName())
+			->where(
+				$select->expr()->eq('mailbox_id', $select->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
+				$select->expr()->in('id', $select->createParameter(self::PARAM_IDS), IQueryBuilder::PARAM_INT_ARRAY),
+			);
+
+		$bounds = [];
+		foreach (array_chunk($ids, self::MAX_IN_PARAMETERS) as $chunk) {
+			$select->setParameter(self::PARAM_IDS, $chunk, IQueryBuilder::PARAM_INT_ARRAY);
+			$result = $select->executeQuery();
+			$bound = $result->fetchOne();
+			$result->closeCursor();
+			if ($bound !== null) {
+				$bounds[] = (int)$bound;
+			}
 		}
 
-		return array_merge([], ...$results);
+		if ($bounds === []) {
+			return null;
+		}
+		return $newestFirst ? min($bounds) : max($bounds);
 	}
 
 	/**
