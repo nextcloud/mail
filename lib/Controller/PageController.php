@@ -136,11 +136,6 @@ class PageController extends Controller {
 		);
 
 		$this->initialStateService->provideInitialState(
-			'ncVersion',
-			$this->config->getSystemValue('version', '0.0.0')
-		);
-
-		$this->initialStateService->provideInitialState(
 			'mailVersion',
 			$this->appManager->getAppVersion('mail'),
 		);

@@ -21,10 +21,6 @@ export default function initAfterAppCreation() {
 		value: loadState('mail', 'debug', false),
 	})
 	mainStore.savePreferenceMutation({
-		key: 'ncVersion',
-		value: loadState('mail', 'ncVersion'),
-	})
-	mainStore.savePreferenceMutation({
 		key: 'mailVersion',
 		value: loadState('mail', 'mailVersion'),
 	})

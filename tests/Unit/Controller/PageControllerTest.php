@@ -311,7 +311,6 @@ final class PageControllerTest extends TestCase {
 			->method('getSystemValue')
 			->willReturnMap([
 				['debug', false, true],
-				['version', '0.0.0', '26.0.0'],
 				['app.mail.attachment-size-limit', 0, 123],
 			]);
 		$this->config->expects($this->exactly(2))
@@ -367,11 +366,10 @@ final class PageControllerTest extends TestCase {
 		$this->classificationSettingsService->expects(($this->once()))
 			->method(('isClassificationEnabledByDefault'))
 			->willReturn(true);
-		$this->initialState->expects($this->exactly(27))
+		$this->initialState->expects($this->exactly(26))
 			->method('provideInitialState')
 			->withConsecutive(
 				['debug', true],
-				['ncVersion', '26.0.0'],
 				['mailVersion', '0.0.1-dev.0'],
 				['accounts', $accountsJson],
 				['account-settings', []],

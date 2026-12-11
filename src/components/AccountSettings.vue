@@ -62,7 +62,7 @@
 			<SieveDisabledHint v-else />
 		</NcAppSettingsSection>
 		<NcAppSettingsSection
-			v-if="account && systemVersion >= 33"
+			v-if="account"
 			id="calendar-settings"
 			key="calendar-settings"
 			:order="8"
@@ -227,7 +227,6 @@ export default {
 		return {
 			trapElements: [],
 			loadingClassificationToggle: false,
-			systemVersion: parseInt(OC.config.version.split('.')[0], 10),
 		}
 	},
 

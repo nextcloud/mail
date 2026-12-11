@@ -634,7 +634,7 @@ export default {
 				return 'var(--color-text-maxcontrast)'
 			}
 
-			return parseInt(this.mainStore.getNcVersion) >= 32 ? 'var(--color-text-error)' : 'var(--color-error)'
+			return 'var(--color-text-error)'
 		},
 
 		from() {
