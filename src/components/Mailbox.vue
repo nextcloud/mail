@@ -150,9 +150,9 @@ export default {
 			endReached: false,
 			syncedMailboxes: new Set(),
 			skipListTransition: false,
-			loadId: 0,
-			currentLoad: undefined,
-			isUnmounted: false,
+			loadController: null,
+			syncAfterLoad: false,
+			prefetchAfterSync: false,
 		}
 	},
 
@@ -199,22 +199,16 @@ export default {
 	},
 
 	watch: {
-		async mailbox(mailbox) {
-			await this.loadEnvelopes()
-			if (mailbox.databaseId !== this.mailbox.databaseId) {
-				return
-			}
-
-			logger.debug(`syncing mailbox ${this.mailbox.databaseId} (${this.searchQuery}) after folder change`)
-			await this.sync(false)
+		mailbox() {
+			return this.loadEnvelopes({ sync: true })
 		},
 
 		searchQuery() {
-			this.loadEnvelopes()
+			return this.loadEnvelopes()
 		},
 
 		sortOrder() {
-			this.loadEnvelopes()
+			return this.loadEnvelopes()
 		},
 	},
 
@@ -229,31 +223,15 @@ export default {
 	},
 
 	async mounted() {
-		if (this.mainStore.hasFetchedInitialEnvelopes) {
-			if (this.envelopes.length === 0) {
-				await this.loadEnvelopes({ quiet: true })
-			}
-			return
+		if (!this.mainStore.hasFetchedInitialEnvelopes) {
+			await this.loadEnvelopes({ sync: true, prefetch: true })
+		} else if (this.envelopes.length === 0) {
+			await this.loadEnvelopes({ quiet: true })
 		}
-
-		await this.loadEnvelopes()
-		if (this.isUnmounted) {
-			return
-		}
-
-		logger.debug(`syncing folder ${this.mailbox.databaseId} (${this.searchQuery}) after mount`)
-		await this.sync(false)
-
-		// The prefetch logs in for every folder
-		if (!this.hasConnectionError) {
-			await this.prefetchOtherMailboxes()
-		}
-
-		this.mainStore.setHasFetchedInitialEnvelopesMutation(true)
 	},
 
 	unmounted() {
-		this.isUnmounted = true
+		this.loadController?.abort()
 		this.bus.off('loadMore', this.onScroll)
 		this.bus.off('delete', this.onDelete)
 		this.bus.off('move', this.onMove)
@@ -264,60 +242,75 @@ export default {
 	},
 
 	methods: {
-		async initializeCache(loadId) {
+		async initializeCache(signal, quiet) {
 			const key = this.mailboxKey
-			const folder = `${this.mailbox.databaseId} (${this.searchQuery})`
-			logger.info(`Folder ${folder} not cached. Triggering initialization`)
+			logger.info(`Initializing folder ${this.mailbox.databaseId} (${this.searchQuery})`)
 			this.loadingEnvelopes = false
 			this.loadingCacheInitialization = true
-			this.error = false
 
-			let initError = false
 			try {
 				await this.sync(true)
 				this.syncedMailboxes.add(key)
 			} catch (error) {
-				if (error instanceof MailboxLockedError) {
-					logger.info(`Folder ${folder} is already being initialized, loading its messages instead`)
-				} else {
-					logger.error(`Could not initialize cache of folder ${folder}`, { error })
-					initError = error
+				if (signal.aborted) {
+					return
 				}
+
+				if (!(error instanceof MailboxLockedError)) {
+					logger.error(`Could not initialize cache of folder ${this.mailbox.databaseId} (${this.searchQuery})`, { error })
+					this.loadingCacheInitialization = false
+					this.error = error
+					return
+				}
+
+				logger.info(`Folder ${this.mailbox.databaseId} (${this.searchQuery}) is already being initialized, loading its messages instead`)
 			}
 
-			if (loadId !== this.loadId) {
-				return
-			}
-
-			this.loadingCacheInitialization = false
-			if (initError) {
-				this.error = initError
-				return
-			}
-
-			return this.loadEnvelopes()
+			await this.loadFirstPage(signal, quiet)
 		},
 
 		/**
-		 * A load that a newer one replaced resolves once the newest load finished, so callers continue once the list shows what is current.
+		 * Starts a load that cancels the running one and takes over the sync and prefetch that one has not started yet.
 		 *
 		 * @param {object} options load options
-		 * @param {boolean} options.quiet whether to only log a failed load instead of showing it or retrying a locked folder. An uncached folder is still initialized and then loaded like after a folder switch
+		 * @param {boolean} options.sync whether to sync the list once it is loaded
+		 * @param {boolean} options.prefetch whether to prefetch the other folders after the sync
+		 * @param {boolean} options.quiet whether to log a failed load instead of showing or retrying it. An uncached folder is still initialized, and a failed initialization is shown
 		 */
-		async loadEnvelopes({ quiet = false } = {}) {
-			if (this.isUnmounted) {
+		async loadEnvelopes({ sync = false, prefetch = false, quiet = false } = {}) {
+			this.loadController?.abort()
+			const controller = new AbortController()
+			this.loadController = controller
+			this.syncAfterLoad ||= sync
+			this.prefetchAfterSync ||= prefetch
+
+			await this.loadFirstPage(controller.signal, quiet)
+			if (controller.signal.aborted || !this.syncAfterLoad) {
 				return
 			}
 
-			this.currentLoad = this.loadFirstPage(++this.loadId, quiet)
-			let load
-			while (load !== this.currentLoad) {
-				load = this.currentLoad
-				await load
+			const shouldPrefetch = this.prefetchAfterSync
+			this.syncAfterLoad = false
+			this.prefetchAfterSync = false
+			logger.debug(`syncing folder ${this.mailbox.databaseId} (${this.searchQuery}) after loading it`)
+			await this.sync(false)
+			if (!shouldPrefetch) {
+				return
 			}
+
+			// The prefetch logs in for every folder
+			if (!this.hasConnectionError) {
+				await this.prefetchOtherMailboxes()
+			}
+
+			this.mainStore.setHasFetchedInitialEnvelopesMutation(true)
 		},
 
-		async loadFirstPage(loadId, quiet) {
+		async loadFirstPage(signal, quiet) {
+			if (signal.aborted) {
+				return
+			}
+
 			const key = this.mailboxKey
 			logger.debug(`Fetching envelopes for folder ${this.mailbox.databaseId} (${this.searchQuery})`, this.mailbox)
 			this.endReached = false
@@ -340,7 +333,7 @@ export default {
 					query: this.searchQuery,
 					limit: this.initialPageSize,
 				})
-				if (loadId !== this.loadId) {
+				if (signal.aborted) {
 					return
 				}
 
@@ -349,38 +342,34 @@ export default {
 				this.syncedMailboxes.add(key)
 				this.loadingEnvelopes = false
 			} catch (error) {
-				if (loadId !== this.loadId) {
+				if (signal.aborted) {
 					return
 				}
-				if (error instanceof MailboxNotCachedError) {
-					return this.initializeCache(loadId)
+
+				// Another list of this folder may be initializing it, which locks it
+				const isBeingInitialized = error instanceof MailboxLockedError && this.mainStore.runningInitialSyncs.has(this.mailbox.databaseId)
+				if (error instanceof MailboxNotCachedError || isBeingInitialized) {
+					await this.initializeCache(signal, quiet)
+					return
 				}
+
 				if (quiet) {
 					logger.info('Could not load the cached messages of a list that mounted later, waiting for the next sync', { error })
 					this.loadingEnvelopes = false
 					return
 				}
-				if (!(error instanceof MailboxLockedError)) {
-					logger.error(`Could not fetch envelopes of folder ${this.mailbox.databaseId} (${this.searchQuery})`, { error })
-					this.loadingEnvelopes = false
-					this.error = error
-					return
-				}
 
-				const initialSync = this.mainStore.runningInitialSyncs.get(this.mailbox.databaseId)
-				if (initialSync) {
-					logger.info(`Folder ${this.mailbox.databaseId} (${this.searchQuery}) is being initialized, loading its messages once that finished`)
-					await Promise.allSettled([initialSync])
-				} else {
+				if (error instanceof MailboxLockedError) {
 					logger.info(`Mailbox ${this.mailbox.databaseId} (${this.searchQuery}) is locked`, { error })
 					await wait(15 * 1000)
-				}
-				if (loadId !== this.loadId) {
+					// Keep trying
+					await this.loadFirstPage(signal, quiet)
 					return
 				}
 
-				// Keep trying
-				return this.loadEnvelopes()
+				logger.error(`Could not fetch envelopes of folder ${this.mailbox.databaseId} (${this.searchQuery})`, { error })
+				this.loadingEnvelopes = false
+				this.error = error
 			}
 		},
 
@@ -609,11 +598,8 @@ export default {
 		},
 
 		async sync(init = false) {
-			if (this.isUnmounted) {
-				return
-			}
-
 			const key = this.mailboxKey
+			// A skipped initialization would leave the folder uncached, so the next load would start it again
 			if (!init && this.runningSyncs.has(key)) {
 				logger.debug(`already sync'ing folder ${this.mailbox.databaseId} (${this.searchQuery}), aborting`, { init })
 				return
