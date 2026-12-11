@@ -23,6 +23,7 @@ export function fetchAvatarUrl(email) {
 			}
 
 			if (res.data.isExternal) {
+				// Make it an absolute URL because the user bubble component doesn't work with relative URLs
 				return generateUrl('/apps/mail/api/avatars/image/{email}', {
 					email,
 				}, { baseURL: getBaseUrl() })
