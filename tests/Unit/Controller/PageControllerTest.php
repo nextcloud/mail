@@ -154,7 +154,6 @@ final class PageControllerTest extends TestCase {
 		$this->availabilityCoordinator = $this->createMock(IAvailabilityCoordinator::class);
 		$this->quickActionsService = $this->createMock(QuickActionsService::class);
 		$this->appManager = $this->createMock(IAppManager::class);
-		$this->appManager->method('getAppVersion')->willReturn('0.0.1-dev.0');
 		$this->contextChatSettingsService = $this->createMock(ContextChatSettingsService::class);
 		$this->oidcIntegration = $this->createMock(OidcIntegration::class);
 		$this->microsoftIntegration = $this->createMock(MicrosoftIntegration::class);
@@ -313,15 +312,10 @@ final class PageControllerTest extends TestCase {
 				['debug', false, true],
 				['app.mail.attachment-size-limit', 0, 123],
 			]);
-		$this->config->expects($this->exactly(2))
+		$this->config->expects($this->once())
 			->method('getAppValue')
-			->withConsecutive(
-				['mail', 'installed_version'],
-				['core', 'backgroundjobs_mode', 'ajax'],
-			)->willReturnOnConsecutiveCalls(
-				'1.2.3',
-				'cron',
-			);
+			->with('core', 'backgroundjobs_mode', 'ajax')
+			->willReturn('cron');
 		$this->appConfig->expects($this->exactly(3))
 			->method('getValueString')
 			->withConsecutive(
@@ -366,11 +360,10 @@ final class PageControllerTest extends TestCase {
 		$this->classificationSettingsService->expects(($this->once()))
 			->method(('isClassificationEnabledByDefault'))
 			->willReturn(true);
-		$this->initialState->expects($this->exactly(26))
+		$this->initialState->expects($this->exactly(25))
 			->method('provideInitialState')
 			->withConsecutive(
 				['debug', true],
-				['mailVersion', '0.0.1-dev.0'],
 				['accounts', $accountsJson],
 				['account-settings', []],
 				['tags', []],
@@ -382,7 +375,6 @@ final class PageControllerTest extends TestCase {
 					'attachment-size-limit' => 123,
 					'external-avatars' => 'true',
 					'reply-mode' => 'bottom',
-					'app-version' => '1.2.3',
 					'collect-data' => 'true',
 					'start-mailbox-id' => '123',
 					'search-priority-body' => 'false',

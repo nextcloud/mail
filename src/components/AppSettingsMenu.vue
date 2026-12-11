@@ -438,10 +438,6 @@ export default {
 			return this.mainStore.getPreference('allow-new-accounts', true)
 		},
 
-		mailVersion() {
-			return this.mainStore.getPreference('mailVersion', '0.0.0')
-		},
-
 		accountsWithEmail() {
 			return this.getAccounts.filter((account) => account && account.emailAddress && !account.isDelegated)
 		},
