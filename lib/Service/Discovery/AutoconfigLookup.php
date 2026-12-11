@@ -137,13 +137,14 @@ class AutoconfigLookup {
 		$data = simplexml_load_string($xml, SimpleXMLElement::class, LIBXML_NONET);
 		libxml_clear_errors();
 		libxml_use_internal_errors($previous);
-		if ($data === false || $data->emailProvider->count() === 0) {
+		$provider = $data instanceof SimpleXMLElement ? $data->emailProvider : null;
+		if ($provider === null || $provider->count() === 0) {
 			return null;
 		}
 
 		$imap = null;
 		$jmap = null;
-		foreach ($data->emailProvider->incomingServer as $server) {
+		foreach ($provider->incomingServer ?? [] as $server) {
 			$type = (string)$server['type'];
 			if ($type === 'imap' && $imap === null) {
 				$imap = $this->convertServer($server, $address);
@@ -152,7 +153,7 @@ class AutoconfigLookup {
 			}
 		}
 		$smtp = null;
-		foreach ($data->emailProvider->outgoingServer as $server) {
+		foreach ($provider->outgoingServer ?? [] as $server) {
 			if ((string)$server['type'] === 'smtp') {
 				$smtp = $this->convertServer($server, $address);
 				break;
@@ -181,7 +182,7 @@ class AutoconfigLookup {
 
 	private function convertJmapServer(SimpleXMLElement $server, Horde_Mail_Rfc822_Address $address): ?JmapServerConfiguration {
 		$authentication = [];
-		foreach ($server->authentication as $method) {
+		foreach ($server->authentication ?? [] as $method) {
 			$mapped = match (strtolower((string)$method)) {
 				'password-cleartext', 'http-basic' => JmapServerConfiguration::AUTH_PASSWORD,
 				'oauth2' => JmapServerConfiguration::AUTH_OAUTH2,
