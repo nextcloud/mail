@@ -289,6 +289,120 @@ final class HtmlTest extends TestCase {
 		$this->assertStringContainsString('id="target"', $result);
 	}
 
+	public function testSanitizeHtmlMailBodyKeepsFragmentBeforeAppendedDocument(): void {
+		$urlGenerator = $this->createStub(IURLGenerator::class);
+		$request = $this->createStub(IRequest::class);
+		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
+		$mailBody = <<<'HTML'
+			<p>Hello,</p>
+			<h3>Daily report</h3>
+			<table><tr><td>Infra</td><td>OK</td></tr></table>
+			<!DOCTYPE html>
+			<html lang="en">
+			<head><meta charset="UTF-8"><title>Email notice</title></head>
+			<body>
+			<div>CAUTION: This email originated from outside the organization.</div>
+			</body>
+			</html>
+			HTML;
+
+		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$result = $html->sanitizeHtmlMailBody(42, $mailBody, []);
+
+		$this->assertStringContainsString('Daily report', $result);
+		$this->assertStringContainsString('Infra', $result);
+		$this->assertStringContainsString('CAUTION: This email originated', $result);
+		$this->assertStringNotContainsString('Email notice', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyKeepsContentAfterBody(): void {
+		$urlGenerator = $this->createStub(IURLGenerator::class);
+		$request = $this->createStub(IRequest::class);
+		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
+		$mailBody = <<<'HTML'
+			<!DOCTYPE html>
+			<html>
+			<head><title>Report</title></head>
+			<body><p>Report content</p></body>
+			</html>
+			<p>Footer content</p>
+			HTML;
+
+		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$result = $html->sanitizeHtmlMailBody(42, $mailBody, []);
+
+		$this->assertStringContainsString('Report content', $result);
+		$this->assertStringContainsString('Footer content', $result);
+		$this->assertStringNotContainsString('Report</title>', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyKeepsContentBetweenCompleteDocuments(): void {
+		$urlGenerator = $this->createStub(IURLGenerator::class);
+		$request = $this->createStub(IRequest::class);
+		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
+		$mailBody = <<<'HTML'
+			<!DOCTYPE html>
+			<html>
+			<head><title>First report</title></head>
+			<body><p>First document content</p></body>
+			</html>
+			<p>Content between documents</p>
+			<!DOCTYPE html>
+			<html>
+			<head><title>Second report</title></head>
+			<body><p>Second document content</p></body>
+			</html>
+			HTML;
+
+		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$result = $html->sanitizeHtmlMailBody(42, $mailBody, []);
+
+		$this->assertStringContainsString('First document content', $result);
+		$this->assertStringContainsString('Content between documents', $result);
+		$this->assertStringContainsString('Second document content', $result);
+		$this->assertStringNotContainsString('First report', $result);
+		$this->assertStringNotContainsString('Second report', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyKeepsContentWhenDocumentOmitsHeadClose(): void {
+		$urlGenerator = $this->createStub(IURLGenerator::class);
+		$request = $this->createStub(IRequest::class);
+		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
+		// Omitting </head> is allowed in HTML; the first document's head must not
+		// swallow everything up to the second document's </head>.
+		$mailBody = <<<'HTML'
+			<html><head><meta charset="utf-8"><body><p>First doc</p></body></html>
+			<p>Between</p>
+			<html><head><title>T2</title></head><body><p>Second doc</p></body></html>
+			HTML;
+
+		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$result = $html->sanitizeHtmlMailBody(42, $mailBody, []);
+
+		$this->assertStringContainsString('First doc', $result);
+		$this->assertStringContainsString('Between', $result);
+		$this->assertStringContainsString('Second doc', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyDoesNotRewriteNormalDocuments(): void {
+		$urlGenerator = $this->createStub(IURLGenerator::class);
+		$request = $this->createStub(IRequest::class);
+		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
+		$mailBody = <<<'HTML'
+			<!DOCTYPE html>
+			<html>
+			<head><meta charset="UTF-8"><title>Report</title></head>
+			<body><p>Report content</p></body>
+			</html>
+			HTML;
+
+		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$result = $html->sanitizeHtmlMailBody(42, $mailBody, []);
+
+		$this->assertStringContainsString('Report content', $result);
+		$this->assertStringNotContainsString('Report</title>', $result);
+	}
+
 	public function testSanitizeHtmlMailBodyPreservesFigure(): void {
 		$urlGenerator = $this->createStub(IURLGenerator::class);
 		$urlGenerator->method('linkToRoute')->willReturn('/apps/mail/proxy?id=42&hmac=abc');
