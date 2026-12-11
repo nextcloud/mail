@@ -76,11 +76,17 @@ final class DebugAccount extends Command {
 			}
 		}
 
-		$logFiles = [
-			'IMAP' => $this->debugLogPathFactory->buildPath($account, DebugLogPathFactory::PROTOCOL_IMAP),
-			'SMTP' => $this->debugLogPathFactory->buildPath($account, DebugLogPathFactory::PROTOCOL_SMTP),
-			'Sieve' => $this->debugLogPathFactory->buildPath($account, DebugLogPathFactory::PROTOCOL_SIEVE),
-		];
+		if ($mailAccount->isJmap()) {
+			$logFiles = [
+				'JMAP' => $this->debugLogPathFactory->buildPath($account, DebugLogPathFactory::PROTOCOL_JMAP),
+			];
+		} else {
+			$logFiles = [
+				'IMAP' => $this->debugLogPathFactory->buildPath($account, DebugLogPathFactory::PROTOCOL_IMAP),
+				'SMTP' => $this->debugLogPathFactory->buildPath($account, DebugLogPathFactory::PROTOCOL_SMTP),
+				'Sieve' => $this->debugLogPathFactory->buildPath($account, DebugLogPathFactory::PROTOCOL_SIEVE),
+			];
+		}
 		if (!$active) {
 			$logFiles = array_filter($logFiles, 'file_exists');
 		}
