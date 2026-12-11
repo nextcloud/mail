@@ -64,6 +64,7 @@ import { moveDraft } from '../../service/DraftService.js'
 import * as FollowUpService from '../../service/FollowUpService.js'
 import {
 	addInternalAddress,
+	fetchInternalAddresses,
 	removeInternalAddress,
 } from '../../service/InternalAddressService.js'
 import {
@@ -1452,6 +1453,18 @@ export default function mainStoreActions() {
 				}
 			})
 		},
+		async refreshInternalAddresses() {
+			// A newer request or a change made here voids this response
+			const revision = ++this.internalAddressesRevision
+			try {
+				const addresses = await handleHttpAuthErrors(fetchInternalAddresses)
+				if (revision === this.internalAddressesRevision && Array.isArray(addresses)) {
+					this.setInternalAddressesMutation(addresses)
+				}
+			} catch (error) {
+				logger.warn('Could not refresh the internal addresses', { error })
+			}
+		},
 		async addInternalAddress({
 			address,
 			type,
@@ -1460,10 +1473,12 @@ export default function mainStoreActions() {
 				const internalAddress = await addInternalAddress(address, type)
 				if (internalAddress === null) {
 					logger.debug('internal address is already internal')
+					await this.refreshInternalAddresses()
 					return
 				}
 
 				this.addInternalAddressMutation(internalAddress)
+				this.internalAddressesRevision++
 				logger.debug('internal address added')
 			})
 		},
@@ -1476,6 +1491,7 @@ export default function mainStoreActions() {
 				try {
 					await removeInternalAddress(address, type)
 					this.removeInternalAddressMutation({ addressId: id })
+					this.internalAddressesRevision++
 					logger.debug('internal address removed')
 				} catch (error) {
 					logger.error('could not delete internal address', { error })
@@ -2357,7 +2373,10 @@ export default function mainStoreActions() {
 			this.tagList.push(tag.id)
 		},
 		addInternalAddressMutation(address) {
-			this.internalAddress[address.id] = address
+			this.internalAddress = [...this.internalAddress.filter(({ id }) => id !== address.id), address]
+		},
+		setInternalAddressesMutation(addresses) {
+			this.internalAddress = addresses
 		},
 		removeInternalAddressMutation({ addressId }) {
 			this.internalAddress = this.internalAddress.filter((address) => address.id !== addressId)

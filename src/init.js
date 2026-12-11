@@ -140,7 +140,7 @@ export default function initAfterAppCreation() {
 	})
 
 	tags.forEach((tag) => mainStore.addTagMutation({ tag }))
-	internalAddressesList.forEach((internalAddress) => mainStore.addInternalAddressMutation(internalAddress))
+	mainStore.setInternalAddressesMutation(internalAddressesList)
 
 	mainStore.setScheduledSendingDisabledMutation(disableScheduledSend)
 	mainStore.setSnoozeDisabledMutation(disableSnooze)
