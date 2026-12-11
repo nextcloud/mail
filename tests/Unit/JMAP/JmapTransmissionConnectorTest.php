@@ -25,6 +25,7 @@ use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\JMAP\Exception\JmapException;
 use OCA\Mail\JMAP\JmapTransmissionConnector;
 use OCA\Mail\Service\AliasesService;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\JMAP\JmapOperationsService;
 use OCA\Mail\Service\TransmissionService;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -37,6 +38,7 @@ final class JmapTransmissionConnectorTest extends TestCase {
 	private AliasesService&MockObject $aliasesService;
 	private MailboxMapper&MockObject $mailboxMapper;
 	private LoggerInterface&MockObject $logger;
+	private GovernanceLabelService&MockObject $governanceLabelService;
 	private JmapTransmissionConnector $connector;
 
 	protected function setUp(): void {
@@ -47,6 +49,7 @@ final class JmapTransmissionConnectorTest extends TestCase {
 		$this->aliasesService = $this->createMock(AliasesService::class);
 		$this->mailboxMapper = $this->createMock(MailboxMapper::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
+		$this->governanceLabelService = $this->createMock(GovernanceLabelService::class);
 
 		$this->connector = new JmapTransmissionConnector(
 			$this->jmapOperationsService,
@@ -54,6 +57,7 @@ final class JmapTransmissionConnectorTest extends TestCase {
 			$this->aliasesService,
 			$this->mailboxMapper,
 			$this->logger,
+			$this->governanceLabelService,
 		);
 	}
 
@@ -107,6 +111,38 @@ final class JmapTransmissionConnectorTest extends TestCase {
 		$this->connector->saveMessage($account, $mailbox, $message, ['$draft']);
 
 		$this->assertEquals([$attachmentContent], $savedAttachments);
+	}
+
+	public function testSaveMessageAddsGovernanceDraftHeader(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setUserId('bob');
+		$mailAccount->setName('Bob');
+		$mailAccount->setEmail('bob@example.com');
+		$account = new Account($mailAccount);
+		$mailbox = new Mailbox();
+		$mailbox->setRemoteId('mbox-remote-1');
+		$message = new LocalMessage();
+		$message->setSubject('Test');
+		$message->setBodyPlain('body');
+		$message->setRecipients([]);
+		$this->transmissionService->method('getAddressList')->willReturn(new AddressList([]));
+		$this->transmissionService->method('getAttachments')->willReturn([]);
+		$this->governanceLabelService->expects(self::once())
+			->method('buildDraftHeaderValue')
+			->with($message, 'bob')
+			->willReturn('label=42; reason=; sources=; by=bob; sig=00');
+		$savedParameters = null;
+		$this->jmapOperationsService->expects(self::once())
+			->method('entitySave')
+			->willReturnCallback(function (MailParametersRequest $parameters) use (&$savedParameters) {
+				$savedParameters = $parameters;
+				return 'remote-id';
+			});
+
+		$this->connector->saveMessage($account, $mailbox, $message, ['$draft']);
+
+		$savedParameters->bind($wire);
+		$this->assertSame(' label=42; reason=; sources=; by=bob; sig=00', $wire->{'header:' . GovernanceLabelService::DRAFT_HEADER . ':asRaw'} ?? null);
 	}
 
 	public function testSaveMessageSkipsMissingAttachment(): void {
@@ -231,5 +267,42 @@ final class JmapTransmissionConnectorTest extends TestCase {
 
 		$sentParameters->bind($wire);
 		$this->assertSame(' 1', $wire->{'header:' . LocalMessage::HEADER_AI_GENERATED . ':asRaw'} ?? null);
+	}
+
+	public function testSendMessageAddsGovernanceHeader(): void {
+		[$account, $message, $sentMailbox] = $this->prepareSend();
+		$message->setGovernanceLabelId('42');
+		$message->setGovernanceRef('abcdefghijklmnopqrstuvwxyz012345');
+		$this->governanceLabelService->method('buildHeaderValue')
+			->with('abcdefghijklmnopqrstuvwxyz012345', 'bob')
+			->willReturn('ref=abcdefghijklmnopqrstuvwxyz012345; by=bob; sig=00');
+		$sentParameters = null;
+		$this->jmapOperationsService->expects(self::once())
+			->method('entitySend')
+			->willReturnCallback(function (string $identity, MailParametersRequest $parameters) use (&$sentParameters): void {
+				$sentParameters = $parameters;
+			});
+
+		$this->connector->sendMessage($account, $message, $sentMailbox);
+
+		$sentParameters->bind($wire);
+		$this->assertSame(' ref=abcdefghijklmnopqrstuvwxyz012345; by=bob; sig=00', $wire->{'header:' . GovernanceLabelService::HEADER . ':asRaw'} ?? null);
+	}
+
+	public function testSendMessageWithoutGovernanceLabel(): void {
+		[$account, $message, $sentMailbox] = $this->prepareSend();
+		$this->governanceLabelService->expects(self::never())
+			->method('buildHeaderValue');
+		$sentParameters = null;
+		$this->jmapOperationsService->expects(self::once())
+			->method('entitySend')
+			->willReturnCallback(function (string $identity, MailParametersRequest $parameters) use (&$sentParameters): void {
+				$sentParameters = $parameters;
+			});
+
+		$this->connector->sendMessage($account, $message, $sentMailbox);
+
+		$sentParameters->bind($wire);
+		$this->assertNull($wire->{'header:' . GovernanceLabelService::HEADER . ':asRaw'} ?? null);
 	}
 }

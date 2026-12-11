@@ -25,6 +25,7 @@ use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\DraftsService;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\SmimeService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -43,6 +44,7 @@ final class DraftsControllerTest extends TestCase {
 	private SmimeService&MockObject $smimeService;
 	private DelegationService&MockObject $delegationService;
 	private AuditLogger&MockObject $auditLogger;
+	private GovernanceLabelService&MockObject $governanceLabelService;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -60,6 +62,7 @@ final class DraftsControllerTest extends TestCase {
 			->willReturn($this->userId);
 		$this->delegationService->method('resolveLocalMessageUserId')
 			->willReturn($this->userId);
+		$this->governanceLabelService = $this->createMock(GovernanceLabelService::class);
 
 		$this->controller = new DraftsController(
 			$this->appName,
@@ -72,6 +75,7 @@ final class DraftsControllerTest extends TestCase {
 			$this->delegationService,
 			$this->auditLogger,
 			$this->createMock(AliasesService::class),
+			$this->governanceLabelService,
 		);
 	}
 
@@ -350,6 +354,36 @@ final class DraftsControllerTest extends TestCase {
 
 		$this->assertEquals($expected, $actual);
 		$this->assertSame(['saveMessage', 'handleDraft'], $calls);
+	}
+
+	public function testCreateFromImapDraftRestoresLabelBeforeDeletingTheDraft(): void {
+		$account = new Account(new MailAccount());
+		$this->accountService->method('find')
+			->willReturn($account);
+		$calls = [];
+		$this->governanceLabelService->expects(self::once())
+			->method('restoreDraftLabel')
+			->with($account, self::isInstanceOf(LocalMessage::class), 7)
+			->willReturnCallback(static function (Account $account, LocalMessage $message) use (&$calls): void {
+				$calls[] = 'restoreDraftLabel';
+				$message->setGovernanceSourceRefs('ref');
+			});
+		$this->governanceLabelService->expects(self::once())
+			->method('setRequestedLabel')
+			->with($this->userId, self::callback(static fn (LocalMessage $message): bool => $message->getGovernanceSourceRefs() === 'ref'), '42', null, null, []);
+		$this->service->expects(self::once())
+			->method('saveMessage')
+			->willReturnCallback(self::assignDraftId(43));
+		$this->service->expects(self::once())
+			->method('handleDraft')
+			->with($account, 7)
+			->willReturnCallback(static function () use (&$calls): void {
+				$calls[] = 'handleDraft';
+			});
+
+		$this->controller->create(1, 'subject', 'body', null, null, false, null, null, draftId: 7, governanceLabelId: '42');
+
+		$this->assertSame(['restoreDraftLabel', 'handleDraft'], $calls);
 	}
 
 	public function testCreateWithEmptyRecipients(): void {
