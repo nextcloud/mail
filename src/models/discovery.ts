@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -27,16 +27,16 @@ export interface JmapDiscoveryConfig {
 	path: string
 }
 
-export type DiscoveryEvent
-	= | { disposition: 'end' | 'start', type: 'control' }
-		| { protocol: DiscoveryProtocol, status: DiscoveryProbeStatus, step: DiscoverySource, type: 'probe' }
-		| { config: { imap: ImapDiscoveryConfig }, protocol: 'imap', source: DiscoverySource, type: 'candidate' }
-		| { config: { jmap: JmapDiscoveryConfig }, protocol: 'jmap', source: DiscoverySource, type: 'candidate' }
-		| { found: boolean, protocol: DiscoveryProtocol, type: 'complete' }
+export type DiscoveryEvent =
+	| { disposition: 'end' | 'start', type: 'control' }
+	| { protocol: DiscoveryProtocol, status: DiscoveryProbeStatus, step: DiscoverySource, type: 'probe' }
+	| { config: { imap: ImapDiscoveryConfig }, protocol: 'imap', source: DiscoverySource, type: 'candidate' }
+	| { config: { jmap: JmapDiscoveryConfig }, protocol: 'jmap', source: DiscoverySource, type: 'candidate' }
+	| { found: boolean, protocol: DiscoveryProtocol, type: 'complete' }
 
-export type DiscoveryCandidate
-	= | { imap: ImapDiscoveryConfig, protocol: 'imap' }
-		| { jmap: JmapDiscoveryConfig, protocol: 'jmap' }
+export type DiscoveryCandidate =
+	| { imap: ImapDiscoveryConfig, protocol: 'imap' }
+	| { jmap: JmapDiscoveryConfig, protocol: 'jmap' }
 
 export interface DiscoveryProgress {
 	complete: boolean

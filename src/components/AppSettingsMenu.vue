@@ -9,8 +9,7 @@
 			v-model:open="showSettings"
 			:name="t('mail', 'Mail settings')"
 			:showNavigation="true"
-			:additionalTrapElements="trapElements"
-			:legacy="false">
+			:additionalTrapElements="trapElements">
 			<NcAppSettingsSection id="general" :name="t('mail', 'General')">
 				<NcButton
 					variant="secondary"

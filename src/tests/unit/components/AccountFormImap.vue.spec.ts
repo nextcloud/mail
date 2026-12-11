@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -41,8 +41,9 @@ describe('AccountFormImap', () => {
 	it('switches the IMAP and SMTP ports with the security mode', () => {
 		const view = mount()
 
-		view.findComponent('#man-imap-sec-tls').vm.$emit('update:modelValue', 'tls')
-		view.findComponent('#man-smtp-sec-ssl').vm.$emit('update:modelValue', 'ssl')
+		const groups = view.findAllComponents({ name: 'NcRadioGroup' })
+		groups.find((g) => g.attributes('name') === 'man-imap-sec')!.vm.$emit('update:modelValue', 'tls')
+		groups.find((g) => g.attributes('name') === 'man-smtp-sec')!.vm.$emit('update:modelValue', 'ssl')
 
 		expect(view.emitted('update:modelValue')).toEqual([
 			[{ ...config, imapSslMode: 'tls', imapPort: 143 }],

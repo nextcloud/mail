@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2021-2024 Nextcloud GmbH and Nextcloud contributors
  * SPDX-FileCopyrightText: 2015-2017 vue-infinite-scroll authors
  * SPDX-License-Identifier: MIT
