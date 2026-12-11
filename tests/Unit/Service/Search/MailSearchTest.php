@@ -84,7 +84,7 @@ final class MailSearchTest extends TestCase {
 		);
 	}
 
-	public function testFindMessagesLocked(): void {
+	public function testFindMessagesNotCachedAndLocked(): void {
 		$account = $this->createStub(Account::class);
 		$mailbox = new Mailbox();
 		$mailbox->setSyncNewLock(123);
@@ -100,6 +100,31 @@ final class MailSearchTest extends TestCase {
 			null,
 			null,
 		);
+	}
+
+	public function testFindMessagesNotCachedWithAnExpiredLock(): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = new Mailbox();
+		$mailbox->setSyncNewLock(self::NOW - Mailbox::LOCK_TIMEOUT);
+		$this->timeFactory->method('getTime')->willReturn(self::NOW);
+		$this->expectException(MailboxNotCachedException::class);
+
+		$this->search->findMessages($account, $mailbox, IMailSearch::ORDER_NEWEST_FIRST, null, null, null, null, null);
+	}
+
+	public function testFindMessagesOfACachedMailboxWhileItSyncs(): void {
+		$account = $this->createStub(Account::class);
+		$account->method('getUserId')->willReturn('admin');
+		$mailbox = $this->createCachedMailbox();
+		$mailbox->setSyncNewLock(self::NOW);
+		$this->timeFactory->method('getTime')->willReturn(self::NOW);
+		$message = new Message();
+		$this->messageMapper->method('findByIds')->willReturn([$message]);
+		$this->previewEnhancer->method('process')->willReturnArgument(2);
+
+		$messages = $this->search->findMessages($account, $mailbox, IMailSearch::ORDER_NEWEST_FIRST, null, null, null, null, null);
+
+		$this->assertSame([$message], $messages);
 	}
 
 	public static function provideCacheResetsWhileListing(): \Iterator {
