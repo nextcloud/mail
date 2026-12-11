@@ -874,6 +874,26 @@ class MessageMapperTest extends TestCase {
 		self::assertEquals([], $result);
 	}
 
+	public function testFindIdsByQueryAcrossSeveralChunksReturnsOnePage(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$uids = range(1, 1500);
+		$ids = array_map(fn (int $uid) => $this->insertThreadMessage(1, 'thread-' . $uid, $uid, true), $uids);
+		$withSubject = new SearchQuery();
+		$withSubject->addSubject('TEST');
+
+		$newestFirst = $this->mapper->findIdsByQuery($mailbox, new SearchQuery(), IMailSearch::ORDER_NEWEST_FIRST, 20, $uids);
+		$oldestFirst = $this->mapper->findIdsByQuery($mailbox, new SearchQuery(), IMailSearch::ORDER_OLDEST_FIRST, 20, $uids);
+		$newestFirstWithSubject = $this->mapper->findIdsByQuery($mailbox, $withSubject, IMailSearch::ORDER_NEWEST_FIRST, 20, $uids);
+		$byIds = $this->mapper->findIdsByQuery($mailbox, new SearchQuery(), IMailSearch::ORDER_NEWEST_FIRST, null, null, $ids);
+
+		$newestPage = array_reverse(array_slice($ids, -20));
+		self::assertSame($newestPage, $newestFirst);
+		self::assertSame(array_slice($ids, 0, 20), $oldestFirst);
+		self::assertSame($newestPage, $newestFirstWithSubject);
+		self::assertSame(array_reverse($ids), $byIds);
+	}
+
 	public function testDeleteByUid(): void {
 		$mailbox = new Mailbox();
 		$mailbox->setId(1);
