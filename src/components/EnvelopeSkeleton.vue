@@ -6,7 +6,10 @@
 <template>
 	<li
 		class="list-item__wrapper"
-		:class="{ 'list-item__wrapper--active': isRouteActive || active }">
+		:class="{
+			'list-item__wrapper--active': isRouteActive || active,
+			'list-item__wrapper--legacy': isLegacy,
+		}">
 		<div
 			ref="list-item"
 			class="list-item"
@@ -304,6 +307,10 @@ export default {
 				|| this.$route.path.startsWith(target.endsWith('/') ? target : `${target}/`)
 		},
 
+		isLegacy() {
+			return parseInt(OC.config.version.split('.')[0], 10) < 34
+		},
+
 		showAdditionalElements() {
 			return !this.displayActionsOnHoverFocus || this.forceDisplayActions
 		},
@@ -437,7 +444,34 @@ export default {
 		padding-block-end: 4px
 	}
 
-	&--active {
+	&--active:not(&--legacy) {
+		.list-item {
+			background-color: var(--color-primary-element-light);
+			&:hover,
+			&:focus-within,
+			&:has(:focus-visible),
+			&:has(:active) {
+				background-color: var(--color-primary-element-light-hover);
+			}
+
+			&::before {
+				content: '';
+				position: absolute;
+				inset-block: calc(var(--default-grid-baseline) * 2);
+				inset-inline-start: 0;
+				width: 3px;
+				background-color: var(--color-primary-element);
+				border-radius: var(--border-radius-pill);
+			}
+
+			.list-item-content__inner__subname,
+			.list-item-content__inner__details__details {
+				color: var(--color-main-text);
+			}
+		}
+	}
+
+	&--active#{&}--legacy {
 		.list-item {
 			background-color: var(--color-primary-element);
 			&:hover,

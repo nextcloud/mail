@@ -1635,7 +1635,11 @@ export default {
 
 .list-item {
 	&__wrapper {
-		&--active {
+		&--active:not(&--legacy) .envelope__preview-text {
+			color: var(--color-main-text);
+		}
+
+		&--active#{&}--legacy {
 			div:not(.compact-checkbox-wrapper, .compact-checkbox-wrapper *),
 			:deep(.list-item-content__inner__details__details) {
 				color: var(--color-primary-element-text) !important;
@@ -1862,7 +1866,7 @@ export default {
 	margin-inline-end: 6px;
 }
 
-.list-item__wrapper--active :deep(.compact-checkbox .checkbox-radio-switch__content) {
+.list-item__wrapper--active.list-item__wrapper--legacy :deep(.compact-checkbox .checkbox-radio-switch__content) {
 	background-color: var(--color-primary-element-text) !important;
 	color: var(--color-primary-element) !important;
 }

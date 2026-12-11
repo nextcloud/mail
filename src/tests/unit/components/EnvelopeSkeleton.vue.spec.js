@@ -146,6 +146,22 @@ describe('EnvelopeSkeleton', () => {
 		expect(view.vm.isRouteActive).toBe(false)
 	})
 
+	it('uses the current active style on Nextcloud 34 and later', () => {
+		const view = mountSkeleton()
+
+		expect(view.classes()).not.toContain('list-item__wrapper--legacy')
+	})
+
+	it('keeps the legacy active style before Nextcloud 34', () => {
+		const version = OC.config.version
+		OC.config.version = '33.0.4'
+
+		const view = mountSkeleton()
+
+		OC.config.version = version
+		expect(view.classes()).toContain('list-item__wrapper--legacy')
+	})
+
 	it('labels the actions menu with a translated string from the mail app', () => {
 		t.mockImplementationOnce((app, text, vars) => `${app}: ${text.replace('{name}', vars.name)}`)
 
