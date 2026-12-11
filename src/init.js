@@ -113,6 +113,10 @@ export default function initAfterAppCreation() {
 		key: 'modalSize',
 		value: preferences.modalSize,
 	})
+	mainStore.savePreferenceMutation({
+		key: 'reply-mode',
+		value: preferences['reply-mode'],
+	})
 
 	mainStore.setQuickActions(loadState('mail', 'quick-actions', []))
 
