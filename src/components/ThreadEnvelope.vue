@@ -374,8 +374,8 @@
 			v-if="message && message.unsubscribeUrl && message.isOneClickUnsubscribe && showListUnsubscribeConfirmation"
 			:confirmText="t('mail', 'Unsubscribe')"
 			:title="t('mail', 'Unsubscribe via link')"
-			@cancel="showListUnsubscribeConfirmation = false"
-			@confirm="unsubscribeViaOneClick">
+			:confirm="unsubscribeViaOneClick"
+			@closing="hideUnsubscribeModal">
 			{{ t('mail', 'Unsubscribing will stop all messages from the mailing list {sender}', { sender: from }) }}
 		</ConfirmModal>
 		<ConfirmModal
@@ -383,8 +383,8 @@
 			:confirmText="t('mail', 'Unsubscribe')"
 			:confirmUrl="message.unsubscribeUrl"
 			:title="t('mail', 'Unsubscribe via link')"
-			@cancel="showListUnsubscribeConfirmation = false"
-			@confirm="showListUnsubscribeConfirmation = false">
+			:confirm="hideUnsubscribeModal"
+			@closing="hideUnsubscribeModal">
 			{{ t('mail', 'Unsubscribing will stop all messages from the mailing list {sender}', { sender: from }) }}
 		</ConfirmModal>
 		<ConfirmModal
@@ -392,8 +392,8 @@
 			:confirmText="t('mail', 'Send unsubscribe email')"
 			:title="t('mail', 'Unsubscribe via email')"
 			:disabled="unsubscribing"
-			@cancel="showListUnsubscribeConfirmation = false"
-			@confirm="unsubscribeViaMailto">
+			:confirm="unsubscribeViaMailto"
+			@closing="hideUnsubscribeModal">
 			{{ t('mail', 'Unsubscribing will stop all messages from the mailing list {sender}', { sender: from }) }}
 		</ConfirmModal>
 	</div>
@@ -1117,6 +1117,11 @@ export default {
 			})
 		},
 
+		hideUnsubscribeModal() {
+			this.unsubscribing = false
+			this.showListUnsubscribeConfirmation = false
+		},
+
 		async unsubscribeViaOneClick() {
 			try {
 				this.unsubscribing = true
@@ -1127,8 +1132,7 @@ export default {
 				logger.error('Could not one-click unsubscribe', { error })
 				showError(t('mail', 'Could not unsubscribe from mailing list'))
 			} finally {
-				this.unsubscribing = false
-				this.showListUnsubscribeConfirmation = false
+				this.hideUnsubscribeModal()
 			}
 		},
 
@@ -1175,8 +1179,7 @@ export default {
 				logger.error('Could not enqueue or send unsubscribe email', { error })
 				showError(t('mail', 'Could not unsubscribe from mailing list'))
 			} finally {
-				this.unsubscribing = false
-				this.showListUnsubscribeConfirmation = false
+				this.hideUnsubscribeModal()
 			}
 		},
 
