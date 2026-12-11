@@ -78,12 +78,7 @@ class MailSearch implements IMailSearch {
 		?string $userId,
 		?string $view,
 		bool $matchUnreadThreads = false): array {
-		if ($mailbox->hasLocks($this->timeFactory->getTime())) {
-			throw MailboxLockedException::from($mailbox);
-		}
-		if (!$mailbox->isCached()) {
-			throw MailboxNotCachedException::from($mailbox);
-		}
+		$this->assertCached($mailbox);
 
 		$query = $this->filterStringParser->parse($filter);
 		if ($cursor !== null) {
