@@ -3,30 +3,44 @@
   - SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <template>
-	<li class="composer-attachment" :class="{ 'composer-attachment--with-error': attachment.error }">
-		<div class="attachment-preview">
-			<img :src="previewSrc" class="attachment-preview-image">
-			<span v-if="attachment.type === 'cloud'" class="cloud-attachment-icon">
-				<Cloud :size="20" />
-			</span>
-			<span v-else-if="attachment.type === 'message'">
-				<EmailArrowRightIcon />
-			</span>
-		</div>
-		<div class="attachment-inner">
-			<span class="new-message-attachment-name">
-				{{ attachment.displayName ? attachment.displayName : attachment.fileName }}
-			</span>
-			<span v-if="!attachment.finished" class="attachments-upload-progress">
-				<span class="attachments-upload-progress--bar" :style="&quot;width:&quot; + attachment.percent + &quot;%&quot;" />
-			</span>
-			<span v-else-if="attachment.sizeString" class="new-message-attachment-size">
-				{{ attachment.sizeString }}
-			</span>
-		</div>
+	<li
+		class="composer-attachment"
+		:class="{ 'composer-attachment--with-error': attachment.error }">
+		<component
+			:is="canPreview ? 'NcButton' : 'div'"
+			:variant="canPreview ? 'tertiary-no-background' : undefined"
+			:wide="canPreview ? true : undefined"
+			:aria-label="canPreview ? t('mail', 'Preview attachment {fileName}', { fileName: attachment.displayName ?? attachment.fileName }) : undefined"
+			class="composer-attachment__main"
+			:class="{ 'composer-attachment__preview': canPreview }"
+			v-on="canPreview ? { click: onPreview } : {}">
+			<div class="attachment-preview">
+				<img
+					:src="previewSrc"
+					class="attachment-preview-image">
+				<span v-if="attachment.type === 'cloud'" class="cloud-attachment-icon">
+					<Cloud :size="20" />
+				</span>
+				<span v-else-if="attachment.type === 'message'">
+					<EmailArrowRightIcon />
+				</span>
+			</div>
+			<div class="attachment-inner">
+				<span class="new-message-attachment-name">
+					{{ attachment.displayName ? attachment.displayName : attachment.fileName }}
+				</span>
+				<span v-if="!attachment.finished" class="attachments-upload-progress">
+					<span class="attachments-upload-progress--bar" :style="&quot;width:&quot; + attachment.percent + &quot;%&quot;" />
+				</span>
+				<span v-else-if="attachment.sizeString" class="new-message-attachment-size">
+					{{ attachment.sizeString }}
+				</span>
+			</div>
+		</component>
 		<button
+			class="composer-attachment__remove"
 			:aria-label="t('mail', 'Remove attachment {fileName}', { fileName: attachment.displayName ?? attachment.fileName })"
-			@click="onDelete(attachment)">
+			@click.stop="onDelete(attachment)">
 			<Close :size="20" />
 		</button>
 	</li>
@@ -34,6 +48,7 @@
 
 <script>
 import { generateUrl } from '@nextcloud/router'
+import NcButton from '@nextcloud/vue/components/NcButton'
 import Close from 'vue-material-design-icons/Close.vue'
 import Cloud from 'vue-material-design-icons/CloudOutline.vue'
 import EmailArrowRightIcon from 'vue-material-design-icons/EmailArrowRightOutline.vue'
@@ -44,6 +59,7 @@ export default {
 		Close,
 		Cloud,
 		EmailArrowRightIcon,
+		NcButton,
 	},
 
 	props: {
@@ -56,9 +72,14 @@ export default {
 			type: Boolean,
 			default: false,
 		},
+
+		canPreview: {
+			type: Boolean,
+			default: false,
+		},
 	},
 
-	emits: ['onDeleteAttachment'],
+	emits: ['onDeleteAttachment', 'preview'],
 
 	data() {
 		return {
@@ -91,8 +112,11 @@ export default {
 		onDelete(attachment) {
 			this.$emit('onDeleteAttachment', attachment)
 		},
-	},
 
+		onPreview() {
+			this.$emit('preview', this.attachment)
+		},
+	},
 }
 </script>
 
@@ -110,6 +134,45 @@ export default {
 	&--with-error {
 		color:red;
 		opacity: 0.5;
+	}
+
+	&__main {
+		display: flex;
+		flex: 1 1 auto;
+		flex-wrap: wrap;
+		align-items: flex-start;
+		justify-content: flex-start;
+		min-width: 0;
+		min-height: 0;
+		padding: 0;
+		margin: 0;
+		background: transparent;
+		border: none;
+		color: inherit;
+		font: inherit;
+		text-align: start;
+
+		// NcButton wraps the slot in a styled text span; reset it so the
+		// attachment keeps its own row layout.
+		:deep(.button-vue__wrapper),
+		:deep(.button-vue__text) {
+			display: flex;
+			flex: 1 1 auto;
+			flex-wrap: wrap;
+			align-items: flex-start;
+			justify-content: flex-start;
+			width: 100%;
+			min-width: 0;
+			padding: 0;
+			margin: 0;
+			overflow: visible;
+			white-space: normal;
+			font: inherit;
+		}
+	}
+
+	&__preview {
+		cursor: pointer;
 	}
 
 	.cloud-attachment-icon {
@@ -149,7 +212,7 @@ export default {
 
 	}
 
-	button {
+	&__remove {
 		padding: 0;
 		background: transparent;
 		border: none;
@@ -178,10 +241,10 @@ export default {
 
 .attachment-inner {
 	display: flex;
-    flex-wrap: wrap;
-	width: calc(100% - 90px);
+	flex: 1 1 auto;
+	flex-wrap: wrap;
+	min-width: 0;
 	position: relative;
-
 }
 
 /* attachment filenames */

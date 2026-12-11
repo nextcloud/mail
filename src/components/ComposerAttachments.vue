@@ -23,12 +23,14 @@
 				active: !isToggle && hasNextLine,
 			}">
 			<ComposerAttachment
-				v-for="attachment in attachments"
+				v-for="(attachment, index) in attachments"
 				ref="attachments"
 				:key="attachment.id"
 				:attachment="attachment"
 				:uploading="uploading"
-				@onDeleteAttachment="onDelete(attachment)" />
+				:canPreview="canPreview(fileInfos[index])"
+				@onDeleteAttachment="onDelete(attachment)"
+				@preview="showViewer(fileInfos[index])" />
 		</ul>
 
 		<input
@@ -54,8 +56,9 @@ import ChevronDown from 'vue-material-design-icons/ChevronDown.vue'
 import ChevronUp from 'vue-material-design-icons/ChevronUp.vue'
 import ComposerAttachment from './ComposerAttachment.vue'
 import logger from '../logger.js'
+import AttachmentMixin, { isMimePreviewable } from '../mixins/AttachmentMixin.js'
 import { uploadLocalAttachment } from '../service/AttachmentService.js'
-import { getFileData } from '../service/FileService.js'
+import { getFileData, getFileDavUrl } from '../service/FileService.js'
 import { shareFile } from '../service/FileSharingService.js'
 
 const mimes = [
@@ -73,6 +76,8 @@ export default {
 		ChevronDown,
 		ChevronUp,
 	},
+
+	mixins: [AttachmentMixin],
 
 	props: {
 		modelValue: {
@@ -135,6 +140,25 @@ export default {
 				total += this.uploads[id].total
 			}
 			return total
+		},
+
+		fileInfos() {
+			return this.attachments.map((attachment) => {
+				const isCloud = attachment.type === 'cloud'
+				const source = isCloud
+					? attachment.davSource
+					: (attachment.finished ? attachment.previewBlobUrl : null)
+
+				return {
+					filename: source,
+					source,
+					basename: attachment.fileName,
+					mime: attachment.mime || attachment.fileType || '',
+					etag: attachment.etag || 'fixme',
+					hasPreview: attachment.hasPreview || false,
+					...(isCloud && attachment.id !== null && attachment.id !== undefined ? { fileid: attachment.id } : {}),
+				}
+			})
 		},
 	},
 
@@ -284,6 +308,7 @@ export default {
 					fileName: file.name,
 					fileType: file.type,
 					imageBlobURL: this.generatePreview(file),
+					previewBlobUrl: this.generatePreviewBlobUrl(file),
 					displayName: trimStart('/', file.name),
 					progress: null,
 					percent: 0,
@@ -357,6 +382,7 @@ export default {
 						size: filesFromCloud[i].size,
 
 					}
+
 					const _toAttachmentData = {
 						finished: true,
 						imageBlobURL: this.generatePreview(_cloudFile),
@@ -366,6 +392,10 @@ export default {
 						// don't know, may be it will be conflict if cloud & local has equal IDs?
 						id: filesFromCloud[i].fileid,
 						uploaded: 0,
+						mime: filesFromCloud[i].getcontenttype,
+						etag: filesFromCloud[i].getetag,
+						davSource: getFileDavUrl(name),
+
 					}
 
 					this.attachments.push(Object.assign(_toAttachmentData, _cloudFile))
@@ -434,6 +464,10 @@ export default {
 			// If the attachment is still uploading, abort the upload
 			if (!attachment.finished && attachment.controller) {
 				attachment.controller.abort()
+			}
+
+			if (attachment.previewBlobUrl) {
+				URL.revokeObjectURL(attachment.previewBlobUrl)
 			}
 
 			const val = {
@@ -509,9 +543,16 @@ export default {
 			}
 		},
 
+		generatePreviewBlobUrl(file) {
+			return isMimePreviewable(file.type)
+				? URL.createObjectURL(file)
+				: null
+		},
+
 		isImage(file) {
 			return file.type && mimes.indexOf(file.type) !== -1
 		},
+
 	},
 }
 </script>

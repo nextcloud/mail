@@ -5,7 +5,7 @@
 
 import { shallowMount } from '@vue/test-utils'
 import { h } from 'vue'
-import AttachmentMixin from '../../../mixins/AttachmentMixin.js'
+import AttachmentMixin, { isMimePreviewable } from '../../../mixins/AttachmentMixin.js'
 
 const attachments = [
 	{ downloadUrl: '/cat.png', fileName: 'cat.png', mime: 'image/png' },
@@ -105,5 +105,62 @@ describe('AttachmentMixin', () => {
 		view.vm.showViewer(view.vm.fileInfos[0])
 
 		expect(open).toHaveBeenCalledTimes(1)
+	})
+
+	it('does not preview a file info without a source', () => {
+		global.OCA = { Viewer: { mimetypes: ['image/png'], availableHandlers: [] } }
+		const view = shallowMount({
+			mixins: [AttachmentMixin],
+			data: () => ({ attachments: [{ downloadUrl: null, fileName: 'cat.png', mime: 'image/png' }] }),
+			render: () => h('div'),
+		})
+
+		expect(view.vm.previewableFileInfos).toEqual([])
+		expect(view.vm.canPreview(view.vm.fileInfos[0])).toBe(false)
+	})
+
+	describe('isMimePreviewable', () => {
+		afterEach(() => {
+			delete global.OCA
+		})
+
+		it('accepts media types registered by the viewer', () => {
+			global.OCA = { Viewer: { mimetypes: ['image/png'], availableHandlers: [] } }
+
+			expect(isMimePreviewable('image/png')).toBe(true)
+		})
+
+		it('rejects media types the viewer cannot render', () => {
+			global.OCA = { Viewer: { mimetypes: ['image/png'], availableHandlers: [] } }
+
+			expect(isMimePreviewable('text/plain')).toBe(false)
+			expect(isMimePreviewable('image/heic')).toBe(false)
+		})
+
+		it('rejects every type when the viewer is unavailable', () => {
+			global.OCA = {}
+
+			expect(isMimePreviewable('image/png')).toBe(false)
+		})
+
+		it('rejects non-string mime types', () => {
+			global.OCA = { Viewer: { mimetypes: ['image/png'], availableHandlers: [] } }
+
+			expect(isMimePreviewable(undefined)).toBe(false)
+			expect(isMimePreviewable(null)).toBe(false)
+		})
+
+		it('requires files_pdfviewer for PDFs', () => {
+			global.OCA = {
+				Viewer: {
+					mimetypes: ['application/pdf'],
+					availableHandlers: [{ id: 'onlyoffice' }],
+				},
+			}
+			expect(isMimePreviewable('application/pdf')).toBe(false)
+
+			global.OCA.Viewer.availableHandlers.push({ id: 'pdf' })
+			expect(isMimePreviewable('application/pdf')).toBe(true)
+		})
 	})
 })
