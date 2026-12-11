@@ -15,31 +15,27 @@ use HTMLPurifier_Context;
 use HTMLPurifier_URI;
 use OCA\Mail\Html\ProxyHmacGenerator;
 use OCA\Mail\Service\HtmlPurify\TransformURLScheme;
-use OCP\IRequest;
 use OCP\IURLGenerator;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class TransformURLSchemeTest extends TestCase {
 	private TransformURLScheme $filter;
 	private IURLGenerator|MockObject $urlGenerator;
-	private IRequest|MockObject $request;
 	private ProxyHmacGenerator|MockObject $hmacGenerator;
 
 	private array $inlineAttachments = [
-		['cid' => 'valid-cid', 'url' => 'https://mail.example.com/index.php/apps/mail/api/messages/42/attachment/123'],
+		['cid' => 'valid-cid', 'url' => '/nextcloud/index.php/apps/mail/api/messages/42/attachment/123'],
 	];
 
 	protected function setUp(): void {
 		parent::setUp();
 		$this->urlGenerator = $this->createMock(IURLGenerator::class);
-		$this->request = $this->createMock(IRequest::class);
 		$this->hmacGenerator = $this->createMock(ProxyHmacGenerator::class);
 
 		$this->filter = new TransformURLScheme(
 			42,
 			$this->inlineAttachments,
 			$this->urlGenerator,
-			$this->request,
 			$this->hmacGenerator,
 		);
 	}
@@ -188,25 +184,19 @@ final class TransformURLSchemeTest extends TestCase {
 			->with(42, $originalURL)
 			->willReturn($hmac);
 
-		$this->request->expects($this->once())
-			->method('getServerProtocol')
-			->willReturn('https');
-		$this->request->expects($this->once())
-			->method('getServerHost')
-			->willReturn('mail.example.com');
 		$this->urlGenerator->expects($this->once())
 			->method('linkToRoute')
 			->with('mail.proxy.proxy', [
 				'id' => 42,
 				'hmac' => $hmac,
 			])
-			->willReturn('/apps/mail/proxy?id=42&hmac=abc123');
+			->willReturn('/nextcloud/apps/mail/proxy?id=42&hmac=abc123');
 
 		$this->filter->filter($uri, $config, $context);
 
-		$this->assertSame('https', $uri->scheme);
-		$this->assertSame('mail.example.com', $uri->host);
-		$this->assertSame('/apps/mail/proxy', $uri->path);
+		$this->assertNull($uri->scheme);
+		$this->assertNull($uri->host);
+		$this->assertSame('/nextcloud/apps/mail/proxy', $uri->path);
 		$this->assertStringContainsString('id=42', (string)$uri->query);
 	}
 
@@ -218,8 +208,8 @@ final class TransformURLSchemeTest extends TestCase {
 		$result = $this->filter->filter($uri, $config, $context);
 
 		$this->assertTrue($result);
-		$this->assertSame('https', $uri->scheme);
-		$this->assertSame('mail.example.com', $uri->host);
+		$this->assertNull($uri->scheme);
+		$this->assertNull($uri->host);
 	}
 
 	public function testCidSchemeWithInvalidAttachment(): void {
@@ -259,19 +249,13 @@ final class TransformURLSchemeTest extends TestCase {
 			->with(42, $originalURL)
 			->willReturn($hmac);
 
-		$this->request->expects($this->once())
-			->method('getServerProtocol')
-			->willReturn('https');
-		$this->request->expects($this->once())
-			->method('getServerHost')
-			->willReturn('mail.example.com');
 		$this->urlGenerator->expects($this->once())
 			->method('linkToRoute')
 			->with('mail.proxy.proxy', [
 				'id' => 42,
 				'hmac' => $hmac,
 			])
-			->willReturn('/apps/mail/proxy?id=42&hmac=abc123');
+			->willReturn('/nextcloud/apps/mail/proxy?id=42&hmac=abc123');
 
 		$this->filter->filter($uri, $config, $context);
 
@@ -293,19 +277,13 @@ final class TransformURLSchemeTest extends TestCase {
 			->with(42, $originalURL)
 			->willReturn($hmac);
 
-		$this->request->expects($this->once())
-			->method('getServerProtocol')
-			->willReturn('https');
-		$this->request->expects($this->once())
-			->method('getServerHost')
-			->willReturn('mail.example.com');
 		$this->urlGenerator->expects($this->once())
 			->method('linkToRoute')
 			->with('mail.proxy.proxy', [
 				'id' => 42,
 				'hmac' => $hmac,
 			])
-			->willReturn('/apps/mail/proxy?id=42&hmac=abc123');
+			->willReturn('/nextcloud/apps/mail/proxy?id=42&hmac=abc123');
 
 		$this->filter->filter($uri, $config, $context);
 
@@ -335,8 +313,6 @@ final class TransformURLSchemeTest extends TestCase {
 			->with(42, $originalURL)
 			->willReturn($hmac);
 
-		$this->request->method('getServerProtocol')->willReturn('https');
-		$this->request->method('getServerHost')->willReturn('mail.example.com');
 		$this->urlGenerator->expects($this->once())
 			->method('linkToRoute')
 			->with('mail.proxy.proxy', [
@@ -373,12 +349,12 @@ final class TransformURLSchemeTest extends TestCase {
 		$config = HTMLPurifier_Config::createDefault();
 		$context = new HTMLPurifier_Context();
 
-		$this->urlGenerator->expects($this->never())->method('linkToRouteAbsolute');
+		$this->urlGenerator->expects($this->never())->method('linkToRoute');
 
 		$this->filter->filter($uri, $config, $context);
 
-		$this->assertSame('https', $uri->scheme);
-		$this->assertSame('mail.example.com', $uri->host);
+		$this->assertNull($uri->scheme);
+		$this->assertNull($uri->host);
 		$this->assertStringContainsString('/apps/mail/api/messages/42/attachment/123', (string)$uri->path);
 	}
 }

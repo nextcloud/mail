@@ -200,13 +200,6 @@
       <code><![CDATA[$value]]></code>
     </PossiblyUndefinedArrayOffset>
   </file>
-  <file src="lib/Service/HtmlPurify/TransformURLScheme.php">
-    <NullArgument>
-      <code><![CDATA[null]]></code>
-      <code><![CDATA[null]]></code>
-      <code><![CDATA[null]]></code>
-    </NullArgument>
-  </file>
   <file src="lib/Service/OutOfOffice/OutOfOfficeParser.php">
     <PossiblyNullArgument>
       <code><![CDATA[$state->getEnd()]]></code>
