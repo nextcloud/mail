@@ -10,6 +10,7 @@ import { join } from 'path'
 import { vi } from 'vitest'
 
 global.appName = 'mail'
+global.appVersion = '0.0.1-dev.0'
 
 global._nc_l10n_locale = 'en'
 global._nc_l10n_language = 'en_US'

@@ -60,7 +60,6 @@ export default function mainStore() {
 			}).map((calendar) => toCalendar(calendar))
 		},
 		getNcVersion: (state) => state.preferences?.ncVersion,
-		getAppVersion: (state) => state.preferences?.version,
 
 		isOneLineLayout: (state) => state.list,
 		getInternalAddresses: (state) => state.internalAddress?.filter((internalAddress) => internalAddress !== undefined),
