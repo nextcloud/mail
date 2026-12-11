@@ -528,6 +528,111 @@ final class AttachmentServiceTest extends TestCase {
 		$this->service->handleAttachments($account, [$attachments]);
 	}
 
+	public function testHandleAttachmentsReusesCopyOfForwardedAttachment(): void {
+		$account = $this->createConfiguredMock(Account::class, ['getUserId' => 'linus']);
+		$copy = LocalAttachment::fromParams([
+			'id' => 123,
+			'userId' => 'linus',
+			'fileName' => 'offer.pdf',
+			'mimeType' => 'application/pdf',
+			'disposition' => 'attachment',
+		]);
+		$attachment = [
+			'type' => 'message-attachment',
+			'mailboxId' => 9,
+			'uid' => 999,
+			'id' => '2',
+			'fileName' => 'offer.pdf',
+			'mime' => 'application/pdf',
+			'cid' => null,
+		];
+
+		$this->mailManager->expects(self::never())
+			->method('getMailbox');
+		$this->mapper->expects(self::never())
+			->method('insert');
+
+		$result = $this->service->handleAttachments($account, [$attachment], [$copy]);
+
+		$this->assertSame([123], $result);
+	}
+
+	public function testHandleAttachmentsReusesCopyOfForwardedInlineAttachmentByContentId(): void {
+		$account = $this->createConfiguredMock(Account::class, ['getUserId' => 'linus']);
+		$copies = [
+			LocalAttachment::fromParams(['id' => 123, 'fileName' => 'unknown', 'mimeType' => 'image/png', 'contentId' => 'logo@example.com', 'disposition' => 'inline']),
+			LocalAttachment::fromParams(['id' => 124, 'fileName' => 'unknown', 'mimeType' => 'image/png', 'contentId' => 'banner@example.com', 'disposition' => 'inline']),
+		];
+		$attachment = [
+			'type' => 'message-attachment-inline',
+			'mailboxId' => 9,
+			'uid' => 999,
+			'id' => '3',
+			'fileName' => null,
+			'mime' => 'image/png',
+			'cid' => 'banner@example.com',
+		];
+
+		$this->mailManager->expects(self::never())
+			->method('getMailbox');
+
+		$result = $this->service->handleAttachments($account, [$attachment], $copies);
+
+		$this->assertSame([124], $result);
+	}
+
+	public function testHandleAttachmentsDoesNotReuseAttachmentKeptAsLocal(): void {
+		$account = $this->createConfiguredMock(Account::class, ['getUserId' => 'linus']);
+		$copy = LocalAttachment::fromParams(['id' => 123, 'fileName' => 'offer.pdf', 'mimeType' => 'application/pdf']);
+		$mailbox = new Mailbox();
+		$mailbox->setId(9);
+		$attachments = [
+			['type' => 'local', 'id' => 123],
+			['type' => 'message-attachment', 'mailboxId' => 9, 'uid' => 999, 'id' => '2', 'fileName' => 'offer.pdf', 'mime' => 'application/pdf'],
+		];
+
+		$this->mailManager->expects(self::once())
+			->method('getMailbox')
+			->with('linus', 9)
+			->willReturn($mailbox);
+		$this->mailManager->expects(self::once())
+			->method('getMessageIdForUid')
+			->with($mailbox, 999)
+			->willReturn(null);
+		$this->expectException(DoesNotExistException::class);
+
+		$this->service->handleAttachments($account, $attachments, [$copy]);
+	}
+
+	public function testHandleAttachmentsFallsBackToCopyWhenSourceMessageIsGone(): void {
+		$account = $this->createConfiguredMock(Account::class, ['getUserId' => 'linus']);
+		$copies = [
+			LocalAttachment::fromParams(['id' => 123, 'fileName' => 'scan.pdf', 'mimeType' => 'application/pdf']),
+			LocalAttachment::fromParams(['id' => 124, 'fileName' => 'scan.pdf', 'mimeType' => 'application/pdf']),
+		];
+		$mailbox = new Mailbox();
+		$mailbox->setId(9);
+		$attachments = [
+			['type' => 'message-attachment', 'mailboxId' => 9, 'uid' => 999, 'id' => '2', 'fileName' => 'scan.pdf', 'mime' => 'application/pdf'],
+			['type' => 'message-attachment', 'mailboxId' => 9, 'uid' => 999, 'id' => '3', 'fileName' => 'scan.pdf', 'mime' => 'application/pdf'],
+		];
+
+		$this->mailManager->expects(self::once())
+			->method('getMailbox')
+			->with('linus', 9)
+			->willReturn($mailbox);
+		$this->mailManager->expects(self::once())
+			->method('getMessageIdForUid')
+			->with($mailbox, 999)
+			->willReturn(null);
+		$this->mapper->expects(self::never())
+			->method('insert');
+
+		$result = $this->service->handleAttachments($account, $attachments, $copies);
+
+		$this->assertSame([123, 124], $result);
+	}
+
 	public function testHandleAttachmentsCloudAttachmentNoDownloadPermission(): void {
 		$userId = 'linus';
 		$storage = $this->createMock(ISharedStorage::class);

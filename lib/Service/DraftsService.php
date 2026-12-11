@@ -95,14 +95,15 @@ class DraftsService {
 		// in case the user has updated a failing component
 		$message->setStatus(LocalMessage::STATUS_RAW);
 
+		// Copy the attachments first, so a failure doesn't leave a draft without them behind
+		$attachmentIds = $attachments === [] ? [] : $this->attachmentService->handleAttachments($account, $attachments);
+
 		$message = $this->mapper->saveWithRecipients($message, $toRecipients, $ccRecipients, $bccRecipients);
 
 		if ($attachments === []) {
 			$message->setAttachments($attachments);
 			return $message;
 		}
-
-		$attachmentIds = $this->attachmentService->handleAttachments($account, $attachments);
 
 		$message->setAttachments($this->attachmentService->saveLocalMessageAttachments($account->getUserId(), $message->getId(), $attachmentIds));
 		return $message;
@@ -129,7 +130,7 @@ class DraftsService {
 			return $message;
 		}
 
-		$attachmentIds = $this->attachmentService->handleAttachments($account, $attachments);
+		$attachmentIds = $this->attachmentService->handleAttachments($account, $attachments, $message->getAttachments() ?? []);
 		$message->setAttachments($this->attachmentService->updateLocalMessageAttachments($account->getUserId(), $message, $attachmentIds));
 		return $message;
 	}

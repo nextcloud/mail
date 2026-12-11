@@ -280,13 +280,43 @@ final class DraftsServiceTest extends TestCase {
 			->willReturn($message2);
 		$this->attachmentService->expects(self::once())
 			->method('handleAttachments')
-			->with($account, $attachments)
+			->with($account, $attachments, [])
 			->willReturn($attachmentIds);
 		$this->attachmentService->expects(self::once())
 			->method('updateLocalMessageAttachments')
 			->with($this->userId, $message2, $attachmentIds);
 
 		$this->draftsService->updateMessage($account, $message, $to, $cc, $bcc, $attachments);
+	}
+
+	public function testUpdateMessageReusesStoredAttachments(): void {
+		$stored = LocalAttachment::fromParams(['id' => 3, 'fileName' => 'offer.pdf', 'mimeType' => 'application/pdf']);
+		$message = new LocalMessage();
+		$message->setId(10);
+		$message->setAccountId(1);
+		$message->setType(LocalMessage::TYPE_DRAFT);
+		$message->setRecipients([]);
+		$message->setAttachments([$stored]);
+		$attachments = [['type' => 'message-attachment', 'mailboxId' => 9, 'uid' => 999, 'id' => '2', 'fileName' => 'offer.pdf']];
+		$account = $this->createConfiguredMock(Account::class, [
+			'getUserId' => $this->userId
+		]);
+
+		$this->mapper->expects(self::once())
+			->method('updateWithRecipients')
+			->willReturn($message);
+		$this->attachmentService->expects(self::once())
+			->method('handleAttachments')
+			->with($account, $attachments, [$stored])
+			->willReturn([3]);
+		$this->attachmentService->expects(self::once())
+			->method('updateLocalMessageAttachments')
+			->with($this->userId, $message, [3])
+			->willReturn([$stored]);
+
+		$result = $this->draftsService->updateMessage($account, $message, [], [], [], $attachments);
+
+		$this->assertSame([$stored], $result->getAttachments());
 	}
 
 	public function testConvertToOutboxMessage(): void {
@@ -333,7 +363,7 @@ final class DraftsServiceTest extends TestCase {
 			->willReturn($message2);
 		$this->attachmentService->expects(self::once())
 			->method('handleAttachments')
-			->with($account, $attachments)
+			->with($account, $attachments, [])
 			->willReturn($attachmentIds);
 		$this->attachmentService->expects(self::once())
 			->method('updateLocalMessageAttachments')
@@ -423,6 +453,24 @@ final class DraftsServiceTest extends TestCase {
 		$this->expectException(Exception::class);
 
 		$this->draftsService->saveMessage($account, $message, $to, [], []);
+	}
+
+	public function testSaveMessageAttachmentErrorDoesNotSaveMessage(): void {
+		$message = new LocalMessage();
+		$message->setAccountId(1);
+		$message->setType(LocalMessage::TYPE_DRAFT);
+		$attachments = [['type' => 'message-attachment', 'mailboxId' => 9, 'uid' => 999, 'id' => '2']];
+		$account = $this->createStub(Account::class);
+
+		$this->attachmentService->expects(self::once())
+			->method('handleAttachments')
+			->with($account, $attachments)
+			->willThrowException(new DoesNotExistException('Unable to load the attachment.'));
+		$this->mapper->expects(self::never())
+			->method('saveWithRecipients');
+		$this->expectException(DoesNotExistException::class);
+
+		$this->draftsService->saveMessage($account, $message, [], [], [], $attachments);
 	}
 
 	public function testSendMessage(): void {

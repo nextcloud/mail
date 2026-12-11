@@ -214,14 +214,24 @@ class AttachmentService implements IAttachmentService {
 
 	/**
 	 * @param array $attachments
+	 * @param LocalAttachment[] $storedAttachments attachments the local message already has
 	 * @return int[]
 	 */
-	public function handleAttachments(Account $account, array $attachments): array {
+	public function handleAttachments(Account $account, array $attachments, array $storedAttachments = []): array {
 		$attachmentIds = [];
 
 		if ($attachments === []) {
 			return $attachmentIds;
 		}
+
+		$keptIds = array_map(
+			static fn (array $attachment): int => (int)$attachment['id'],
+			array_filter($attachments, static fn ($attachment): bool => ($attachment['type'] ?? null) === 'local' && isset($attachment['id'])),
+		);
+		$copies = array_values(array_filter(
+			$storedAttachments,
+			static fn (LocalAttachment $stored): bool => !in_array($stored->getId(), $keptIds, true),
+		));
 
 		foreach ($attachments as $attachment) {
 			if (!isset($attachment['type'])) {
@@ -240,7 +250,7 @@ class AttachmentService implements IAttachmentService {
 			}
 			if ($attachment['type'] === 'message-attachment' || $attachment['type'] === 'message-attachment-inline') {
 				// Adds an attachment from another email (use case is, eg., a mail forward)
-				$attachmentIds[] = $this->handleForwardedAttachment($account, $attachment);
+				$attachmentIds[] = $this->reuseOrHandleForwardedAttachment($account, $attachment, $copies);
 				continue;
 			}
 
@@ -370,6 +380,56 @@ class AttachmentService implements IAttachmentService {
 			return null;
 		}
 		return $localAttachment->getId();
+	}
+
+	/**
+	 * A reopened IMAP draft is deleted after its first save, but the client keeps
+	 * referencing its attachments by UID. Reuse the copy made on the first save.
+	 *
+	 * @param mixed[] $attachment
+	 * @param LocalAttachment[] $copies
+	 * @throws DoesNotExistException
+	 */
+	private function reuseOrHandleForwardedAttachment(Account $account, array $attachment, array &$copies): ?int {
+		$matches = array_keys(array_filter(
+			$copies,
+			static fn (LocalAttachment $copy): bool => self::isCopyOf($copy, $attachment),
+		));
+		if (count($matches) === 1) {
+			return $this->takeCopy($copies, $matches[0]);
+		}
+
+		try {
+			return $this->handleForwardedAttachment($account, $attachment);
+		} catch (DoesNotExistException $e) {
+			if ($matches === []) {
+				throw $e;
+			}
+			return $this->takeCopy($copies, $matches[0]);
+		}
+	}
+
+	/**
+	 * @param mixed[] $attachment
+	 */
+	private static function isCopyOf(LocalAttachment $copy, array $attachment): bool {
+		$baseType = static fn (?string $type): string => strtolower(trim(explode(';', $type ?? '')[0]));
+		$contentId = static fn (?string $cid): ?string => $cid === null ? null : trim($cid, '<>');
+		$attachmentCid = $contentId($attachment['cid'] ?? null);
+		$copyCid = $contentId($copy->getContentId());
+
+		return $copy->getFileName() === ($attachment['fileName'] ?? 'unknown')
+			&& $baseType($copy->getMimeType()) === $baseType($attachment['mime'] ?? null)
+			&& ($attachmentCid === null || $copyCid === null || $attachmentCid === $copyCid);
+	}
+
+	/**
+	 * @param LocalAttachment[] $copies
+	 */
+	private function takeCopy(array &$copies, int $index): int {
+		$id = $copies[$index]->getId();
+		unset($copies[$index]);
+		return $id;
 	}
 
 	/**

@@ -322,6 +322,36 @@ final class OutboxServiceTest extends TestCase {
 		$this->outboxService->updateMessage($account, $message, $to, $cc, $bcc, $attachments);
 	}
 
+	public function testUpdateMessageReusesStoredAttachments(): void {
+		$stored = LocalAttachment::fromParams(['id' => 3, 'fileName' => 'offer.pdf', 'mimeType' => 'application/pdf']);
+		$message = new LocalMessage();
+		$message->setId(10);
+		$message->setAccountId(1);
+		$message->setType(LocalMessage::TYPE_OUTGOING);
+		$message->setRecipients([]);
+		$message->setAttachments([$stored]);
+		$attachments = [['type' => 'message-attachment', 'mailboxId' => 9, 'uid' => 999, 'id' => '2', 'fileName' => 'offer.pdf']];
+		$account = $this->createConfiguredMock(Account::class, [
+			'getUserId' => $this->userId
+		]);
+
+		$this->mapper->expects(self::once())
+			->method('updateWithRecipients')
+			->willReturn($message);
+		$this->attachmentService->expects(self::once())
+			->method('handleAttachments')
+			->with($account, $attachments, [$stored])
+			->willReturn([3]);
+		$this->attachmentService->expects(self::once())
+			->method('updateLocalMessageAttachments')
+			->with($this->userId, $message, [3])
+			->willReturn([$stored]);
+
+		$result = $this->outboxService->updateMessage($account, $message, [], [], [], $attachments);
+
+		$this->assertSame([$stored], $result->getAttachments());
+	}
+
 	public function testUpdateMessageNoAttachments(): void {
 		$message = new LocalMessage();
 		$message->setId(10);
