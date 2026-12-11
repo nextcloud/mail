@@ -432,6 +432,39 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->assertSame(['refresh', 'delete 5'], $steps);
 	}
 
+	public function testRepairSyncReportsAFailedLogin(): void {
+		[$account, $mailbox] = $this->createAccountAndMailbox();
+		$account->getMailAccount()->setInboundHost('imap.mail.test');
+		$account->getMailAccount()->setInboundPort(993);
+		$loginError = new Horde_Imap_Client_Exception(
+			'Error connecting to mail server.',
+			Horde_Imap_Client_Exception::SERVER_CONNECT,
+		);
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->method('login')->willThrowException($loginError);
+		$this->protocolFactory->method('imapClient')
+			->with($account, false)
+			->willReturn($client);
+		$this->mailboxMapper->method('lockForVanishedSync')
+			->willReturnCallback(static fn (Mailbox $mailbox) => $mailbox->setSyncVanishedLock(1000));
+		$this->dbMapper->expects($this->never())->method('findAllUids');
+		$this->dbMapper->expects($this->never())->method('deleteByUid');
+		$this->mailboxMapper->expects($this->once())->method('unlockFromVanishedSync');
+
+		$exception = null;
+		try {
+			$this->synchronizer->repairSync($account, $mailbox, $this->createStub(LoggerInterface::class));
+		} catch (CouldNotConnectException $e) {
+			$exception = $e;
+		}
+
+		$this->assertInstanceOf(CouldNotConnectException::class, $exception);
+		$this->assertSame('IMAP', $exception->getService());
+		$this->assertSame('imap.mail.test', $exception->getHost());
+		$this->assertSame(993, $exception->getPort());
+		$this->assertSame($loginError, $exception->getPrevious());
+	}
+
 	public function testRepairSyncStopsWhenAnotherProcessTookOverTheLock(): void {
 		[$account, $mailbox] = $this->createAccountAndMailbox();
 		$this->stubRepairClient($account, [5]);
