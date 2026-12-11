@@ -159,6 +159,57 @@ final class MessageMapperTest extends TestCase {
 		return (new MailboxMapper($this->db, $this->time))->insert($mailbox);
 	}
 
+	private function insertGovernedMessage(int $uid, Mailbox $mailbox, string $ref, ?string $sender): Message {
+		$message = new Message();
+		$message->setUid($uid);
+		$message->setMessageId('<governed-' . $uid . '@example.com>');
+		$message->setMailboxId($mailbox->getId());
+		$message->setSubject('TEST');
+		$message->setSentAt($this->time->getTime());
+		$message->setGovernanceRef($ref);
+		$message->setGovernanceSender($sender);
+
+		$this->mapper->insertBulk($this->createMock(Account::class), $message);
+		return $message;
+	}
+
+	public function testFindGovernanceSendersByUserId(): void {
+		$aliceMailbox = $this->insertMailboxOfUser('message-mapper-alice');
+		$bobMailbox = $this->insertMailboxOfUser('message-mapper-bob');
+		$sentRef = str_repeat('a', 32);
+		$receivedRef = str_repeat('b', 32);
+		$this->insertGovernedMessage(1, $aliceMailbox, $sentRef, 'message-mapper-alice');
+		$this->insertGovernedMessage(2, $aliceMailbox, $sentRef, 'message-mapper-alice');
+		$this->insertGovernedMessage(3, $aliceMailbox, $receivedRef, 'message-mapper-bob');
+		$this->insertGovernedMessage(1, $bobMailbox, $receivedRef, 'message-mapper-bob');
+		$this->insertGovernedMessage(2, $bobMailbox, str_repeat('c', 32), 'message-mapper-bob');
+
+		$senders = $this->mapper->findGovernanceSendersByUserId('message-mapper-alice', [$sentRef, $receivedRef, str_repeat('c', 32)]);
+
+		self::assertEquals([
+			$sentRef => ['message-mapper-alice'],
+			$receivedRef => ['message-mapper-bob'],
+		], $senders);
+	}
+
+	public function testFindGovernanceSendersByUserIdWithoutRefs(): void {
+		$senders = $this->mapper->findGovernanceSendersByUserId('message-mapper-alice', []);
+
+		self::assertSame([], $senders);
+	}
+
+	public function testUpdatePreviewDataBulkStoresGovernanceReference(): void {
+		$mailbox = $this->insertMailboxOfUser('message-mapper-alice');
+		$message = $this->insertGovernedMessage(1, $mailbox, str_repeat('a', 32), null);
+		$message->setGovernanceSender('message-mapper-bob');
+
+		$this->mapper->updatePreviewDataBulk($message);
+
+		$stored = $this->mapper->findByUserId('message-mapper-alice', $message->getId());
+		self::assertSame(str_repeat('a', 32), $stored->getGovernanceRef());
+		self::assertSame('message-mapper-bob', $stored->getGovernanceSender());
+	}
+
 	private function insertTag(string $imapMessageId, int $tagId): void {
 		$qb = $this->db->getQueryBuilder();
 		$qb->insert('mail_message_tags')

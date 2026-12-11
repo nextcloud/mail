@@ -19,6 +19,7 @@ use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\Tag;
 use OCA\Mail\Model\IMAPMessage;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\Html;
 
 /**
@@ -44,6 +45,7 @@ class JmapMessageAdapter {
 
 	public function __construct(
 		private readonly Html $htmlService,
+		private readonly GovernanceLabelService $governanceLabelService,
 	) {
 	}
 
@@ -71,6 +73,9 @@ class JmapMessageAdapter {
 		$message->setPreviewText($source->bodyTextPreview());
 		$message->setFlagAttachments($source->hasAttachment() ?? false);
 		$message->setStructureAnalyzed(true);
+		$governance = $this->governanceLabelService->parseHeader($this->firstHeaderValue($source, GovernanceLabelService::HEADER));
+		$message->setGovernanceRef($governance['ref'] ?? null);
+		$message->setGovernanceSender($governance['sender'] ?? null);
 		$message->setUpdatedAt($source->sent()?->getTimestamp() ?? time());
 
 		$message->setFrom($this->convertAddressList($source->from() ?? $source->sender()));

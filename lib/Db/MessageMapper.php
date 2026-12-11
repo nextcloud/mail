@@ -173,6 +173,36 @@ class MessageMapper extends QBMapper {
 	}
 
 	/**
+	 * @param list<string> $refs
+	 *
+	 * @return array<string, list<?string>> signed senders of the user's copies, indexed by governance reference
+	 */
+	public function findGovernanceSendersByUserId(string $userId, array $refs): array {
+		$query = $this->db->getQueryBuilder();
+
+		$query->selectDistinct(['m.governance_ref', 'm.governance_sender'])
+			->from($this->getTableName(), 'm')
+			->join('m', 'mail_mailboxes', 'mb', $query->expr()->eq('m.mailbox_id', 'mb.id', IQueryBuilder::PARAM_INT))
+			->join('mb', 'mail_accounts', 'a', $query->expr()->eq('mb.account_id', 'a.id', IQueryBuilder::PARAM_INT))
+			->where(
+				$query->expr()->eq('a.user_id', $query->createNamedParameter($userId)),
+				$query->expr()->in('m.governance_ref', $query->createParameter('refs'))
+			);
+
+		$senders = [];
+		foreach (array_chunk($refs, self::MAX_IN_PARAMETERS) as $chunk) {
+			$query->setParameter('refs', $chunk, IQueryBuilder::PARAM_STR_ARRAY);
+			$result = $query->executeQuery();
+			while ($row = $result->fetch()) {
+				$senders[(string)$row['governance_ref']][] = $row['governance_sender'] === null ? null : (string)$row['governance_sender'];
+			}
+			$result->closeCursor();
+		}
+
+		return $senders;
+	}
+
+	/**
 	 * @throws DoesNotExistException
 	 */
 	public function findAccountIdForMessage(int $messageId): int {
@@ -335,6 +365,8 @@ class MessageMapper extends QBMapper {
 			$qb1->setValue('flag_notjunk', $qb1->createParameter('flag_notjunk'));
 			$qb1->setValue('flag_important', $qb1->createParameter('flag_important'));
 			$qb1->setValue('flag_mdnsent', $qb1->createParameter('flag_mdnsent'));
+			$qb1->setValue('governance_ref', $qb1->createParameter('governance_ref'));
+			$qb1->setValue('governance_sender', $qb1->createParameter('governance_sender'));
 			$qb2 = $this->db->getQueryBuilder();
 
 			$qb2->insert('mail_recipients')
@@ -366,6 +398,10 @@ class MessageMapper extends QBMapper {
 				$qb1->setParameter('flag_notjunk', $message->getFlagNotjunk(), IQueryBuilder::PARAM_BOOL);
 				$qb1->setParameter('flag_important', $message->getFlagImportant(), IQueryBuilder::PARAM_BOOL);
 				$qb1->setParameter('flag_mdnsent', $message->getFlagMdnsent(), IQueryBuilder::PARAM_BOOL);
+				$governanceRef = $message->getGovernanceRef();
+				$qb1->setParameter('governance_ref', $governanceRef, $governanceRef === null ? IQueryBuilder::PARAM_NULL : IQueryBuilder::PARAM_STR);
+				$governanceSender = $message->getGovernanceSender();
+				$qb1->setParameter('governance_sender', $governanceSender, $governanceSender === null ? IQueryBuilder::PARAM_NULL : IQueryBuilder::PARAM_STR);
 				$qb1->executeStatement();
 
 				$message->setId($qb1->getLastInsertId());
@@ -625,6 +661,8 @@ class MessageMapper extends QBMapper {
 				->set('imip_message', $query->createParameter('imip_message'))
 				->set('encrypted', $query->createParameter('encrypted'))
 				->set('mentions_me', $query->createParameter('mentions_me'))
+				->set('governance_ref', $query->createParameter('governance_ref'))
+				->set('governance_sender', $query->createParameter('governance_sender'))
 				->where($query->expr()->andX(
 					$query->expr()->eq('uid', $query->createParameter('uid')),
 					$query->expr()->eq('mailbox_id', $query->createParameter('mailbox_id'))
@@ -657,6 +695,10 @@ class MessageMapper extends QBMapper {
 				$query->setParameter('imip_message', $message->isImipMessage(), IQueryBuilder::PARAM_BOOL);
 				$query->setParameter('encrypted', $message->isEncrypted(), IQueryBuilder::PARAM_BOOL);
 				$query->setParameter('mentions_me', $message->getMentionsMe(), IQueryBuilder::PARAM_BOOL);
+				$governanceRef = $message->getGovernanceRef();
+				$query->setParameter('governance_ref', $governanceRef, $governanceRef === null ? IQueryBuilder::PARAM_NULL : IQueryBuilder::PARAM_STR);
+				$governanceSender = $message->getGovernanceSender();
+				$query->setParameter('governance_sender', $governanceSender, $governanceSender === null ? IQueryBuilder::PARAM_NULL : IQueryBuilder::PARAM_STR);
 
 				$query->executeStatement();
 			}

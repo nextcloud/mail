@@ -29,6 +29,7 @@ use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\Classification\ClassificationSettingsService;
 use OCA\Mail\Service\ContextChat\ContextChatSettingsService;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\InternalAddressService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\OutboxService;
@@ -126,6 +127,8 @@ final class PageControllerTest extends TestCase {
 	private ClassificationSettingsService|MockObject $classificationSettingsService;
 
 	private OidcIntegration&MockObject $oidcIntegration;
+	private GovernanceLabelService|MockObject $governanceLabelService;
+
 	private MicrosoftIntegration&MockObject $microsoftIntegration;
 	private ProvisioningManager&MockObject $provisioningManager;
 	protected function setUp(): void {
@@ -162,6 +165,7 @@ final class PageControllerTest extends TestCase {
 		$this->contextChatSettingsService->method('isIndexingEnabled')->willReturn(true);
 
 		$this->classificationSettingsService = $this->createMock(ClassificationSettingsService::class);
+		$this->governanceLabelService = $this->createMock(GovernanceLabelService::class);
 		$this->controller = new PageController(
 			$this->appName,
 			$this->request,
@@ -189,6 +193,7 @@ final class PageControllerTest extends TestCase {
 			$this->classificationSettingsService,
 			$this->appConfig,
 			$this->oidcIntegration,
+			$this->governanceLabelService,
 			$this->microsoftIntegration,
 			$this->provisioningManager,
 		);
@@ -367,12 +372,16 @@ final class PageControllerTest extends TestCase {
 		$this->classificationSettingsService->expects(($this->once()))
 			->method(('isClassificationEnabledByDefault'))
 			->willReturn(true);
-		$this->initialState->expects($this->exactly(27))
+		$this->governanceLabelService->expects($this->once())
+			->method('isGovernanceAvailable')
+			->willReturn(false);
+		$this->initialState->expects($this->exactly(28))
 			->method('provideInitialState')
 			->withConsecutive(
 				['debug', true],
 				['ncVersion', '26.0.0'],
 				['mailVersion', '0.0.1-dev.0'],
+				['governance-labels-available', false],
 				['accounts', $accountsJson],
 				['account-settings', []],
 				['tags', []],

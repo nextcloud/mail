@@ -83,6 +83,7 @@ final class SyncServiceTest extends TestCase {
 			$this->mailboxSync,
 			$this->timeFactory,
 			$this->mailSearch,
+			$this->createStub(\OCA\Mail\Service\GovernanceLabelService::class),
 		);
 	}
 
@@ -292,6 +293,7 @@ final class SyncServiceTest extends TestCase {
 			$this->mailboxSync,
 			$this->timeFactory,
 			$this->mailSearch,
+			$this->createStub(\OCA\Mail\Service\GovernanceLabelService::class),
 		);
 
 		$syncService->syncMailbox($account, $mailbox, 0, true, null, [1, 2], 'newest', 'is:unread', $threaded);
@@ -336,6 +338,7 @@ final class SyncServiceTest extends TestCase {
 			$this->mailboxSync,
 			$this->timeFactory,
 			$this->mailSearch,
+			$this->createStub(\OCA\Mail\Service\GovernanceLabelService::class),
 		);
 
 		$response = $syncService->syncMailbox($account, $mailbox, 0, true, null, [1], 'newest', null, true);
@@ -573,6 +576,7 @@ final class SyncServiceTest extends TestCase {
 			$this->mailboxSync,
 			$this->timeFactory,
 			$this->mailSearch,
+			$this->createStub(\OCA\Mail\Service\GovernanceLabelService::class),
 		);
 	}
 

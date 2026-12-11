@@ -22,6 +22,7 @@ use OCA\Mail\Http\JsonResponse;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\DelegationService;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\OutboxService;
 use OCA\Mail\Service\SmimeService;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -76,6 +77,7 @@ final class OutboxControllerTest extends TestCase {
 			$this->smimeService,
 			$this->delegationService,
 			$this->aliasesService,
+			$this->createMock(GovernanceLabelService::class),
 		);
 	}
 

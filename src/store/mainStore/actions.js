@@ -659,6 +659,7 @@ export default function mainStoreActions() {
 								bodyHtml: data.bodyHtml,
 								bodyPlain: data.bodyPlain,
 								forwardFrom: reply.data,
+								governanceLabelId: reply.data.governanceLabel?.id ?? null,
 								attachments: this.prepareAttachments(original, true),
 							},
 						})

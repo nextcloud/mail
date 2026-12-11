@@ -36,6 +36,7 @@ use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\Attachment\AttachmentService;
 use OCA\Mail\Service\DataUri\DataUriParser;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\MimeMessage;
 use OCA\Mail\Service\SmimeService;
 use OCA\Mail\Service\TransmissionService;
@@ -61,6 +62,7 @@ final class ImapTransmissionConnectorTest extends TestCase {
 	private SmimeService|MockObject $smimeService;
 	private AttachmentService|MockObject $attachmentService;
 	private LoggerInterface|MockObject $logger;
+	private GovernanceLabelService&MockObject $governanceLabelService;
 	private ImapTransmissionConnector $connector;
 
 	protected function setUp(): void {
@@ -76,6 +78,7 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$this->smimeService = $this->createMock(SmimeService::class);
 		$this->attachmentService = $this->createMock(AttachmentService::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
+		$this->governanceLabelService = $this->createMock(GovernanceLabelService::class);
 
 		$this->connector = new ImapTransmissionConnector(
 			$this->protocolFactory,
@@ -88,6 +91,7 @@ final class ImapTransmissionConnectorTest extends TestCase {
 			$this->smimeService,
 			$this->attachmentService,
 			$this->logger,
+			$this->governanceLabelService,
 		);
 	}
 
@@ -538,6 +542,35 @@ final class ImapTransmissionConnectorTest extends TestCase {
 
 		$this->assertSame(LocalMessage::STATUS_PROCESSED, $localMessage->getStatus());
 		$this->assertStringContainsString(LocalMessage::HEADER_AI_GENERATED . ': 1', (string)$localMessage->getRaw());
+	}
+
+	public function testSendMessageAddsGovernanceHeader(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$localMessage->setGovernanceLabelId('42');
+		$localMessage->setGovernanceRef('abcdefghijklmnopqrstuvwxyz012345');
+		$this->smtpClientFactory->method('create')
+			->willReturn(new Horde_Mail_Transport_Null());
+		$this->governanceLabelService->expects(self::once())
+			->method('buildHeaderValue')
+			->with('abcdefghijklmnopqrstuvwxyz012345', 'bob')
+			->willReturn('ref=abcdefghijklmnopqrstuvwxyz012345; by=bob; sig=00');
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$unfolded = preg_replace('/\r?\n(?=[ \t])/', '', (string)$localMessage->getRaw());
+		$this->assertStringContainsString(GovernanceLabelService::HEADER . ': ref=abcdefghijklmnopqrstuvwxyz012345; by=bob; sig=00', $unfolded);
+	}
+
+	public function testSendMessageWithoutGovernanceLabel(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$this->smtpClientFactory->method('create')
+			->willReturn(new Horde_Mail_Transport_Null());
+		$this->governanceLabelService->expects(self::never())
+			->method('buildHeaderValue');
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertStringNotContainsString(GovernanceLabelService::HEADER, (string)$localMessage->getRaw());
 	}
 
 	public function testSendMessageWithoutSentCopy(): void {

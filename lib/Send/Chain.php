@@ -18,6 +18,7 @@ use OCP\DB\Exception;
 class Chain {
 	public function __construct(
 		private AntiAbuseHandler $antiAbuseHandler,
+		private GovernanceLabelHandler $governanceLabelHandler,
 		private SendHandler $sendHandler,
 		private FlagRepliedMessageHandler $flagRepliedMessageHandler,
 		private AttachmentService $attachmentService,
@@ -41,7 +42,8 @@ class Chain {
 		}
 
 		$head = $this->antiAbuseHandler;
-		$head->setNext($this->sendHandler)
+		$head->setNext($this->governanceLabelHandler)
+			->setNext($this->sendHandler)
 			->setNext($this->flagRepliedMessageHandler);
 
 		$result = $head->process($account, $localMessage);

@@ -17,6 +17,7 @@ use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\DraftsService;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\SmimeService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -40,6 +41,7 @@ class DraftsController extends Controller {
 		private SmimeService $smimeService,
 		private DelegationService $delegationService,
 		private AliasesService $aliasesService,
+		private GovernanceLabelService $governanceLabelService,
 	) {
 		parent::__construct($appName, $request);
 		$this->timeFactory = $timeFactory;
@@ -90,7 +92,9 @@ class DraftsController extends Controller {
 		?int $draftId = null,
 		bool $requestMdn = false,
 		bool $isPgpMime = false,
-		bool $isAiGenerated = false) : JsonResponse {
+		bool $isAiGenerated = false,
+		?string $governanceLabelId = null,
+		?string $governanceLabelReason = null) : JsonResponse {
 		$effectiveUserId = $this->delegationService->resolveAccountUserId($accountId, $this->userId);
 		$account = $this->accountService->find($effectiveUserId, $accountId);
 		if ($aliasId !== null) {
@@ -113,6 +117,7 @@ class DraftsController extends Controller {
 		$message->setRequestMdn($requestMdn);
 		$message->setPgpMime($isPgpMime);
 		$message->setAiGenerated($isAiGenerated);
+		$this->governanceLabelService->setLabel($message, $governanceLabelId, $governanceLabelReason);
 
 		if (!empty($smimeCertificateId)) {
 			$smimeCertificate = $this->smimeService->findCertificate($smimeCertificateId, $effectiveUserId);
@@ -168,7 +173,9 @@ class DraftsController extends Controller {
 		?int $sendAt = null,
 		bool $requestMdn = false,
 		bool $isPgpMime = false,
-		bool $isAiGenerated = false): JsonResponse {
+		bool $isAiGenerated = false,
+		?string $governanceLabelId = null,
+		?string $governanceLabelReason = null): JsonResponse {
 		$effectiveUserId = $this->delegationService->resolveLocalMessageUserId($id, $this->userId);
 		$message = $this->service->getMessage($id, $effectiveUserId);
 
@@ -195,6 +202,7 @@ class DraftsController extends Controller {
 		$message->setRequestMdn($requestMdn);
 		$message->setPgpMime($isPgpMime);
 		$message->setAiGenerated($isAiGenerated);
+		$this->governanceLabelService->setLabel($message, $governanceLabelId, $governanceLabelReason);
 
 		if (!empty($smimeCertificateId)) {
 			$smimeCertificate = $this->smimeService->findCertificate($smimeCertificateId, $effectiveUserId);

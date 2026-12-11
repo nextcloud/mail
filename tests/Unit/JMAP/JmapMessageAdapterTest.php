@@ -16,16 +16,19 @@ use JmapClient\Responses\Mail\MailParameters as MailParametersResponse;
 use JmapClient\Responses\Mail\MailPart as MailPartResponse;
 use OCA\Mail\Db\Tag;
 use OCA\Mail\JMAP\JmapMessageAdapter;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\Html;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class JmapMessageAdapterTest extends TestCase {
+	private GovernanceLabelService&MockObject $governanceLabelService;
 	private JmapMessageAdapter $adapter;
 
 	protected function setUp(): void {
 		parent::setUp();
 
-		$this->adapter = new JmapMessageAdapter($this->createMock(Html::class));
+		$this->governanceLabelService = $this->createMock(GovernanceLabelService::class);
+		$this->adapter = new JmapMessageAdapter($this->createMock(Html::class), $this->governanceLabelService);
 	}
 
 	/**
@@ -371,5 +374,20 @@ final class JmapMessageAdapterTest extends TestCase {
 		$scheduling = $this->schedulingFor('');
 
 		self::assertSame([], $scheduling);
+	}
+
+	public function testDatabaseMessageGovernanceReference(): void {
+		$source = $this->source();
+		$source->method('header')->willReturnCallback(
+			static fn (string $name, MailHeaderForm $form): ?string => $name === GovernanceLabelService::HEADER && $form === MailHeaderForm::Text ? 'ref=abc; by=alice; sig=00' : null,
+		);
+		$this->governanceLabelService->method('parseHeader')
+			->with('ref=abc; by=alice; sig=00')
+			->willReturn(['ref' => 'abc', 'sender' => 'alice']);
+
+		$message = $this->adapter->convertToDatabaseMessage($source);
+
+		self::assertSame('abc', $message->getGovernanceRef());
+		self::assertSame('alice', $message->getGovernanceSender());
 	}
 }

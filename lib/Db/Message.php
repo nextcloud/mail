@@ -75,6 +75,10 @@ use function json_encode;
  * @method void setMentionsMe(bool $isMentionned)
  * @method string|null getRemoteId()
  * @method void setRemoteId(?string $remoteId)
+ * @method string|null getGovernanceRef()
+ * @method void setGovernanceRef(?string $governanceRef)
+ * @method string|null getGovernanceSender()
+ * @method void setGovernanceSender(?string $governanceSender)
  */
 class Message extends Entity implements JsonSerializable {
 	private const MUTABLE_FLAGS = [
@@ -120,6 +124,8 @@ class Message extends Entity implements JsonSerializable {
 	protected $imipError = false;
 	protected $mentionsMe = false;
 	protected ?string $remoteId = null;
+	protected $governanceRef;
+	protected $governanceSender;
 
 	/**
 	 * @var bool|null
@@ -150,6 +156,9 @@ class Message extends Entity implements JsonSerializable {
 	private $attachments = [];
 
 	private ?bool $threadHasUnread = null;
+
+	/** @var array{id: string, name: string, description: ?string, color: ?string}|null */
+	private ?array $governanceLabel = null;
 
 	public function __construct() {
 		$this->from = new AddressList([]);
@@ -338,6 +347,13 @@ class Message extends Entity implements JsonSerializable {
 		return $this->attachments;
 	}
 
+	/**
+	 * @param array{id: string, name: string, description: ?string, color: ?string}|null $governanceLabel
+	 */
+	public function setGovernanceLabel(?array $governanceLabel): void {
+		$this->governanceLabel = $governanceLabel;
+	}
+
 	#[\Override]
 	#[ReturnTypeWillChange]
 	public function jsonSerialize() {
@@ -386,6 +402,7 @@ class Message extends Entity implements JsonSerializable {
 			'avatar' => $this->avatar?->jsonSerialize(),
 			'fetchAvatarFromClient' => $this->fetchAvatarFromClient,
 			'attachments' => $this->getAttachments(),
+			'governanceLabel' => $this->governanceLabel,
 		];
 	}
 }

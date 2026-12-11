@@ -55,6 +55,7 @@ use OCA\Mail\Listener\TaskProcessingListener;
 use OCA\Mail\Listener\UserDeletedListener;
 use OCA\Mail\Notification\Notifier;
 use OCA\Mail\Provider\MailProvider;
+use OCA\Mail\Resource\MessageResourceType;
 use OCA\Mail\Search\FilteringProvider;
 use OCA\Mail\Service\Attachment\AttachmentService;
 use OCA\Mail\Service\Avatar\FaviconDataAccess;
@@ -171,6 +172,11 @@ final class Application extends App implements IBootstrap {
 		$context->registerUserMigrator(MailAccountMigrator::class);
 
 		$context->registerConfigLexicon(ConfigLexicon::class);
+
+		// Added in Nextcloud 36
+		if (method_exists($context, 'registerResourceType')) {
+			$context->registerResourceType(MessageResourceType::class);
+		}
 
 		// bypass Horde Translation system
 		Horde_Translation::setHandler('Horde_Imap_Client', new HordeTranslationHandler());

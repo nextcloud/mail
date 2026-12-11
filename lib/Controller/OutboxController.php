@@ -17,6 +17,7 @@ use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\DraftsService;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\OutboxService;
 use OCA\Mail\Service\SmimeService;
 use OCP\AppFramework\Controller;
@@ -37,6 +38,7 @@ class OutboxController extends Controller {
 		private SmimeService $smimeService,
 		private DelegationService $delegationService,
 		private AliasesService $aliasesService,
+		private GovernanceLabelService $governanceLabelService,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -104,6 +106,8 @@ class OutboxController extends Controller {
 		bool $requestMdn = false,
 		bool $isPgpMime = false,
 		bool $isAiGenerated = false,
+		?string $governanceLabelId = null,
+		?string $governanceLabelReason = null,
 	): JsonResponse {
 		$effectiveUserId = $this->delegationService->resolveAccountUserId($accountId, $this->userId);
 		$account = $this->accountService->find($effectiveUserId, $accountId);
@@ -131,6 +135,7 @@ class OutboxController extends Controller {
 		$message->setSmimeEncrypt($smimeEncrypt);
 		$message->setRequestMdn($requestMdn);
 		$message->setAiGenerated($isAiGenerated);
+		$this->governanceLabelService->setLabel($message, $governanceLabelId, $governanceLabelReason);
 
 		if (!empty($smimeCertificateId)) {
 			$smimeCertificate = $this->smimeService->findCertificate($smimeCertificateId, $effectiveUserId);
@@ -202,6 +207,8 @@ class OutboxController extends Controller {
 		bool $requestMdn = false,
 		bool $isPgpMime = false,
 		bool $isAiGenerated = false,
+		?string $governanceLabelId = null,
+		?string $governanceLabelReason = null,
 	): JsonResponse {
 		$effectiveUserId = $this->delegationService->resolveLocalMessageUserId($id, $this->userId);
 		$message = $this->service->getMessage($id, $effectiveUserId);
@@ -229,6 +236,7 @@ class OutboxController extends Controller {
 		$message->setSmimeEncrypt($smimeEncrypt);
 		$message->setRequestMdn($requestMdn);
 		$message->setAiGenerated($isAiGenerated);
+		$this->governanceLabelService->setLabel($message, $governanceLabelId, $governanceLabelReason);
 
 		// Reset the status to make it retryable.
 		$message->setFailed(false);

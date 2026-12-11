@@ -59,7 +59,8 @@ final class MailSearchTest extends TestCase {
 			$this->mailManager,
 			$this->messageMapper,
 			$this->previewEnhancer,
-			$this->timeFactory
+			$this->timeFactory,
+			$this->createStub(\OCA\Mail\Service\GovernanceLabelService::class),
 		);
 	}
 

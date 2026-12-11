@@ -74,6 +74,19 @@
 				<referencedClass name="OCP\Interaction\Receivers\UserReceiver" />
 				<referencedClass name="OCP\Interaction\RestrictInteractionEvent" />
 				<referencedClass name="OCP\Interaction\Actions\ShareAction" />
+				<referencedClass name="NCU\Governance\Exception\GovernanceException" />
+				<referencedClass name="NCU\Governance\Exception\GovernanceUnavailableException" />
+				<referencedClass name="NCU\Governance\ILabelManager" />
+				<referencedClass name="NCU\Governance\LabelModification" />
+				<referencedClass name="NCU\Governance\LabelType" />
+				<referencedClass name="NCU\Governance\ResourceLabel" />
+				<referencedClass name="NCU\Resource\IResourceType" />
+				<referencedClass name="NCU\Resource\Permission\AccessEntry" />
+				<referencedClass name="NCU\Resource\Permission\CorePermission" />
+				<referencedClass name="NCU\Resource\ResourceReference" />
+				<referencedClass name="OCP\Actor\Actor" />
+				<referencedClass name="OCP\Actor\Principal" />
+				<referencedClass name="OCP\Actor\PrincipalType" />
 			</errorLevel>
 		</UndefinedClass>
 		<UndefinedDocblockClass>

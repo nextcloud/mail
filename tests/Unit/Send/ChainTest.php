@@ -16,6 +16,7 @@ use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Send\AntiAbuseHandler;
 use OCA\Mail\Send\Chain;
 use OCA\Mail\Send\FlagRepliedMessageHandler;
+use OCA\Mail\Send\GovernanceLabelHandler;
 use OCA\Mail\Send\SendHandler;
 use OCA\Mail\Service\Attachment\AttachmentService;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -23,6 +24,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 final class ChainTest extends TestCase {
 	private Chain $chain;
 	private MockObject|AntiAbuseHandler $antiAbuseHandler;
+	private GovernanceLabelHandler&MockObject $governanceLabelHandler;
 	private SendHandler|MockObject $sendHandler;
 	private MockObject|FlagRepliedMessageHandler $flagRepliedMessageHandler;
 	private AttachmentService|MockObject $attachmentService;
@@ -30,12 +32,14 @@ final class ChainTest extends TestCase {
 
 	protected function setUp(): void {
 		$this->antiAbuseHandler = $this->createMock(AntiAbuseHandler::class);
+		$this->governanceLabelHandler = $this->createMock(GovernanceLabelHandler::class);
 		$this->sendHandler = $this->createMock(SendHandler::class);
 		$this->flagRepliedMessageHandler = $this->createMock(FlagRepliedMessageHandler::class);
 		$this->attachmentService = $this->createMock(AttachmentService::class);
 		$this->localMessageMapper = $this->createMock(LocalMessageMapper::class);
 		$this->chain = new Chain(
 			$this->antiAbuseHandler,
+			$this->governanceLabelHandler,
 			$this->sendHandler,
 			$this->flagRepliedMessageHandler,
 			$this->attachmentService,
@@ -57,6 +61,11 @@ final class ChainTest extends TestCase {
 
 		$this->antiAbuseHandler->expects(self::once())
 			->method('setNext')
+			->with($this->governanceLabelHandler)
+			->willReturn($this->governanceLabelHandler);
+		$this->governanceLabelHandler->expects(self::once())
+			->method('setNext')
+			->with($this->sendHandler)
 			->willReturn($this->sendHandler);
 		$this->sendHandler->expects(self::once())
 			->method('setNext')
@@ -91,6 +100,11 @@ final class ChainTest extends TestCase {
 
 		$this->antiAbuseHandler->expects(self::once())
 			->method('setNext')
+			->with($this->governanceLabelHandler)
+			->willReturn($this->governanceLabelHandler);
+		$this->governanceLabelHandler->expects(self::once())
+			->method('setNext')
+			->with($this->sendHandler)
 			->willReturn($this->sendHandler);
 		$this->sendHandler->expects(self::once())
 			->method('setNext')

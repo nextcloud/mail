@@ -23,6 +23,7 @@ use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\DraftsService;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\SmimeService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -66,6 +67,7 @@ final class DraftsControllerTest extends TestCase {
 			$this->smimeService,
 			$this->delegationService,
 			$this->createMock(AliasesService::class),
+			$this->createMock(GovernanceLabelService::class),
 		);
 	}
 
