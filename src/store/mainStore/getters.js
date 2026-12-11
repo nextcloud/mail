@@ -59,7 +59,6 @@ export default function mainStore() {
 				return calendar.components.includes('VEVENT') && calendar.isWriteable()
 			}).map((calendar) => toCalendar(calendar))
 		},
-		getAppVersion: (state) => state.preferences?.version,
 
 		isOneLineLayout: (state) => state.list,
 		getInternalAddresses: (state) => state.internalAddress?.filter((internalAddress) => internalAddress !== undefined),
