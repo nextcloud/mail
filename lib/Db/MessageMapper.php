@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Db;
 
+use Horde_Imap_Client;
 use OCA\Mail\Account;
 use OCA\Mail\Address;
 use OCA\Mail\AddressList;
@@ -917,7 +918,7 @@ class MessageMapper extends QBMapper {
 		$select->from($this->getTableName(), 'm');
 
 		if ($query->getThreaded()) {
-			$selfJoin = $select->expr()->andX(
+			$selfJoinConditions = [
 				$select->expr()->eq('m.mailbox_id', 'm2.mailbox_id', IQueryBuilder::PARAM_INT),
 				$select->expr()->eq('m.thread_root_id', 'm2.thread_root_id', IQueryBuilder::PARAM_INT),
 				$select->expr()->orX(
@@ -927,8 +928,19 @@ class MessageMapper extends QBMapper {
 						$select->expr()->lt('m.message_id', 'm2.message_id', IQueryBuilder::PARAM_STR),
 					),
 				),
-			);
-			$select->leftJoin('m', $this->getTableName(), 'm2', $selfJoin);
+			];
+			if (!$mailbox->isSpecialUse(Horde_Imap_Client::SPECIALUSE_TRASH)) {
+				// A message flagged \Deleted must not hide its thread: it
+				// must not count as the thread's newest message, or the whole
+				// thread disappears once its newest message is flagged
+				// \Deleted, even though its older messages are still shown
+				// in the singleton view. Deleted messages are hidden outside
+				// Trash anyway (MailSearch adds Flag::not(DELETED)), so only
+				// the newest remaining message can be shown. In Trash deleted
+				// messages are shown, so they still count as the newest there.
+				$selfJoinConditions[] = $select->expr()->eq('m2.flag_deleted', $select->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL);
+			}
+			$select->leftJoin('m', $this->getTableName(), 'm2', $select->expr()->andX(...$selfJoinConditions));
 		}
 
 		$select->where(
@@ -1567,7 +1579,7 @@ class MessageMapper extends QBMapper {
 				)
 			);
 
-		$selfJoin = $select->expr()->andX(
+		$selfJoinConditions = [
 			$select->expr()->eq('m.mailbox_id', 'm2.mailbox_id', IQueryBuilder::PARAM_INT),
 			$select->expr()->eq('m.thread_root_id', 'm2.thread_root_id', IQueryBuilder::PARAM_INT),
 			$select->expr()->orX(
@@ -1579,7 +1591,16 @@ class MessageMapper extends QBMapper {
 					$select->expr()->lt('m.message_id', 'm2.message_id', IQueryBuilder::PARAM_STR),
 				),
 			),
-		);
+		];
+		if (!$mailbox->isSpecialUse(Horde_Imap_Client::SPECIALUSE_TRASH)) {
+			// Same rule as in findIdsByQuery: a message flagged \Deleted
+			// must not count as the thread's newest message outside Trash,
+			// or the sync never reports the thread's older messages as new.
+			// The deleted newest itself is still returned here and dropped
+			// downstream by SyncService::withoutDeleted, as before.
+			$selfJoinConditions[] = $select->expr()->eq('m2.flag_deleted', $select->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL);
+		}
+		$selfJoin = $select->expr()->andX(...$selfJoinConditions);
 		$wheres = [$select->expr()->eq('m.mailbox_id', $select->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT)),
 			$select->expr()->andX($subSelect->expr()->notIn('m.id', $select->createParameter('ids'), IQueryBuilder::PARAM_INT_ARRAY)),
 			$select->expr()->isNull('m2.id'),

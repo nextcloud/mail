@@ -421,14 +421,67 @@ final class MessageMapperTest extends TestCase {
 		$mailbox->setId(1);
 		$this->insertThreadMessage(1, 'older-deleted', 0, false, false, true);
 		$this->insertThreadMessage(1, 'older-deleted', 1, true);
-		$this->insertThreadMessage(1, 'newest-deleted', 0, false);
+		$newestDeletedOlder = $this->insertThreadMessage(1, 'newest-deleted', 0, false);
 		$this->insertThreadMessage(1, 'newest-deleted', 1, true, false, true);
 		$query = $this->unreadQuery();
 		$query->addFlag(Flag::not(Flag::DELETED));
 
 		$result = $this->mapper->findIdsByQuery($mailbox, $query, 'DESC', null, null, null, true);
 
-		self::assertEquals([], $result);
+		// The deleted unread message of 'older-deleted' is still ignored.
+		// The older message of 'newest-deleted' is unread and not deleted,
+		// and it is now the thread's shown message because its deleted
+		// newest no longer counts as the newest of the thread (#14487);
+		// before that fix this thread was hidden and the result was [].
+		self::assertEquals([$newestDeletedOlder], $result);
+	}
+
+	public function testFindIdsByQueryThreadedShowsOlderMessageWhenNewestIsDeleted(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$older = $this->insertThreadMessage(1, 'deleted-newest', 0, true);
+		$this->insertThreadMessage(1, 'deleted-newest', 1, true, false, true);
+		$this->insertThreadMessage(1, 'all-deleted', 0, true, false, true);
+		$this->insertThreadMessage(1, 'all-deleted', 1, true, false, true);
+		$alive = $this->insertThreads(1, ['alive' => [true, true]]);
+		$query = new SearchQuery();
+		$query->setThreaded(true);
+		$query->addFlag(Flag::not(Flag::DELETED));
+
+		$result = $this->mapper->findIdsByQuery($mailbox, $query, 'DESC', null, null, null, true);
+
+		// The thread whose newest is deleted stays visible through its
+		// older message; the thread whose messages are all deleted stays
+		// hidden, like in the singleton view.
+		$expected = [$older, $alive['alive'][1]];
+		sort($expected);
+		sort($result);
+		self::assertEquals($expected, $result);
+
+		$singletonQuery = new SearchQuery();
+		$singletonQuery->setThreaded(false);
+		$singletonQuery->addFlag(Flag::not(Flag::DELETED));
+		$singleton = $this->mapper->findIdsByQuery($mailbox, $singletonQuery, 'DESC', null, null, null, true);
+		$expectedSingleton = [$older, $alive['alive'][0], $alive['alive'][1]];
+		sort($expectedSingleton);
+		sort($singleton);
+		self::assertEquals($expectedSingleton, $singleton);
+	}
+
+	public function testFindIdsByQueryThreadedKeepsDeletedNewestInTrash(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$mailbox->setSpecialUse('["trash"]');
+		$this->insertThreadMessage(1, 'deleted-newest', 0, true);
+		$newestDeleted = $this->insertThreadMessage(1, 'deleted-newest', 1, true, false, true);
+		$query = new SearchQuery();
+		$query->setThreaded(true);
+
+		$result = $this->mapper->findIdsByQuery($mailbox, $query, 'DESC', null, null, null, true);
+
+		// In Trash deleted messages are shown, so the deleted newest
+		// still counts as the thread's newest message.
+		self::assertEquals([$newestDeleted], $result);
 	}
 
 	public function testFindIdsByQueryUnreadAndStarredFilterNeedsAStarredShownMessage(): void {
@@ -784,6 +837,29 @@ final class MessageMapperTest extends TestCase {
 		$foundNewest = $this->mapper->findNewIds($mailbox, [$id + 1], null, IMailSearch::ORDER_NEWEST_FIRST);
 
 		self::assertCount(1, $foundNewest);
+	}
+
+	public function testFindNewIdsThreadedShowsOlderMessageWhenNewestIsDeleted(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$anchor = $this->insertThreadMessage(1, 'anchor', 0, true);
+		$older = $this->insertThreadMessage(1, 'deleted-newest', 1, true);
+		$newestDeleted = $this->insertThreadMessage(1, 'deleted-newest', 2, true, false, true);
+		$alive = $this->insertThreads(1, ['alive' => [true, true]]);
+		// The 'alive' thread starts at position 0, so its newest is one
+		// step newer than the anchor; shift the deleted-newest thread to
+		// positions 1 and 2 so its older message is newer than the anchor
+		// too and qualifies as new.
+
+		$result = $this->mapper->findNewIds($mailbox, [$anchor], null, IMailSearch::ORDER_NEWEST_FIRST);
+
+		// The deleted newest is still returned here and dropped downstream
+		// by SyncService::withoutDeleted outside Trash, as before; the fix
+		// is that its older message is no longer suppressed by it.
+		$expected = [$older, $newestDeleted, $alive['alive'][1]];
+		sort($expected);
+		sort($result);
+		self::assertEquals($expected, $result);
 	}
 
 	public function testFindIdsByQuery(): void {
