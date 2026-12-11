@@ -110,6 +110,7 @@
 					v-model:open="textBlockDialogOpen"
 					:name="t('mail', 'New text block')"
 					:isForm="true"
+					:additionalTrapElements="trapElements"
 					size="normal">
 					<NcInputField v-model="localTextBlock.title" :label="t('mail', 'Title of the text block')" />
 					<TextEditor
@@ -379,7 +380,11 @@ export default {
 
 	provide() {
 		return {
-			addToFocusTrap: (trapElement) => this.trapElements.push(trapElement),
+			addToFocusTrap: (trapElement) => {
+				if (!this.trapElements.includes(trapElement)) {
+					this.trapElements = [...this.trapElements, trapElement]
+				}
+			},
 		}
 	},
 

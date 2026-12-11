@@ -11,6 +11,7 @@ import { beforeEach, vi } from 'vitest'
 import TextEditor from '../../../components/TextEditor.vue'
 import ImageDowncastPlugin from '../../../ckeditor/image/ImageDowncastPlugin.ts'
 import MailPlugin from '../../../ckeditor/mail/MailPlugin.js'
+import TableDowncastPlugin from '../../../ckeditor/table/TableDowncastPlugin.ts'
 import Nextcloud from '../../../mixins/Nextcloud.js'
 import VirtualTestEditor from '../../virtualtesteditor.js'
 
@@ -110,6 +111,26 @@ describe('TextEditor', () => {
 		expect(wrapper.vm.config.plugins).toContain(ImageDowncastPlugin)
 		expect(wrapper.vm.config.image.resizeUnit).toBe('px')
 		expect(wrapper.vm.config.image.toolbar).toContain('imageStyle:alignCenter')
+	})
+
+	it('tables in html mode', async () => {
+		const wrapper = shallowMount(TextEditor, {
+			global: {
+				mixins: [Nextcloud],
+				provide: {
+					addToFocusTrap: vi.fn(),
+				},
+			},
+			props: {
+				modelValue: 'bonjour',
+				html: true,
+				bus: mitt(),
+			},
+		})
+
+		expect(wrapper.vm.config.plugins).toContain(TableDowncastPlugin)
+		expect(wrapper.vm.config.table.contentToolbar).toContain('tableColumn')
+		expect(wrapper.vm.config.table.tableProperties.defaultProperties.borderStyle).toBe('solid')
 	})
 
 	it('throw when editor not ready', async () => {
