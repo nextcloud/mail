@@ -14,6 +14,7 @@ use JmapClient\Authentication\Basic;
 use JmapClient\Client as JmapClient;
 use OCA\Mail\Account;
 use OCA\Mail\Exception\ServiceException;
+use OCA\Mail\Support\DebugLogPathFactory;
 use OCP\Http\Client\IClientService;
 use OCP\IConfig;
 use OCP\Security\ICrypto;
@@ -27,6 +28,7 @@ class JmapClientFactory {
 		private ICrypto $crypto,
 		private IConfig $config,
 		private IClientService $clientService,
+		private DebugLogPathFactory $debugLogPathFactory,
 	) {
 	}
 
@@ -85,6 +87,12 @@ class JmapClientFactory {
 			$client->setDiscoveryPath($path);
 		}
 		$client->setAuthentication(new Basic($user, $password));
+
+		$debugLogPath = $this->debugLogPathFactory->getPath($account, DebugLogPathFactory::PROTOCOL_JMAP);
+		if ($debugLogPath !== null) {
+			$client->configureTransportLogState(true);
+			$client->configureTransportLogLocation($debugLogPath);
+		}
 
 		return $client;
 	}
