@@ -810,6 +810,7 @@ export default {
 			newRecipients: [],
 			subjectVal: this.subject,
 			bodyVal: this.editorBody,
+			initialEditorBody: undefined,
 			attachments: this.attachmentsData,
 			noReply: this.to.some((to) => to.email?.startsWith('noreply@') || to.email?.startsWith('no-reply@')),
 			saveDraftDebounced: debounce(5 * 1000, this.saveDraft),
@@ -1135,7 +1136,9 @@ export default {
 		},
 
 		bodyVal(val) {
-			this.$emit('update:editorBody', val)
+			const edited = !this.isDraft
+				|| (this.initialEditorBody !== undefined && val !== this.initialEditorBody)
+			this.$emit('update:editorBody', val, edited)
 		},
 
 		attachments(val) {
@@ -1450,6 +1453,7 @@ export default {
 
 		onEditorReady(editor) {
 			this.bodyVal = editor.getData()
+			this.initialEditorBody ??= this.bodyVal
 
 			// Only append signature on opening drafts if alias changed.
 			// Otherwise leads to unwanted or even duplicate signatures.
