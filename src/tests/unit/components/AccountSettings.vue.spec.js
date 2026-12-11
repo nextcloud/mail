@@ -8,6 +8,10 @@ import { shallowMount } from '@vue/test-utils'
 import AccountSettings from '../../../components/AccountSettings.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
 
+vi.mock('../../../components/AccountForm.vue', () => ({
+	default: { name: 'AccountForm', render: () => null },
+}))
+
 vi.mock('../../../components/SieveDisabledHint.vue', () => ({
 	default: { name: 'SieveDisabledHint', render: () => null },
 }))
@@ -40,5 +44,36 @@ describe('AccountSettings', () => {
 		const view = mount({ protocol: 'jmap', provisioningId: 3 })
 
 		expect(view.findComponent({ name: 'AccountForm' }).exists()).toBe(false)
+	})
+
+	it('restores Sieve sections and loads the active script after an authentication error clears', async () => {
+		const sieveSectionIds = [
+			'out-of-office-replies',
+			'mail-filters',
+			'sieve-filter',
+		]
+		const view = mount({
+			error: true,
+			sieveEnabled: true,
+		})
+		const fetchActiveSieveScript = view.vm.mainStore.fetchActiveSieveScript
+
+		for (const sectionId of sieveSectionIds) {
+			expect(view.findComponent(`#${sectionId}`).exists()).toBe(false)
+		}
+		expect(fetchActiveSieveScript).not.toHaveBeenCalled()
+
+		await view.setProps({
+			account: {
+				...view.props('account'),
+				error: false,
+			},
+		})
+
+		for (const sectionId of sieveSectionIds) {
+			expect(view.findComponent(`#${sectionId}`).exists()).toBe(true)
+		}
+		expect(fetchActiveSieveScript).toHaveBeenCalledOnce()
+		expect(fetchActiveSieveScript).toHaveBeenCalledWith({ accountId: 1 })
 	})
 })

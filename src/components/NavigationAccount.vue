@@ -34,7 +34,7 @@
 			v-if="!account.isDisabled"
 			class="navigation-account-header__actions"
 			:aria-label="t('mail', 'Actions for {email}', { email: account.emailAddress })">
-			<NcActionText v-if="!account.isUnified && account.quotaPercentage !== null" @vue:mounted="fetchQuota">
+			<NcActionText v-if="!account.error && !account.isUnified && account.quotaPercentage !== null" @vue:mounted="fetchQuota">
 				<template #icon>
 					<IconInfo :size="20" />
 				</template>
