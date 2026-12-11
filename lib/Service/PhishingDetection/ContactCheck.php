@@ -31,12 +31,12 @@ class ContactCheck {
 			}
 			foreach ($contact['email'] as $contactEmail) {
 				$emails[] = $contactEmail;
-				if (strcasecmp($contactEmail, $email) == 0) {
+				if (strcasecmp($contactEmail, $email) === 0) {
 					return new PhishingDetectionResult(PhishingDetectionResult::CONTACTS_CHECK, false);
 				}
 			}
 		}
-		if (count($emails) == 1) {
+		if (count($emails) === 1) {
 			return new PhishingDetectionResult(PhishingDetectionResult::CONTACTS_CHECK, true, $this->l10n->t('Sender email: %1$s is not in the address book, but the sender name: %2$s is in the address book with the following email: %3$s', [$email, $fn, $emails[0]]));
 		} elseif (count($emails) > 1) {
 			return new PhishingDetectionResult(PhishingDetectionResult::CONTACTS_CHECK, true, $this->l10n->t('Sender email: %1$s is not in the address book, but the sender name: %2$s is in the address book with the following emails: %3$s', [$email, $fn, implode(', ', $emails)]));
