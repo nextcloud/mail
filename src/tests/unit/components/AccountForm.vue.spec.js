@@ -73,6 +73,89 @@ describe('AccountForm', () => {
 		})
 	})
 
+	describe('auto setup without a password', () => {
+		afterEach(() => {
+			store.googleOauthUrl = 'https://google.oauth'
+			store.microsoftOauthUrl = null
+		})
+
+		it.each([
+			['Google', 'https://google.oauth', null],
+			['Microsoft', null, 'https://microsoft.oauth'],
+			['Google and Microsoft', 'https://google.oauth', 'https://microsoft.oauth'],
+		])('can be submitted when %s OAuth is configured', (provider, googleOauthUrl, microsoftOauthUrl) => {
+			store.googleOauthUrl = googleOauthUrl
+			store.microsoftOauthUrl = microsoftOauthUrl
+
+			expect(view.vm.isDisabledAuto).toBe(false)
+		})
+
+		it('needs a password when no OAuth provider is configured', () => {
+			store.googleOauthUrl = null
+			store.microsoftOauthUrl = null
+
+			expect(view.vm.isDisabledAuto).toBe(true)
+		})
+
+		it('can be submitted for an OIDC account when no OAuth provider is configured', () => {
+			store.googleOauthUrl = null
+			store.microsoftOauthUrl = null
+			view.vm.oidcProviders = [{ name: 'IdP', emailDomain: 'tom.turbo' }]
+
+			expect(view.vm.isDisabledAuto).toBe(false)
+		})
+	})
+
+	describe('auto mode for an existing account', () => {
+		let existing
+
+		beforeEach(async () => {
+			existing = shallowMount(AccountForm, {
+				props: {
+					displayName: 'Tom Turbo',
+					email: 'tom@tom.turbo',
+					account: {
+						id: 7,
+						emailAddress: 'tom@tom.turbo',
+						imapHost: 'imap.tom.turbo',
+						imapUser: 'tom@tom.turbo',
+						smtpHost: 'smtp.tom.turbo',
+						smtpUser: 'tom@tom.turbo',
+					},
+				},
+				global: {
+					mixins: [Nextcloud],
+					plugins: [pinia],
+				},
+			})
+			existing.vm.mode = 'auto'
+			await existing.vm.$nextTick()
+		})
+
+		afterEach(() => {
+			store.googleOauthUrl = 'https://google.oauth'
+			store.microsoftOauthUrl = null
+		})
+
+		it.each([
+			['Google', 'https://google.oauth', null],
+			['Microsoft', null, 'https://microsoft.oauth'],
+			['no', null, null],
+		])('needs a password when %s OAuth is configured', (provider, googleOauthUrl, microsoftOauthUrl) => {
+			store.googleOauthUrl = googleOauthUrl
+			store.microsoftOauthUrl = microsoftOauthUrl
+
+			expect(existing.vm.isDisabledAuto).toBe(true)
+		})
+
+		it('can be saved once the password is entered', () => {
+			store.microsoftOauthUrl = 'https://microsoft.oauth'
+			existing.vm.autoConfig.password = 'secret'
+
+			expect(existing.vm.isDisabledAuto).toBe(false)
+		})
+	})
+
 	it('prefills a missing SMTP user with the email address', async () => {
 		view.vm.imapConfig.smtpUser = null
 

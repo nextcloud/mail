@@ -305,14 +305,14 @@ export default {
 
 			let requiresPassword = false
 			if (this.isSetup) {
-				requiresPassword = !this.autoConfig.password && !this.googleOauthUrl && !this.microsoftOauthUrl
+				requiresPassword = !this.autoConfig.password && !this.hasPasswordAlternatives && !this.isOidcAccount
 			}
 
 			if (!this.emailAddress || !isValidEmail(this.emailAddress) || requiresPassword) {
 				return true
 			}
 
-			if (this.isOidcAccount) {
+			if (this.isSetup || this.isOidcAccount) {
 				return false
 			}
 
