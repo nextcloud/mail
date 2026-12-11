@@ -148,6 +148,7 @@ class SyncService {
 		}
 
 		$query = $filter === null ? null : $this->filterStringParser->parse($filter);
+		$query?->setThreaded($threaded);
 		return $this->getDatabaseSyncChanges(
 			$account,
 			$mailbox,
@@ -176,7 +177,7 @@ class SyncService {
 		string $sortOrder,
 		?SearchQuery $query,
 		bool $threaded): Response {
-		$newIds = $this->messageMapper->findNewIds($mailbox, $knownIds, $lastMessageTimestamp, $sortOrder);
+		$newIds = $this->messageMapper->findNewIds($mailbox, $knownIds, $lastMessageTimestamp, $sortOrder, $threaded);
 		$order = $sortOrder === 'oldest' ? IMailSearch::ORDER_OLDEST_FIRST : IMailSearch::ORDER_NEWEST_FIRST;
 		if ($query !== null) {
 			$newIds = $this->messageMapper->findIdsByQuery($mailbox, $query, $order, null, null, $newIds, $threaded);
