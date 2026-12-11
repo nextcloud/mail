@@ -65,21 +65,17 @@ class SmimeCertificateMapper extends QBMapper {
 	}
 
 	/**
-	 * Find all S/MIME certificates by email address.
-	 *
-	 * @param string $userId
-	 * @param string $emailAddress
 	 * @return SmimeCertificate[]
 	 *
 	 * @throws \OCP\DB\Exception
 	 */
-	public function findAllByEmailAddress(string $userId, string $emailAddress): array {
+	public function findAllWithPrivateKey(string $userId): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')
 			->from($this->getTableName())
 			->where(
-				$qb->expr()->eq('user_id', $qb->createNamedParameter($userId)),
-				$qb->expr()->eq('email_address', $qb->createNamedParameter($emailAddress)),
+				$qb->expr()->eq('user_id', $qb->createNamedParameter($userId, IQueryBuilder::PARAM_STR)),
+				$qb->expr()->isNotNull('private_key'),
 			);
 
 		return $this->findEntities($qb);
