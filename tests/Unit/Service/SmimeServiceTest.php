@@ -26,6 +26,7 @@ use OCP\ICertificateManager;
 use OCP\ITempManager;
 use OCP\Security\ICrypto;
 use PHPUnit\Framework\MockObject\MockObject;
+use Psr\Log\LoggerInterface;
 
 final class SmimeServiceTest extends TestCase {
 	private $tempFiles = [];
@@ -42,6 +43,9 @@ final class SmimeServiceTest extends TestCase {
 	/** @var SmimeCertificateMapper|MockObject */
 	private $certificateMapper;
 
+	/** @var LoggerInterface|MockObject */
+	private $logger;
+
 	/** @var SmimeService&MockObject */
 	private $smimeService;
 
@@ -52,12 +56,14 @@ final class SmimeServiceTest extends TestCase {
 		$this->certificateManager = $this->createMock(ICertificateManager::class);
 		$this->crypto = $this->createMock(ICrypto::class);
 		$this->certificateMapper = $this->createMock(SmimeCertificateMapper::class);
+		$this->logger = $this->createMock(LoggerInterface::class);
 
 		$this->smimeService = new SmimeService(
 			$this->tempManager,
 			$this->certificateManager,
 			$this->crypto,
 			$this->certificateMapper,
+			$this->logger,
 		);
 	}
 
@@ -474,6 +480,44 @@ final class SmimeServiceTest extends TestCase {
 
 		self::assertSame($expectedCommonName, $info->getCommonName());
 		self::assertSame($expectedEmailAddress, $info->getEmailAddress());
+	}
+
+	public function testEnrichCertificateOrError(): void {
+		$certificate = $this->getTestCertificate('user@imap.localhost');
+		$this->crypto->method('decrypt')->willReturnArgument(0);
+		$this->certificateManager->method('getAbsoluteBundlePath')
+			->willReturn(__DIR__ . '/../../data/smime-certs/imap.localhost.ca.crt');
+		$this->tempManager->method('getTemporaryFile')
+			->willReturnCallback(fn () => $this->createTempFile());
+		$this->logger->expects(self::never())->method('warning');
+
+		$enriched = $this->smimeService->enrichCertificateOrError($certificate);
+
+		self::assertNull($enriched->getError());
+		self::assertNotNull($enriched->getInfo());
+		self::assertSame('user@imap.localhost', $enriched->getInfo()->getEmailAddress());
+	}
+
+	public function testEnrichCertificateOrErrorWithUnparseableCertificate(): void {
+		$certificate = $this->getTestCertificate('user@imap.localhost');
+		$this->crypto->method('decrypt')->willReturn('not a certificate');
+		$this->logger->expects(self::once())->method('warning');
+
+		$enriched = $this->smimeService->enrichCertificateOrError($certificate);
+
+		self::assertNull($enriched->getInfo());
+		self::assertSame('Could not parse certificate', $enriched->getError());
+	}
+
+	public function testEnrichCertificateOrErrorWithUndecryptableCertificate(): void {
+		$certificate = $this->getTestCertificate('user@imap.localhost');
+		$this->crypto->method('decrypt')->willThrowException(new \Exception('broken'));
+		$this->logger->expects(self::once())->method('warning');
+
+		$enriched = $this->smimeService->enrichCertificateOrError($certificate);
+
+		self::assertNull($enriched->getInfo());
+		self::assertStringStartsWith('Failed to decrypt certificate', $enriched->getError());
 	}
 
 	public function testSignMimePart(): void {
