@@ -16,7 +16,6 @@
 			:config="config"
 			:editor="editor"
 			:disabled="disabled"
-			:disableWatchdog="true"
 			class="editor"
 			@input="onEditorInput"
 			@ready="onEditorReady" />
