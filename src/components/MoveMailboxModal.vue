@@ -58,33 +58,30 @@ export default {
 		},
 
 		async onMove() {
+			const newName = this.destMailboxId
+				? this.mainStore.getMailbox(this.destMailboxId).name + this.mailbox.delimiter + this.mailbox.displayName
+				: this.mailbox.displayName
+			// Picking the folder's current parent (or the root for a top-level folder) would
+			// rename it to its own name, which the server rejects
+			if (newName === this.mailbox.name) {
+				this.$emit('close')
+				return
+			}
+
 			this.moving = true
-			if (this.mailbox.id !== this.destMailboxId) {
-				try {
-					if (!this.destMailboxId) {
-						const newName = this.mailbox.displayName
-						await this.mainStore.renameMailbox({
-							account: this.account,
-							mailbox: this.mailbox,
-							newName,
-						})
-					} else {
-						const destMailbox = this.mainStore.getMailbox(this.destMailboxId)
-						const newName = destMailbox.name + this.mailbox.delimiter + this.mailbox.displayName
-						await this.mainStore.renameMailbox({
-							account: this.account,
-							mailbox: this.mailbox,
-							newName,
-						})
-					}
-				} catch (error) {
-					logger.error('could not move folder', {
-						error,
-					})
-				} finally {
-					this.moving = false
-					this.$emit('close')
-				}
+			try {
+				await this.mainStore.renameMailbox({
+					account: this.account,
+					mailbox: this.mailbox,
+					newName,
+				})
+			} catch (error) {
+				logger.error('could not move folder', {
+					error,
+				})
+			} finally {
+				this.moving = false
+				this.$emit('close')
 			}
 		},
 
