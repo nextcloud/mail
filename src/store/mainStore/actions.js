@@ -2743,10 +2743,10 @@ export default function mainStoreActions() {
 			return this.sieveScript[accountId]
 		},
 		getSmimeCertificate(id) {
-			return this.smimeCertificates.find((cert) => cert.id === id)
+			return this.smimeCertificates.find((cert) => cert.id === id && cert.info)
 		},
 		getSmimeCertificateByEmail(email) {
-			return this.smimeCertificates.find((cert) => cert.emailAddress === email)
+			return this.smimeCertificates.find((cert) => cert.info && cert.emailAddress === email)
 		},
 		findMailboxBySpecialRole(accountId, specialRole) {
 			return this.getMailboxes(accountId).find((mailbox) => mailbox.specialRole === specialRole)

@@ -14,7 +14,6 @@ use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeCertificateParserException;
 use OCA\Mail\Http\JsonResponse;
 use OCA\Mail\Http\TrapError;
-use OCA\Mail\Model\EnrichedSmimeCertificate;
 use OCA\Mail\Service\Attachment\UploadedFile;
 use OCA\Mail\Service\SmimeService;
 use OCP\AppFramework\Controller;
