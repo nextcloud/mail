@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Service;
 
-use Html2Text\Html2Text;
 use OCA\Mail\Db\TextBlock;
 use OCA\Mail\Db\TextBlockMapper;
 use OCA\Mail\Db\TextBlockShare;
@@ -62,8 +61,7 @@ class TextBlockService {
 		$textBlock->setContent($content);
 		$textBlock->setOwner($userId);
 		$textBlock->setTitle($title);
-		$html = new Html2Text($content, ['do_links' => 'none','alt_image' => 'hide']);
-		$preview = trim($html->getText());
+		$preview = trim(Html::convertToPlainText($content));
 		$textBlock->setPreview(substr($preview, 0, 50));
 		return $this->textBlockMapper->insert($textBlock);
 	}
@@ -74,8 +72,7 @@ class TextBlockService {
 	public function update(TextBlock $textBlock, string $userId, string $title, string $content): TextBlock {
 		$textBlock->setContent($content);
 		$textBlock->setTitle($title);
-		$html = new Html2Text($content, ['do_links' => 'none','alt_image' => 'hide']);
-		$preview = trim($html->getText());
+		$preview = trim(Html::convertToPlainText($content));
 		$textBlock->setPreview(substr($preview, 0, 300));
 		return $this->textBlockMapper->update($textBlock);
 	}

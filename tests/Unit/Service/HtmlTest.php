@@ -18,6 +18,12 @@ use OCP\IURLGenerator;
 use OCP\Server;
 
 final class HtmlTest extends TestCase {
+	public function testConvertToPlainTextKeepsLinkTextWithoutUrlsOrImageAltText(): void {
+		$html = '<p>Hello &amp; <a href="https://example.com">world</a><img src="image.png" alt="hidden image"></p>';
+
+		self::assertSame('Hello & world', trim(Html::convertToPlainText($html)));
+	}
+
 	/**
 	 * @dataProvider linkDetectionProvider
 	 * @param $expected

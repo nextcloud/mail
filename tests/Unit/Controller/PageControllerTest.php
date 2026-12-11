@@ -194,7 +194,17 @@ final class PageControllerTest extends TestCase {
 		);
 	}
 
-	public function testIndex(): void {
+	public static function provideTranslationAvailability(): array {
+		return [
+			'unavailable' => [false],
+			'available' => [true],
+		];
+	}
+
+	/**
+	 * @dataProvider provideTranslationAvailability
+	 */
+	public function testIndex(bool $translationAvailable): void {
 		$account1 = $this->createMock(Account::class);
 		$account2 = $this->createMock(Account::class);
 		$mailbox = $this->createStub(Mailbox::class);
@@ -338,9 +348,17 @@ final class PageControllerTest extends TestCase {
 			->method('getValueBool')
 			->with(Application::APP_ID, ConfigLexicon::ALLOW_NEW_MAIL_ACCOUNTS, true)
 			->willReturn(true);
-		$this->aiIntegrationsService->expects(self::exactly(4))
+		$this->aiIntegrationsService->expects(self::exactly(3))
 			->method('isLlmProcessingEnabled')
 			->willReturn(false);
+		$this->aiIntegrationsService->method('isTranslationAvailable')->willReturn($translationAvailable);
+		$translationLanguages = [
+			'input' => [['name' => 'German', 'value' => 'de']],
+			'output' => [['name' => 'English', 'value' => 'en']],
+		];
+		$this->aiIntegrationsService->expects($translationAvailable ? self::once() : self::never())
+			->method('getTranslationLanguages')
+			->willReturn($translationLanguages);
 
 		$user->method('getUID')
 			->willReturn('jane');
@@ -418,7 +436,8 @@ final class PageControllerTest extends TestCase {
 				['disable-snooze', false],
 				['allow-new-accounts', true],
 				['llm_summaries_available', false],
-				['llm_translation_enabled', false],
+				['llm_translation_enabled', $translationAvailable],
+				['llm_translation_languages', $translationAvailable ? $translationLanguages : ['input' => [], 'output' => []]],
 				['llm_freeprompt_available', false],
 				['llm_followup_available', false],
 				['context_chat_available', true],

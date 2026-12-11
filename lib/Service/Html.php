@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Service;
 
+use Html2Text\Html2Text;
 use HTMLPurifier;
 use HTMLPurifier_Config;
 use HTMLPurifier_HTMLDefinition;
@@ -40,6 +41,10 @@ require_once __DIR__ . '/../../vendor/cerdic/css-tidy/class.csstidy.php';
  * @psalm-import-type IMAPAttachment from IMAPMessage
  */
 class Html {
+	public static function convertToPlainText(string $html): string {
+		return (new Html2Text($html, ['do_links' => 'none', 'alt_image' => 'hide']))->getText();
+	}
+
 	/** @var IURLGenerator */
 	private $urlGenerator;
 
