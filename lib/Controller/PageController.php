@@ -25,6 +25,7 @@ use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\Classification\ClassificationSettingsService;
 use OCA\Mail\Service\ContextChat\ContextChatSettingsService;
+use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\InternalAddressService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\OutboxService;
@@ -75,6 +76,7 @@ class PageController extends Controller {
 		IConfig $config,
 		private AccountService $accountService,
 		private AliasesService $aliasesService,
+		private DelegationService $delegationService,
 		private ?string $userId,
 		IUserSession $userSession,
 		private IUserPreferences $preferences,
@@ -173,8 +175,10 @@ class PageController extends Controller {
 		foreach ($delegatedAccounts as $delegatedAccount) {
 			$json = $delegatedAccount->jsonSerialize();
 			$json['isDelegated'] = true;
-			$json['aliases'] = $this->aliasesService->findAll($delegatedAccount->getId(),
+			$json['signature'] = $this->delegationService->getEffectiveSignature($delegatedAccount, $this->userId);
+			$aliases = $this->aliasesService->findAll($delegatedAccount->getId(),
 				$delegatedAccount->getUserId());
+			$json['aliases'] = $this->delegationService->withEffectiveAliasSignatures($aliases, $delegatedAccount->getId(), $this->userId, $delegatedAccount->getUserId());
 			try {
 				$mailboxes = $this->mailManager->getMailboxes($delegatedAccount);
 				$json['mailboxes'] = $mailboxes;

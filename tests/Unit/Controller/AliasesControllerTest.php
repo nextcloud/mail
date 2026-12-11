@@ -59,6 +59,8 @@ final class AliasesControllerTest extends TestCase {
 			->willReturn($this->userId);
 		$this->delegationService->method('resolveAliasUserId')
 			->willReturn($this->userId);
+		$this->delegationService->method('withEffectiveAliasSignatures')
+			->willReturnCallback(static fn (array $aliases, int $accountId, string $currentUserId, string $effectiveUserId): array => $aliases);
 		$this->controller = new AliasesController($this->appName, $this->request, $this->aliasService, $this->userId, $this->delegationService);
 	}
 
@@ -238,14 +240,15 @@ final class AliasesControllerTest extends TestCase {
 		$alias->setAccountId(200);
 		$alias->setName('Jane Doe');
 		$alias->setAlias('jane@doe.com');
-		$alias->setSignature('my old signature');
+		$alias->setSignature('my new signature');
 
-		$this->aliasMapper->expects($this->once())
-			->method('find')
-			->willReturn($alias);
-		$this->aliasMapper->expects($this->once())
-			->method('update')
-			->willReturnArgument(0);
+		$this->delegationService->expects($this->once())
+			->method('updateAliasSignature')
+			->with($alias->getId(), $this->userId, 'my new signature')
+			->willReturn([
+				'effectiveUserId' => $this->userId,
+				'alias' => $alias,
+			]);
 		$this->delegationService->expects($this->once())
 			->method('logDelegatedAction')
 			->with($this->userId, $this->userId, "$this->userId updated alias: {$alias->getId()} 's signature on behalf of $this->userId");
@@ -262,21 +265,42 @@ final class AliasesControllerTest extends TestCase {
 		$this->assertEquals($expectedResponse, $response);
 	}
 
+	public function testUpdateSignatureForDelegatedUser(): void {
+		$alias = new Alias();
+		$alias->setId(102);
+		$alias->setAccountId(200);
+		$alias->setName('Jane Doe');
+		$alias->setAlias('jane@doe.com');
+		$alias->setSignature('delegate signature');
+
+		$this->delegationService->expects($this->once())
+			->method('updateAliasSignature')
+			->with($alias->getId(), $this->userId, 'delegate signature')
+			->willReturn([
+				'effectiveUserId' => 'owner',
+				'alias' => $alias,
+			]);
+		$this->delegationService->expects($this->once())
+			->method('logDelegatedAction')
+			->with($this->userId, 'owner', "$this->userId updated alias: {$alias->getId()} 's signature on behalf of owner");
+
+		$response = $this->controller->updateSignature(
+			$alias->getId(),
+			'delegate signature'
+		);
+
+		$this->assertEquals(new JSONResponse($alias), $response);
+	}
+
 	public function testUpdateSignatureInvalidAliasId(): void {
 		$this->expectException(DoesNotExistException::class);
 
-		$entity = new Alias();
-		$entity->setId(999999);
-		$entity->setAccountId(200);
-		$entity->setAlias('jane@doe.com');
-		$entity->setName('Jane Doe');
-
-		$this->aliasMapper->expects($this->once())
-			->method('find')
+		$this->delegationService->expects($this->once())
+			->method('updateAliasSignature')
 			->willThrowException(new DoesNotExistException('Alias does not exist'));
 
 		$this->controller->updateSignature(
-			$entity->getId(),
+			999999,
 			'my new signature'
 		);
 	}

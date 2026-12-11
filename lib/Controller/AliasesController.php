@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Mail\Controller;
 
 use OCA\Mail\Exception\ClientException;
+use OCA\Mail\Exception\DelegationForbiddenException;
 use OCA\Mail\Exception\NotImplemented;
 use OCA\Mail\Http\TrapError;
 use OCA\Mail\Service\AliasesService;
@@ -38,12 +39,16 @@ class AliasesController extends Controller {
 	 * @param int $accountId
 	 *
 	 * @return JSONResponse
+	 * @throws ClientException
+	 * @throws DelegationForbiddenException
 	 */
 	#[NoAdminRequired]
 	#[TrapError]
 	public function index(int $accountId): JSONResponse {
 		$effectiveUserId = $this->delegationService->resolveAccountUserId($accountId, $this->userId);
-		return new JSONResponse($this->aliasService->findAll($accountId, $effectiveUserId));
+		$aliases = $this->aliasService->findAll($accountId, $effectiveUserId);
+		$aliases = $this->delegationService->withEffectiveAliasSignatures($aliases, $accountId, $this->userId, $effectiveUserId);
+		return new JSONResponse($aliases);
 	}
 
 	/**
@@ -115,13 +120,13 @@ class AliasesController extends Controller {
 	 * @return JSONResponse
 	 * @throws DoesNotExistException
 	 * @throws ClientException
+	 * @throws DelegationForbiddenException
 	 */
 	#[NoAdminRequired]
 	#[TrapError]
 	public function updateSignature(int $id, ?string $signature = null): JSONResponse {
-		$effectiveUserId = $this->delegationService->resolveAliasUserId($id, $this->userId);
-		$alias = $this->aliasService->updateSignature($effectiveUserId, $id, $signature);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId updated alias: $id 's signature on behalf of $effectiveUserId");
-		return new JSONResponse($alias);
+		$result = $this->delegationService->updateAliasSignature($id, $this->userId, $signature);
+		$this->delegationService->logDelegatedAction($this->userId, $result['effectiveUserId'], "$this->userId updated alias: $id 's signature on behalf of {$result['effectiveUserId']}");
+		return new JSONResponse($result['alias']);
 	}
 }

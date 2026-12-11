@@ -11,8 +11,11 @@ namespace OCA\Mail\Tests\Unit\Service;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Account;
+use OCA\Mail\Db\Alias;
 use OCA\Mail\Db\AliasMapper;
 use OCA\Mail\Db\Delegation;
+use OCA\Mail\Db\DelegationAliasSignature;
+use OCA\Mail\Db\DelegationAliasSignatureMapper;
 use OCA\Mail\Db\DelegationMapper;
 use OCA\Mail\Db\LocalMessageMapper;
 use OCA\Mail\Db\MailAccount;
@@ -22,6 +25,7 @@ use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\DelegationExistsException;
 use OCA\Mail\Exception\DelegationForbiddenException;
 use OCA\Mail\Service\AccountService;
+use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\DelegationService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
@@ -41,6 +45,8 @@ final class DelegationServiceTest extends TestCase {
 	private MailboxMapper&MockObject $mailboxMapper;
 	private MessageMapper&MockObject $messageMapper;
 	private AliasMapper&MockObject $aliasMapper;
+	private DelegationAliasSignatureMapper&MockObject $delegationAliasSignatureMapper;
+	private AliasesService&MockObject $aliasesService;
 	private LocalMessageMapper&MockObject $localMessageMapper;
 	private IUserManager&MockObject $userManager;
 	private IManager&MockObject $notificationManager;
@@ -59,6 +65,8 @@ final class DelegationServiceTest extends TestCase {
 		$this->mailboxMapper = $this->createMock(MailboxMapper::class);
 		$this->messageMapper = $this->createMock(MessageMapper::class);
 		$this->aliasMapper = $this->createMock(AliasMapper::class);
+		$this->delegationAliasSignatureMapper = $this->createMock(DelegationAliasSignatureMapper::class);
+		$this->aliasesService = $this->createMock(AliasesService::class);
 		$this->localMessageMapper = $this->createMock(LocalMessageMapper::class);
 		$this->userManager = $this->createMock(IUserManager::class);
 		$this->notificationManager = $this->createMock(IManager::class);
@@ -72,7 +80,9 @@ final class DelegationServiceTest extends TestCase {
 			$this->mailboxMapper,
 			$this->messageMapper,
 			$this->aliasMapper,
+			$this->delegationAliasSignatureMapper,
 			$this->localMessageMapper,
+			$this->aliasesService,
 			$this->userManager,
 			$this->notificationManager,
 			$this->timeFactory,
@@ -510,5 +520,434 @@ final class DelegationServiceTest extends TestCase {
 			->method('dispatchTyped');
 
 		$this->service->logDelegatedAction('owner', 'owner', 'owner performed an action on their own account');
+	}
+
+	public function testUpdateSignatureForOwner(): void {
+		$this->accountService->expects($this->once())
+			->method('find')
+			->with('owner', 1)
+			->willReturn($this->account);
+		$this->accountService->expects($this->once())
+			->method('updateSignature')
+			->with(1, 'owner', 'signature');
+		$this->delegationMapper->expects($this->never())
+			->method('find');
+
+		$effectiveUserId = $this->service->updateSignature(1, 'owner', 'signature');
+
+		$this->assertSame('owner', $effectiveUserId);
+	}
+
+	public function testUpdateSignatureForDelegatedUser(): void {
+		$this->accountService->expects($this->once())
+			->method('find')
+			->with('delegatee', 1)
+			->willThrowException(new ClientException('Not found'));
+		$this->delegationMapper->expects($this->once())
+			->method('findAccountOwnerForDelegatedUser')
+			->with(1, 'delegatee')
+			->willReturn('owner');
+
+		$delegation = new Delegation();
+		$delegation->setAccountId(1);
+		$delegation->setUserId('delegatee');
+		$this->delegationMapper->expects($this->once())
+			->method('find')
+			->with(1, 'delegatee')
+			->willReturn($delegation);
+		$this->delegationMapper->expects($this->once())
+			->method('update')
+			->with($delegation);
+
+		$effectiveUserId = $this->service->updateSignature(1, 'delegatee', 'signature');
+
+		$this->assertSame('owner', $effectiveUserId);
+		$this->assertSame('signature', $delegation->getSignature());
+		$this->assertTrue($delegation->hasSignatureOverride());
+	}
+
+	public function testUpdateSignatureClearsDelegatedSignature(): void {
+		$this->accountService->expects($this->once())
+			->method('find')
+			->with('delegatee', 1)
+			->willThrowException(new ClientException('Not found'));
+		$this->delegationMapper->expects($this->once())
+			->method('findAccountOwnerForDelegatedUser')
+			->with(1, 'delegatee')
+			->willReturn('owner');
+
+		$delegation = new Delegation();
+		$delegation->setAccountId(1);
+		$delegation->setUserId('delegatee');
+		$delegation->setSignature('signature');
+		$this->delegationMapper->expects($this->once())
+			->method('find')
+			->with(1, 'delegatee')
+			->willReturn($delegation);
+		$this->delegationMapper->expects($this->once())
+			->method('update')
+			->with($delegation);
+
+		$this->service->updateSignature(1, 'delegatee', null);
+
+		$this->assertNull($delegation->getSignature());
+		$this->assertTrue($delegation->hasSignatureOverride());
+	}
+
+	public function testUpdateSignatureThrowsWhenNotDelegated(): void {
+		$this->accountService->expects($this->once())
+			->method('find')
+			->with('stranger', 1)
+			->willThrowException(new ClientException('Not found'));
+		$this->delegationMapper->expects($this->once())
+			->method('findAccountOwnerForDelegatedUser')
+			->with(1, 'stranger')
+			->willThrowException(new DoesNotExistException('Not found'));
+
+		$this->expectException(ClientException::class);
+
+		$this->service->updateSignature(1, 'stranger', 'signature');
+	}
+
+	public function testUpdateSignatureThrowsWhenDelegationDisappeared(): void {
+		$this->accountService->expects($this->once())
+			->method('find')
+			->with('delegatee', 1)
+			->willThrowException(new ClientException('Not found'));
+		$this->delegationMapper->expects($this->once())
+			->method('findAccountOwnerForDelegatedUser')
+			->with(1, 'delegatee')
+			->willReturn('owner');
+		$this->delegationMapper->expects($this->once())
+			->method('find')
+			->with(1, 'delegatee')
+			->willThrowException(new DoesNotExistException('Not found'));
+
+		$this->expectException(DelegationForbiddenException::class);
+
+		$this->service->updateSignature(1, 'delegatee', 'signature');
+	}
+
+	public function testGetEffectiveSignatureForOwner(): void {
+		$this->account->getMailAccount()->setSignature('owner signature');
+		$this->delegationMapper->expects($this->never())
+			->method('find');
+
+		$signature = $this->service->getEffectiveSignature($this->account, 'owner');
+
+		$this->assertSame('owner signature', $signature);
+	}
+
+	public function testGetEffectiveSignatureUsesDelegatedOverride(): void {
+		$this->account->getMailAccount()->setSignature('owner signature');
+
+		$delegation = new Delegation();
+		$delegation->setSignature('delegate signature');
+		$delegation->setSignatureOverride(true);
+		$this->delegationMapper->expects($this->once())
+			->method('find')
+			->with(1, 'delegatee')
+			->willReturn($delegation);
+
+		$signature = $this->service->getEffectiveSignature($this->account, 'delegatee');
+
+		$this->assertSame('delegate signature', $signature);
+	}
+
+	public function testGetEffectiveSignatureFallsBackToOwnerSignature(): void {
+		$this->account->getMailAccount()->setSignature('owner signature');
+
+		$delegation = new Delegation();
+		$delegation->setSignature('stale delegate signature');
+		$delegation->setSignatureOverride(false);
+		$this->delegationMapper->expects($this->once())
+			->method('find')
+			->with(1, 'delegatee')
+			->willReturn($delegation);
+
+		$signature = $this->service->getEffectiveSignature($this->account, 'delegatee');
+
+		$this->assertSame('owner signature', $signature);
+	}
+
+	public function testGetEffectiveSignatureKeepsClearedDelegatedSignature(): void {
+		$this->account->getMailAccount()->setSignature('owner signature');
+
+		$delegation = new Delegation();
+		$delegation->setSignature(null);
+		$delegation->setSignatureOverride(true);
+		$this->delegationMapper->expects($this->once())
+			->method('find')
+			->with(1, 'delegatee')
+			->willReturn($delegation);
+
+		$signature = $this->service->getEffectiveSignature($this->account, 'delegatee');
+
+		$this->assertNull($signature);
+	}
+
+	public function testGetEffectiveSignatureThrowsWhenDelegationDisappeared(): void {
+		$this->delegationMapper->expects($this->once())
+			->method('find')
+			->with(1, 'delegatee')
+			->willThrowException(new DoesNotExistException('Not found'));
+
+		$this->expectException(DelegationForbiddenException::class);
+
+		$this->service->getEffectiveSignature($this->account, 'delegatee');
+	}
+
+	public function testUpdateAliasSignatureForOwner(): void {
+		$this->aliasMapper->expects($this->once())
+			->method('findAccountIdForAlias')
+			->with(10)
+			->willReturn(1);
+		$this->accountService->expects($this->once())
+			->method('find')
+			->with('owner', 1)
+			->willReturn($this->account);
+
+		$alias = new Alias();
+		$alias->setId(10);
+		$this->aliasesService->expects($this->once())
+			->method('updateSignature')
+			->with('owner', 10, 'alias signature')
+			->willReturn($alias);
+		$this->delegationAliasSignatureMapper->expects($this->never())
+			->method('insert');
+		$this->delegationAliasSignatureMapper->expects($this->never())
+			->method('update');
+
+		$result = $this->service->updateAliasSignature(10, 'owner', 'alias signature');
+
+		$this->assertSame('owner', $result['effectiveUserId']);
+		$this->assertSame($alias, $result['alias']);
+	}
+
+	public function testUpdateAliasSignatureForDelegatedUserInsertsOverride(): void {
+		$this->aliasMapper->expects($this->once())
+			->method('findAccountIdForAlias')
+			->with(10)
+			->willReturn(1);
+		$this->accountService->expects($this->once())
+			->method('find')
+			->with('delegatee', 1)
+			->willThrowException(new ClientException('Not found'));
+		$this->delegationMapper->expects($this->once())
+			->method('findAccountOwnerForDelegatedUser')
+			->with(1, 'delegatee')
+			->willReturn('owner');
+
+		$delegation = new Delegation();
+		$delegation->setId(5);
+		$delegation->setAccountId(1);
+		$delegation->setUserId('delegatee');
+		$this->delegationMapper->expects($this->once())
+			->method('find')
+			->with(1, 'delegatee')
+			->willReturn($delegation);
+
+		$this->delegationAliasSignatureMapper->expects($this->once())
+			->method('findForDelegationAndAlias')
+			->with(5, 10)
+			->willThrowException(new DoesNotExistException('Not found'));
+		$this->delegationAliasSignatureMapper->expects($this->once())
+			->method('insert')
+			->with($this->callback(static fn (DelegationAliasSignature $override): bool => $override->getDelegationId() === 5
+					&& $override->getAliasId() === 10
+					&& $override->getSignature() === 'delegate alias signature'));
+
+		$alias = new Alias();
+		$alias->setId(10);
+		$this->aliasesService->expects($this->once())
+			->method('find')
+			->with(10, 'owner')
+			->willReturn($alias);
+
+		$result = $this->service->updateAliasSignature(10, 'delegatee', 'delegate alias signature');
+
+		$this->assertSame('owner', $result['effectiveUserId']);
+		$this->assertSame('delegate alias signature', $result['alias']->getSignature());
+	}
+
+	public function testUpdateAliasSignatureForDelegatedUserUpdatesOverride(): void {
+		$this->aliasMapper->expects($this->once())
+			->method('findAccountIdForAlias')
+			->with(10)
+			->willReturn(1);
+		$this->accountService->expects($this->once())
+			->method('find')
+			->with('delegatee', 1)
+			->willThrowException(new ClientException('Not found'));
+		$this->delegationMapper->expects($this->once())
+			->method('findAccountOwnerForDelegatedUser')
+			->with(1, 'delegatee')
+			->willReturn('owner');
+
+		$delegation = new Delegation();
+		$delegation->setId(5);
+		$delegation->setAccountId(1);
+		$delegation->setUserId('delegatee');
+		$this->delegationMapper->expects($this->once())
+			->method('find')
+			->with(1, 'delegatee')
+			->willReturn($delegation);
+
+		$override = new DelegationAliasSignature();
+		$override->setDelegationId(5);
+		$override->setAliasId(10);
+		$override->setSignature('old signature');
+		$this->delegationAliasSignatureMapper->expects($this->once())
+			->method('findForDelegationAndAlias')
+			->with(5, 10)
+			->willReturn($override);
+		$this->delegationAliasSignatureMapper->expects($this->once())
+			->method('update')
+			->with($override);
+		$this->delegationAliasSignatureMapper->expects($this->never())
+			->method('insert');
+
+		$alias = new Alias();
+		$alias->setId(10);
+		$this->aliasesService->expects($this->once())
+			->method('find')
+			->with(10, 'owner')
+			->willReturn($alias);
+
+		$this->service->updateAliasSignature(10, 'delegatee', 'new signature');
+
+		$this->assertSame('new signature', $override->getSignature());
+	}
+
+	public function testUpdateAliasSignatureForDelegatedUserClearsOverride(): void {
+		$this->aliasMapper->expects($this->once())
+			->method('findAccountIdForAlias')
+			->with(10)
+			->willReturn(1);
+		$this->accountService->expects($this->once())
+			->method('find')
+			->with('delegatee', 1)
+			->willThrowException(new ClientException('Not found'));
+		$this->delegationMapper->expects($this->once())
+			->method('findAccountOwnerForDelegatedUser')
+			->with(1, 'delegatee')
+			->willReturn('owner');
+
+		$delegation = new Delegation();
+		$delegation->setId(5);
+		$delegation->setAccountId(1);
+		$delegation->setUserId('delegatee');
+		$this->delegationMapper->expects($this->once())
+			->method('find')
+			->with(1, 'delegatee')
+			->willReturn($delegation);
+
+		$override = new DelegationAliasSignature();
+		$override->setDelegationId(5);
+		$override->setAliasId(10);
+		$override->setSignature('old signature');
+		$this->delegationAliasSignatureMapper->expects($this->once())
+			->method('findForDelegationAndAlias')
+			->with(5, 10)
+			->willReturn($override);
+		$this->delegationAliasSignatureMapper->expects($this->once())
+			->method('update')
+			->with($override);
+
+		$alias = new Alias();
+		$alias->setId(10);
+		$this->aliasesService->expects($this->once())
+			->method('find')
+			->with(10, 'owner')
+			->willReturn($alias);
+
+		$result = $this->service->updateAliasSignature(10, 'delegatee', null);
+
+		$this->assertNull($override->getSignature());
+		$this->assertNull($result['alias']->getSignature());
+	}
+
+	public function testWithEffectiveAliasSignaturesForOwner(): void {
+		$alias = new Alias();
+		$alias->setId(10);
+		$alias->setSignature('owner signature');
+		$this->delegationAliasSignatureMapper->expects($this->never())
+			->method('findByDelegationId');
+
+		$result = $this->service->withEffectiveAliasSignatures([$alias], 1, 'owner', 'owner');
+
+		$this->assertSame([$alias], $result);
+		$this->assertSame('owner signature', $alias->getSignature());
+	}
+
+	public function testWithEffectiveAliasSignaturesForDelegatedUser(): void {
+		$delegation = new Delegation();
+		$delegation->setId(5);
+		$this->delegationMapper->expects($this->once())
+			->method('find')
+			->with(1, 'delegatee')
+			->willReturn($delegation);
+
+		$overridden = new DelegationAliasSignature();
+		$overridden->setAliasId(10);
+		$overridden->setSignature('delegate signature');
+		$cleared = new DelegationAliasSignature();
+		$cleared->setAliasId(11);
+		$cleared->setSignature(null);
+		$this->delegationAliasSignatureMapper->expects($this->once())
+			->method('findByDelegationId')
+			->with(5)
+			->willReturn([$overridden, $cleared]);
+
+		$aliasWithOverride = new Alias();
+		$aliasWithOverride->setId(10);
+		$aliasWithOverride->setSignature('owner signature');
+		$aliasWithClear = new Alias();
+		$aliasWithClear->setId(11);
+		$aliasWithClear->setSignature('owner signature');
+		$aliasWithoutOverride = new Alias();
+		$aliasWithoutOverride->setId(12);
+		$aliasWithoutOverride->setSignature('owner signature');
+
+		$result = $this->service->withEffectiveAliasSignatures(
+			[$aliasWithOverride, $aliasWithClear, $aliasWithoutOverride],
+			1,
+			'delegatee',
+			'owner',
+		);
+
+		$this->assertSame('delegate signature', $result[0]->getSignature());
+		$this->assertNull($result[1]->getSignature());
+		$this->assertSame('owner signature', $result[2]->getSignature());
+	}
+
+	public function testWithEffectiveAliasSignaturesThrowsWhenDelegationDisappeared(): void {
+		$this->delegationMapper->expects($this->once())
+			->method('find')
+			->with(1, 'delegatee')
+			->willThrowException(new DoesNotExistException('Not found'));
+
+		$this->expectException(DelegationForbiddenException::class);
+
+		$this->service->withEffectiveAliasSignatures([], 1, 'delegatee', 'owner');
+	}
+
+	public function testUpdateAliasSignatureThrowsWhenNotDelegated(): void {
+		$this->aliasMapper->expects($this->once())
+			->method('findAccountIdForAlias')
+			->with(10)
+			->willReturn(1);
+		$this->accountService->expects($this->once())
+			->method('find')
+			->with('stranger', 1)
+			->willThrowException(new ClientException('Not found'));
+		$this->delegationMapper->expects($this->once())
+			->method('findAccountOwnerForDelegatedUser')
+			->with(1, 'stranger')
+			->willThrowException(new DoesNotExistException('Not found'));
+
+		$this->expectException(ClientException::class);
+
+		$this->service->updateAliasSignature(10, 'stranger', 'signature');
 	}
 }

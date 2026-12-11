@@ -18,16 +18,28 @@ use ReturnTypeWillChange;
  * @method void setAccountId(int $accountId)
  * @method string getUserId()
  * @method void setUserId(string $userId)
+ * @method void setSignature(string|null $signature)
+ * @method string|null getSignature()
+ * @method void setSignatureOverride(bool $signatureOverride)
+ * @method bool|null getSignatureOverride()
  */
 class Delegation extends Entity implements JsonSerializable {
 	protected $accountId;
 	protected $userId;
+	protected $signature;
+	protected $signatureOverride;
 
 	private ?string $displayName = null;
 
 	public function __construct() {
 		$this->addType('userId', 'string');
 		$this->addType('accountId', 'integer');
+		$this->addType('signature', 'string');
+		$this->addType('signatureOverride', 'boolean');
+	}
+
+	public function hasSignatureOverride(): bool {
+		return $this->getSignatureOverride() === true;
 	}
 
 	public function getDisplayName(): ?string {
