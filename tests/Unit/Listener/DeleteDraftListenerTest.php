@@ -17,6 +17,7 @@ use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
+use OCA\Mail\Events\DraftMessageCreatedEvent;
 use OCA\Mail\Events\DraftSavedEvent;
 use OCA\Mail\Events\MessageDeletedEvent;
 use OCA\Mail\Exception\ServiceException;
@@ -233,6 +234,63 @@ final class DeleteDraftListenerTest extends TestCase {
 			->method('dispatchTyped');
 
 		$this->listener->handle($event);
+	}
+
+	public function testHandleDraftMessageCreatedEventDeletesDraftInItsOwnMailbox(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setId(1);
+		$mailAccount->setDraftsMailboxId(123);
+		$account = new Account($mailAccount);
+		$draft = new Message();
+		$draft->setMailboxId(456);
+		$draft->setUid(7);
+		$mailbox = new Mailbox();
+		$mailbox->setId(456);
+		$mailbox->setAccountId(1);
+		$mailbox->setName('INBOX');
+		$this->mailboxMapper->expects($this->once())
+			->method('findById')
+			->with(456)
+			->willReturn($mailbox);
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')
+			->willReturn($messageConnector);
+		$messageConnector->expects($this->once())
+			->method('deleteMessages')
+			->with($account, $mailbox, $draft)
+			->willReturn([$draft]);
+		$this->messageMapper->expects($this->once())
+			->method('deleteByUid')
+			->with($mailbox, 7);
+		$this->eventDispatcher->expects($this->once())
+			->method('dispatchTyped')
+			->with($this->callback(static fn (MessageDeletedEvent $deletedEvent): bool => $deletedEvent->getMailbox() === $mailbox
+					&& $deletedEvent->getUid() === 7));
+
+		$this->listener->handle(new DraftMessageCreatedEvent($account, $draft));
+	}
+
+	public function testHandleDraftMessageCreatedEventDraftOfAnotherAccount(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setId(1);
+		$mailAccount->setDraftsMailboxId(123);
+		$account = new Account($mailAccount);
+		$draft = new Message();
+		$draft->setMailboxId(456);
+		$draft->setUid(7);
+		$mailbox = new Mailbox();
+		$mailbox->setId(456);
+		$mailbox->setAccountId(2);
+		$this->mailboxMapper->expects($this->once())
+			->method('findById')
+			->with(456)
+			->willReturn($mailbox);
+		$this->protocolFactory->expects($this->never())
+			->method('messageConnector');
+		$this->logger->expects($this->once())
+			->method('warning');
+
+		$this->listener->handle(new DraftMessageCreatedEvent($account, $draft));
 	}
 
 	public function testHandleMessageSentEventNoUid(): void {

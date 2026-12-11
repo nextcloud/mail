@@ -56,15 +56,14 @@ class DeleteDraftListener implements IEventListener {
 	 */
 	private function deleteDraft(Account $account, Message $draft): void {
 		try {
-			$draftsMailbox = $this->getDraftsMailbox($account);
+			$mailbox = $this->getDraftMailbox($account, $draft);
 		} catch (DoesNotExistException $e) {
-			$this->logger->warning("Account has no draft mailbox set, can't delete the draft");
+			$this->logger->warning("Could not find the mailbox of the draft, can't delete the draft", ['exception' => $e]);
 			return;
 		}
 
 		try {
-			// TODO: the UID could be from another mailbox
-			$deleted = $this->protocolFactory->messageConnector($account)->deleteMessages($account, $draftsMailbox, $draft);
+			$deleted = $this->protocolFactory->messageConnector($account)->deleteMessages($account, $mailbox, $draft);
 		} catch (ServiceException $e) {
 			$this->logger->error('Could not delete draft', ['exception' => $e]);
 			return;
@@ -73,20 +72,26 @@ class DeleteDraftListener implements IEventListener {
 			return;
 		}
 
-		$this->messageMapper->deleteByUid($draftsMailbox, $draft->getUid());
+		$this->messageMapper->deleteByUid($mailbox, $draft->getUid());
 		$this->eventDispatcher->dispatchTyped(
-			new MessageDeletedEvent($account, $draftsMailbox, $draft->getUid())
+			new MessageDeletedEvent($account, $mailbox, $draft->getUid())
 		);
 	}
 
 	/**
+	 * A draft can be opened from any mailbox, and its UID only identifies it within that mailbox
+	 *
 	 * @throws DoesNotExistException
 	 */
-	private function getDraftsMailbox(Account $account): Mailbox {
-		$draftsMailboxId = $account->getMailAccount()->getDraftsMailboxId();
-		if ($draftsMailboxId === null) {
+	private function getDraftMailbox(Account $account, Message $draft): Mailbox {
+		$mailboxId = $draft->getMailboxId() ?? $account->getMailAccount()->getDraftsMailboxId();
+		if ($mailboxId === null) {
 			throw new DoesNotExistException('No drafts mailbox ID set');
 		}
-		return $this->mailboxMapper->findById($draftsMailboxId);
+		$mailbox = $this->mailboxMapper->findById($mailboxId);
+		if ($mailbox->getAccountId() !== $account->getId()) {
+			throw new DoesNotExistException('The draft belongs to another account');
+		}
+		return $mailbox;
 	}
 }
