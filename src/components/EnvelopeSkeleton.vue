@@ -124,6 +124,7 @@ import NcActions from '@nextcloud/vue/components/NcActions'
 import NcCounterBubble from '@nextcloud/vue/components/NcCounterBubble'
 import DotsHorizontal from 'vue-material-design-icons/DotsHorizontal.vue'
 import EnvelopeSingleClickActions from './EnvelopeSingleClickActions.vue'
+import { isAtLeastVersion } from '../util/nextcloudVersion.js'
 
 export default {
 	name: 'EnvelopeSkeleton',
@@ -308,7 +309,7 @@ export default {
 		},
 
 		isLegacy() {
-			return parseInt(OC.config.version.split('.')[0], 10) < 34
+			return !isAtLeastVersion(34)
 		},
 
 		showAdditionalElements() {

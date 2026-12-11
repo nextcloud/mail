@@ -6,6 +6,9 @@
 import { shallowMount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import EnvelopeSkeleton from '../../../components/EnvelopeSkeleton.vue'
+import { isAtLeastVersion } from '../../../util/nextcloudVersion.js'
+
+vi.mock('../../../util/nextcloudVersion.js', () => ({ isAtLeastVersion: vi.fn(() => true) }))
 
 const THREAD_ROUTE = { name: 'message', params: { threadId: '42' } }
 const THREAD_PATH = '/box/31/thread/42'
@@ -153,12 +156,10 @@ describe('EnvelopeSkeleton', () => {
 	})
 
 	it('keeps the legacy active style before Nextcloud 34', () => {
-		const version = OC.config.version
-		OC.config.version = '33.0.4'
+		isAtLeastVersion.mockReturnValueOnce(false)
 
 		const view = mountSkeleton()
 
-		OC.config.version = version
 		expect(view.classes()).toContain('list-item__wrapper--legacy')
 	})
 

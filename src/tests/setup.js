@@ -31,10 +31,13 @@ global.OC = {
 		},
 	},
 	isUserAdmin: () => false,
-	config: {
-		version: '9999.0.0',
-	},
 }
+
+const coreConfig = document.createElement('input')
+coreConfig.type = 'hidden'
+coreConfig.id = 'initial-state-core-config'
+coreConfig.value = btoa(JSON.stringify({ version: '9999.0.0' }))
+document.body.appendChild(coreConfig)
 
 global.t = vi.fn().mockImplementation((msg) => msg)
 global.n = vi.fn().mockImplementation((msg) => msg)
