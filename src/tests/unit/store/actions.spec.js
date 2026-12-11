@@ -2099,6 +2099,77 @@ describe('Vuex store actions', () => {
 		})
 	})
 
+	describe('startComposerSession of an opened draft', () => {
+		const openDraft = () => store.startComposerSession({
+			data: { draftId: 42, bodyPlain: 'Draft body' },
+			templateMessageId: 42,
+		})
+		let confirmDestructive
+
+		beforeEach(() => {
+			MessageService.fetchMessage.mockResolvedValue({
+				databaseId: 42,
+				mailboxId: 1,
+				hasHtmlBody: false,
+				body: 'Draft body',
+				attachments: [],
+				inlineAttachments: [],
+			})
+			confirmDestructive = vi.fn((message, title, options, callback) => callback(true))
+			global.OC = { dialogs: { confirmDestructive, YES_NO_BUTTONS: 70 } }
+		})
+
+		it('starts as saved', async () => {
+			await openDraft()
+
+			expect(store.composerMessageIsSaved).toBe(true)
+		})
+
+		it('stays saved when the composer reports an unedited body', async () => {
+			await openDraft()
+
+			store.patchComposerData({ bodyPlain: '<p>Draft body</p>' }, { edited: false })
+
+			expect(store.composerMessageIsSaved).toBe(true)
+			expect(store.composerMessage.data.bodyPlain).toBe('<p>Draft body</p>')
+		})
+
+		it('does not ask for confirmation when a new message follows an untouched draft', async () => {
+			await openDraft()
+			store.patchComposerData({ bodyPlain: '<p>Draft body</p>' }, { edited: false })
+			store.hideMessageComposerMutation()
+
+			await store.startComposerSession({ data: {}, isBlankMessage: true })
+
+			expect(confirmDestructive).not.toHaveBeenCalled()
+		})
+
+		it('asks for confirmation when a new message follows an edited draft', async () => {
+			await openDraft()
+			store.patchComposerData({ bodyPlain: '<p>Draft body!</p>' })
+			store.hideMessageComposerMutation()
+
+			await store.startComposerSession({ data: {}, isBlankMessage: true })
+
+			expect(confirmDestructive).toHaveBeenCalledTimes(1)
+		})
+
+		it('stays unsaved when an edit is reverted', async () => {
+			await openDraft()
+			store.patchComposerData({ bodyPlain: '<p>Draft body!</p>' })
+
+			store.patchComposerData({ bodyPlain: '<p>Draft body</p>' }, { edited: false })
+
+			expect(store.composerMessageIsSaved).toBe(false)
+		})
+
+		it('starts a message without a draft as unsaved', async () => {
+			await store.startComposerSession({ data: { subject: 'New' } })
+
+			expect(store.composerMessageIsSaved).toBe(false)
+		})
+	})
+
 	describe('startComposerSession outbox editing', () => {
 		it('uses the server-updated message when stopping a scheduled outbox message', async () => {
 			vi.spyOn(store, 'startComposerSessionMutation')
