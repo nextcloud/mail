@@ -10,6 +10,7 @@ namespace OCA\Mail\BackgroundJob;
 
 use Horde_Imap_Client_Exception;
 use OCA\Mail\AppInfo\Application;
+use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Exception\IncompleteSyncException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\IMAP\MailboxSync;
@@ -139,6 +140,11 @@ class SyncJob extends TimedJob {
 				&& $e->getPrevious() instanceof Horde_Imap_Client_Exception
 				&& $e->getPrevious()->getCode() === Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED) {
 				$this->logger->info('Cron mail sync authentication failed for account {accountId}', [
+					'accountId' => $accountId,
+					'exception' => $e,
+				]);
+			} elseif ($e instanceof CouldNotConnectException) {
+				$this->logger->info('Cron mail sync could not reach or log in to the mail server of account {accountId}', [
 					'accountId' => $accountId,
 					'exception' => $e,
 				]);

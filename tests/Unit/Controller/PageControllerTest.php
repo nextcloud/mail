@@ -475,6 +475,59 @@ class PageControllerTest extends TestCase {
 		$this->assertSame('CONNECTION_ERROR', $accounts[3]['errorReason']);
 	}
 
+	public function testIndexLogsUnreachableAccountsAtInfo(): void {
+		$own = $this->createAccount(1);
+		$delegated = $this->createAccount(2);
+		$this->accountService->method('findByUserId')->willReturn([$own]);
+		$this->accountService->method('findDelegatedAccounts')->willReturn([$delegated]);
+		$this->mailManager->method('getMailboxes')
+			->willReturnCallback(static fn (Account $account) => throw match ($account) {
+				$own => self::couldNotConnect(Horde_Imap_Client_Exception::SERVER_CONNECT),
+				$delegated => self::couldNotConnect(Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED),
+			});
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn($this->userId);
+		$this->userSession->method('getUser')->willReturn($user);
+		$this->preferences->method('getPreference')->willReturnArgument(2);
+		$logged = [];
+		$contexts = [];
+		$this->logger->expects($this->exactly(2))
+			->method('info')
+			->willReturnCallback(static function (string $message, array $context) use (&$logged, &$contexts): void {
+				$logged[] = $message;
+				$contexts[] = array_keys($context);
+			});
+		$this->logger->expects($this->never())
+			->method('critical');
+
+		$this->controller->index();
+
+		$this->assertSame([['exception'], ['exception']], $contexts);
+		$this->assertSame([
+			'Could not load account mailboxes: Connection to IMAP at imap.mail.test:993 failed. Connection failed.',
+			'Could not load delegated account mailboxes: Connection to IMAP at imap.mail.test:993 failed. Authentication failed.',
+		], $logged);
+	}
+
+	public function testIndexLogsOtherMailboxFailuresAsCritical(): void {
+		$account = $this->createAccount(1);
+		$this->accountService->method('findByUserId')->willReturn([$account]);
+		$this->accountService->method('findDelegatedAccounts')->willReturn([]);
+		$exception = new ServiceException('IMAP error synchronizing account 1');
+		$this->mailManager->method('getMailboxes')->willThrowException($exception);
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn($this->userId);
+		$this->userSession->method('getUser')->willReturn($user);
+		$this->preferences->method('getPreference')->willReturnArgument(2);
+		$this->logger->expects($this->once())
+			->method('critical')
+			->with('Could not load account mailboxes: IMAP error synchronizing account 1', ['exception' => $exception]);
+		$this->logger->expects($this->never())
+			->method('info');
+
+		$this->controller->index();
+	}
+
 	private function createAccount(int $id): Account&MockObject {
 		$account = $this->createMock(Account::class);
 		$account->method('getId')->willReturn($id);

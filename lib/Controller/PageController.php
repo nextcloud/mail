@@ -157,9 +157,7 @@ class PageController extends Controller {
 				$mailboxes = $this->mailManager->getMailboxes($mailAccount);
 				$json['mailboxes'] = $mailboxes;
 			} catch (Throwable $ex) {
-				$this->logger->critical('Could not load account mailboxes: ' . $ex->getMessage(), [
-					'exception' => $ex,
-				]);
+				$this->logMailboxLoadFailure('Could not load account mailboxes', $ex);
 				$json['mailboxes'] = [];
 				$json['error'] = true;
 				if ($ex instanceof CouldNotConnectException) {
@@ -179,9 +177,7 @@ class PageController extends Controller {
 				$mailboxes = $this->mailManager->getMailboxes($delegatedAccount);
 				$json['mailboxes'] = $mailboxes;
 			} catch (Throwable $ex) {
-				$this->logger->critical('Could not load delegated account mailboxes: ' . $ex->getMessage(), [
-					'exception' => $ex,
-				]);
+				$this->logMailboxLoadFailure('Could not load delegated account mailboxes', $ex);
 				$json['mailboxes'] = [];
 				$json['error'] = true;
 				if ($ex instanceof CouldNotConnectException) {
@@ -491,5 +487,18 @@ class PageController extends Controller {
 	#[NoCSRFRequired]
 	public function mailto(): TemplateResponse {
 		return $this->index();
+	}
+
+	private function logMailboxLoadFailure(string $message, Throwable $ex): void {
+		if ($ex instanceof CouldNotConnectException) {
+			$this->logger->info($message . ': ' . $ex->getMessage(), [
+				'exception' => $ex,
+			]);
+			return;
+		}
+
+		$this->logger->critical($message . ': ' . $ex->getMessage(), [
+			'exception' => $ex,
+		]);
 	}
 }
