@@ -36,6 +36,7 @@ use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\DelegationService;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\ItineraryService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\SmimeService;
@@ -120,6 +121,8 @@ final class MessagesControllerTest extends TestCase {
 
 	private IFilenameValidator&MockObject $filenameValidator;
 
+	private GovernanceLabelService&MockObject $governanceLabelService;
+
 	protected function setUp(): void {
 		parent::setUp();
 
@@ -155,6 +158,7 @@ final class MessagesControllerTest extends TestCase {
 		$this->delegationService->method('resolveMailboxUserId')->willReturn($this->userId);
 
 		$this->appManager = $this->createMock(IAppManager::class);
+		$this->governanceLabelService = $this->createMock(GovernanceLabelService::class);
 
 		$this->filenameValidator = $this->createMock(IFilenameValidator::class);
 		$this->filenameValidator->method('sanitizeFilename')
@@ -193,6 +197,7 @@ final class MessagesControllerTest extends TestCase {
 			$this->cacheFactory,
 			$this->delegationService,
 			$this->appManager,
+			$this->governanceLabelService,
 		);
 	}
 
@@ -316,6 +321,47 @@ final class MessagesControllerTest extends TestCase {
 		$this->assertSame($messageId, $response->getData()['databaseId']);
 		$this->assertArrayNotHasKey('isSenderTrusted', $response->getData());
 		$this->assertCachedFor($response, 60 * 60);
+	}
+
+	public static function provideDraftLabel(): \Iterator {
+		yield 'no label' => [null, null];
+		yield 'picked label' => [
+			['labelId' => '7', 'labelReason' => 'Customer data', 'sourceRefs' => []],
+			['id' => '7', 'reason' => 'Customer data', 'locked' => false],
+		];
+		yield 'label inherited from a forward' => [
+			['labelId' => '7', 'labelReason' => null, 'sourceRefs' => ['abc']],
+			['id' => '7', 'reason' => null, 'locked' => true],
+		];
+	}
+
+	/** @dataProvider provideDraftLabel */
+	public function testGetBodyReturnsDraftLabel(?array $parsedHeader, ?array $expected): void {
+		$accountId = 17;
+		$mailboxId = 13;
+		$messageId = 4321;
+		$this->account->method('getId')->willReturn($accountId);
+		$mailbox = new Mailbox();
+		$mailbox->setAccountId($accountId);
+		$message = new DbMessage();
+		$message->setId($messageId);
+		$message->setMailboxId($mailboxId);
+		$this->mailManager->method('getMessage')->willReturn($message);
+		$this->mailManager->method('getMailbox')->willReturn($mailbox);
+		$this->accountService->method('find')->willReturn($this->account);
+		$imapMessage = $this->createStub(IMAPMessage::class);
+		$imapMessage->method('getFullMessage')
+			->willReturn(['attachments' => [], 'inlineAttachments' => []]);
+		$imapMessage->method('getGovernanceDraftHeader')->willReturn('label=7;reason=;sources=;by=john;sig=00');
+		$this->mailManager->method('getImapMessage')->willReturn($imapMessage);
+		$this->governanceLabelService->expects($this->once())
+			->method('parseDraftHeader')
+			->with('label=7;reason=;sources=;by=john;sig=00', $this->userId)
+			->willReturn($parsedHeader);
+
+		$response = $this->controller->getBody($messageId);
+
+		$this->assertSame($expected, $response->getData()['governanceDraftLabel']);
 	}
 
 	private function mockImapMessageForHtmlBody(int $accountId,

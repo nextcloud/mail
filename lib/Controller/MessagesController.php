@@ -27,6 +27,7 @@ use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\DelegationService;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\ItineraryService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\SmimeService;
@@ -89,6 +90,7 @@ class MessagesController extends Controller {
 		private ICacheFactory $cacheFactory,
 		private DelegationService $delegationService,
 		private IAppManager $appManager,
+		private GovernanceLabelService $governanceLabelService,
 	) {
 		parent::__construct($appName, $request);
 		$this->l10n = $l10n;
@@ -235,6 +237,12 @@ class MessagesController extends Controller {
 		$json['accountId'] = $account->getId();
 		$json['mailboxId'] = $mailbox->getId();
 		$json['databaseId'] = $message->getId();
+		$draftLabel = $this->governanceLabelService->parseDraftHeader($imapMessage->getGovernanceDraftHeader(), $effectiveUserId);
+		$json['governanceDraftLabel'] = $draftLabel === null ? null : [
+			'id' => $draftLabel['labelId'],
+			'reason' => $draftLabel['labelReason'],
+			'locked' => $draftLabel['sourceRefs'] !== [],
+		];
 
 		$smimeData = new SmimeData();
 		$smimeData->setIsEncrypted($message->isEncrypted() || $imapMessage->isEncrypted());
@@ -354,7 +362,10 @@ class MessagesController extends Controller {
 			return new JSONResponse([], Http::STATUS_NOT_FOUND);
 		}
 
-		return new JSONResponse($this->mailManager->getThread($account, (string)$message->getThreadRootId()));
+		$thread = $this->mailManager->getThread($account, (string)$message->getThreadRootId());
+		$this->governanceLabelService->applyAssignedLabels($effectiveUserId, $thread);
+
+		return new JSONResponse($thread);
 	}
 
 	/**

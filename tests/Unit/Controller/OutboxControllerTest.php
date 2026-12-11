@@ -22,6 +22,7 @@ use OCA\Mail\Http\JsonResponse;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\DelegationService;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\OutboxService;
 use OCA\Mail\Service\SmimeService;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -46,6 +47,8 @@ final class OutboxControllerTest extends TestCase {
 
 	private AliasesService&MockObject $aliasesService;
 
+	private GovernanceLabelService&MockObject $governanceLabelService;
+
 	private OutboxController $controller;
 	protected function setUp(): void {
 		parent::setUp();
@@ -62,6 +65,7 @@ final class OutboxControllerTest extends TestCase {
 		$this->delegationService->method('resolveLocalMessageUserId')
 			->willReturn($this->userId);
 		$this->aliasesService = $this->createMock(AliasesService::class);
+		$this->governanceLabelService = $this->createMock(GovernanceLabelService::class);
 
 		$this->controller = new OutboxController(
 			$this->appName,
@@ -72,6 +76,7 @@ final class OutboxControllerTest extends TestCase {
 			$this->smimeService,
 			$this->delegationService,
 			$this->aliasesService,
+			$this->governanceLabelService,
 		);
 	}
 
@@ -385,6 +390,33 @@ final class OutboxControllerTest extends TestCase {
 		);
 
 		$this->assertEquals($expected, $actual);
+	}
+
+	public function testCreateFromImapDraftRestoresLabelBeforeDeletingTheDraft(): void {
+		$account = new Account(new MailAccount());
+		$this->accountService->method('find')
+			->willReturn($account);
+		$calls = [];
+		$this->governanceLabelService->expects(self::once())
+			->method('restoreDraftLabel')
+			->with($account, self::isInstanceOf(LocalMessage::class), 7)
+			->willReturnCallback(static function (Account $account, LocalMessage $message) use (&$calls): void {
+				$calls[] = 'restoreDraftLabel';
+				$message->setGovernanceSourceRefs('ref');
+			});
+		$this->service->expects(self::once())
+			->method('handleDraft')
+			->with($account, 7)
+			->willReturnCallback(static function () use (&$calls): void {
+				$calls[] = 'handleDraft';
+			});
+		$this->governanceLabelService->expects(self::once())
+			->method('setRequestedLabel')
+			->with($this->userId, self::callback(static fn (LocalMessage $message): bool => $message->getGovernanceSourceRefs() === 'ref'), '42', null, null, []);
+
+		$this->controller->create(1, 'subject', 'body', null, null, false, false, false, draftId: 7, governanceLabelId: '42');
+
+		$this->assertSame(['restoreDraftLabel', 'handleDraft'], $calls);
 	}
 
 	public function testCreateAccountNotFound(): void {
