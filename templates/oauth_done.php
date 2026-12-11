@@ -11,4 +11,4 @@ script(\OCA\Mail\AppInfo\Application::APP_ID, 'oauthpopup');
 
 ?>
 
-<div id="mail-oauth-done" />
+<div id="mail-oauth-done" data-failed="<?php p($_['failed'] ? 'true' : 'false'); ?>"></div>

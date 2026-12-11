@@ -17,6 +17,7 @@ use OCA\Mail\Db\OidcProvider;
 use OCA\Mail\Exception\InvalidOauthStateException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\ValidationException;
+use OCA\Mail\Http\OauthDoneResponse;
 use OCA\Mail\IMAP\MailboxSync;
 use OCA\Mail\Integration\OidcIntegration;
 use OCA\Mail\Service\AccountService;
@@ -24,7 +25,7 @@ use OCA\Mail\Service\OauthStateService;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\RedirectResponse;
-use OCP\AppFramework\Http\StandaloneTemplateResponse;
+use OCP\AppFramework\Http\Response;
 use OCP\IRequest;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
@@ -154,16 +155,16 @@ final class OidcIntegrationControllerTest extends TestCase {
 		$this->assertSame('https://idp.example.com/auth?state=the-state', $response->getRedirectURL());
 	}
 
-	public function testAuthorizeUnknownProviderReturnsDone(): void {
+	public function testAuthorizeUnknownProviderReportsFailure(): void {
 		$this->oidcIntegration->method('getProvider')->willReturn(null);
 		$this->oidcIntegration->expects($this->never())->method('getAuthorizationUrl');
 
 		$response = $this->controller->authorize(99, 'the-state');
 
-		$this->assertInstanceOf(StandaloneTemplateResponse::class, $response);
+		$this->assertOauthDone($response, true);
 	}
 
-	public function testAuthorizeDiscoveryFailureReturnsDone(): void {
+	public function testAuthorizeDiscoveryFailureReportsFailure(): void {
 		$provider = new OidcProvider();
 		$this->oidcIntegration->method('getProvider')->willReturn($provider);
 		$this->oidcIntegration->method('getAuthorizationUrl')
@@ -171,27 +172,41 @@ final class OidcIntegrationControllerTest extends TestCase {
 
 		$response = $this->controller->authorize(7, 'the-state');
 
-		$this->assertInstanceOf(StandaloneTemplateResponse::class, $response);
+		$this->assertOauthDone($response, true);
 	}
 
-	public function testOauthRedirectWithoutCodeReturnsDone(): void {
+	public function testOauthRedirectProviderErrorIsLoggedAndReportsFailure(): void {
+		$this->logger->expects($this->once())
+			->method('warning')
+			->with($this->stringContains('authorization failed'), [
+				'error' => 'access_denied',
+				'description' => 'The user declined consent',
+			]);
+		$this->oauthStateService->expects($this->never())->method('validateAndConsume');
+		$this->oidcIntegration->expects($this->never())->method('finishConnect');
+
+		$response = $this->controller->oauthRedirect(null, 'the-state', 'access_denied', 'The user declined consent');
+
+		$this->assertOauthDone($response, true);
+	}
+	public function testOauthRedirectWithoutCodeReportsFailure(): void {
 		$this->oauthStateService->expects($this->never())->method('validateAndConsume');
 
 		$response = $this->controller->oauthRedirect(null, null, null);
 
-		$this->assertInstanceOf(StandaloneTemplateResponse::class, $response);
+		$this->assertOauthDone($response, true);
 	}
 
-	public function testOauthRedirectInvalidStateReturnsDone(): void {
+	public function testOauthRedirectInvalidStateReportsFailure(): void {
 		$this->oauthStateService->method('validateAndConsume')
 			->willThrowException(new InvalidOauthStateException());
 
 		$response = $this->controller->oauthRedirect('the-code', 'bad-state', null);
 
-		$this->assertInstanceOf(StandaloneTemplateResponse::class, $response);
+		$this->assertOauthDone($response, true);
 	}
 
-	public function testOauthRedirectNoProviderReturnsDone(): void {
+	public function testOauthRedirectNoProviderReportsFailure(): void {
 		$account = new Account(new MailAccount());
 		$this->oauthStateService->method('validateAndConsume')->willReturn(42);
 		$this->accountService->method('find')->with('alice', 42)->willReturn($account);
@@ -200,7 +215,7 @@ final class OidcIntegrationControllerTest extends TestCase {
 
 		$response = $this->controller->oauthRedirect('the-code', 'good-state', null);
 
-		$this->assertInstanceOf(StandaloneTemplateResponse::class, $response);
+		$this->assertOauthDone($response, true);
 	}
 
 	public function testOauthRedirectSurvivesSyncFailure(): void {
@@ -216,7 +231,7 @@ final class OidcIntegrationControllerTest extends TestCase {
 
 		$response = $this->controller->oauthRedirect('the-code', 'good-state', null);
 
-		$this->assertInstanceOf(StandaloneTemplateResponse::class, $response);
+		$this->assertOauthDone($response, false);
 	}
 
 	public function testOauthRedirectHappyPathStoresAndSyncs(): void {
@@ -235,6 +250,11 @@ final class OidcIntegrationControllerTest extends TestCase {
 
 		$response = $this->controller->oauthRedirect('the-code', 'good-state', null);
 
-		$this->assertInstanceOf(StandaloneTemplateResponse::class, $response);
+		$this->assertOauthDone($response, false);
+	}
+
+	private function assertOauthDone(Response $response, bool $failed): void {
+		$this->assertInstanceOf(OauthDoneResponse::class, $response);
+		$this->assertSame($failed, $response->getParams()['failed']);
 	}
 }
