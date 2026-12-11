@@ -39,7 +39,9 @@ use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\Sync\ImapToDbSynchronizer;
 use OCA\Mail\Support\PerformanceLogger;
 use OCA\Mail\Support\PerformanceLoggerTask;
+use OCP\DB\Exception as DBException;
 use OCP\EventDispatcher\IEventDispatcher;
+use OCP\IDBConnection;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use function array_fill;
@@ -56,6 +58,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	private IEventDispatcher&MockObject $dispatcher;
 	private PerformanceLogger&MockObject $performanceLogger;
 	private MailManager&MockObject $mailManager;
+	private IDBConnection&MockObject $db;
 	private ImapToDbSynchronizer $synchronizer;
 	/** @var list<int[]> UID chunks passed to findByIds, in call order */
 	private array $fetchedChunks = [];
@@ -74,6 +77,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->performanceLogger->method('startWithLogger')
 			->willReturn($this->createStub(PerformanceLoggerTask::class));
 		$this->mailManager = $this->createMock(MailManager::class);
+		$this->db = $this->createMock(IDBConnection::class);
 		$this->synchronizer = new ImapToDbSynchronizer(
 			$this->dbMapper,
 			$this->protocolFactory,
@@ -87,6 +91,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 			$this->mailManager,
 			$this->createStub(TagMapper::class),
 			$this->createStub(NewMessagesClassifier::class),
+			$this->db,
 		);
 	}
 
@@ -394,6 +399,44 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->assertSame(['refresh', 'clear cache', 'refresh'], $steps);
 	}
 
+	public function testClearCacheDeletesTheMessagesAndClearsTheTokensInOneTransaction(): void {
+		[$account, $mailbox] = $this->createAccountAndCachedMailbox();
+		$steps = [];
+		$this->db->method('beginTransaction')
+			->willReturnCallback(function () use (&$steps): void {
+				$steps[] = 'begin';
+			});
+		$this->db->method('commit')
+			->willReturnCallback(function () use (&$steps): void {
+				$steps[] = 'commit';
+			});
+		$this->dbMapper->method('deleteAll')
+			->willReturnCallback(function () use (&$steps): void {
+				$steps[] = 'clear cache';
+			});
+		$this->mailboxMapper->method('update')
+			->willReturnCallback(function (Mailbox $mailbox) use (&$steps): Mailbox {
+				$steps[] = $mailbox->isCached() ? 'save cached mailbox' : 'save uncached mailbox';
+				return $mailbox;
+			});
+
+		$this->synchronizer->clearCache($account, $mailbox);
+
+		$this->assertSame(['begin', 'clear cache', 'save uncached mailbox', 'commit'], $steps);
+	}
+
+	public function testClearCacheRollsBackAFailedDelete(): void {
+		[$account, $mailbox] = $this->createAccountAndCachedMailbox();
+		$this->dbMapper->method('deleteAll')->willThrowException(new DBException('delete failed'));
+		$this->db->expects($this->once())->method('rollBack');
+		$this->mailboxMapper->expects($this->once())
+			->method('unlockFromVanishedSync')
+			->with($this->callback(static fn (Mailbox $mailbox): bool => $mailbox->isCached()));
+		$this->expectException(ServiceException::class);
+
+		$this->synchronizer->clearCache($account, $mailbox);
+	}
+
 	public function testSyncAccountSkipsMailboxesThatAnotherProcessIsSyncing(): void {
 		[$account, , $client] = $this->createPartialSyncFixture();
 		$locked = $this->createBackgroundMailbox(101);
@@ -647,13 +690,21 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	}
 
 	/**
-	 * @return array{Account, Mailbox, Horde_Imap_Client_Socket&MockObject}
+	 * @return array{Account, Mailbox}
 	 */
-	private function createPartialSyncFixture(bool $qresync = false): array {
+	private function createAccountAndCachedMailbox(): array {
 		[$account, $mailbox] = $this->createAccountAndMailbox();
 		$mailbox->setSyncNewToken('token');
 		$mailbox->setSyncChangedToken('token');
 		$mailbox->setSyncVanishedToken('token');
+		return [$account, $mailbox];
+	}
+
+	/**
+	 * @return array{Account, Mailbox, Horde_Imap_Client_Socket&MockObject}
+	 */
+	private function createPartialSyncFixture(bool $qresync = false): array {
+		[$account, $mailbox] = $this->createAccountAndCachedMailbox();
 		$capability = $this->createStub(Horde_Imap_Client_Data_Capability_Imap::class);
 		$capability->method('isEnabled')->willReturnCallback(static fn (string $extension): bool => $qresync && $extension === 'QRESYNC');
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);
