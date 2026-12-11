@@ -22,7 +22,10 @@
 					{{ t('mail', 'You already reacted to this invitation') }}
 				</span>
 				<span v-else-if="userIsAttendee">
-					{{ t('mail', 'You have been invited to an event') }}
+					{{ t('mail', '{address} has been invited to this event', { address: invitedAddress }) }}
+				</span>
+				<span v-else-if="canRespond">
+					{{ t('mail', 'You are not on the guest list. Your response is mailed to the organizer, whose calendar decides whether to add you.') }}
 				</span>
 			</template>
 		</div>
@@ -68,13 +71,16 @@
 					<CalendarPickerOption v-else-if="targetCalendar" :color="targetCalendar.color" :displayname="targetCalendar.displayname" />
 				</div>
 			</div>
-			<div class="imip__more-options__row imip__more-options__row--comment">
+			<NcCheckboxRadioSwitch v-model="sendReply">
+				{{ t('mail', 'Send a reply to the organizer') }}
+			</NcCheckboxRadioSwitch>
+			<div v-if="sendReply" class="imip__more-options__row imip__more-options__row--comment">
 				<label :for="commentFieldId">{{ t('mail', 'Comment') }}</label>
 				<textarea :id="commentFieldId" v-model="comment" rows="3" />
 			</div>
 		</div>
 
-		<template v-if="isRequest && userIsAttendee">
+		<template v-if="isRequest && canRespond">
 			<div
 				v-if="!wasProcessed && eventIsInFuture && existingEventFetched"
 				class="imip__actions imip__actions--buttons">
@@ -115,7 +121,7 @@
 		<div v-if="!userIsAttendee && unrecognizedAddress" class="imip__actions imip__actions--hint">
 			{{ t('mail', 'This invitation was sent to {address}, which is not one of your calendar addresses. To respond, add the address to your personal settings and verify it.', { address: unrecognizedAddress }) }}
 		</div>
-		<div v-else-if="!userIsAttendee" class="imip__actions imip__actions--hint">
+		<div v-else-if="!canRespond" class="imip__actions imip__actions--hint">
 			{{ t('mail', 'This message has an attached invitation but the invitation does not contain a participant that matches any configured mail account address') }}
 		</div>
 	</div>
@@ -129,6 +135,7 @@ import pLimit from 'p-limit'
 import { mapState } from 'pinia'
 import { flatten } from 'ramda'
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import CalendarIcon from 'vue-material-design-icons/CalendarOutline.vue'
@@ -139,7 +146,7 @@ import logger from '../logger.js'
 import useMainStore from '../store/mainStore.js'
 import { uidToHexColor } from '../util/calendarColor.js'
 import { emailsFromAddressSet, removeMailtoPrefix } from '../util/eventAttendee.ts'
-import { getUpdatedVEvent } from '../util/imip.js'
+import { allowsInvitationForwarding, getUpdatedVEvent } from '../util/imip.js'
 import { randomId } from '../util/randomId.js'
 
 // iMIP methods
@@ -182,6 +189,7 @@ export default {
 		CloseIcon,
 		EventData,
 		NcButton,
+		NcCheckboxRadioSwitch,
 		NcLoadingIcon,
 		NcSelect,
 	},
@@ -209,6 +217,7 @@ export default {
 			existingEventFetched: false,
 			targetCalendar: undefined,
 			comment: '',
+			sendReply: true,
 		}
 	},
 
@@ -328,15 +337,22 @@ export default {
 		},
 
 		/**
+		 * The calendar address of the user that the attached event lists.
+		 *
+		 * @return {string|undefined}
+		 */
+		invitedAddress() {
+			const attendee = findAttendee(this.attachedVEvent, this.calendarUserAddresses)
+			return attendee ? removeMailtoPrefix(attendee.email) : undefined
+		},
+
+		/**
 		 * Check if the user is an attendee of the attached event.
 		 *
 		 * @return {boolean}
 		 */
 		userIsAttendee() {
-			return !!findAttendee(
-				this.attachedVEvent,
-				this.calendarUserAddresses,
-			)
+			return !!this.invitedAddress
 		},
 
 		/**
@@ -351,6 +367,20 @@ export default {
 				.map((address) => address.toLowerCase())
 			const attendee = findAttendee(this.attachedVEvent, addresses)
 			return attendee ? removeMailtoPrefix(attendee.email) : undefined
+		},
+
+		/**
+		 * @return {boolean}
+		 */
+		canRespond() {
+			if (this.userIsAttendee) {
+				return true
+			}
+
+			return this.isRequest
+				&& !this.unrecognizedAddress
+				&& !!this.currentUserPrincipalEmail
+				&& allowsInvitationForwarding(this.attachedVEvent)
 		},
 
 		/**
@@ -483,15 +513,17 @@ export default {
 				vCalendar = this.attachedVCalendar
 			}
 			const vEvent = vCalendar.getFirstComponent('VEVENT')
-			const attendee = findAttendee(
-				vEvent,
-				this.calendarUserAddresses,
-			)
+			let attendee = findAttendee(vEvent, this.calendarUserAddresses)
+			if (!attendee && this.canRespond) {
+				vEvent.addAttendeeFromNameAndEMail(this.currentUserPrincipal.displayname, this.currentUserPrincipalEmail)
+				attendee = findAttendee(vEvent, this.calendarUserAddresses)
+			}
 			if (!attendee) {
 				return
 			}
 
 			const calendar = this.targetCalendarDavObject
+			const headers = this.sendReply ? {} : { 'Schedule-Reply': 'F' }
 			if (!calendar) {
 				return
 			}
@@ -500,7 +532,7 @@ export default {
 
 			if (!this.isExistingEvent) {
 				try {
-					await calendar.createVObject(vCalendar.toICS())
+					await calendar.createVObject(vCalendar.toICS(), { headers })
 					await this.fetchExistingEvent(vEvent.uid, true)
 				} catch (error) {
 					showError(this.t('mail', 'Failed to save your participation status'))
@@ -517,7 +549,7 @@ export default {
 
 			if (this.isExistingEvent) {
 				attendee.participationStatus = status
-				if (this.comment) {
+				if (this.sendReply && this.comment) {
 					attendee.setParameter(new Parameter('X-RESPONSE-COMMENT', this.comment))
 					vEvent.addProperty(new Property('COMMENT', this.comment))
 				}
@@ -527,7 +559,7 @@ export default {
 				try {
 					// TODO: don't show buttons if calendar is not writable
 					this.existingEvent.data = vCalendar.toICS()
-					await this.existingEvent.update()
+					await this.existingEvent.update(headers)
 					this.showMoreOptions = false
 				} catch (error) {
 					showError(this.t('mail', 'Failed to save your participation status'))

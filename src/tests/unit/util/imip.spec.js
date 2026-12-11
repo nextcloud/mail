@@ -4,7 +4,7 @@
  */
 
 import { getParserManager } from '@nextcloud/calendar-js'
-import { getUpdatedVEvent } from '../../../util/imip.js'
+import { allowsInvitationForwarding, getUpdatedVEvent } from '../../../util/imip.js'
 
 const vevent = (lines) => ['BEGIN:VEVENT', 'UID:abc', ...lines, 'END:VEVENT'].join('\r\n')
 function master(stamp, lastModified) {
@@ -90,6 +90,26 @@ describe('imip util', () => {
 			const result = getUpdatedVEvent(calendar)
 
 			expect(result.getFirstPropertyFirstValue('RECURRENCE-ID')).toBeNull()
+		})
+	})
+
+	describe('allowsInvitationForwarding', () => {
+		const event = (lines) => parse(vevent(['DTSTAMP:20261113T124459Z', ...lines])).getFirstComponent('VEVENT')
+
+		it('allows forwarding without the property', () => {
+			expect(allowsInvitationForwarding(event([]))).toBe(true)
+		})
+
+		it('allows forwarding if the organizer allowed it', () => {
+			expect(allowsInvitationForwarding(event(['X-NC-INVITATION-FORWARDING:TRUE']))).toBe(true)
+		})
+
+		it('disallows forwarding if the organizer disallowed it', () => {
+			expect(allowsInvitationForwarding(event(['X-NC-INVITATION-FORWARDING:FALSE']))).toBe(false)
+		})
+
+		it('allows forwarding without an event', () => {
+			expect(allowsInvitationForwarding(undefined)).toBe(true)
 		})
 	})
 })
