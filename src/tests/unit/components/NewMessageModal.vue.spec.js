@@ -4,11 +4,12 @@
  */
 
 import { showError, showLoading, showSuccess, TOAST_DEFAULT_TIMEOUT } from '@nextcloud/dialogs'
-import { shallowMount } from '@vue/test-utils'
+import { flushPromises, shallowMount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import NewMessageModal from '../../../components/NewMessageModal.vue'
 import { saveDraft, updateDraft } from '../../../service/DraftService.js'
+import { savePreference } from '../../../service/PreferenceService.js'
 import useMainStore from '../../../store/mainStore.js'
 
 vi.mock('@nextcloud/dialogs', async (importOriginal) => ({
@@ -22,6 +23,10 @@ vi.mock('../../../service/DraftService.js', () => ({
 	deleteDraft: vi.fn(),
 	saveDraft: vi.fn(),
 	updateDraft: vi.fn(),
+}))
+
+vi.mock('../../../service/PreferenceService.js', () => ({
+	savePreference: vi.fn(),
 }))
 
 const ComposerStub = {
@@ -433,5 +438,35 @@ describe('NewMessageModal', () => {
 			bodyPlain: 'a last keystroke',
 			isHtml: false,
 		}, { edited: true })
+	})
+
+	describe('full screen toggle', () => {
+		async function mountWithSize(size) {
+			const view = mountModal({ data: { isHtml: false }, composerOpen: true })
+			await flushPromises()
+			view.vm.mainStore.preferences.modalSize = size
+			return view
+		}
+
+		it('stores the size before the save request has finished', async () => {
+			savePreference.mockReturnValue(new Promise(() => {}))
+			const view = await mountWithSize('normal')
+
+			view.vm.onMaximize()
+
+			expect(view.vm.largerModal).toBe(true)
+			expect(view.vm.mainStore.getPreference('modalSize')).toBe('large')
+		})
+
+		it('restores the previous size and shows an error when saving fails', async () => {
+			savePreference.mockRejectedValue(new Error('offline'))
+			const view = await mountWithSize('normal')
+
+			await view.vm.onMaximize()
+
+			expect(view.vm.largerModal).toBe(false)
+			expect(view.vm.mainStore.getPreference('modalSize')).toBe('normal')
+			expect(showError).toHaveBeenCalledWith('Could not save the composer size')
+		})
 	})
 })

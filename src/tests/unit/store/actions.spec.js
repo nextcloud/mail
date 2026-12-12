@@ -218,6 +218,62 @@ describe('Vuex store actions', () => {
 		expect(store.accountsUnmapped[13].folded).toBe(true)
 	})
 
+	it('saves the composer size and keeps it in the store', async () => {
+		PreferenceService.savePreference.mockResolvedValue(undefined)
+
+		await store.saveModalSize('large')
+
+		expect(store.getPreference('modalSize')).toBe('large')
+		expect(PreferenceService.savePreference).toHaveBeenCalledWith('modalSize', 'large')
+	})
+
+	it('restores the composer size when saving it fails', async () => {
+		store.savePreferenceMutation({ key: 'modalSize', value: 'normal' })
+		PreferenceService.savePreference.mockRejectedValue(new Error('network down'))
+
+		await expect(store.saveModalSize('large')).rejects.toThrow('network down')
+
+		expect(store.getPreference('modalSize')).toBe('normal')
+	})
+
+	it('does not undo a newer composer size when an older save fails', async () => {
+		store.savePreferenceMutation({ key: 'modalSize', value: 'normal' })
+		let failSave
+		PreferenceService.savePreference
+			.mockImplementationOnce(() => new Promise((resolve, reject) => {
+				failSave = reject
+			}))
+			.mockResolvedValue(undefined)
+
+		const older = store.saveModalSize('large')
+		await vi.waitFor(() => expect(failSave).toBeDefined())
+		const newer = store.saveModalSize('normal')
+		failSave(new Error('network down'))
+
+		await expect(older).rejects.toThrow('network down')
+		await newer
+		expect(store.getPreference('modalSize')).toBe('normal')
+	})
+
+	it('does not undo a newer composer size that differs from the restored one', async () => {
+		store.savePreferenceMutation({ key: 'modalSize', value: 'normal' })
+		let failSave
+		PreferenceService.savePreference
+			.mockImplementationOnce(() => new Promise((resolve, reject) => {
+				failSave = reject
+			}))
+			.mockResolvedValue(undefined)
+
+		const older = store.saveModalSize('large')
+		await vi.waitFor(() => expect(failSave).toBeDefined())
+		const newer = store.saveModalSize('large')
+		failSave(new Error('network down'))
+
+		await expect(older).rejects.toThrow('network down')
+		await newer
+		expect(store.getPreference('modalSize')).toBe('large')
+	})
+
 	it('restores the folded state when saving it fails', async () => {
 		store.addAccountMutation({
 			id: 13,
