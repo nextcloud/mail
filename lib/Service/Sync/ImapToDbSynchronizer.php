@@ -594,6 +594,7 @@ class ImapToDbSynchronizer {
 	/**
 	 * Run a (rather costly) sync to delete cached messages which are not present on IMAP anymore.
 	 *
+	 * @throws CouldNotConnectException if the login fails
 	 * @throws MailboxLockedException
 	 * @throws ServiceException
 	 */
@@ -612,6 +613,12 @@ class ImapToDbSynchronizer {
 		// Need to use a client without a cache here (to disable QRESYNC entirely)
 		$client = $this->protocolFactory->imapClient($account, false);
 		try {
+			try {
+				$client->login();
+			} catch (Horde_Imap_Client_Exception $e) {
+				$mailAccount = $account->getMailAccount();
+				throw new CouldNotConnectException($e, 'IMAP', $mailAccount->getInboundHost(), $mailAccount->getInboundPort());
+			}
 			// The pooled connection may still have the mailbox selected with a stale view
 			$client->noop();
 			$knownUids = $this->dbMapper->findAllUids($mailbox);
