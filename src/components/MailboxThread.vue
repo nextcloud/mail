@@ -14,6 +14,7 @@
 			<div :class="{ list__wrapper: !showThread || !isMobile }">
 				<div v-if="!showThread || !isMobile" class="sticky-header">
 					<SearchMessages
+						ref="searchMessages"
 						:mailbox="mailbox"
 						:accountId="account.accountId"
 						@searchChanged="onUpdateSearchQuery" />
@@ -227,6 +228,7 @@ import {
 } from '../store/constants.js'
 import useMainStore from '../store/mainStore.js'
 import { parseEmailList } from '../util/emailAddress.js'
+import eventBus from '../util/eventBus.js'
 import { groupEnvelopesByDate } from '../util/groupedEnvelopes.js'
 import {
 	priorityImportantQuery,
@@ -283,11 +285,14 @@ export default {
 			searchQuery: undefined,
 			shortkeys: {
 				del: ['del'],
+				backspace: ['backspace'],
 				arch: ['a'],
 				flag: ['s'],
 				next: ['arrowright'],
 				prev: ['arrowleft'],
 				unseen: ['u'],
+				compose: ['c'],
+				refresh: ['r'],
 			},
 
 			priorityImportantQuery,
@@ -472,6 +477,7 @@ export default {
 
 	created() {
 		this.handleMailto()
+		document.addEventListener('keydown', this.handleSearchShortcut, true)
 	},
 
 	async mounted() {
@@ -486,6 +492,7 @@ export default {
 
 	beforeUnmount() {
 		clearTimeout(this.startMailboxTimer)
+		document.removeEventListener('keydown', this.handleSearchShortcut, true)
 	},
 
 	methods: {
@@ -528,7 +535,34 @@ export default {
 		},
 
 		onShortcut(e) {
+			// Handled here because the bus fans out to multiple Mailbox instances
+			if (e.srcKey === 'compose') {
+				this.mainStore.startComposerSession({
+					isBlankMessage: true,
+				})
+				return
+			}
+			// Refresh through NewMessageButtonHeader so its spinner animates
+			if (e.srcKey === 'refresh') {
+				eventBus.emit('mail:refresh')
+				return
+			}
 			this.bus.emit('shortcut', e)
+		},
+
+		handleSearchShortcut(event) {
+			if (window.OCP?.Accessibility?.disableKeyboardShortcuts?.()) {
+				return
+			}
+			if (event.target instanceof Element && event.target.matches('input, textarea, [contenteditable]')) {
+				return
+			}
+			if (event.key === 'f' && (event.metaKey || event.ctrlKey) && this.$refs.searchMessages) {
+				// Keeps the header's unified search from also claiming the shortcut
+				event.preventDefault()
+				event.stopPropagation()
+				this.$refs.searchMessages.focusInput()
+			}
 		},
 
 		appendToSearch(str) {
