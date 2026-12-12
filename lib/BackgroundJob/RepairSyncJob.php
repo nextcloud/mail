@@ -11,6 +11,7 @@ namespace OCA\Mail\BackgroundJob;
 
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Events\SynchronizationEvent;
+use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\Sync\SyncService;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -70,24 +71,31 @@ class RepairSyncJob extends TimedJob {
 		$snoozeMailboxId = $account->getMailAccount()->getSnoozeMailboxId();
 		$sentMailboxId = $account->getMailAccount()->getSentMailboxId();
 		$junkMailboxId = $account->getMailAccount()->getJunkMailboxId();
-		foreach ($this->mailboxMapper->findAll($account) as $mailbox) {
-			$isExcluded = [
-				$trashMailboxId === $mailbox->getId(),
-				$snoozeMailboxId === $mailbox->getId(),
-				$sentMailboxId === $mailbox->getId(),
-				$junkMailboxId === $mailbox->getId(),
-			];
-			if (in_array(true, $isExcluded, true)) {
-				continue;
+		try {
+			foreach ($this->mailboxMapper->findAll($account) as $mailbox) {
+				$isExcluded = [
+					$trashMailboxId === $mailbox->getId(),
+					$snoozeMailboxId === $mailbox->getId(),
+					$sentMailboxId === $mailbox->getId(),
+					$junkMailboxId === $mailbox->getId(),
+				];
+				if (in_array(true, $isExcluded, true)) {
+					continue;
+				}
+
+				if ($this->syncService->repairSync($account, $mailbox) > 0) {
+					$rebuildThreads = true;
+				}
 			}
 
-			if ($this->syncService->repairSync($account, $mailbox) > 0) {
-				$rebuildThreads = true;
-			}
+			$this->dispatcher->dispatchTyped(
+				new SynchronizationEvent($account, $this->logger, $rebuildThreads),
+			);
+		} catch (CouldNotConnectException $e) {
+			$this->logger->info('Repair sync could not reach or log in to the mail server of account {accountId}', [
+				'accountId' => $account->getId(),
+				'exception' => $e,
+			]);
 		}
-
-		$this->dispatcher->dispatchTyped(
-			new SynchronizationEvent($account, $this->logger, $rebuildThreads),
-		);
 	}
 }
