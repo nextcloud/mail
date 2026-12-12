@@ -242,8 +242,7 @@ class ImapToDbSynchronizer {
 		});
 
 		try {
-			if ($force
-				|| $mailbox->getSyncNewToken() === null
+			if ($mailbox->getSyncNewToken() === null
 				|| $mailbox->getSyncChangedToken() === null
 				|| $mailbox->getSyncVanishedToken() === null) {
 				$logger->debug("Running initial sync for {$mailbox->getId()}");

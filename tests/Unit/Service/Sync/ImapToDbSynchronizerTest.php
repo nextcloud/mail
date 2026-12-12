@@ -366,6 +366,24 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class), Horde_Imap_Client::SYNC_FLAGSUIDS, force: true);
 	}
 
+	public function testForcedSyncOfACachedMailboxSyncsChangedAndVanishedMessages(): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		$this->mockImapSync([], [54], vanishedUids: [55]);
+		$this->recordFetchedChunks($client);
+		$this->recordBulkUpdates();
+		$steps = [];
+		$this->recordLockSteps($steps);
+		$this->imapMapper->expects($this->never())->method('findAll');
+
+		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class), Horde_Imap_Client::SYNC_NEWMSGSUIDS, force: true);
+
+		$this->assertSame([[54]], $this->fetchedChunks);
+		$this->assertSame([[false, 1]], $this->bulkUpdates);
+		$this->assertContains('delete 55', $steps);
+		$this->assertSame('newToken', $mailbox->getSyncChangedToken());
+		$this->assertSame('newToken', $mailbox->getSyncVanishedToken());
+	}
+
 	public function testUidValidityChangeRefreshesTheLocksBeforeClearingTheCache(): void {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
 		$this->imapSynchronizer->method('sync')->willThrowException(new UidValidityChangedException());
