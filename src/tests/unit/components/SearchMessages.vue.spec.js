@@ -90,6 +90,15 @@ describe('SearchMessages', () => {
 		])
 	})
 
+	it('searches for mentions without other filters', async () => {
+		const view = mountView()
+		view.vm.mentionsMe = true
+
+		view.vm.sendQueryEvent()
+
+		expect(view.emitted('search-changed').at(-1)).toEqual(['mentions:true match:allof'])
+	})
+
 	it('opens the modal without the typed text', async () => {
 		const view = mountView()
 		await typeQuery(view, 'icloud.com')
@@ -210,7 +219,7 @@ describe('SearchMessages', () => {
 		await clickDialogButton('Clear')
 
 		expect(view.emitted('search-changed')).toHaveLength(2)
-		expect(view.emitted('search-changed').at(-1)).toEqual(['mentions:false match:allof'])
+		expect(view.emitted('search-changed').at(-1)).toEqual([undefined])
 		expect(view.vm.query).toBe('')
 	})
 
@@ -222,7 +231,7 @@ describe('SearchMessages', () => {
 		await openModal(view)
 		await dismissWithClose()
 
-		expect(view.emitted('search-changed').some(([query]) => query === 'mentions:false match:anyof')).toBe(false)
+		expect(view.emitted('search-changed').some(([query]) => query === undefined)).toBe(false)
 		expect(view.emitted('search-changed').at(-1)).toEqual(['to:icloud.com from:icloud.com subject:icloud.com mentions:false match:anyof'])
 	})
 
