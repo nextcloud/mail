@@ -213,7 +213,7 @@ final class PageControllerTest extends TestCase {
 				'mail.oidcIntegration.authorize' => 'https://cloud.example.com/apps/mail/integration/oidc-authorize',
 				default => '',
 			});
-		$this->preferences->expects($this->exactly(17))
+		$this->preferences->expects($this->exactly(18))
 			->method('getPreference')
 			->willReturnMap([
 				[$this->userId, 'account-settings', '[]', json_encode([])],
