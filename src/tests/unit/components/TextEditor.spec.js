@@ -4,14 +4,49 @@
  */
 
 import { shallowMount } from '@vue/test-utils'
-import { FocusTracker, GeneralHtmlSupport, Paragraph } from 'ckeditor5'
+import { BlockQuoteEditing, FocusTracker, GeneralHtmlSupport, Paragraph } from 'ckeditor5'
 import mitt from 'mitt'
 import { vi } from 'vitest'
 import TextEditor from '../../../components/TextEditor.vue'
 import ImageDowncastPlugin from '../../../ckeditor/image/ImageDowncastPlugin.ts'
 import MailPlugin from '../../../ckeditor/mail/MailPlugin.js'
+import QuotePlugin from '../../../ckeditor/quote/QuotePlugin.js'
 import Nextcloud from '../../../mixins/Nextcloud.js'
+import { buildReplyBody } from '../../../ReplyBuilder.js'
+import { html } from '../../../util/text.js'
 import VirtualTestEditor from '../../virtualtesteditor.js'
+
+class UiVirtualTestEditor extends VirtualTestEditor {
+	constructor(config) {
+		super(config)
+		this.ui = { focusTracker: new FocusTracker() }
+	}
+}
+
+/**
+ * @param {Array} plugins editor plugins
+ */
+async function createHtmlEditor(plugins) {
+	const wrapper = shallowMount(TextEditor, {
+		global: {
+			mixins: [Nextcloud],
+			provide: {
+				addToFocusTrap: vi.fn(),
+			},
+		},
+		props: {
+			modelValue: '',
+			html: true,
+			bus: mitt(),
+		},
+	})
+
+	return UiVirtualTestEditor.create({
+		licenseKey: 'GPL',
+		plugins,
+		htmlSupport: wrapper.vm.config.htmlSupport,
+	})
+}
 
 describe('TextEditor', () => {
 	it('shallow mounts', async () => {
@@ -60,32 +95,7 @@ describe('TextEditor', () => {
 	})
 
 	it('keeps the layout attributes and styles of tables in html mode', async () => {
-		const wrapper = shallowMount(TextEditor, {
-			global: {
-				mixins: [Nextcloud],
-				provide: {
-					addToFocusTrap: vi.fn(),
-				},
-			},
-			props: {
-				modelValue: '',
-				html: true,
-				bus: mitt(),
-			},
-		})
-
-		// GeneralHtmlSupport loads widget plugins that expect an editor UI.
-		class UiVirtualTestEditor extends VirtualTestEditor {
-			constructor(config) {
-				super(config)
-				this.ui = { focusTracker: new FocusTracker() }
-			}
-		}
-		const editor = await UiVirtualTestEditor.create({
-			licenseKey: 'GPL',
-			plugins: [Paragraph, GeneralHtmlSupport],
-			htmlSupport: wrapper.vm.config.htmlSupport,
-		})
+		const editor = await createHtmlEditor([Paragraph, GeneralHtmlSupport])
 		editor.setData('<table cellspacing="0" cellpadding="0" width="500" onclick="alert(1)"><tbody><tr>'
 			+ '<td valign="top" width="350" style="border-left:2px solid #004c97;padding-left:10px;">Jane Doe</td>'
 			+ '</tr></tbody></table>')
@@ -99,6 +109,60 @@ describe('TextEditor', () => {
 		expect(data).toContain('border-left:2px solid #004c97')
 		expect(data).toContain('padding-left:10px')
 		expect(data).not.toContain('onclick')
+
+		await editor.destroy()
+	})
+
+	it('keeps only layout styles of tables in html mode', async () => {
+		const editor = await createHtmlEditor([Paragraph, GeneralHtmlSupport])
+		editor.setData('<table style="width:500px;border-collapse:collapse;position:fixed;top:0;left:0;z-index:9999;'
+			+ 'background:url(https://tracker.example/t.png);"><tbody><tr>'
+			+ '<td style="vertical-align:top;text-align:left;background-color:#eeeeee;color:#333333;border:1px solid #cccccc;'
+			+ 'padding:4px;font-family:Arial;font-size:12px;font-weight:bold;font-style:italic;line-height:1.5;'
+			+ 'background-image:url(https://tracker.example/b.png);">Jane Doe</td>'
+			+ '</tr></tbody></table>')
+		const data = editor.getData()
+
+		expect(data).toContain('width:500px')
+		expect(data).toContain('border-collapse:collapse')
+		expect(data).toContain('vertical-align:top')
+		expect(data).toContain('text-align:left')
+		expect(data).toContain('background-color:#eeeeee')
+		expect(data).toContain('color:#333333')
+		expect(data).toContain('border:1px solid #cccccc')
+		expect(data).toContain('padding:4px')
+		expect(data).toContain('font-family:Arial')
+		expect(data).toContain('font-size:12px')
+		expect(data).toContain('font-weight:bold')
+		expect(data).toContain('font-style:italic')
+		expect(data).toContain('line-height:1.5')
+		expect(data).not.toContain('position')
+		expect(data).not.toContain('top:0')
+		expect(data).not.toContain('left:0')
+		expect(data).not.toContain('z-index')
+		expect(data).not.toContain('background:')
+		expect(data).not.toContain('background-image')
+		expect(data).not.toContain('url(')
+
+		await editor.destroy()
+	})
+
+	it('drops positioning and background images of tables in a reply quote', async () => {
+		const editor = await createHtmlEditor([Paragraph, BlockQuoteEditing, QuotePlugin, GeneralHtmlSupport])
+		const reply = buildReplyBody(html('<table style="width:500px;position:fixed;z-index:9999;"><tbody><tr>'
+			+ '<td style="padding:4px;background:url(https://tracker.example/t.png);'
+			+ 'background-image:url(https://tracker.example/b.png);">Jane Doe</td>'
+			+ '</tr></tbody></table>'))
+		editor.setData(reply.value)
+		const data = editor.getData()
+
+		expect(data).toContain('<blockquote>')
+		expect(data).toContain('width:500px')
+		expect(data).toContain('padding:4px')
+		expect(data).not.toContain('position')
+		expect(data).not.toContain('z-index')
+		expect(data).not.toContain('background')
+		expect(data).not.toContain('url(')
 
 		await editor.destroy()
 	})
