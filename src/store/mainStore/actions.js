@@ -471,7 +471,7 @@ export default function mainStoreActions() {
 				if (mailbox.isUnified) {
 					const findIndividual = findIndividualMailboxes(this.getMailboxes, mailbox.specialRole)
 					const individualMailboxes = findIndividual(this.getAccounts)
-					return Promise.all(individualMailboxes.map((mb) => this.markMailboxReadMutation({
+					return Promise.all(individualMailboxes.map((mb) => this.markMailboxRead({
 						accountId: mb.accountId,
 						mailboxId: mb.databaseId,
 					})))
