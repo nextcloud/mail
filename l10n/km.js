@@ -9,6 +9,7 @@ OC.L10N.register(
     "Connect" : "ភ្ជាប់",
     "Name" : "ឈ្មោះ",
     "Password" : "ពាក្យសម្ងាត់",
+    "Continue" : "បន្ត",
     "None" : "គ្មាន",
     "Cancel" : "បោះបង់",
     "General" : "ទូទៅ",

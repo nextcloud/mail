@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2025 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -52,5 +52,14 @@ describe('service/MessageService test suite', () => {
 				mailboxId: 21,
 			},
 		})
+	})
+
+	it('should send the list view with a sync request', async () => {
+		generateUrl.mockReturnValueOnce('/generated-url')
+		axios.post.mockResolvedValueOnce({ status: 200, data: { newMessages: [], changedMessages: [], vanishedMessages: [], stats: {} } })
+
+		await MessageService.syncEnvelopes(13, 21, [1], undefined, undefined, false, 'newest', 'threaded')
+
+		expect(axios.post).toHaveBeenCalledWith('/generated-url', expect.objectContaining({ view: 'threaded' }))
 	})
 })

@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2018 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -76,7 +76,11 @@ module.exports = async () => ({
 			},
 			{
 				test: /\.tsx?$/,
-				use: 'ts-loader',
+				loader: 'ts-loader',
+				options: {
+					appendTsSuffixTo: [/\.vue$/],
+					onlyCompileBundledFiles: true,
+				},
 				exclude: /node_modules/,
 			},
 			{
@@ -116,10 +120,6 @@ module.exports = async () => ({
 					},
 				],
 				exclude: path.join(__dirname, 'node_modules', '@ckeditor'),
-			},
-			{
-				test: /ckeditor5-[^/\\]+[/\\]theme[/\\]icons[/\\][^/\\]+\.svg$/,
-				loader: 'raw-loader',
 			},
 		],
 	},

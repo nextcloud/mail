@@ -15,6 +15,8 @@ use JmapClient\Enums\Mail\MailKeyword;
 use JmapClient\Requests\Mail\MailParameters as MailParametersRequest;
 use JmapClient\Requests\Mail\MailQuery;
 use JmapClient\Requests\Quota\QuotaGet;
+use JmapClient\Requests\Request;
+use JmapClient\Responses\Mail\MailParameters as MailParametersResponse;
 use JmapClient\Responses\Quota\QuotaParameters;
 use JmapClient\Responses\ResponseBundle;
 use JmapClient\Responses\ResponseException;
@@ -22,6 +24,7 @@ use JmapClient\Session\Account as JmapSessionAccount;
 use JmapClient\Session\Session;
 use OCA\Mail\Account;
 use OCA\Mail\Db\MailAccount;
+use OCA\Mail\Db\Message;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\JMAP\Exception\JmapException;
 use OCA\Mail\JMAP\Exception\JmapUnknownMethod;
@@ -128,7 +131,7 @@ final class JmapOperationsServiceTest extends TestCase {
 			->willReturnCallback(function (array $requests) use (&$captured) {
 				$captured = $requests;
 				$mailSetWire = $requests[0]->jsonSerialize();
-				$emailId = array_key_first($mailSetWire[1]['create']);
+				$emailId = array_key_first((array)$mailSetWire[1]['create']);
 				return new ResponseBundle([
 					'methodResponses' => [
 						['Email/set', ['created' => [$emailId => ['id' => 'remote-email-1']]], 'c0'],
@@ -150,8 +153,7 @@ final class JmapOperationsServiceTest extends TestCase {
 		$this->assertCount(1, $captured);
 
 		$mailSetWire = $captured[0]->jsonSerialize();
-		$emailId = array_key_first($mailSetWire[1]['create']);
-		$emailCreateObj = $mailSetWire[1]['create'][$emailId];
+		$emailCreateObj = current((array)$mailSetWire[1]['create']);
 		$this->assertFalse(isset($emailCreateObj->attachments), 'must not set the separate "attachments" property alongside bodyStructure');
 		$attachmentPart = $this->findAttachmentPart($emailCreateObj->bodyStructure);
 		$this->assertNotNull($attachmentPart);
@@ -180,7 +182,7 @@ final class JmapOperationsServiceTest extends TestCase {
 			->method('perform')
 			->willReturnCallback(function (array $requests) use (&$captured) {
 				$captured = $requests;
-				$emailId = array_key_first($requests[0]->jsonSerialize()[1]['create']);
+				$emailId = array_key_first((array)$requests[0]->jsonSerialize()[1]['create']);
 				return new ResponseBundle([
 					'methodResponses' => [
 						['Email/set', ['created' => [$emailId => ['id' => 'remote-email-2']]], 'c0'],
@@ -194,7 +196,7 @@ final class JmapOperationsServiceTest extends TestCase {
 		$this->service->entitySave($email, $attachments);
 
 		$mailSetWire = $captured[0]->jsonSerialize();
-		$emailCreateObj = $mailSetWire[1]['create'][array_key_first($mailSetWire[1]['create'])];
+		$emailCreateObj = current((array)$mailSetWire[1]['create']);
 		$attachmentPart = $this->findAttachmentPart($emailCreateObj->bodyStructure);
 		$this->assertNotNull($attachmentPart);
 		$this->assertFalse(isset($attachmentPart->name));
@@ -208,6 +210,7 @@ final class JmapOperationsServiceTest extends TestCase {
 		if ($contentType !== null) {
 			$part['header:Content-Type:asRaw'] = $contentType;
 		}
+		$this->dataStore->method('sessionStatus')->willReturn(true);
 		$this->dataStore->method('perform')
 			->willReturnCallback(static function (array $requests) use (&$captured, $part): ResponseBundle {
 				$captured = $requests;
@@ -274,7 +277,7 @@ final class JmapOperationsServiceTest extends TestCase {
 			->method('perform')
 			->willReturnCallback(function (array $requests) {
 				$mailSetWire = $requests[0]->jsonSerialize();
-				$emailId = array_key_first($mailSetWire[1]['create']);
+				$emailId = array_key_first((array)$mailSetWire[1]['create']);
 				return new ResponseBundle([
 					'methodResponses' => [
 						['Email/set', ['created' => [$emailId => ['id' => 'remote-email-3']]], 'c0'],
@@ -581,6 +584,49 @@ final class JmapOperationsServiceTest extends TestCase {
 		$this->service->entityList(null, [], [], null, 'basic');
 	}
 
+	public function testEntityListLimitsAbsoluteRange(): void {
+		$this->dataStore->expects(self::once())
+			->method('perform')
+			->with(self::callback(static function (array $commands): bool {
+				$query = $commands[0]->jsonSerialize()[1];
+				return $query['position'] === 50
+					&& $query['limit'] === 25
+					&& !isset($query['anchor']);
+			}))
+			->willReturn($this->emptyEntityListResponse());
+
+		$this->service->entityList(null, [], [], ['anchor' => 'absolute', 'position' => 50, 'tally' => 25]);
+	}
+
+	public function testEntityListLimitsRelativeRangeFromAnchorRecord(): void {
+		$this->dataStore->expects(self::once())
+			->method('perform')
+			->with(self::callback(static function (array $commands): bool {
+				$query = $commands[0]->jsonSerialize()[1];
+				return $query['anchor'] === 'M1234'
+					&& $query['anchorOffset'] === 1
+					&& $query['limit'] === 25
+					&& !isset($query['position']);
+			}))
+			->willReturn($this->emptyEntityListResponse());
+
+		$this->service->entityList(null, [], [], ['anchor' => 'relative', 'id' => 'M1234', 'position' => 1, 'tally' => 25]);
+	}
+
+	public function testEntityListIgnoresRelativeRangeWithoutAnchorRecord(): void {
+		$this->dataStore->expects(self::once())
+			->method('perform')
+			->with(self::callback(static function (array $commands): bool {
+				$query = $commands[0]->jsonSerialize()[1];
+				return !isset($query['anchor'])
+					&& !isset($query['anchorOffset'])
+					&& !isset($query['limit']);
+			}))
+			->willReturn($this->emptyEntityListResponse());
+
+		$this->service->entityList(null, [], [], ['anchor' => 'relative', 'position' => 1, 'tally' => 25]);
+	}
+
 	private function emptyEntityListResponse(): ResponseBundle {
 		return new ResponseBundle([
 			'methodResponses' => [
@@ -667,5 +713,297 @@ final class JmapOperationsServiceTest extends TestCase {
 		$this->expectExceptionMessage('serverFail: backend unavailable');
 
 		$this->service->quotaFetch();
+	}
+
+	public function testEntityIdentifiersReturnsEveryPage(): void {
+		$ids = $this->remoteIds(1204);
+		$requests = [];
+		$this->dataStore->method('sessionStatus')->willReturn(true);
+		$this->dataStore->method('perform')
+			->willReturnCallback(function (array $commands) use ($ids, &$requests) {
+				$requests[] = $commands[0]->jsonSerialize()[1];
+				return $this->queryResponse($ids, $commands[0]);
+			});
+
+		$result = $this->service->entityIdentifiers('mailbox-1');
+
+		$this->assertSame(['state' => 'query-state', 'list' => $ids], $result);
+		$this->assertCount(3, $requests);
+		$this->assertSame('mailbox-1', $requests[0]['filter']->inMailbox);
+		$this->assertSame(1000, $requests[2]['position']);
+	}
+
+	public function testEntityDeltaWithoutStateReturnsEveryIdentifierAsAddition(): void {
+		$ids = $this->remoteIds(600);
+		$this->dataStore->method('sessionStatus')->willReturn(true);
+		$this->dataStore->method('perform')
+			->willReturnCallback(fn (array $commands) => $this->queryResponse($ids, $commands[0]));
+
+		$delta = $this->service->entityDelta('mailbox-1', '');
+
+		$this->assertSame([
+			'state' => 'query-state',
+			'additions' => $ids,
+			'modifications' => [],
+			'deletions' => [],
+		], $delta);
+	}
+
+	public function testEntityIdentifiersThrowsUnknownMethod(): void {
+		$this->dataStore->method('sessionStatus')->willReturn(true);
+		$this->dataStore->method('perform')->willReturn(new ResponseBundle([
+			'methodResponses' => [
+				['error', ['type' => ResponseException::UNKNOWN_METHOD, 'description' => 'no query'], 'c0'],
+			],
+		]));
+
+		$this->expectException(JmapUnknownMethod::class);
+		$this->expectExceptionMessage('no query');
+
+		$this->service->entityIdentifiers('mailbox-1');
+	}
+
+	public function testEntityFetchMessagePagesFetchesWithinTheServerLimit(): void {
+		$this->dataStore->method('sessionStatus')->willReturn(true);
+		$this->dataStore->method('sessionData')->willReturn(new Session([
+			'capabilities' => ['urn:ietf:params:jmap:core' => ['maxObjectsInGet' => 2, 'maxCallsInRequest' => 1]],
+		]));
+		$requested = [];
+		$this->dataStore->expects(self::exactly(3))
+			->method('perform')
+			->willReturnCallback(function (array $commands) use (&$requested) {
+				$ids = $commands[0]->jsonSerialize()[1]['ids'];
+				$requested[] = $ids;
+				return $this->getResponse($ids);
+			});
+		$this->jmapMessageAdapter->method('convertToDatabaseMessage')
+			->willReturnCallback(static function (MailParametersResponse $entry): Message {
+				$message = new Message();
+				$message->setRemoteId($entry->id());
+				return $message;
+			});
+
+		$pages = iterator_to_array($this->service->entityFetchMessagePages('m1', 'm2', 'm3', 'm4', 'm5'), false);
+
+		$this->assertSame([['m1', 'm2'], ['m3', 'm4'], ['m5']], $requested);
+		$this->assertSame([['m1', 'm2'], ['m3', 'm4'], ['m5']], array_map(array_keys(...), $pages));
+		$this->assertSame('m3', $pages[1]['m3']->getRemoteId());
+	}
+
+	public function testEntityFetchMessagePagesThrowsServiceExceptionOnMethodError(): void {
+		$this->dataStore->method('sessionStatus')->willReturn(true);
+		$this->dataStore->method('perform')->willReturn(new ResponseBundle([
+			'methodResponses' => [
+				['error', ['type' => ResponseException::SERVER_FAIL, 'description' => 'broken'], 'c0'],
+			],
+		]));
+
+		$this->expectException(ServiceException::class);
+		$this->expectExceptionMessage('serverFail: broken');
+
+		iterator_to_array($this->service->entityFetchMessagePages('m1'), false);
+	}
+
+	public function testEntityFetchNativeCollectsEveryPage(): void {
+		$this->dataStore->method('sessionStatus')->willReturn(true);
+		$this->dataStore->method('sessionData')->willReturn(new Session([
+			'capabilities' => ['urn:ietf:params:jmap:core' => ['maxObjectsInGet' => 2]],
+		]));
+		$this->dataStore->method('perform')
+			->willReturnCallback(fn (array $commands) => $this->getResponse(...array_map(
+				static fn ($command) => $command->jsonSerialize()[1]['ids'],
+				$commands,
+			)));
+
+		$result = $this->service->entityFetchNative('m1', 'm2', 'm3');
+
+		$this->assertSame(['m1', 'm2', 'm3'], array_keys($result));
+		$this->assertContainsOnlyInstancesOf(MailParametersResponse::class, $result);
+	}
+
+	public function testEntityFetchNativeWithoutIdentifiersSendsNothing(): void {
+		$this->dataStore->expects(self::never())->method('perform');
+
+		$this->assertSame([], $this->service->entityFetchNative());
+	}
+
+	public function testEntityIdentifiersThrowsServiceExceptionWhenQueryChangesBetweenPages(): void {
+		$ids = $this->remoteIds(600);
+		$this->dataStore->method('sessionStatus')->willReturn(true);
+		$this->dataStore->method('perform')
+			->willReturnCallback(function (array $commands) use ($ids) {
+				$position = $commands[0]->jsonSerialize()[1]['position'] ?? 0;
+				return $this->queryResponse($ids, $commands[0], $position === 0 ? 'query-state' : 'query-state-2');
+			});
+
+		$this->expectException(ServiceException::class);
+		$this->expectExceptionMessage('JMAP request failed');
+
+		$this->service->entityIdentifiers('mailbox-1');
+	}
+
+	public function testEntityIdentifiersThrowsServiceExceptionOnUnexpectedResponse(): void {
+		$this->dataStore->method('sessionStatus')->willReturn(true);
+		$this->dataStore->method('perform')->willReturn($this->getResponse(['m1']));
+
+		$this->expectException(ServiceException::class);
+		$this->expectExceptionMessage('JMAP request failed');
+
+		$this->service->entityIdentifiers('mailbox-1');
+	}
+
+	public function testEntityFetchMessagePagesThrowsServiceExceptionWhenConnectFails(): void {
+		$this->dataStore->method('sessionStatus')->willReturn(false);
+		$this->dataStore->method('connect')->willThrowException(new RuntimeException('server offline'));
+		$this->dataStore->expects(self::never())->method('perform');
+
+		$this->expectException(ServiceException::class);
+		$this->expectExceptionMessage('JMAP request failed: server offline');
+
+		iterator_to_array($this->service->entityFetchMessagePages('m1'), false);
+	}
+
+	/**
+	 * @return list<string>
+	 */
+	private function remoteIds(int $count): array {
+		return array_map(static fn (int $n): string => 'm' . $n, range(1, $count));
+	}
+
+	/**
+	 * @param list<string> $ids
+	 */
+	private function queryResponse(array $ids, Request $query, string $state = 'query-state'): ResponseBundle {
+		$arguments = $query->jsonSerialize()[1];
+		$position = $arguments['position'] ?? 0;
+		return new ResponseBundle([
+			'methodResponses' => [
+				['Email/query', [
+					'queryState' => $state,
+					'position' => $position,
+					'total' => count($ids),
+					'limit' => 500,
+					'ids' => array_slice($ids, $position, 500),
+				], $query->getIdentifier()],
+			],
+		]);
+	}
+
+	/**
+	 * @param list<string> ...$calls ids requested by each get call
+	 */
+	private function getResponse(array ...$calls): ResponseBundle {
+		$responses = [];
+		foreach ($calls as $index => $ids) {
+			$list = array_map(static fn (string $id): array => ['id' => $id], $ids);
+			$responses[] = ['Email/get', ['state' => 'state-1', 'list' => $list, 'notFound' => []], 'c' . $index];
+		}
+		return new ResponseBundle(['methodResponses' => $responses]);
+	}
+
+	private function mockMaxObjectsInSet(?int $limit): void {
+		$capabilities = $limit === null ? [] : ['urn:ietf:params:jmap:core' => ['maxObjectsInSet' => $limit]];
+		$this->dataStore->method('sessionData')
+			->willReturn(new Session(['capabilities' => $capabilities]));
+	}
+
+	/**
+	 * @param list<array> $responses Email/set response arguments, one per expected request
+	 * @param list<array> $captured wire arguments of each sent Email/set request
+	 */
+	private function mockSetResponses(array $responses, array &$captured): void {
+		$this->dataStore->expects(self::exactly(count($responses)))
+			->method('perform')
+			->willReturnCallback(static function (array $requests) use (&$responses, &$captured): ResponseBundle {
+				$captured[] = $requests[0]->jsonSerialize()[1];
+				return new ResponseBundle([
+					'methodResponses' => [['Email/set', array_shift($responses), 'c0']],
+				]);
+			});
+	}
+
+	public function testEntityModifyFlagsSplitsRequestsByMaxObjectsInSet(): void {
+		$this->mockMaxObjectsInSet(2);
+		$captured = [];
+		$this->mockSetResponses([
+			['updated' => ['m1' => null, 'm2' => null]],
+			['notUpdated' => ['m3' => ['type' => 'notFound']]],
+		], $captured);
+
+		$results = $this->service->entityModifyFlags(['$seen' => true], 'm1', 'm2', 'm3');
+
+		self::assertSame(['m1', 'm2'], array_keys((array)$captured[0]['update']));
+		self::assertSame(['m3'], array_keys((array)$captured[1]['update']));
+		self::assertSame(['m1' => true, 'm2' => true, 'm3' => 'notFound'], $results);
+	}
+
+	public function testEntityDeleteSplitsRequestsByMaxObjectsInSet(): void {
+		$this->mockMaxObjectsInSet(2);
+		$captured = [];
+		$this->mockSetResponses([
+			['destroyed' => ['m1', 'm2']],
+			['notDestroyed' => ['m3' => ['type' => 'notFound']]],
+		], $captured);
+
+		$results = $this->service->entityDelete('m1', 'm2', 'm3');
+
+		self::assertSame(['m1', 'm2'], $captured[0]['destroy']);
+		self::assertSame(['m3'], $captured[1]['destroy']);
+		self::assertSame(['m1' => true, 'm2' => true, 'm3' => 'notFound'], $results);
+	}
+
+	public function testEntityMoveSplitsRequestsByMaxObjectsInSet(): void {
+		$this->mockMaxObjectsInSet(2);
+		$captured = [];
+		$this->mockSetResponses([
+			['updated' => ['m1' => null, 'm2' => null]],
+			['updated' => ['m3' => null]],
+		], $captured);
+
+		$results = $this->service->entityMove('trash', 'm1', 'm2', 'm3');
+
+		self::assertSame(['m1', 'm2'], array_keys((array)$captured[0]['update']));
+		self::assertSame(['m3'], array_keys((array)$captured[1]['update']));
+		self::assertSame(['m1' => true, 'm2' => true, 'm3' => true], $results);
+	}
+
+	public function testEntityDeleteUsesDefaultLimitWithoutCoreCapability(): void {
+		$this->mockMaxObjectsInSet(null);
+		$identifiers = array_map(static fn (int $i): string => "m$i", range(1, 501));
+		$captured = [];
+		$this->mockSetResponses([
+			['destroyed' => array_slice($identifiers, 0, 500)],
+			['destroyed' => ['m501']],
+		], $captured);
+
+		$results = $this->service->entityDelete(...$identifiers);
+
+		self::assertCount(500, $captured[0]['destroy']);
+		self::assertSame(['m501'], $captured[1]['destroy']);
+		self::assertCount(501, $results);
+	}
+
+	public function testEntityDeleteWithoutIdentifiersSendsNoRequest(): void {
+		$this->dataStore->expects(self::never())
+			->method('perform');
+
+		$results = $this->service->entityDelete();
+
+		self::assertSame([], $results);
+	}
+
+	public function testEntityModifyFlagsThrowsWhenAChunkFails(): void {
+		$this->mockMaxObjectsInSet(1);
+		$this->dataStore->expects(self::exactly(2))
+			->method('perform')
+			->willReturnOnConsecutiveCalls(
+				new ResponseBundle(['methodResponses' => [['Email/set', ['updated' => ['m1' => null]], 'c0']]]),
+				new ResponseBundle(['methodResponses' => [['error', ['type' => 'serverFail', 'description' => 'backend unavailable'], 'c0']]]),
+			);
+
+		$this->expectException(ServiceException::class);
+		$this->expectExceptionMessage('serverFail: backend unavailable');
+
+		$this->service->entityModifyFlags(['$seen' => true], 'm1', 'm2');
 	}
 }

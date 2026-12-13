@@ -21,6 +21,7 @@ use Horde_Imap_Client_Search_Query;
 use Horde_Imap_Client_Socket;
 use Horde_Mime_Part;
 use OCA\Mail\Db\Mailbox;
+use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\IMAP\Charset\Converter;
 use OCA\Mail\IMAP\ImapMessageFetcher;
 use OCA\Mail\IMAP\ImapMessageFetcherFactory;
@@ -809,6 +810,36 @@ final class MessageMapperTest extends TestCase {
 		$this->assertEquals($bodyText, $data[$messageId]->getPreviewText());
 	}
 
+	public static function attachmentStructureProvider(): \Iterator {
+		$multipart = static fn (string $type, string ...$parts): string => "MIME-Version: 1.0\r\nContent-Type: $type; boundary=\"b\"\r\n\r\n"
+			. implode('', array_map(static fn (string $part): string => "--b\r\n$part\r\n", $parts))
+			. "--b--\r\n";
+		$text = "Content-Type: text/plain\r\n\r\nHello";
+		yield 'plain text' => ["Content-Type: text/plain\r\n\r\nHello\r\n", false];
+		yield 'regular attachment' => [$multipart('multipart/mixed', $text, "Content-Type: application/pdf; name=\"a.pdf\"\r\nContent-Disposition: attachment; filename=\"a.pdf\"\r\n\r\nPDF"), true];
+		yield 'forwarded message' => [$multipart('multipart/mixed', $text, "Content-Type: message/rfc822\r\n\r\nSubject: Forwarded\r\n\r\nBody"), true];
+		yield 'named invite without disposition' => [$multipart('multipart/mixed', $text, "Content-Type: text/calendar; method=REQUEST; name=\"invite.ics\"\r\n\r\nBEGIN:VCALENDAR\r\nEND:VCALENDAR"), true];
+		yield 'detached signature' => [$multipart('multipart/signed; protocol="application/pkcs7-signature"', $text, "Content-Type: application/pkcs7-signature; name=\"smime.p7s\"\r\nContent-Disposition: attachment; filename=\"smime.p7s\"\r\n\r\nSIG"), false];
+	}
+
+	/**
+	 * @dataProvider attachmentStructureProvider
+	 */
+	public function testGetBodyStructureFlagsAttachmentsLikeTheAttachmentList(string $mimeText, bool $expected): void {
+		$fetchData = new Horde_Imap_Client_Data_Fetch();
+		$fetchData->setStructure(\Horde_Mime_Part::parseMessage($mimeText));
+		$fetchData->setUid(100);
+		$fetchResult = new Horde_Imap_Client_Fetch_Results();
+		$fetchResult[100] = $fetchData;
+		$imapClient = $this->createMock(Horde_Imap_Client_Socket::class);
+		$imapClient->method('fetch')
+			->willReturn($fetchResult);
+
+		$data = $this->mapper->getBodyStructureData($imapClient, 'INBOX', [100], 'alice@example.org');
+
+		$this->assertSame($expected, $data[100]->hasAttachments());
+	}
+
 	public function isImipMessageProvider(): \Iterator {
 		yield 'google request' => ['request_google', true];
 		yield 'outlook.com request' => ['request_outlook_com', true];
@@ -903,7 +934,8 @@ final class MessageMapperTest extends TestCase {
 		);
 
 		$this->assertEquals('text/calendar', $attachment->getType());
-		$this->assertEquals('calendar.ics', $attachment->getName());
+		$this->assertEquals('event.ics', $attachment->getName());
+		$this->assertEquals('attachment', $attachment->disposition);
 	}
 
 	public function testGetAttachmentTextCalendarReportsTypeParameters(): void {
@@ -1025,5 +1057,89 @@ final class MessageMapperTest extends TestCase {
 		$this->assertEquals('nextcloud.png', $attachment->getName());
 		$this->assertEquals('image/png', $attachment->getType());
 		$this->assertEquals('inline', $attachment->disposition);
+	}
+
+	public function testMoveReturnsNewUidsOfAllMessages(): void {
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->expects(self::once())
+			->method('copy')
+			->with('INBOX', 'Trash', self::callback(static fn (array $options): bool => $options['ids']->ids === [1, 2]
+				&& $options['move'] === true
+				&& $options['force_map'] === true))
+			->willReturn([1 => 101, 2 => 102]);
+
+		$newUids = $this->mapper->move($client, 'INBOX', [1, 2], 'Trash');
+
+		self::assertSame([1 => 101, 2 => 102], $newUids);
+	}
+
+	public function testMoveSendsUidsInAscendingOrder(): void {
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->expects(self::once())
+			->method('copy')
+			->with('INBOX', 'Trash', self::callback(static fn (array $options): bool => $options['ids']->ids === [1, 2, 7, 8]))
+			->willReturn([1 => 101, 2 => 102, 7 => 103, 8 => 104]);
+
+		$newUids = $this->mapper->move($client, 'INBOX', [7, 8, 1, 2], 'Trash');
+
+		self::assertSame([1 => 101, 2 => 102, 7 => 103, 8 => 104], $newUids);
+	}
+
+	public function testMoveWithoutMappingReturnsNoUids(): void {
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->method('copy')
+			->willReturn(true);
+
+		$newUids = $this->mapper->move($client, 'INBOX', [1, 2], 'Trash');
+
+		self::assertSame([], $newUids);
+	}
+
+	public function testMoveThrowsServiceException(): void {
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->method('copy')
+			->willThrowException(new Horde_Imap_Client_Exception('NO'));
+
+		$this->expectException(ServiceException::class);
+
+		$this->mapper->move($client, 'INBOX', [1, 2], 'Trash');
+	}
+
+	public function testExpungeDeletesAllMessagesInOneCommand(): void {
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->expects(self::once())
+			->method('expunge')
+			->with('Trash', self::callback(static fn (array $options): bool => $options['ids']->ids === [1, 2]
+				&& $options['delete'] === true));
+
+		$this->mapper->expunge($client, 'Trash', [1, 2]);
+	}
+
+	public function testExpungeSendsUidsInAscendingOrder(): void {
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->expects(self::once())
+			->method('expunge')
+			->with('Trash', self::callback(static fn (array $options): bool => $options['ids']->ids === [1, 2, 7, 8]));
+
+		$this->mapper->expunge($client, 'Trash', [7, 8, 1, 2]);
+	}
+
+	public function testExpungeLogsTheExpungedUids(): void {
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$this->logger->expects(self::once())
+			->method('info')
+			->with('Messages expunged from mailbox Trash', ['uids' => [1, 2, 7]]);
+
+		$this->mapper->expunge($client, 'Trash', [7, 1, 2]);
+	}
+
+	public function testExpungeThrowsServiceException(): void {
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->method('expunge')
+			->willThrowException(new Horde_Imap_Client_Exception('NO'));
+
+		$this->expectException(ServiceException::class);
+
+		$this->mapper->expunge($client, 'Trash', [1, 2]);
 	}
 }

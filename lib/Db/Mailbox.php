@@ -127,6 +127,11 @@ class Mailbox extends Entity implements JsonSerializable {
 	}
 
 	public function isCached(): bool {
+		// A mailbox that can't hold messages is never synced, so there is nothing to cache
+		if ($this->getSelectable() === false) {
+			return true;
+		}
+
 		if ($this->getSyncNewToken() !== null
 			&& $this->getSyncChangedToken() !== null
 			&& $this->getSyncVanishedToken() !== null

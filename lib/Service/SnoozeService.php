@@ -19,6 +19,7 @@ use OCA\Mail\Db\MessageSnooze;
 use OCA\Mail\Db\MessageSnoozeMapper;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\ServiceException;
+use OCA\Mail\Protocol\ProtocolFactory;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
@@ -36,6 +37,7 @@ class SnoozeService {
 		private MailboxMapper $mailboxMapper,
 		private MailManager $mailManager,
 		private AccountService $accountService,
+		private ProtocolFactory $protocolFactory,
 	) {
 	}
 
@@ -58,6 +60,8 @@ class SnoozeService {
 					'accountId' => $account->getId(),
 					'snoozeMailboxId' => $account->getMailAccount()->getSnoozeMailboxId(),
 				]);
+			} finally {
+				$this->protocolFactory->releaseClients($account);
 			}
 		}
 	}

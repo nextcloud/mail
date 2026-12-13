@@ -44,7 +44,13 @@ class MicrosoftIntegration {
 	}
 
 	public function configure(?string $tenantId, string $clientId, string $clientSecret): void {
-		if ($tenantId !== null) {
+		$tenantId = $tenantId === null ? null : trim($tenantId);
+		if ($tenantId === '') {
+			$this->appConfig->deleteKey(
+				Application::APP_ID,
+				ConfigLexicon::MICROSOFT_OAUTH_TENANT_ID,
+			);
+		} elseif ($tenantId !== null) {
 			$this->appConfig->setValueString(
 				Application::APP_ID,
 				ConfigLexicon::MICROSOFT_OAUTH_TENANT_ID,
@@ -78,8 +84,10 @@ class MicrosoftIntegration {
 		);
 	}
 
-	public function getTenantId(): ?string {
-		return $this->appConfig->getValueString(Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_TENANT_ID, 'common');
+	public function getTenantId(): string {
+		// Earlier versions stored the optional tenant field untrimmed, also when it was cleared
+		$tenantId = trim($this->appConfig->getValueString(Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_TENANT_ID, 'common'));
+		return $tenantId === '' ? 'common' : $tenantId;
 	}
 
 	public function getClientId(): string {
@@ -96,7 +104,7 @@ class MicrosoftIntegration {
 		$tenantId = $this->getTenantId();
 		$clientId = $this->appConfig->getValueString(Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_CLIENT_ID);
 		$encryptedClientSecret = $this->appConfig->getValueString(Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_CLIENT_SECRET);
-		if (empty($tenantId) || empty($clientId) || empty($encryptedClientSecret)) {
+		if (empty($clientId) || empty($encryptedClientSecret)) {
 			// This is highly unexpected
 			$this->logger->critical('Can not finish Microsoft account linking due to missing client secrets');
 			return $account;
@@ -142,10 +150,10 @@ class MicrosoftIntegration {
 			return $account;
 		}
 
-		$tenantId = $this->appConfig->getValueString(Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_TENANT_ID);
+		$tenantId = $this->getTenantId();
 		$clientId = $this->appConfig->getValueString(Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_CLIENT_ID);
 		$encryptedClientSecret = $this->appConfig->getValueString(Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_CLIENT_SECRET);
-		if (empty($tenantId) || empty($clientId) || empty($encryptedClientSecret)) {
+		if (empty($clientId) || empty($encryptedClientSecret)) {
 			// Nothing to do here
 			return $account;
 		}

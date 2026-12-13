@@ -34,10 +34,12 @@ use OCA\Mail\Service\Search\SearchQuery;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\EventDispatcher\IEventDispatcher;
 use Psr\Log\LoggerInterface;
+use function array_chunk;
 use function array_map;
 use function array_values;
 
 class MailManager {
+	public const BULK_OPERATION_CHUNK_SIZE = 1000;
 
 	public function __construct(
 		private readonly MailboxMapper $mailboxMapper,
@@ -123,13 +125,12 @@ class MailManager {
 	 * @throws ServiceException
 	 */
 	public function clearMailbox(Account $account, Mailbox $mailbox): void {
-		$uids = $this->dbMessageMapper->findAllUids($mailbox);
-		if ($uids === []) {
-			return;
+		$ids = $this->dbMessageMapper->findAllIds($mailbox);
+		foreach (array_chunk($ids, self::BULK_OPERATION_CHUNK_SIZE) as $chunk) {
+			// deleteMessages already moves to trash, or expunges if the mailbox is the trash
+			$messages = $this->dbMessageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $chunk);
+			$this->deleteMessages($account, $mailbox, ...$messages);
 		}
-		// deleteMessages already moves to trash, or expunges if the mailbox is the trash
-		$messages = $this->dbMessageMapper->findByUids($mailbox, $uids);
-		$this->deleteMessages($account, $mailbox, ...$messages);
 	}
 
 	//** ============================ Message Operations ============================ */
@@ -376,12 +377,16 @@ class MailManager {
 	 * @throws ServiceException
 	 */
 	public function markFolderAsRead(Account $account, Mailbox $mailbox): void {
-		// find all messages in mailbox with their remote ids
-		$messages = $this->dbMessageMapper->findByUids($mailbox, $this->dbMessageMapper->findAllUids($mailbox));
-		if ($messages === []) {
-			return;
+		// messages synced while the remote is updated may not be read on the remote
+		$highestId = $this->dbMessageMapper->findHighestId($mailbox);
+
+		$this->protocolFactory
+			->messageConnector($account)
+			->markFolderRead($account, $mailbox);
+
+		if ($highestId !== null) {
+			$this->dbMessageMapper->markReadUpToId($mailbox, $highestId);
 		}
-		$this->flagMessages($account, $mailbox, 'seen', true, ...$messages);
 	}
 
 	public function getThread(Account $account, string $threadRootId): array {

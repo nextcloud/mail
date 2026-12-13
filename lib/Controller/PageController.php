@@ -17,6 +17,8 @@ use OCA\Mail\Contracts\IUserPreferences;
 use OCA\Mail\Db\OidcProvider;
 use OCA\Mail\Db\SmimeCertificate;
 use OCA\Mail\Db\TagMapper;
+use OCA\Mail\Exception\CouldNotConnectException;
+use OCA\Mail\Integration\MicrosoftIntegration;
 use OCA\Mail\Integration\OidcIntegration;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
@@ -26,6 +28,7 @@ use OCA\Mail\Service\ContextChat\ContextChatSettingsService;
 use OCA\Mail\Service\InternalAddressService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\OutboxService;
+use OCA\Mail\Service\Provisioning\Manager as ProvisioningManager;
 use OCA\Mail\Service\QuickActionsService;
 use OCA\Mail\Service\SmimeService;
 use OCA\Viewer\Event\LoadViewer;
@@ -38,9 +41,6 @@ use OCP\AppFramework\Http\ContentSecurityPolicy;
 use OCP\AppFramework\Http\RedirectResponse;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
-use OCP\Authentication\Exceptions\CredentialsUnavailableException;
-use OCP\Authentication\Exceptions\PasswordUnavailableException;
-use OCP\Authentication\LoginCredentials\IStore as ICredentialStore;
 use OCP\Collaboration\Reference\RenderReferenceEvent;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IAppConfig;
@@ -65,7 +65,6 @@ class PageController extends Controller {
 	private IUserSession $userSession;
 	private IInitialState $initialStateService;
 	private IEventDispatcher $dispatcher;
-	private ICredentialstore $credentialStore;
 	private IUserManager $userManager;
 	private IAvailabilityCoordinator $availabilityCoordinator;
 
@@ -85,7 +84,6 @@ class PageController extends Controller {
 		private LoggerInterface $logger,
 		private OutboxService $outboxService,
 		IEventDispatcher $dispatcher,
-		ICredentialStore $credentialStore,
 		private SmimeService $smimeService,
 		private AiIntegrationsService $aiIntegrationsService,
 		IUserManager $userManager,
@@ -97,6 +95,8 @@ class PageController extends Controller {
 		private ClassificationSettingsService $classificationSettingsService,
 		private IAppConfig $appConfig,
 		private OidcIntegration $oidcIntegration,
+		private MicrosoftIntegration $microsoftIntegration,
+		private ProvisioningManager $provisioningManager,
 	) {
 		parent::__construct($appName, $request);
 
@@ -105,7 +105,6 @@ class PageController extends Controller {
 		$this->userSession = $userSession;
 		$this->initialStateService = $initialStateService;
 		$this->dispatcher = $dispatcher;
-		$this->credentialStore = $credentialStore;
 		$this->userManager = $userManager;
 		$this->availabilityCoordinator = $availabilityCoordinator;
 	}
@@ -136,32 +135,24 @@ class PageController extends Controller {
 			$this->config->getSystemValue('debug', false)
 		);
 
-		$this->initialStateService->provideInitialState(
-			'ncVersion',
-			$this->config->getSystemValue('version', '0.0.0')
-		);
-
-		$this->initialStateService->provideInitialState(
-			'mailVersion',
-			$this->appManager->getAppVersion('mail'),
-		);
-
 		$mailAccounts = $this->accountService->findByUserId($this->userId);
 		$accountsJson = [];
 		foreach ($mailAccounts as $mailAccount) {
 			$json = $mailAccount->jsonSerialize();
 			$json['isDelegated'] = false;
+			$json['isDisabled'] = $this->provisioningManager->isMissingPassword($mailAccount);
 			$json['aliases'] = $this->aliasesService->findAll($mailAccount->getId(),
 				$this->userId);
 			try {
-				$mailboxes = $this->mailManager->getMailboxes($mailAccount);
+				$mailboxes = $json['isDisabled'] ? [] : $this->mailManager->getMailboxes($mailAccount);
 				$json['mailboxes'] = $mailboxes;
 			} catch (Throwable $ex) {
-				$this->logger->critical('Could not load account mailboxes: ' . $ex->getMessage(), [
-					'exception' => $ex,
-				]);
+				$this->logMailboxLoadFailure('Could not load account mailboxes', $ex);
 				$json['mailboxes'] = [];
 				$json['error'] = true;
+				if ($ex instanceof CouldNotConnectException) {
+					$json['errorReason'] = $ex->getReason();
+				}
 			}
 			$accountsJson[] = $json;
 		}
@@ -176,11 +167,12 @@ class PageController extends Controller {
 				$mailboxes = $this->mailManager->getMailboxes($delegatedAccount);
 				$json['mailboxes'] = $mailboxes;
 			} catch (Throwable $ex) {
-				$this->logger->critical('Could not load delegated account mailboxes: ' . $ex->getMessage(), [
-					'exception' => $ex,
-				]);
+				$this->logMailboxLoadFailure('Could not load delegated account mailboxes', $ex);
 				$json['mailboxes'] = [];
 				$json['error'] = true;
+				if ($ex instanceof CouldNotConnectException) {
+					$json['errorReason'] = $ex->getReason();
+				}
 			}
 			$accountsJson[] = $json;
 		}
@@ -218,21 +210,9 @@ class PageController extends Controller {
 			$this->preferences->getPreference($this->userId, 'sort-order', 'newest')
 		);
 
-		try {
-			$password = $this->credentialStore->getLoginCredentials()->getPassword();
-			$passwordIsUnavailable = $password === null || $password === '';
-		} catch (CredentialsUnavailableException|PasswordUnavailableException $e) {
-			$passwordIsUnavailable = true;
-		}
-		$this->initialStateService->provideInitialState(
-			'password-is-unavailable',
-			$passwordIsUnavailable,
-		);
-
 		$response = new TemplateResponse($this->appName, 'index');
 		$this->initialStateService->provideInitialState('preferences', [
 			'attachment-size-limit' => $this->config->getSystemValue('app.mail.attachment-size-limit', 0),
-			'app-version' => $this->config->getAppValue('mail', 'installed_version'),
 			'external-avatars' => $this->preferences->getPreference($this->userId, 'external-avatars', 'true'),
 			'layout-mode' => $this->preferences->getPreference($this->userId, 'layout-mode', 'vertical-split'),
 			'layout-message-view' => $this->preferences->getPreference($this->userId, 'layout-message-view', $this->appConfig->getValueString(Application::APP_ID, ConfigLexicon::LAYOUT_MESSAGE_VIEW, 'threaded')),
@@ -244,6 +224,7 @@ class PageController extends Controller {
 			'sort-favorites' => $this->preferences->getPreference($this->userId, 'sort-favorites', 'false'),
 			'index-context-chat' => $this->contextChatSettingsService->isIndexingEnabled($this->userId) ? 'true' : 'false',
 			'compact-mode' => $this->preferences->getPreference($this->userId, 'compact-mode', 'false'),
+			'thread-order' => $this->preferences->getPreference($this->userId, 'thread-order', 'oldest'),
 			'auto-mark-as-read' => $this->preferences->getPreference($this->userId, 'auto-mark-as-read', '3000'),
 			'always-show-external-images' => $this->preferences->getPreference($this->userId, 'always-show-external-images', 'false'),
 		]);
@@ -285,8 +266,8 @@ class PageController extends Controller {
 			);
 		}
 		$microsoftOauthClientId = $this->appConfig->getValueString(Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_CLIENT_ID);
-		$microsoftOauthTenantId = $this->appConfig->getValueString(Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_TENANT_ID, 'common');
-		if (!empty($microsoftOauthClientId) && !empty($microsoftOauthTenantId)) {
+		if (!empty($microsoftOauthClientId)) {
+			$microsoftOauthTenantId = $this->microsoftIntegration->getTenantId();
 			$this->initialStateService->provideInitialState(
 				'microsoft-oauth-url',
 				"https://login.microsoftonline.com/$microsoftOauthTenantId/oauth2/v2.0/authorize?" . http_build_query([
@@ -502,5 +483,18 @@ class PageController extends Controller {
 	#[NoCSRFRequired]
 	public function mailto(): TemplateResponse {
 		return $this->index();
+	}
+
+	private function logMailboxLoadFailure(string $message, Throwable $ex): void {
+		if ($ex instanceof CouldNotConnectException) {
+			$this->logger->info($message . ': ' . $ex->getMessage(), [
+				'exception' => $ex,
+			]);
+			return;
+		}
+
+		$this->logger->critical($message . ': ' . $ex->getMessage(), [
+			'exception' => $ex,
+		]);
 	}
 }

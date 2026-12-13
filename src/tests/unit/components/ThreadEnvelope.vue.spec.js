@@ -1,11 +1,12 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2022 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { shallowMount } from '@vue/test-utils'
+import { flushPromises, shallowMount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { vi } from 'vitest'
+import Message from '../../../components/Message.vue'
 import ThreadEnvelope from '../../../components/ThreadEnvelope.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
 import useMainStore from '../../../store/mainStore.js'
@@ -26,14 +27,57 @@ describe('ThreadEnvelope', () => {
 	const baseProps = () => ({
 		envelope: {
 			accountId: ACCOUNT_ID,
+			mailboxId: MAILBOX_ID,
 			from: [{ email: 'info@test.com' }],
 			flags: { seen: false, flagged: false, $junk: false, answered: false, hasAttachments: false, draft: false },
 			subject: '',
 			dateInt: 1692200926180,
 		},
-		mailboxId: MAILBOX_ID,
 		threadSubject: '',
 		threadIndex: 0,
+	})
+
+	describe('settling', () => {
+		const mountLoaded = async () => {
+			store.mailboxes[MAILBOX_ID] = { myAcls: undefined }
+			store.mailboxes[ARCHIVE_MAILBOX_ID] = { myAcls: undefined }
+			vi.spyOn(store, 'getEnvelopeTags').mockReturnValue([])
+			vi.spyOn(store, 'fetchMessage').mockResolvedValue({
+				attachments: [],
+				dkimValid: true,
+				hasHtmlBody: true,
+				itineraries: [],
+				smime: {},
+			})
+			const view = shallowMount(ThreadEnvelope, {
+				global: { mixins: [Nextcloud] },
+				props: { ...baseProps(), envelope: { ...baseProps().envelope, to: [], cc: [] } },
+			})
+			vi.spyOn(view.vm, 'handleThreadScrolling').mockImplementation(() => {})
+			await view.setProps({ expanded: true })
+			await flushPromises()
+			view.findComponent(Message).vm.$emit('load')
+			return view
+		}
+
+		it('lasts from loading the message until its sender was checked', async () => {
+			const view = await mountLoaded()
+			expect(view.vm.settling).toBe(true)
+			expect(view.vm.printable).toBe(false)
+
+			view.findComponent(Message).vm.$emit('settled')
+
+			expect(view.vm.settling).toBe(false)
+			expect(view.vm.printable).toBe(true)
+		})
+
+		it('ends when the message is collapsed', async () => {
+			const view = await mountLoaded()
+
+			await view.setProps({ expanded: false })
+
+			expect(view.vm.settling).toBe(false)
+		})
 	})
 
 	it('allows toggling seen flag without ACLs', () => {
@@ -194,5 +238,29 @@ describe('ThreadEnvelope', () => {
 		view.vm.onToggleJunk()
 
 		expect(store.toggleEnvelopeJunk).toHaveBeenCalledWith({ envelope: props.envelope })
+	})
+
+	it('treats an unflagged message in the junk mailbox as junk', () => {
+		store.mailboxes[MAILBOX_ID] = { myAcls: undefined, specialRole: 'junk' }
+		const props = baseProps()
+		props.envelope.mailboxId = MAILBOX_ID
+		const view = shallowMount(ThreadEnvelope, {
+			global: { mixins: [Nextcloud] },
+			props,
+		})
+
+		expect(view.vm.isJunk).toBe(true)
+	})
+
+	it('does not treat an unflagged message in the inbox as junk', () => {
+		store.mailboxes[MAILBOX_ID] = { myAcls: undefined, specialRole: 'inbox' }
+		const props = baseProps()
+		props.envelope.mailboxId = MAILBOX_ID
+		const view = shallowMount(ThreadEnvelope, {
+			global: { mixins: [Nextcloud] },
+			props,
+		})
+
+		expect(view.vm.isJunk).toBe(false)
 	})
 })

@@ -1,7 +1,8 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
+
 import { loadState } from '@nextcloud/initial-state'
 import logger from './logger.js'
 import { fixAccountId } from './service/AccountService.js'
@@ -19,14 +20,6 @@ export default function initAfterAppCreation() {
 		key: 'debug',
 		value: loadState('mail', 'debug', false),
 	})
-	mainStore.savePreferenceMutation({
-		key: 'ncVersion',
-		value: loadState('mail', 'ncVersion'),
-	})
-	mainStore.savePreferenceMutation({
-		key: 'mailVersion',
-		value: loadState('mail', 'mailVersion'),
-	})
 
 	mainStore.savePreferenceMutation({
 		key: 'sort-order',
@@ -36,10 +29,6 @@ export default function initAfterAppCreation() {
 	mainStore.savePreferenceMutation({
 		key: 'attachment-size-limit',
 		value: Number.parseInt(preferences['attachment-size-limit'], 10),
-	})
-	mainStore.savePreferenceMutation({
-		key: 'version',
-		value: preferences['config-installed-version'],
 	})
 	mainStore.savePreferenceMutation({
 		key: 'external-avatars',
@@ -74,10 +63,6 @@ export default function initAfterAppCreation() {
 		value: loadState('mail', 'allow-new-accounts', true),
 	})
 	mainStore.savePreferenceMutation({
-		key: 'password-is-unavailable',
-		value: loadState('mail', 'password-is-unavailable', false),
-	})
-	mainStore.savePreferenceMutation({
 		key: 'layout-mode',
 		value: preferences['layout-mode'],
 	})
@@ -100,6 +85,10 @@ export default function initAfterAppCreation() {
 	mainStore.savePreferenceMutation({
 		key: 'compact-mode',
 		value: preferences['compact-mode'],
+	})
+	mainStore.savePreferenceMutation({
+		key: 'thread-order',
+		value: preferences['thread-order'],
 	})
 	mainStore.savePreferenceMutation({
 		key: 'auto-mark-as-read',

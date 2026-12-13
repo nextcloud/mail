@@ -1,10 +1,10 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2022 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
 import { ClipboardPipeline, Paragraph, Plugin, UpcastWriter } from 'ckeditor5'
-import { normalizePastedLines, plainTextToLines, toPlainText } from './clipboard.js'
+import { addListMarkers, isSingleListItem, normalizePastedLines, plainTextToLines, toPlainText } from './clipboard.js'
 
 /**
  * Mail conventions for the composer: one paragraph is one line, like in
@@ -53,7 +53,8 @@ export default class Mail extends Plugin {
 
 		this.listenTo(viewDocument, 'clipboardInput', (event, data) => {
 			const text = data.dataTransfer.getData('text/plain')
-			if (data.content || data.dataTransfer.getData('text/html') || !text.includes('\n')) {
+			const hasOwnContent = data.content && typeof data.content !== 'string'
+			if (hasOwnContent || data.dataTransfer.getData('text/html') || !text.includes('\n')) {
 				return
 			}
 
@@ -65,12 +66,12 @@ export default class Mail extends Plugin {
 				return
 			}
 
-			normalizePastedLines(
-				data.content,
-				new UpcastWriter(viewDocument),
-				editor.data.htmlProcessor.domConverter.blockElements,
-				data.dataTransfer.getData('text/plain'),
-			)
+			const writer = new UpcastWriter(viewDocument)
+			const blockElements = editor.data.htmlProcessor.domConverter.blockElements
+			normalizePastedLines(data.content, writer, blockElements, data.dataTransfer.getData('text/plain'))
+			if (!editor.plugins.has('ListEditing') && !isSingleListItem(data.content)) {
+				addListMarkers(data.content, writer)
+			}
 		})
 	}
 

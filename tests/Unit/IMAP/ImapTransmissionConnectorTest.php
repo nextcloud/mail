@@ -12,7 +12,11 @@ use ChristophWurst\Nextcloud\Testing\TestCase;
 use Horde_Imap_Client_Exception;
 use Horde_Imap_Client_Fetch_Results;
 use Horde_Imap_Client_Socket;
+use Horde_Mail_Exception;
+use Horde_Mail_Transport;
 use Horde_Mail_Transport_Null;
+use Horde_Smtp_Exception;
+use Horde_Smtp_Exception_Recipients;
 use OCA\Mail\Account;
 use OCA\Mail\Address;
 use OCA\Mail\AddressList;
@@ -42,6 +46,7 @@ use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\Files\SimpleFS\InMemoryFile;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
 use ReflectionMethod;
 
 final class ImapTransmissionConnectorTest extends TestCase {
@@ -589,6 +594,108 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$this->assertSame(LocalMessage::STATUS_ERROR, $localMessage->getStatus());
 	}
 
+	private function transportFailingWith(Horde_Smtp_Exception $smtpException): Horde_Mail_Transport {
+		$transport = $this->createMock(Horde_Mail_Transport::class);
+		$transport->method('send')
+			->willThrowException(new Horde_Mail_Exception($smtpException));
+		return $transport;
+	}
+
+	public function testSendMessageRecipientRejected(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$smtpException = new Horde_Smtp_Exception_Recipients('5.1.1 <nobody@example.com>: Recipient address rejected');
+		$smtpException->setSmtpCode(550);
+		$smtpException->recipients = ['nobody@example.com'];
+		$this->smtpClientFactory->method('create')
+			->willReturn($this->transportFailingWith($smtpException));
+		$this->messageMapper->expects(self::never())
+			->method('save');
+		$this->logger->expects(self::once())
+			->method('error')
+			->with(
+				self::stringStartsWith('SMTP error: '),
+				self::callback(fn (array $context): bool => $context['smtpErrorCode'] === 550
+					&& $context['accountId'] === $account->getId()
+					&& array_key_exists('localMessageId', $context)),
+			);
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_ERROR, $localMessage->getStatus());
+		$this->assertSame(['nobody@example.com'], $localMessage->getRejectedRecipients());
+	}
+
+	public function testSendMessageTemporaryRecipientFailureIsNotReportedAsRejected(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$smtpException = new Horde_Smtp_Exception_Recipients('4.1.1 <nobody@example.com>: Recipient address rejected');
+		$smtpException->setSmtpCode(450);
+		$smtpException->recipients = ['nobody@example.com'];
+		$this->smtpClientFactory->method('create')
+			->willReturn($this->transportFailingWith($smtpException));
+		$this->messageMapper->expects(self::never())
+			->method('save');
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_ERROR, $localMessage->getStatus());
+		$this->assertSame([], $localMessage->getRejectedRecipients());
+	}
+
+	public function testSendMessageRetriableRecipientRefusalIsNotRejected(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$smtpException = new Horde_Smtp_Exception_Recipients('5.2.2 <nobody@example.com>: Mailbox full');
+		$smtpException->setSmtpCode(552);
+		$smtpException->recipients = ['nobody@example.com'];
+		$this->smtpClientFactory->method('create')
+			->willReturn($this->transportFailingWith($smtpException));
+		$this->messageMapper->expects(self::never())
+			->method('save');
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_SMPT_SEND_FAIL, $localMessage->getStatus());
+		$this->assertSame([], $localMessage->getRejectedRecipients());
+	}
+
+	public function testSendMessageSmtpErrorAfterDataIsLoggedWithCode(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$smtpException = new Horde_Smtp_Exception('Transaction failed');
+		$smtpException->setSmtpCode(554);
+		$this->smtpClientFactory->method('create')
+			->willReturn($this->transportFailingWith($smtpException));
+		$this->logger->expects(self::once())
+			->method('error')
+			->with(
+				self::stringStartsWith('SMTP error: '),
+				self::callback(fn (array $context): bool => $context['smtpErrorCode'] === 554),
+			);
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_ERROR, $localMessage->getStatus());
+		$this->assertSame([], $localMessage->getRejectedRecipients());
+	}
+
+	public function testSendMessageNonSmtpFailureIsLoggedWithoutCode(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$transport = $this->createMock(Horde_Mail_Transport::class);
+		$transport->method('send')
+			->willThrowException(new Horde_Mail_Exception('broken'));
+		$this->smtpClientFactory->method('create')
+			->willReturn($transport);
+		$this->logger->expects(self::once())
+			->method('error')
+			->with(
+				'broken',
+				self::callback(fn (array $context): bool => !array_key_exists('smtpErrorCode', $context)),
+			);
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_ERROR, $localMessage->getStatus());
+		$this->assertSame([], $localMessage->getRejectedRecipients());
+	}
+
 	public function testSendMessageSentCopyFailure(): void {
 		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
 		$this->smtpClientFactory->method('create')
@@ -597,6 +704,96 @@ final class ImapTransmissionConnectorTest extends TestCase {
 			->method('save')
 			->willThrowException(new Horde_Imap_Client_Exception('append failed'));
 		$this->logger->expects(self::once())
+			->method('error');
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL, $localMessage->getStatus());
+	}
+
+	public function testSendMessageRetriableSmtpErrorIsLoggedAsWarningFirstTime(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$smtpException = new Horde_Smtp_Exception('Mailbox full');
+		$smtpException->setSmtpCode(552);
+		$this->smtpClientFactory->method('create')
+			->willReturn($this->transportFailingWith($smtpException));
+		$this->logger->expects(self::once())
+			->method('log')
+			->with(
+				LogLevel::WARNING,
+				self::stringStartsWith('SMTP error: '),
+				self::callback(fn (array $context): bool => $context['smtpErrorCode'] === 552),
+			);
+		$this->logger->expects(self::never())
+			->method('error');
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_SMPT_SEND_FAIL, $localMessage->getStatus());
+	}
+
+	public function testSendMessageRetriableSmtpErrorIsLoggedAsInfoOnRetry(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$localMessage->setStatus(LocalMessage::STATUS_SMPT_SEND_FAIL);
+		$smtpException = new Horde_Smtp_Exception('Mailbox full');
+		$smtpException->setSmtpCode(552);
+		$this->smtpClientFactory->method('create')
+			->willReturn($this->transportFailingWith($smtpException));
+		$this->logger->expects(self::once())
+			->method('log')
+			->with(LogLevel::INFO, self::stringStartsWith('SMTP error: '), self::anything());
+		$this->logger->expects(self::never())
+			->method('error');
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_SMPT_SEND_FAIL, $localMessage->getStatus());
+	}
+
+	public function testSendMessageSmimeFailureIsLoggedAsErrorFirstTime(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$localMessage->setSmimeSign(true);
+		$this->logger->expects(self::once())
+			->method('log')
+			->with(
+				LogLevel::ERROR,
+				'Could not send message: Requested S/MIME signature without certificate id',
+				self::anything(),
+			);
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_SMIME_SIGN_NO_CERT_ID, $localMessage->getStatus());
+	}
+
+	public function testSendMessageSmimeFailureIsLoggedAsInfoOnRetry(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$localMessage->setSmimeSign(true);
+		$localMessage->setStatus(LocalMessage::STATUS_SMIME_SIGN_NO_CERT_ID);
+		$this->logger->expects(self::once())
+			->method('log')
+			->with(
+				LogLevel::INFO,
+				'Could not send message: Requested S/MIME signature without certificate id',
+				self::anything(),
+			);
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_SMIME_SIGN_NO_CERT_ID, $localMessage->getStatus());
+	}
+
+	public function testSentCopyRetryFailureIsLoggedAsInfo(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$localMessage->setStatus(LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL);
+		$localMessage->setRaw('raw');
+		$this->messageMapper->expects(self::once())
+			->method('save')
+			->willThrowException(new Horde_Imap_Client_Exception('append failed'));
+		$this->logger->expects(self::once())
+			->method('info')
+			->with(self::stringStartsWith('Copy to sent mailbox failed'), self::anything());
+		$this->logger->expects(self::never())
 			->method('error');
 
 		$this->connector->sendMessage($account, $localMessage, $sentMailbox);

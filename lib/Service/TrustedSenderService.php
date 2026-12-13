@@ -27,6 +27,7 @@ class TrustedSenderService implements ITrustedSenderService {
 		);
 	}
 
+	#[\Override]
 	public function isSenderTrusted(string $uid, Message $message): bool {
 		$from = $message->getFrom();
 		$first = $from->first();

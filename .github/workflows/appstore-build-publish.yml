@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   build_and_publish:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.RUNS_ON_UBUNTU_LATEST || '"ubuntu-latest"') }}
 
     # Only allowed to be run on nextcloud-releases repositories
     if: ${{ github.repository_owner == 'nextcloud-releases' }}
@@ -69,7 +69,7 @@ jobs:
       - name: Set up node ${{ steps.versions.outputs.node-version }}
         # Skip if no package.json
         if: ${{ steps.versions.outcome == 'success' }}
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ steps.versions.outputs.node-version }}
           package-manager-cache: false
@@ -81,7 +81,7 @@ jobs:
 
       - name: Get php version
         id: php-versions
-        uses: nextcloud-libraries/nextcloud-version-matrix@496b897175b6b6d0d1205764676cfa0a4fadf2bb # v1.3.5
+        uses: nextcloud-libraries/nextcloud-version-matrix@d96fc6d3fd6cb9fc67f92d72aed808e802a5e65b # v1.3.6
         with:
           filename: ${{ env.APP_NAME }}/appinfo/info.xml
 

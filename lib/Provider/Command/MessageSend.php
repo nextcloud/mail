@@ -14,8 +14,10 @@ use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\UploadException;
 use OCA\Mail\Service\AccountService;
+use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\Attachment\AttachmentService;
 use OCA\Mail\Service\OutboxService;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Mail\Provider\Exception\SendException;
 use OCP\Mail\Provider\IAddress;
@@ -28,6 +30,7 @@ class MessageSend {
 		protected AccountService $accountService,
 		protected OutboxService $outboxService,
 		protected AttachmentService $attachmentService,
+		protected AliasesService $aliasesService,
 	) {
 	}
 
@@ -75,6 +78,15 @@ class MessageSend {
 		$localMessage = new LocalMessage();
 		$localMessage->setType($localMessage::TYPE_OUTGOING);
 		$localMessage->setAccountId($account->getId());
+		$sender = $message->getFrom()?->getAddress();
+		if ($sender !== null && strcasecmp($sender, $account->getEmail()) !== 0) {
+			try {
+				$alias = $this->aliasesService->findByAliasForAccount($sender, $account->getId());
+			} catch (DoesNotExistException $e) {
+				throw new SendException('Invalid Message Parameter: FROM address must belong to the mail account', 0, $e);
+			}
+			$localMessage->setAliasId($alias->getId());
+		}
 		$localMessage->setSubject((string)$message->getSubject());
 		$localMessage->setBodyPlain($message->getBodyPlain());
 		$localMessage->setBodyHtml($message->getBodyHtml());

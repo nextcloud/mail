@@ -17,7 +17,6 @@ use OCA\Mail\Contracts\IDkimService;
 use OCA\Mail\Contracts\IMailSearch;
 use OCA\Mail\Contracts\ITrustedSenderService;
 use OCA\Mail\Contracts\IUserPreferences;
-use OCA\Mail\Db\Message;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Http\AttachmentDownloadResponse;
@@ -145,7 +144,8 @@ class MessagesController extends Controller {
 			$cursor,
 			$limit,
 			$effectiveUserId,
-			$view
+			$view,
+			true
 		);
 
 		$response = new JSONResponse($messages);
@@ -235,7 +235,6 @@ class MessagesController extends Controller {
 		$json['accountId'] = $account->getId();
 		$json['mailboxId'] = $mailbox->getId();
 		$json['databaseId'] = $message->getId();
-		$json['isSenderTrusted'] = $this->isSenderTrusted($message);
 
 		$smimeData = new SmimeData();
 		$smimeData->setIsEncrypted($message->isEncrypted() || $imapMessage->isEncrypted());
@@ -308,23 +307,25 @@ class MessagesController extends Controller {
 		return $response;
 	}
 
-	private function isSenderTrusted(Message $message): bool {
+	/**
+	 * Not part of the body, which browsers cache while the trusted senders change
+	 *
+	 * @throws ClientException
+	 */
+	#[NoAdminRequired]
+	#[TrapError]
+	public function getSenderTrust(int $id): JSONResponse {
 		if ($this->userId === null) {
-			return false;
+			return new JSONResponse([], Http::STATUS_UNAUTHORIZED);
 		}
-		$from = $message->getFrom();
-		$first = $from->first();
-		if ($first === null) {
-			return false;
+		try {
+			$effectiveUserId = $this->delegationService->resolveMessageUserId($id, $this->userId);
+			$message = $this->mailManager->getMessage($effectiveUserId, $id);
+		} catch (DoesNotExistException $e) {
+			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
-		$email = $first->getEmail();
-		if ($email === null) {
-			return false;
-		}
-		return $this->trustedSenderService->isTrusted(
-			$this->userId,
-			$email
-		);
+
+		return new JSONResponse(['trusted' => $this->trustedSenderService->isSenderTrusted($this->userId, $message)]);
 	}
 
 	/**
@@ -669,12 +670,18 @@ class MessagesController extends Controller {
 			$imapMessageCacheKey = "message_$id";
 
 			$html = $cacheInstance->get($imapMessageCacheKey);
-			$html ??= $this->mailManager->getImapMessage(
-				$account,
-				$mailbox,
-				$message,
-				true
-			)->getHtmlBody($id);
+			if ($html === null) {
+				$imapMessage = $this->mailManager->getImapMessage(
+					$account,
+					$mailbox,
+					$message,
+					true
+				);
+				$html = $imapMessage->getHtmlBody($id);
+				if ($imapMessage->hasHtmlMessage()) {
+					$cacheInstance->set($imapMessageCacheKey, $html, 600);
+				}
+			}
 
 			$htmlResponse = $plain
 				? HtmlResponse::plain($html)

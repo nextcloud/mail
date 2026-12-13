@@ -261,26 +261,68 @@ final class MailManagerTest extends TestCase {
 		$this->manager->flagMessages($account, $mailbox, 'seen', true, $message);
 	}
 
-	public function testMarkFolderAsReadDoesNotUpdateTags(): void {
+	public function testMarkFolderAsReadUpdatesCacheUpToTheHighestIdBeforeTheRemote(): void {
 		$account = $this->createStub(Account::class);
 		$mailbox = new Mailbox();
-		$message = new Message();
-		$message->setUid(123);
-		$this->dbMessageMapper->method('findAllUids')
+		$calls = [];
+		$this->dbMessageMapper->expects(self::once())
+			->method('findHighestId')
 			->with($mailbox)
-			->willReturn([123]);
-		$this->dbMessageMapper->method('findByUids')
-			->with($mailbox, [123])
-			->willReturn([$message]);
+			->willReturnCallback(static function () use (&$calls): int {
+				$calls[] = 'findHighestId';
+				return 42;
+			});
 		$messageConnector = $this->createMock(IMessageConnector::class);
 		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
 		$messageConnector->expects(self::once())
-			->method('flagMessages')
-			->with($account, $mailbox, 'seen', true, $message)
-			->willReturn([$message]);
+			->method('markFolderRead')
+			->with($account, $mailbox)
+			->willReturnCallback(static function () use (&$calls): void {
+				$calls[] = 'remote';
+			});
 		$this->dbMessageMapper->expects(self::once())
-			->method('updateBulk')
-			->with($account, false, $message);
+			->method('markReadUpToId')
+			->with($mailbox, 42)
+			->willReturnCallback(static function () use (&$calls): void {
+				$calls[] = 'markReadUpToId';
+			});
+		$this->eventDispatcher->expects(self::never())
+			->method('dispatchTyped');
+
+		$this->manager->markFolderAsRead($account, $mailbox);
+
+		self::assertSame(['findHighestId', 'remote', 'markReadUpToId'], $calls);
+	}
+
+	public function testMarkFolderAsReadWithEmptyCacheStillUpdatesTheRemote(): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = new Mailbox();
+		$this->dbMessageMapper->method('findHighestId')
+			->willReturn(null);
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
+		$messageConnector->expects(self::once())
+			->method('markFolderRead')
+			->with($account, $mailbox);
+		$this->dbMessageMapper->expects(self::never())
+			->method('markReadUpToId');
+
+		$this->manager->markFolderAsRead($account, $mailbox);
+	}
+
+	public function testMarkFolderAsReadKeepsCacheWhenTheRemoteFails(): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = new Mailbox();
+		$this->dbMessageMapper->method('findHighestId')
+			->willReturn(42);
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
+		$messageConnector->method('markFolderRead')
+			->willThrowException(new ServiceException('remote failed'));
+		$this->dbMessageMapper->expects(self::never())
+			->method('markReadUpToId');
+
+		$this->expectException(ServiceException::class);
 
 		$this->manager->markFolderAsRead($account, $mailbox);
 	}
@@ -904,11 +946,11 @@ final class MailManagerTest extends TestCase {
 		$mailbox = new Mailbox();
 		$mailbox->setId(1);
 		$this->dbMessageMapper->expects(self::once())
-			->method('findAllUids')
+			->method('findAllIds')
 			->with($mailbox)
 			->willReturn([]);
 		$this->dbMessageMapper->expects(self::never())
-			->method('findByUids');
+			->method('findByMailboxAndIds');
 		$this->protocolFactory->expects(self::never())
 			->method('messageConnector');
 
@@ -917,6 +959,7 @@ final class MailManagerTest extends TestCase {
 
 	public function testClearMailboxMovesAllMessagesToTrash(): void {
 		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user1');
 		$mailAccount = new MailAccount();
 		$mailAccount->setTrashMailboxId(123);
 		$account->method('getMailAccount')->willReturn($mailAccount);
@@ -931,12 +974,12 @@ final class MailManagerTest extends TestCase {
 		$message2 = new Message();
 		$message2->setUid(12);
 		$this->dbMessageMapper->expects(self::once())
-			->method('findAllUids')
+			->method('findAllIds')
 			->with($inbox)
-			->willReturn([11, 12]);
+			->willReturn([1, 2]);
 		$this->dbMessageMapper->expects(self::once())
-			->method('findByUids')
-			->with($inbox, [11, 12])
+			->method('findByMailboxAndIds')
+			->with($inbox, 'user1', [1, 2])
 			->willReturn([$message1, $message2]);
 		$this->mailboxMapper->expects(self::once())
 			->method('findById')
@@ -953,6 +996,80 @@ final class MailManagerTest extends TestCase {
 			->willReturn([$message1, $message2]);
 		$this->dbMessageMapper->expects(self::exactly(2))
 			->method('update');
+
+		$this->manager->clearMailbox($account, $inbox);
+	}
+
+	public function testClearMailboxExpungesTheTrash(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user1');
+		$mailAccount = new MailAccount();
+		$mailAccount->setTrashMailboxId(123);
+		$account->method('getMailAccount')->willReturn($mailAccount);
+		$trash = new Mailbox();
+		$trash->setId(123);
+		$trash->setName('Trash');
+		$message1 = new Message();
+		$message1->setUid(11);
+		$message2 = new Message();
+		$message2->setUid(12);
+		$this->dbMessageMapper->method('findAllIds')
+			->willReturn([1, 2]);
+		$this->dbMessageMapper->method('findByMailboxAndIds')
+			->willReturn([$message1, $message2]);
+		$this->mailboxMapper->method('findById')
+			->with(123)
+			->willReturn($trash);
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')
+			->willReturn($messageConnector);
+		$messageConnector->expects(self::never())
+			->method('moveMessages');
+		$messageConnector->expects(self::once())
+			->method('deleteMessages')
+			->with($account, $trash, $message1, $message2)
+			->willReturn([$message1, $message2]);
+		$this->dbMessageMapper->expects(self::once())
+			->method('deleteByUid')
+			->with($trash, 11, 12);
+
+		$this->manager->clearMailbox($account, $trash);
+	}
+
+	public function testClearMailboxProcessesMessagesInChunks(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user1');
+		$mailAccount = new MailAccount();
+		$mailAccount->setTrashMailboxId(123);
+		$account->method('getMailAccount')->willReturn($mailAccount);
+		$inbox = new Mailbox();
+		$inbox->setId(1);
+		$trash = new Mailbox();
+		$trash->setId(123);
+		$chunkSize = MailManager::BULK_OPERATION_CHUNK_SIZE;
+		$firstChunk = range(1, $chunkSize);
+		$firstMessage = new Message();
+		$firstMessage->setUid(1);
+		$lastMessage = new Message();
+		$lastMessage->setUid($chunkSize + 1);
+		$this->dbMessageMapper->expects(self::once())
+			->method('findAllIds')
+			->with($inbox)
+			->willReturn(range(1, $chunkSize + 1));
+		$this->dbMessageMapper->expects(self::exactly(2))
+			->method('findByMailboxAndIds')
+			->willReturnCallback(static fn (Mailbox $requestedMailbox, string $userId, array $ids): array => match ($ids) {
+				$firstChunk => [$firstMessage],
+				[$chunkSize + 1] => [$lastMessage],
+			});
+		$this->mailboxMapper->method('findById')
+			->willReturn($trash);
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')
+			->willReturn($messageConnector);
+		$messageConnector->expects(self::exactly(2))
+			->method('moveMessages')
+			->willReturnCallback(static fn (Account $account, Mailbox $targetMailbox, Mailbox $sourceMailbox, Message ...$messages): array => $messages);
 
 		$this->manager->clearMailbox($account, $inbox);
 	}

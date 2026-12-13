@@ -63,7 +63,10 @@ class AliasMapper extends QBMapper {
 					$qb->expr()->eq('accounts.user_id', $qb->createNamedParameter($currentUserId)),
 					$qb->expr()->eq('aliases.alias', $qb->createNamedParameter($alias))
 				)
-			);
+			)
+			->orderBy('aliases.account_id')
+			->addOrderBy('aliases.id')
+			->setMaxResults(1);
 
 		return $this->findEntity($qb);
 	}
@@ -99,7 +102,9 @@ class AliasMapper extends QBMapper {
 					$qb->expr()->eq('aliases.account_id', $qb->createNamedParameter($accountId)),
 					$qb->expr()->eq('aliases.alias', $qb->createNamedParameter($alias))
 				)
-			);
+			)
+			->orderBy('aliases.id')
+			->setMaxResults(1);
 
 		return $this->findEntity($qb);
 	}

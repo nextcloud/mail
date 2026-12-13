@@ -9,8 +9,7 @@
 			v-model:open="showSettings"
 			:name="t('mail', 'Mail settings')"
 			:showNavigation="true"
-			:additionalTrapElements="trapElements"
-			:legacy="false">
+			:additionalTrapElements="trapElements">
 			<NcAppSettingsSection id="general" :name="t('mail', 'General')">
 				<NcButton
 					variant="secondary"
@@ -100,6 +99,11 @@
 				<NcRadioGroup :modelValue="sortOrder" :label="t('mail', 'Sorting')" @update:modelValue="onSortByDate">
 					<NcRadioGroupButton :label="t('mail', 'Newest first')" value="newest" :disabled="hasLoadingState('sort-order')" />
 					<NcRadioGroupButton :label="t('mail', 'Oldest first')" value="oldest" :disabled="hasLoadingState('sort-order')" />
+				</NcRadioGroup>
+
+				<NcRadioGroup :modelValue="threadOrder" :label="t('mail', 'Thread message order')" @update:modelValue="onThreadOrderChange">
+					<NcRadioGroupButton :label="t('mail', 'Oldest first')" value="oldest" :disabled="hasLoadingState('thread-order')" />
+					<NcRadioGroupButton :label="t('mail', 'Newest first')" value="newest" :disabled="hasLoadingState('thread-order')" />
 				</NcRadioGroup>
 
 				<NcDialog
@@ -400,6 +404,7 @@ export default {
 			toggleAutoTagging: false,
 			displaySmimeCertificateModal: false,
 			sortOrder: 'newest',
+			threadOrder: 'oldest',
 			showSettings: false,
 			showAccountSettings: false,
 			showMailSettings: true,
@@ -431,10 +436,6 @@ export default {
 
 		allowNewMailAccounts() {
 			return this.mainStore.getPreference('allow-new-accounts', true)
-		},
-
-		mailVersion() {
-			return this.mainStore.getPreference('mailVersion', '0.0.0')
 		},
 
 		accountsWithEmail() {
@@ -587,6 +588,7 @@ export default {
 
 	mounted() {
 		this.sortOrder = this.mainStore.getPreference('sort-order', 'newest')
+		this.threadOrder = this.mainStore.getPreference('thread-order', 'oldest')
 		document.addEventListener.call(window, 'mailvelope', () => this.checkMailvelope())
 		if (!this.mainStore.areTextBlocksFetched()) {
 			this.mainStore.fetchMyTextBlocks()
@@ -777,6 +779,25 @@ export default {
 				showError(t('mail', 'Could not update preference'))
 			} finally {
 				this.setLoadingState('sort-order', false)
+			}
+		},
+
+		async onThreadOrderChange(value) {
+			this.setLoadingState('thread-order', true)
+
+			const previousValue = this.threadOrder
+			try {
+				this.threadOrder = value
+				await this.mainStore.savePreference({
+					key: 'thread-order',
+					value,
+				})
+			} catch (error) {
+				Logger.error('could not save preferences', { error })
+				this.threadOrder = previousValue
+				showError(t('mail', 'Could not update preference'))
+			} finally {
+				this.setLoadingState('thread-order', false)
 			}
 		},
 

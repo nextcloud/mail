@@ -1,7 +1,8 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2020 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
+
 import logger from '../../../logger.js'
 import dragEventBus from '../util/dragEventBus.js'
 
@@ -134,11 +135,6 @@ export class DroppableMailbox {
 			await Promise.all(processedEnvelopes)
 		} catch (error) {
 			logger.error('could not process dropped messages', error)
-		} finally {
-			dragEventBus.emit('envelopes-moved', {
-				mailboxId: this.options.mailboxId,
-				movedEnvelopes: envelopesBeingDragged,
-			})
 		}
 	}
 

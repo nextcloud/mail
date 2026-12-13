@@ -1,9 +1,10 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2018 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * Nextcloud - Tasks
  */
+
 import moment from '@nextcloud/moment'
 import ICAL from 'ical.js'
 import { v4 as uuid } from 'uuid'

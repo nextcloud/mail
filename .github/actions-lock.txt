@@ -1,18 +1,18 @@
 # SPDX-FileCopyrightText: 2025 Nextcloud GmbH and Nextcloud contributors
 # SPDX-License-Identifier: MIT
-f75df1a028b90a751d6e284b8cb0e621 ai-policy.yml
-ef8b433bc8d8046c2db464faecd2ae4e appstore-build-publish.yml
-19ab9c47c8d96de93f37fab242c398cc block-unconventional-commits.yml
-2581a67c5bcdcd570427e6d51db767d7 fixup.yml
-4276208e79e34e2c23756469acecde13 lint-eslint.yml
-43fd0c5fb704cabc5f11cdfaf513236d lint-info-xml.yml
-d9451aa03a0c58607d83e5e61f61f5ee lint-php-cs.yml
-9511e6e48e18d876826bd9b442e21a70 lint-php.yml
-99024d814801405672676fd03f57c2ce lint-stylelint.yml
-3ec604929ad467da1bb0b8f1345b5841 npm-audit-fix.yml
-30626e390cffbe1690187348a315f541 openapi.yml
-2639f2b96989a4fcbb441ca8f1fecb2f pr-feedback.yml
-a7287455ae21bb39c09ac9df04ae7e20 psalm-matrix.yml
-bea8a43904976fa01f1e091046541b37 release-relay.yml
-2dbec18233063b42f4d8e03bbb43671c reuse.yml
-f7e2850c7d7e0bb2e395f8f9d13c9b80 sync-workflow-templates.yml
+ea52a16c71081514a41df3e15364ef82 ai-policy.yml
+723c8e27a0af5b37fb634ee35e60742e appstore-build-publish.yml
+f6872b1c1bc4b11e1c8e3387032e9ea9 block-unconventional-commits.yml
+0ff0efd6f3f30dba409986cfa0855be3 fixup.yml
+c19a590abea036b5134419d8a045539a lint-eslint.yml
+6c63eedb9f4175449690e032773cc308 lint-info-xml.yml
+4c8f561064a4c5401b533ff1999841c7 lint-php-cs.yml
+4cc11b792c378c4bf40c6027616a8913 lint-php.yml
+18ae44b562ad5a1665ba718d072a2393 lint-stylelint.yml
+0441cd166b1c20603bf5d305583d01fb npm-audit-fix.yml
+4ad4864a5910cf74f27d8ff000fe4f73 openapi.yml
+d99ff10947d45daebbba83dec928eea3 pr-feedback.yml
+c4c305e03337fe5ca5788619d2194b96 psalm-matrix.yml
+3e3f2e8c60b239e731d4ebe4508aca65 release-relay.yml
+5e9f2d17ce026870ff3644530d2405f6 reuse.yml
+b80caa55ba1b5c2e290781536246b098 sync-workflow-templates.yml

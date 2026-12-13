@@ -131,6 +131,67 @@ final class ImapMessageConnectorTest extends TestCase {
 		$this->connector->deleteMessages($this->account, $mailbox, $message);
 	}
 
+	public function testMoveMessagesMovesAllMessagesInOneCommand(): void {
+		$sourceMailbox = new Mailbox();
+		$sourceMailbox->setName('INBOX');
+		$targetMailbox = new Mailbox();
+		$targetMailbox->setId(5);
+		$targetMailbox->setName('Archive');
+		$message1 = new Message();
+		$message1->setUid(1);
+		$message2 = new Message();
+		$message2->setUid(2);
+		$this->imapMessageMapper->expects(self::once())
+			->method('move')
+			->with($this->client, 'INBOX', [1, 2], 'Archive')
+			->willReturn([1 => 101, 2 => 102]);
+
+		$result = $this->connector->moveMessages($this->account, $targetMailbox, $sourceMailbox, $message1, $message2);
+
+		self::assertSame([$message1, $message2], $result);
+		self::assertSame(101, $message1->getUid());
+		self::assertSame(102, $message2->getUid());
+		self::assertSame(5, $message1->getMailboxId());
+		self::assertSame(5, $message2->getMailboxId());
+	}
+
+	public function testMoveMessagesSkipsMessagesWithoutNewUid(): void {
+		$sourceMailbox = new Mailbox();
+		$sourceMailbox->setName('INBOX');
+		$targetMailbox = new Mailbox();
+		$targetMailbox->setId(5);
+		$targetMailbox->setName('Archive');
+		$message1 = new Message();
+		$message1->setUid(1);
+		$message2 = new Message();
+		$message2->setUid(2);
+		$this->imapMessageMapper->method('move')
+			->willReturn([1 => 101]);
+		$this->logger->expects(self::once())
+			->method('debug');
+
+		$result = $this->connector->moveMessages($this->account, $targetMailbox, $sourceMailbox, $message1, $message2);
+
+		self::assertSame([$message1], $result);
+		self::assertSame(2, $message2->getUid());
+	}
+
+	public function testDeleteMessagesExpungesAllMessagesInOneCommand(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setName('Trash');
+		$message1 = new Message();
+		$message1->setUid(1);
+		$message2 = new Message();
+		$message2->setUid(2);
+		$this->imapMessageMapper->expects(self::once())
+			->method('expunge')
+			->with($this->client, 'Trash', [1, 2]);
+
+		$result = $this->connector->deleteMessages($this->account, $mailbox, $message1, $message2);
+
+		self::assertSame([$message1, $message2], $result);
+	}
+
 	public function testFlagMessagesKeepsSharedClientWhenMapperThrows(): void {
 		$mailbox = new Mailbox();
 		$mailbox->setName('INBOX');
@@ -145,6 +206,41 @@ final class ImapMessageConnectorTest extends TestCase {
 		$this->expectException(ServiceException::class);
 
 		$this->connector->flagMessages($this->account, $mailbox, 'seen', true, $message);
+	}
+
+	public function testMarkFolderReadUsesTheClientWithoutCache(): void {
+		$protocolFactory = $this->createMock(ProtocolFactory::class);
+		$connector = new ImapMessageConnector(
+			$protocolFactory,
+			$this->synchronizer,
+			$this->imapMailboxMapper,
+			$this->imapMessageMapper,
+			$this->logger,
+		);
+		$mailbox = new Mailbox();
+		$mailbox->setName('INBOX');
+		$protocolFactory->expects(self::once())
+			->method('imapClient')
+			->with($this->account, false)
+			->willReturn($this->client);
+		$this->imapMessageMapper->expects(self::once())
+			->method('markAllRead')
+			->with($this->client, 'INBOX');
+
+		$connector->markFolderRead($this->account, $mailbox);
+	}
+
+	public function testMarkFolderReadKeepsSharedClientWhenMapperThrows(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setName('INBOX');
+		$this->imapMessageMapper->method('markAllRead')
+			->willThrowException(new Horde_Imap_Client_Exception('store failed'));
+		$this->client->expects(self::never())
+			->method('logout');
+
+		$this->expectException(ServiceException::class);
+
+		$this->connector->markFolderRead($this->account, $mailbox);
 	}
 
 	public function testTagMessagesKeepsSharedClientWhenPermflagsCheckThrows(): void {

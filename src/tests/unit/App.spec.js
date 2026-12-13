@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2022 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -10,7 +10,6 @@ import App from '../../App.vue'
 import Nextcloud from '../../mixins/Nextcloud.js'
 import useMainStore from '../../store/mainStore.js'
 
-vi.mock('../../service/AutoConfigService.js')
 vi.mock('../../init.js')
 vi.mock('@nextcloud/dialogs', async (importOriginal) => ({
 	...await importOriginal(),

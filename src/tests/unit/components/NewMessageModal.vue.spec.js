@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -78,7 +78,7 @@ describe('NewMessageModal', () => {
 
 		await view.vm.patchComposerData({ subject: 'Hello' })
 
-		expect(view.vm.mainStore.patchComposerData).toHaveBeenCalledWith({ subject: 'Hello', isHtml: true })
+		expect(view.vm.mainStore.patchComposerData).toHaveBeenCalledWith({ subject: 'Hello', isHtml: true }, { edited: true })
 	})
 
 	it('falls back to the stored format once the composer is torn down', async () => {
@@ -86,7 +86,7 @@ describe('NewMessageModal', () => {
 
 		await view.vm.patchComposerData({ bodyHtml: '<p>Bye</p>' })
 
-		expect(view.vm.mainStore.patchComposerData).toHaveBeenCalledWith({ bodyHtml: '<p>Bye</p>', isHtml: true })
+		expect(view.vm.mainStore.patchComposerData).toHaveBeenCalledWith({ bodyHtml: '<p>Bye</p>', isHtml: true }, { edited: true })
 	})
 
 	describe('closing a changed draft', () => {
@@ -153,6 +153,134 @@ describe('NewMessageModal', () => {
 			expect(view.vm.mainStore.showMessageComposerMutation).toHaveBeenCalled()
 			expect(showError).toHaveBeenCalledTimes(1)
 			expect(showError).toHaveBeenCalledWith('Failed to save draft', { timeout: TOAST_DEFAULT_TIMEOUT * 4 })
+		})
+	})
+
+	describe('closing an opened draft', () => {
+		let view
+
+		beforeEach(() => {
+			showLoading.mockReturnValue({ hideToast: vi.fn() })
+			saveDraft.mockResolvedValue({ id: 7 })
+			view = mountModal({ data: { isHtml: false, draftId: 5 }, composerOpen: true })
+			view.vm.cookedComposerData = { isHtml: false, attachments: [] }
+			view.vm.mainStore.stopComposerSession = vi.fn().mockResolvedValue()
+		})
+
+		it('keeps an untouched draft where it is', async () => {
+			await view.vm.patchEditorBody('<p>Draft</p>', false)
+
+			await view.vm.onClose()
+
+			expect(view.vm.changed).toBe(false)
+			expect(saveDraft).not.toHaveBeenCalled()
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: false }))
+			expect(showLoading).not.toHaveBeenCalled()
+			expect(showSuccess).not.toHaveBeenCalled()
+			expect(view.vm.mainStore.patchComposerData).toHaveBeenCalledWith({ bodyPlain: '<p>Draft</p>', isHtml: true }, { edited: false })
+		})
+
+		it('does not save an untouched draft when it is minimized', async () => {
+			await view.vm.patchEditorBody('<p>Draft</p>', false)
+
+			await view.vm.onMinimize()
+
+			expect(saveDraft).not.toHaveBeenCalled()
+		})
+
+		it('saves an edited draft when it is minimized', async () => {
+			view.vm.mainStore.composerMessageIsSaved = false
+			await view.vm.patchEditorBody('<p>Draft!</p>', true)
+
+			await view.vm.onMinimize()
+
+			expect(saveDraft).toHaveBeenCalledTimes(1)
+		})
+
+		it('saves and moves a draft after a body edit', async () => {
+			await view.vm.patchEditorBody('<p>Draft!</p>', true)
+
+			await view.vm.onClose()
+
+			expect(saveDraft).toHaveBeenCalledTimes(1)
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: true }))
+			expect(showSuccess).toHaveBeenCalledWith('Draft saved')
+		})
+
+		it('still saves a draft whose edit was reverted', async () => {
+			await view.vm.patchEditorBody('<p>Draft!</p>', true)
+			await view.vm.patchEditorBody('<p>Draft</p>', false)
+
+			await view.vm.onClose()
+
+			expect(view.vm.changed).toBe(true)
+			expect(saveDraft).toHaveBeenCalledTimes(1)
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: true }))
+		})
+
+		it('saves a draft after a subject change', async () => {
+			await view.vm.patchComposerData({ subject: 'New' })
+
+			await view.vm.onClose()
+
+			expect(saveDraft).toHaveBeenCalledTimes(1)
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: true }))
+		})
+
+		it('treats a body update without edit information as an edit', async () => {
+			await view.vm.patchEditorBody('a last keystroke')
+
+			expect(view.vm.changed).toBe(true)
+		})
+	})
+
+	describe('editing an outbox message', () => {
+		let view
+
+		beforeEach(() => {
+			view = mountModal({ type: 'outbox', data: { id: 42, isHtml: false }, composerOpen: true })
+			view.vm.outboxStore.stopMessage = vi.fn()
+		})
+
+		it('saves changes to the outbox message and keeps it paused', async () => {
+			await view.vm.onDraft({ subject: 'Edited', isHtml: false, bodyPlain: 'Body', attachments: [{ id: 5, type: 'local' }] })
+
+			expect(view.vm.outboxStore.stopMessage).toHaveBeenCalledWith({
+				message: expect.objectContaining({
+					id: 42,
+					subject: 'Edited',
+					attachments: [{ id: 5, type: 'local' }],
+				}),
+			})
+			expect(saveDraft).not.toHaveBeenCalled()
+			expect(updateDraft).not.toHaveBeenCalled()
+			expect(view.vm.draftSaved).toBe(true)
+		})
+
+		it('keeps saving to the outbox message after a failed save', async () => {
+			view.vm.outboxStore.stopMessage.mockRejectedValueOnce(new Error('Database unavailable'))
+
+			await view.vm.onDraft({ subject: 'First', isHtml: false, attachments: [] })
+			await view.vm.onDraft({ subject: 'Second', isHtml: false, attachments: [] })
+
+			expect(view.vm.outboxStore.stopMessage).toHaveBeenLastCalledWith({
+				message: expect.objectContaining({ id: 42, subject: 'Second' }),
+			})
+			expect(saveDraft).not.toHaveBeenCalled()
+			expect(view.vm.canSaveDraft).toBe(true)
+		})
+
+		it('saves pending changes to the outbox message when closing', async () => {
+			view.vm.changed = true
+			view.vm.cookedComposerData = { subject: 'Edited', isHtml: false, attachments: [] }
+			view.vm.mainStore.stopComposerSession = vi.fn().mockResolvedValue()
+
+			await view.vm.onClose()
+
+			expect(view.vm.outboxStore.stopMessage).toHaveBeenCalledWith({ message: expect.objectContaining({ id: 42 }) })
+			expect(updateDraft).not.toHaveBeenCalled()
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ restoreOriginalSendAt: true }))
+			expect(showSuccess).toHaveBeenCalledWith('Message saved')
 		})
 	})
 
@@ -304,6 +432,6 @@ describe('NewMessageModal', () => {
 		expect(view.vm.mainStore.patchComposerData).toHaveBeenCalledWith({
 			bodyPlain: 'a last keystroke',
 			isHtml: false,
-		})
+		}, { edited: true })
 	})
 })

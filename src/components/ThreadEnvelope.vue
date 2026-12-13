@@ -48,10 +48,10 @@
 					:data-starred="envelope.flags.flagged ? 'true' : 'false'"
 					@click.prevent="hasWriteAcl ? onToggleFlagged() : false" />
 				<JunkIcon
-					v-if="envelope.flags.$junk"
+					v-if="isJunk"
 					:size="18"
 					class="app-content-list-item-star junk-icon-style"
-					:data-starred="envelope.flags.$junk ? 'true' : 'false'"
+					:data-starred="isJunk ? 'true' : 'false'"
 					@click.prevent="hasWriteAcl ? onToggleJunk() : false" />
 			</div>
 
@@ -65,6 +65,17 @@
 				@keydown.space.prevent="$emit('toggleExpand', $event)">
 				<div class="envelope__header__left__sender-subject-tags">
 					<div class="sender" :class="{ 'sender--expanded': expanded }">
+						<NcChip
+							v-if="mailbox"
+							:title="mailboxName"
+							:aria-label="mailboxName"
+							variant="tertiary"
+							:noClose="true">
+							<MailboxIcon
+								:account="account"
+								:mailbox="mailbox" />
+						</NcChip>
+
 						{{ envelope.from && envelope.from[0] ? envelope.from[0].label : '' }}
 						<span v-if="hasAiGeneratedContent" class="ai-generated-label">
 							<AiIcon :size="14" />
@@ -348,6 +359,7 @@
 			:smartReplies="showFollowUpHeader ? [] : smartReplies"
 			:replyButtonLabel="replyButtonLabel"
 			@load="onMessageLoaded"
+			@settled="settling = false"
 			@printShortcut="$emit('printShortcut')"
 			@translate="onOpenTranslationModal"
 			@reply="(body) => onReply(body, showFollowUpHeader)" />
@@ -400,6 +412,7 @@ import NcActions from '@nextcloud/vue/components/NcActions'
 import NcActionText from '@nextcloud/vue/components/NcActionText'
 import AiIcon from '@nextcloud/vue/components/NcAssistantIcon'
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NcChip from '@nextcloud/vue/components/NcChip'
 import ArchiveIcon from 'vue-material-design-icons/ArchiveArrowDownOutline.vue'
 import ChevronDownIcon from 'vue-material-design-icons/ChevronDown.vue'
 import ChevronUpIcon from 'vue-material-design-icons/ChevronUp.vue'
@@ -418,6 +431,7 @@ import ConfirmModal from './ConfirmationModal.vue'
 import Error from './Error.vue'
 import EventModal from './EventModal.vue'
 import JunkIcon from './icons/JunkIcon.vue'
+import MailboxIcon from './icons/MailboxIcon.vue'
 import MailFilterFromEnvelope from './mailFilter/MailFilterFromEnvelope.vue'
 import MenuEnvelope from './MenuEnvelope.vue'
 import Message from './Message.vue'
@@ -433,6 +447,7 @@ import importantSvg from '../../img/important.svg'
 import { isPgpText } from '../crypto/pgp.js'
 import { matchError } from '../errors/match.js'
 import NoTrashMailboxConfiguredError from '../errors/NoTrashMailboxConfiguredError.js'
+import { translate as translateMailboxName } from '../i18n/MailboxTranslator.js'
 import logger from '../logger.js'
 import { buildRecipients as buildReplyRecipients } from '../ReplyBuilder.js'
 import { smartReply } from '../service/AiIntergrationsService.js'
@@ -443,7 +458,6 @@ import useOutboxStore from '../store/outboxStore.js'
 import { mailboxHasRights } from '../util/acl.js'
 import { tagTextColor, translateTagDisplayName } from '../util/tag.js'
 import { Text, toPlain } from '../util/text.js'
-import { hiddenTags } from './tags.js'
 
 // Ternary loading state
 const Loading = Object.seal({
@@ -467,8 +481,10 @@ export default {
 		RecipientBubble,
 		NcActionButton,
 		NcButton,
+		NcChip,
 		Error,
 		IconFavorite,
+		MailboxIcon,
 		JunkIcon,
 		MessageLoadingSkeleton,
 		MenuEnvelope,
@@ -495,16 +511,6 @@ export default {
 		envelope: {
 			required: true,
 			type: Object,
-		},
-
-		mailboxId: {
-			required: false,
-			type: [
-				String,
-				Number,
-			],
-
-			default: undefined,
 		},
 
 		expanded: {
@@ -542,6 +548,7 @@ export default {
 		return {
 			isDarkTheme: useIsDarkTheme(),
 			loading: Loading.Done,
+			settling: false,
 			showRecipients: false,
 			showListUnsubscribeConfirmation: false,
 			error: undefined,
@@ -579,6 +586,10 @@ export default {
 			return !!(this.envelope.to?.length || this.envelope.cc?.length || this.envelope.bcc?.length)
 		},
 
+		isJunk() {
+			return this.mainStore.isEnvelopeJunk(this.envelope)
+		},
+
 		inlineMenuSize() {
 			const { envelope } = this.$refs
 			const envelopeWidth = (envelope && envelope.clientWidth) || 250
@@ -609,12 +620,13 @@ export default {
 		/**
 		 * Whether this message is rendered and can therefore be printed. The
 		 * message body is only in the DOM once the message itself has been
-		 * fetched and its loading state has settled.
+		 * fetched and its loading state has settled, and shows the images of a
+		 * trusted sender only once the sender was checked.
 		 *
 		 * @return {boolean}
 		 */
 		printable() {
-			return this.loading === Loading.Done && this.message !== undefined
+			return this.loading === Loading.Done && this.message !== undefined && !this.settling
 		},
 
 		senderEmailColor() {
@@ -622,7 +634,7 @@ export default {
 				return 'var(--color-text-maxcontrast)'
 			}
 
-			return parseInt(this.mainStore.getNcVersion) >= 32 ? 'var(--color-text-error)' : 'var(--color-error)'
+			return 'var(--color-text-error)'
 		},
 
 		from() {
@@ -664,7 +676,11 @@ export default {
 		},
 
 		tags() {
-			return this.mainStore.getEnvelopeTags(this.envelope.databaseId).filter((tag) => tag.imapLabel !== '$label1' && !(tag.displayName.toLowerCase() in hiddenTags))
+			return this.mainStore.getEnvelopeExposedTags(this.envelope.databaseId)
+		},
+
+		mailboxName() {
+			return translateMailboxName(this.mailbox)
 		},
 
 		hasChangedSubject() {
@@ -729,7 +745,7 @@ export default {
 		},
 
 		mailbox() {
-			return this.mainStore.getMailbox(this.mailboxId)
+			return this.mainStore.getMailbox(this.envelope.mailboxId)
 		},
 
 		archiveMailbox() {
@@ -808,6 +824,7 @@ export default {
 				this.fetchMessage()
 			} else {
 				this.message = undefined
+				this.settling = false
 				this.loading = Loading.Done
 				this.showRecipients = false
 			}
@@ -869,6 +886,7 @@ export default {
 				this.loadingBodyTimeout = undefined
 			}
 
+			this.settling = true
 			this.loading = Loading.Done
 		},
 
@@ -1162,8 +1180,8 @@ export default {
 			}
 		},
 
-		onMove() {
-			this.$emit('move')
+		onMove(envelopeIds) {
+			this.$emit('move', envelopeIds)
 		},
 
 		onOpenMoveModal() {
@@ -1425,7 +1443,7 @@ export default {
 		}
 
 		.subline {
-			margin-inline-start: 8px;
+			margin-inline-start: calc(var(--default-grid-baseline) * 3);
 			color: var(--color-text-maxcontrast);
 			cursor: default;
 			overflow: hidden;

@@ -10,22 +10,29 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Unit\Controller;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use Horde_Imap_Client_Exception;
 use OCA\Mail\Account;
+use OCA\Mail\Contracts\IMailSearch;
 use OCA\Mail\Controller\MailboxesController;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
+use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Exception\NotImplemented;
 use OCA\Mail\Folder;
+use OCA\Mail\Http\JsonResponse as MailJsonResponse;
 use OCA\Mail\IMAP\MailboxStats;
+use OCA\Mail\IMAP\Sync\Response;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\Sync\SyncService;
+use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IConfig;
 use OCP\IRequest;
 use PHPUnit\Framework\MockObject\MockObject;
+use Psr\Log\LoggerInterface;
 
 final class MailboxesControllerTest extends TestCase {
 	/** @var string */
@@ -53,6 +60,7 @@ final class MailboxesControllerTest extends TestCase {
 	private ITimeFactory|MockObject $timeFactory;
 	private DelegationService|MockObject $delegationService;
 	private MailboxMapper|MockObject $mailboxMapper;
+	private LoggerInterface&MockObject $logger;
 
 	public function setUp(): void {
 		parent::setUp();
@@ -67,6 +75,7 @@ final class MailboxesControllerTest extends TestCase {
 		$this->delegationService->method('resolveAccountUserId')->willReturn($this->userId);
 		$this->delegationService->method('resolveMailboxUserId')->willReturn($this->userId);
 		$this->mailboxMapper = $this->createMock(MailboxMapper::class);
+		$this->logger = $this->createMock(LoggerInterface::class);
 
 		$this->controller = new MailboxesController(
 			$this->appName,
@@ -79,6 +88,7 @@ final class MailboxesControllerTest extends TestCase {
 			$this->timeFactory,
 			$this->delegationService,
 			$this->mailboxMapper,
+			$this->logger,
 		);
 	}
 
@@ -114,6 +124,29 @@ final class MailboxesControllerTest extends TestCase {
 			'delimiter' => '.',
 		]);
 		$this->assertEquals($expected, $result);
+	}
+
+	public static function syncViewProvider(): \Iterator {
+		yield 'threaded view' => [IMailSearch::VIEW_THREADED, true];
+		yield 'singleton view' => [IMailSearch::VIEW_SINGLETON, false];
+		yield 'no view' => [null, false];
+	}
+
+	/**
+	 * @dataProvider syncViewProvider
+	 */
+	public function testSyncPassesTheViewToTheSyncService(?string $view, bool $threaded): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = new Mailbox();
+		$mailbox->setAccountId(28);
+		$this->mailManager->method('getMailbox')->willReturn($mailbox);
+		$this->accountService->method('find')->willReturn($account);
+		$this->syncService->expects($this->once())
+			->method('syncMailbox')
+			->with($account, $mailbox, $this->anything(), true, null, [1], IMailSearch::ORDER_NEWEST_FIRST, 'is:unread', $threaded)
+			->willReturn(new Response([], [], [], null));
+
+		$this->controller->sync(99, [1], null, false, 'newest', 'is:unread', $view);
 	}
 
 	public function testShow(): void {
@@ -344,6 +377,41 @@ final class MailboxesControllerTest extends TestCase {
 		$stats = new MailboxStats(42, 10, null);
 		$expected = new JSONResponse($stats);
 		$this->assertEquals($expected, $response);
+	}
+
+	public function testSyncReportsThatTheAccountCannotConnect(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setAccountId(28);
+		$this->mailManager->method('getMailbox')
+			->with($this->userId, 13)
+			->willReturn($mailbox);
+		$account = $this->createStub(Account::class);
+		$account->method('getId')->willReturn(28);
+		$this->accountService->method('find')
+			->with($this->userId, 28)
+			->willReturn($account);
+		$exception = new CouldNotConnectException(
+			new Horde_Imap_Client_Exception('Authentication failed.', Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED),
+			'IMAP',
+			'imap.mail.test',
+			993,
+		);
+		$this->syncService->method('syncMailbox')
+			->willThrowException($exception);
+		$this->logger->expects($this->once())
+			->method('info')
+			->with($exception->getMessage(), [
+				'accountId' => 28,
+				'exception' => $exception,
+			]);
+
+		$response = $this->controller->sync(13);
+
+		$this->assertEquals(MailJsonResponse::fail([
+			'message' => $exception->getMessage(),
+			'type' => CouldNotConnectException::class,
+			'reason' => 'AUTHENTICATION_WRONG_PASSWORD',
+		], Http::STATUS_SERVICE_UNAVAILABLE), $response);
 	}
 
 	public function testUpdate(): void {

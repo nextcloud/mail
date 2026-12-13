@@ -21,6 +21,7 @@ use OCA\Mail\Db\MailAccountMapper;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Events\MailboxesSynchronizedEvent;
+use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Folder;
 use OCA\Mail\IMAP\FolderMapper;
 use OCA\Mail\IMAP\MailboxStats;
@@ -134,7 +135,7 @@ final class MailboxSyncTest extends TestCase {
 			});
 		$this->folderMapper->expects($this->once())
 			->method('detectFolderSpecialUse')
-			->with($folders);
+			->with($folders, null);
 		$this->mailboxMapper->expects(self::exactly(3))
 			->method('insert')
 			->willReturnArgument(0);
@@ -211,7 +212,51 @@ final class MailboxSyncTest extends TestCase {
 		$this->sync->sync($account, new NullLogger());
 	}
 
-	public function testSyncSharedNamespaceWithoutPrefix(): void {
+	public function testSyncPassesPersonalNamespaceToSpecialUseDetection(): void {
+		$account = $this->createMock(Account::class);
+		$mailAccount = new MailAccount();
+		$mailAccount->setLastMailboxSync(0);
+		$account->method('getMailAccount')->willReturn($mailAccount);
+		$this->timeFactory->method('getTime')->willReturn(100000);
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$this->protocolFactory->method('imapClient')
+			->with($account)
+			->willReturn($client);
+		$personal = new Horde_Imap_Client_Data_Namespace();
+		$personal->name = 'INBOX.';
+		$personal->type = Horde_Imap_Client_Data_Namespace::NS_PERSONAL;
+		$client->method('getNamespaces')
+			->willReturn(new Horde_Imap_Client_Namespace_List([$personal]));
+		$folder = $this->createMock(Folder::class);
+		$folder->method('getMailbox')->willReturn('INBOX.Sent');
+		$folder->method('getStatus')->willReturn(['unseen' => 10, 'messages' => 42]);
+		$folders = [$folder];
+		$this->folderMapper->method('getFolders')
+			->with($account, $client)
+			->willReturn($folders);
+		$this->folderMapper->expects(self::once())
+			->method('detectFolderSpecialUse')
+			->with($folders, 'INBOX.');
+		$this->folderMapper->method('getFolderStatus')
+			->willReturn(new MailboxStats(1, 2));
+		$this->mailboxMapper->method('findAll')
+			->with($account)
+			->willReturn([]);
+		$this->mailboxMapper->method('insert')
+			->willReturnArgument(0);
+		$this->mailboxMapper->method('update')
+			->willReturnArgument(0);
+
+		$this->sync->sync($account, new NullLogger());
+	}
+
+	public static function provideSharedNamespaceData(): \Iterator {
+		yield 'namespace without prefix' => ['', 'INBOX', false];
+		yield 'root of a namespace with prefix' => ['shared/', 'shared', true];
+	}
+
+	/** @dataProvider provideSharedNamespaceData */
+	public function testSyncSharedNamespace(string $prefix, string $mailboxName, bool $expectedShared): void {
 		$account = $this->createMock(Account::class);
 		$mailAccount = new MailAccount();
 		$mailAccount->setLastMailboxSync(0);
@@ -225,7 +270,8 @@ final class MailboxSyncTest extends TestCase {
 		$personal->name = '';
 		$personal->type = Horde_Imap_Client_Data_Namespace::NS_PERSONAL;
 		$shared = new Horde_Imap_Client_Data_Namespace();
-		$shared->name = '';
+		$shared->name = $prefix;
+		$shared->delimiter = '/';
 		$shared->type = Horde_Imap_Client_Data_Namespace::NS_SHARED;
 		$client->method('getNamespaces')
 			->willReturn(new Horde_Imap_Client_Namespace_List([
@@ -233,25 +279,22 @@ final class MailboxSyncTest extends TestCase {
 				$shared,
 			]));
 		$folder = $this->createMock(Folder::class);
-		$folder->method('getMailbox')->willReturn('INBOX');
-		$folder->method('getStatus')->willReturn(['unseen' => 10, 'messages' => 42]);
+		$folder->method('getMailbox')->willReturn($mailboxName);
 		$this->folderMapper->method('getFolders')
 			->with($account, $client)
 			->willReturn([$folder]);
-		$inbox = new Mailbox();
-		$inbox->setId(101);
-		$inbox->setName('INBOX');
+		$mailbox = new Mailbox();
+		$mailbox->setId(101);
+		$mailbox->setName($mailboxName);
 		$this->mailboxMapper->method('findAll')
 			->with($account)
-			->willReturn([$inbox]);
-		$this->folderMapper->method('getFolderStatus')
-			->willReturn(new MailboxStats(1, 2));
+			->willReturn([$mailbox]);
 		$this->mailboxMapper->method('update')
 			->willReturnArgument(0);
 
 		$this->sync->sync($account, new NullLogger());
 
-		$this->assertFalse($inbox->isShared());
+		$this->assertSame($expectedShared, $mailbox->isShared());
 	}
 
 	public function testSyncWithClient(): void {
@@ -277,6 +320,45 @@ final class MailboxSyncTest extends TestCase {
 			->method('imapClient');
 		$client->expects($this->never())
 			->method('logout');
+
+		$this->sync->sync($account, new NullLogger(), false, $client);
+	}
+
+	public static function provideNonSelectableMailboxData(): \Iterator {
+		yield 'INBOX' => ['INBOX', false];
+		yield 'mailbox synced in background' => ['Projects', true];
+	}
+
+	/** @dataProvider provideNonSelectableMailboxData */
+	public function testSyncSkipsStatusOfNonSelectableMailbox(string $name, bool $syncInBackground): void {
+		$account = $this->createMock(Account::class);
+		$mailAccount = new MailAccount();
+		$mailAccount->setLastMailboxSync(0);
+		$account->method('getMailAccount')->willReturn($mailAccount);
+		$this->timeFactory->method('getTime')->willReturn(100000);
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$personal = new Horde_Imap_Client_Data_Namespace();
+		$personal->name = '';
+		$personal->type = Horde_Imap_Client_Data_Namespace::NS_PERSONAL;
+		$client->method('getNamespaces')
+			->willReturn(new Horde_Imap_Client_Namespace_List([$personal]));
+		$folder = $this->createMock(Folder::class);
+		$folder->method('getMailbox')->willReturn($name);
+		$folder->method('getAttributes')->willReturn(['\\noselect']);
+		$this->folderMapper->method('getFolders')
+			->with($account, $client)
+			->willReturn([$folder]);
+		$mailbox = new Mailbox();
+		$mailbox->setId(101);
+		$mailbox->setName($name);
+		$mailbox->setSyncInBackground($syncInBackground);
+		$this->mailboxMapper->method('findAll')
+			->with($account)
+			->willReturn([$mailbox]);
+		$this->mailboxMapper->method('update')
+			->willReturnArgument(0);
+		$this->folderMapper->expects(self::never())
+			->method('getFolderStatus');
 
 		$this->sync->sync($account, new NullLogger(), false, $client);
 	}
@@ -308,6 +390,39 @@ final class MailboxSyncTest extends TestCase {
 			->method('logout');
 
 		$this->sync->sync($account, new NullLogger(), false);
+	}
+
+	public function testSyncReportsAFailedLogin(): void {
+		$account = $this->createMock(Account::class);
+		$mailAccount = new MailAccount();
+		$mailAccount->setLastMailboxSync(0);
+		$mailAccount->setInboundHost('imap.mail.test');
+		$mailAccount->setInboundPort(993);
+		$account->method('getMailAccount')->willReturn($mailAccount);
+		$this->timeFactory->method('getTime')->willReturn(100000);
+		$loginError = new Horde_Imap_Client_Exception(
+			'Authentication failed.',
+			Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED,
+		);
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->method('login')->willThrowException($loginError);
+		$this->protocolFactory->method('imapClient')
+			->with($account)
+			->willReturn($client);
+		$this->folderMapper->expects($this->never())
+			->method('getFolders');
+
+		$exception = null;
+		try {
+			$this->sync->sync($account, new NullLogger());
+		} catch (CouldNotConnectException $e) {
+			$exception = $e;
+		}
+
+		$this->assertInstanceOf(CouldNotConnectException::class, $exception);
+		$this->assertSame('imap.mail.test', $exception->getHost());
+		$this->assertSame(993, $exception->getPort());
+		$this->assertSame($loginError, $exception->getPrevious());
 	}
 
 	public function testSyncStats(): void {

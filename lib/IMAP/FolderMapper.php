@@ -11,6 +11,7 @@ namespace OCA\Mail\IMAP;
 
 use Horde_Imap_Client;
 use Horde_Imap_Client_Exception;
+use Horde_Imap_Client_Mailbox;
 use Horde_Imap_Client_Socket;
 use OCA\Mail\Account;
 use OCA\Mail\Exception\ServiceException;
@@ -20,7 +21,15 @@ use function array_filter;
 use function array_map;
 use function in_array;
 use function reset;
+use function str_contains;
+use function str_starts_with;
+use function strlen;
+use function strrpos;
+use function substr;
 
+/**
+ * @psalm-type ImapMailboxListEntry = array{mailbox: Horde_Imap_Client_Mailbox, attributes: string[], delimiter: ?string}
+ */
 class FolderMapper {
 
 	public function __construct(
@@ -52,21 +61,62 @@ class FolderMapper {
 			'attributes' => true,
 			'special_use' => true,
 		]);
-		$toPersist = array_filter($mailboxes, function (array $mailbox) {
-			$attributes = array_flip(array_map('strtolower', $mailbox['attributes']));
-			if (isset($attributes['\\nonexistent'])) {
-				// Ignore mailbox that does not exist, similar to \Horde_Imap_Client::MBOX_SUBSCRIBED_EXISTS mode
+		$ancestors = self::findAncestorNames($mailboxes);
+		$toPersist = array_filter($mailboxes, static function (array $mailbox) use ($ancestors) {
+			// This is a special folder that must not be shown
+			if (self::isDovecotSieveFolder($mailbox)) {
 				return false;
 			}
-			// This is a special folder that must not be shown
-			return !in_array($mailbox['mailbox']->utf8, self::DOVECOT_SIEVE_FOLDERS, true);
+			// Sub-mailboxes are shown below their parent, even one without a mailbox of its own, e.g. Dovecot's shared/user@example.com
+			return !self::isNonExistent($mailbox) || isset($ancestors[$mailbox['mailbox']->utf8]);
 		});
-		return array_map(static fn (array $mailbox) => new Folder(
-			$mailbox['mailbox'],
-			$mailbox['attributes'],
-			$mailbox['delimiter'],
-			null,
-		), $toPersist);
+		return array_map(static function (array $mailbox) {
+			$attributes = array_map('strtolower', $mailbox['attributes']);
+			// \NonExistent implies \NoSelect, but Horde only infers it for LIST-EXTENDED. IMAP4rev2 (RFC 9051) servers send it in a plain LIST, too.
+			if (self::isNonExistent($mailbox) && !in_array('\\noselect', $attributes, true)) {
+				$attributes[] = '\\noselect';
+			}
+			return new Folder(
+				$mailbox['mailbox'],
+				$attributes,
+				$mailbox['delimiter'],
+				null,
+			);
+		}, $toPersist);
+	}
+
+	/**
+	 * @param ImapMailboxListEntry[] $mailboxes
+	 * @return array<string, true> the names of all levels above an existing mailbox
+	 */
+	private static function findAncestorNames(array $mailboxes): array {
+		$ancestors = [];
+		foreach ($mailboxes as $mailbox) {
+			$delimiter = $mailbox['delimiter'];
+			if ($delimiter === null || $delimiter === '' || self::isNonExistent($mailbox) || self::isDovecotSieveFolder($mailbox)) {
+				continue;
+			}
+			$name = $mailbox['mailbox']->utf8;
+			while (($position = strrpos($name, $delimiter)) !== false) {
+				$name = substr($name, 0, $position);
+				$ancestors[$name] = true;
+			}
+		}
+		return $ancestors;
+	}
+
+	/**
+	 * @param ImapMailboxListEntry $mailbox
+	 */
+	private static function isNonExistent(array $mailbox): bool {
+		return in_array('\\nonexistent', array_map('strtolower', $mailbox['attributes']), true);
+	}
+
+	/**
+	 * @param ImapMailboxListEntry $mailbox
+	 */
+	private static function isDovecotSieveFolder(array $mailbox): bool {
+		return in_array($mailbox['mailbox']->utf8, self::DOVECOT_SIEVE_FOLDERS, true);
 	}
 
 	public function createFolder(Horde_Imap_Client_Socket $client, string $name, array $specialUse = []): Folder {
@@ -146,12 +196,11 @@ class FolderMapper {
 
 	/**
 	 * @param Folder[] $folders
-	 *
-	 * @return void
+	 * @param string|null $personalNamespace prefix of the personal namespace including the delimiter, e.g. "INBOX."
 	 */
-	public function detectFolderSpecialUse(array $folders): void {
+	public function detectFolderSpecialUse(array $folders, ?string $personalNamespace): void {
 		foreach ($folders as $folder) {
-			$this->detectSpecialUse($folder);
+			$this->detectSpecialUse($folder, $personalNamespace);
 		}
 	}
 
@@ -164,7 +213,7 @@ class FolderMapper {
 	 *
 	 * @return void
 	 */
-	protected function detectSpecialUse(Folder $folder): void {
+	protected function detectSpecialUse(Folder $folder, ?string $personalNamespace): void {
 		/*
 		 * @todo: support multiple attributes on same folder
 		 * "any given server or  message store may support
@@ -192,19 +241,23 @@ class FolderMapper {
 			}
 		}
 
-		if (empty($folder->getSpecialUse())) {
-			$this->guessSpecialUse($folder);
+		// A level of the hierarchy that happens to be named "Archive" holds no messages
+		if (empty($folder->getSpecialUse()) && !in_array('\\noselect', $attributes, true)) {
+			$this->guessSpecialUse($folder, $personalNamespace);
 		}
 	}
 
 	/**
 	 * Assign a special use based on the name
 	 *
+	 * Only top-level mailboxes are considered; the personal namespace prefix is not counted as a level.
+	 *
 	 * @param Folder $folder
+	 * @param string|null $personalNamespace
 	 *
 	 * @return void
 	 */
-	protected function guessSpecialUse(Folder $folder): void {
+	protected function guessSpecialUse(Folder $folder, ?string $personalNamespace): void {
 		$specialFoldersDict = [
 			'inbox' => ['inbox'],
 			'sent' => ['sent', 'sent items', 'sent messages', 'sent-mail', 'sentmail'],
@@ -214,15 +267,18 @@ class FolderMapper {
 			'junk' => ['junk', 'spam', 'bulk mail'],
 		];
 
-		if ($folder->getDelimiter() === null) {
-			$lowercaseExplode = [$folder->getMailbox()];
-		} else {
-			$lowercaseExplode = explode($folder->getDelimiter(), $folder->getMailbox(), 2);
+		$name = $folder->getMailbox();
+		if ($personalNamespace !== null && str_starts_with($name, $personalNamespace)) {
+			$name = substr($name, strlen($personalNamespace));
 		}
-		$lowercaseId = strtolower(array_pop($lowercaseExplode));
+		$delimiter = $folder->getDelimiter();
+		if ($delimiter !== null && $delimiter !== '' && str_contains($name, $delimiter)) {
+			return;
+		}
+		$lowercaseId = strtolower($name);
 
 		foreach ($specialFoldersDict as $specialRole => $specialNames) {
-			if (in_array($lowercaseId, $specialNames)) {
+			if (in_array($lowercaseId, $specialNames, true)) {
 				$folder->addSpecialUse($specialRole);
 			}
 		}

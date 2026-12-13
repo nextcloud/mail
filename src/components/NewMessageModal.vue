@@ -356,6 +356,8 @@ export default {
 				return this.draftsPromise
 			}
 			this.changed = true
+			const isOutbox = this.composerMessage.type === 'outbox'
+			const outboxMessageId = this.composerData.id
 
 			this.draftsPromise = this.draftsPromise.then(async (id) => {
 				this.savingDraft = true
@@ -363,33 +365,29 @@ export default {
 				try {
 					let idToReturn
 					const dataForServer = this.getDataForServer(data, true)
-					if (!id) {
+					if (isOutbox) {
+						await this.outboxStore.stopMessage({ message: { ...dataForServer, id: outboxMessageId } })
+						idToReturn = outboxMessageId
+					} else if (!id) {
 						if (dataForServer.draftId) {
 							this.mainStore.removeEnvelopeMutation({ id: dataForServer.draftId })
 						}
 						const { id } = await saveDraft(dataForServer)
 						dataForServer.id = id
 						await this.mainStore.patchComposerData({ id, draftId: dataForServer.draftId })
-						this.canSaveDraft = true
-						this.draftSaved = true
-
 						idToReturn = id
 					} else {
 						dataForServer.id = id
 						await updateDraft(dataForServer)
-						this.canSaveDraft = true
-						this.draftSaved = true
 						idToReturn = id
 					}
 
+					this.canSaveDraft = true
+					this.draftSaved = true
 					this.mainStore.setComposerMessageSavedMutation(true)
 
 					if (showToast) {
-						if (this.composerMessage.type === 'outbox') {
-							showSuccess(t('mail', 'Message saved'))
-						} else {
-							showSuccess(t('mail', 'Draft saved'))
-						}
+						showSuccess(isOutbox ? t('mail', 'Message saved') : t('mail', 'Draft saved'))
 					}
 
 					if (idToReturn !== undefined) {
@@ -401,11 +399,7 @@ export default {
 					this.mainStore.setComposerIndicatorDisabledMutation(false)
 
 					if (showToast) {
-						if (this.composerMessage.type === 'outbox') {
-							showError(t('mail', 'Failed to save message'))
-						} else {
-							showError(t('mail', 'Failed to save draft'))
-						}
+						showError(isOutbox ? t('mail', 'Failed to save message') : t('mail', 'Failed to save draft'))
 					}
 
 					return id
@@ -604,7 +598,7 @@ export default {
 			}
 
 			// It's safe to stop the session and ultimately destroy this component as only data
-			// local this this function is accessed afterwards
+			// local to this function is accessed afterwards
 			await this.mainStore.stopComposerSession()
 
 			try {
@@ -628,11 +622,11 @@ export default {
 			return composerData.bodyPlain
 		},
 
-		patchEditorBody(editorBody) {
+		patchEditorBody(editorBody, edited = true) {
 			if (this.composerData.isHtml) {
-				this.patchComposerData({ bodyHtml: editorBody })
+				this.patchComposerData({ bodyHtml: editorBody }, { edited })
 			} else {
-				this.patchComposerData({ bodyPlain: editorBody })
+				this.patchComposerData({ bodyPlain: editorBody }, { edited })
 			}
 		},
 
@@ -647,13 +641,15 @@ export default {
 			this.cookedComposerData = this.$refs.composer.getMessageData()
 		},
 
-		async patchComposerData(data) {
-			this.changed = true
+		async patchComposerData(data, { edited = true } = {}) {
+			if (edited) {
+				this.changed = true
+			}
 			this.updateCookedComposerData()
 			// The composer emits a last update while it is being torn down, when its
 			// ref is already gone and no cooked data can be extracted any more.
 			const isHtml = this.cookedComposerData?.isHtml ?? this.composerData.isHtml
-			await this.mainStore.patchComposerData({ ...data, isHtml })
+			await this.mainStore.patchComposerData({ ...data, isHtml }, { edited })
 		},
 
 		onBeforeUnload(e) {

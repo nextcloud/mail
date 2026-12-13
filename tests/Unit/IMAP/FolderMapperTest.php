@@ -89,6 +89,180 @@ final class FolderMapperTest extends TestCase {
 		$this->assertEquals($expected, $folders);
 	}
 
+	public function testGetFoldersKeepsNonExistentParentsOfExistingMailboxes(): void {
+		$account = $this->createStub(Account::class);
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->expects($this->once())
+			->method('listMailboxes')
+			->willReturn([
+				[
+					'mailbox' => new Horde_Imap_Client_Mailbox('INBOX'),
+					'attributes' => ['\\subscribed'],
+					'delimiter' => '/',
+				],
+				[
+					'mailbox' => new Horde_Imap_Client_Mailbox('shared'),
+					'attributes' => ['\\nonexistent', '\\noselect'],
+					'delimiter' => '/',
+				],
+				[
+					'mailbox' => new Horde_Imap_Client_Mailbox('shared/user@example.com'),
+					'attributes' => ['\\nonexistent', '\\noselect'],
+					'delimiter' => '/',
+				],
+				[
+					'mailbox' => new Horde_Imap_Client_Mailbox('shared/user@example.com/INBOX'),
+					'attributes' => [],
+					'delimiter' => '/',
+				],
+			]);
+		$expected = [
+			new Folder(new Horde_Imap_Client_Mailbox('INBOX'), ['\\subscribed'], '/', null),
+			new Folder(new Horde_Imap_Client_Mailbox('shared'), ['\\nonexistent', '\\noselect'], '/', null),
+			new Folder(new Horde_Imap_Client_Mailbox('shared/user@example.com'), ['\\nonexistent', '\\noselect'], '/', null),
+			new Folder(new Horde_Imap_Client_Mailbox('shared/user@example.com/INBOX'), [], '/', null),
+		];
+
+		$folders = $this->mapper->getFolders($account, $client);
+
+		$this->assertEquals($expected, $folders);
+	}
+
+	public function testGetFoldersMarksKeptNonExistentLevelsAsNotSelectable(): void {
+		$account = $this->createStub(Account::class);
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->expects($this->once())
+			->method('listMailboxes')
+			->willReturn([
+				[
+					'mailbox' => new Horde_Imap_Client_Mailbox('Archive'),
+					'attributes' => ['\\nonexistent'],
+					'delimiter' => '/',
+				],
+				[
+					'mailbox' => new Horde_Imap_Client_Mailbox('Archive/2024'),
+					'attributes' => [],
+					'delimiter' => '/',
+				],
+			]);
+		$expected = [
+			new Folder(new Horde_Imap_Client_Mailbox('Archive'), ['\\nonexistent', '\\noselect'], '/', null),
+			new Folder(new Horde_Imap_Client_Mailbox('Archive/2024'), [], '/', null),
+		];
+
+		$folders = $this->mapper->getFolders($account, $client);
+
+		$this->assertEquals($expected, $folders);
+	}
+
+	public function testGetFoldersStoresAttributesInLowerCase(): void {
+		$account = $this->createStub(Account::class);
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->expects($this->once())
+			->method('listMailboxes')
+			->willReturn([
+				[
+					'mailbox' => new Horde_Imap_Client_Mailbox('Archive'),
+					'attributes' => ['\\NonExistent', '\\NoSelect'],
+					'delimiter' => '/',
+				],
+				[
+					'mailbox' => new Horde_Imap_Client_Mailbox('Archive/2024'),
+					'attributes' => [],
+					'delimiter' => '/',
+				],
+			]);
+		$expected = [
+			new Folder(new Horde_Imap_Client_Mailbox('Archive'), ['\\nonexistent', '\\noselect'], '/', null),
+			new Folder(new Horde_Imap_Client_Mailbox('Archive/2024'), [], '/', null),
+		];
+
+		$folders = $this->mapper->getFolders($account, $client);
+
+		$this->assertEquals($expected, $folders);
+	}
+
+	public function testGetFoldersDropsNonExistentMailboxesWithoutExistingDescendant(): void {
+		$account = $this->createStub(Account::class);
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->expects($this->once())
+			->method('listMailboxes')
+			->willReturn([
+				[
+					'mailbox' => new Horde_Imap_Client_Mailbox('Archive'),
+					'attributes' => [],
+					'delimiter' => '/',
+				],
+				[
+					'mailbox' => new Horde_Imap_Client_Mailbox('Flat'),
+					'attributes' => [],
+					'delimiter' => null,
+				],
+				[
+					'mailbox' => new Horde_Imap_Client_Mailbox('Lone'),
+					'attributes' => [],
+					'delimiter' => '',
+				],
+				[
+					'mailbox' => new Horde_Imap_Client_Mailbox('Arch'),
+					'attributes' => ['\\nonexistent', '\\subscribed', '\\noselect'],
+					'delimiter' => '/',
+				],
+				[
+					'mailbox' => new Horde_Imap_Client_Mailbox('Old'),
+					'attributes' => ['\\nonexistent', '\\noselect'],
+					'delimiter' => '/',
+				],
+				[
+					'mailbox' => new Horde_Imap_Client_Mailbox('Old/Projects'),
+					'attributes' => ['\\nonexistent', '\\subscribed', '\\noselect'],
+					'delimiter' => '/',
+				],
+				[
+					'mailbox' => new Horde_Imap_Client_Mailbox('INBOX.dovecot'),
+					'attributes' => ['\\nonexistent', '\\noselect'],
+					'delimiter' => '.',
+				],
+				[
+					'mailbox' => new Horde_Imap_Client_Mailbox('INBOX.dovecot.sieve'),
+					'attributes' => [],
+					'delimiter' => '.',
+				],
+			]);
+		$expected = [
+			new Folder(new Horde_Imap_Client_Mailbox('Archive'), [], '/', null),
+			new Folder(new Horde_Imap_Client_Mailbox('Flat'), [], null, null),
+			new Folder(new Horde_Imap_Client_Mailbox('Lone'), [], '', null),
+		];
+
+		$folders = $this->mapper->getFolders($account, $client);
+
+		$this->assertEquals($expected, $folders);
+	}
+
+	public function testGetFoldersDropsNonExistentSieveFolderWithExistingDescendant(): void {
+		$account = $this->createStub(Account::class);
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->expects($this->once())
+			->method('listMailboxes')
+			->willReturn([
+				[
+					'mailbox' => new Horde_Imap_Client_Mailbox('INBOX.dovecot.sieve'),
+					'attributes' => ['\\nonexistent', '\\noselect'],
+					'delimiter' => '.',
+				],
+				[
+					'mailbox' => new Horde_Imap_Client_Mailbox('INBOX.dovecot.sieve.tmp'),
+					'attributes' => [],
+					'delimiter' => '.',
+				],
+			]);
+
+		$folders = $this->mapper->getFolders($account, $client);
+
+		$this->assertEquals([1 => new Folder(new Horde_Imap_Client_Mailbox('INBOX.dovecot.sieve.tmp'), [], '.', null)], $folders);
+	}
+
 	public function testGetFolders(): void {
 		$account = $this->createMock(Account::class);
 		$account->method('getId')->willReturn(27);
@@ -298,37 +472,58 @@ final class FolderMapperTest extends TestCase {
 			->method('getSpecialUse')
 			->willReturn(['sent']);
 
-		$this->mapper->detectFolderSpecialUse($folders);
+		$this->mapper->detectFolderSpecialUse($folders, null);
+	}
+
+	public function testDetectSpecialUseFromAttributesOfSubFolder(): void {
+		$folder = new Folder(
+			new Horde_Imap_Client_Mailbox('Project.Sent'),
+			[Horde_Imap_Client::SPECIALUSE_SENT],
+			'.',
+			null,
+		);
+
+		$this->mapper->detectFolderSpecialUse([$folder], null);
+
+		self::assertSame(['sent'], $folder->getSpecialUse());
 	}
 
 	/**
 	 * @dataProvider dataDetectSpecialUseFromFolderName
 	 */
-	public function testDetectSpecialUseFromFolderName(?string $delimiter, int $countGetDelimiter): void {
-		$folders = [
-			$this->createMock(Folder::class),
-		];
-		$folders[0]->expects($this->once())
-			->method('getAttributes')
-			->willReturn([]);
-		$folders[0]->expects($this->once())
-			->method('getSpecialUse')
-			->willReturn([]);
-		$folders[0]->expects($this->exactly($countGetDelimiter))
-			->method('getDelimiter')
-			->willReturn($delimiter);
-		$folders[0]->expects($this->once())
-			->method('getMailbox')
-			->willReturn('Sent');
-		$folders[0]->expects($this->once())
-			->method('addSpecialUse')
-			->with('sent');
+	public function testDetectSpecialUseFromFolderName(string $name, ?string $delimiter, ?string $personalNamespace, array $expected): void {
+		$folder = new Folder(new Horde_Imap_Client_Mailbox($name), [], $delimiter, null);
 
-		$this->mapper->detectFolderSpecialUse($folders);
+		$this->mapper->detectFolderSpecialUse([$folder], $personalNamespace);
+
+		self::assertSame($expected, $folder->getSpecialUse());
 	}
 
-	public function dataDetectSpecialUseFromFolderName(): \Iterator {
-		yield 'delimiter .' => ['.', 2];
-		yield 'delimiter null' => [null, 1];
+	public function testDetectSpecialUseDoesNotGuessForNonSelectableFolder(): void {
+		$folder = new Folder(new Horde_Imap_Client_Mailbox('Archive'), ['\\nonexistent', '\\noselect'], '/', null);
+
+		$this->mapper->detectFolderSpecialUse([$folder], null);
+
+		$this->assertSame([], $folder->getSpecialUse());
+	}
+
+	public static function dataDetectSpecialUseFromFolderName(): \Iterator {
+		yield 'top level, no namespace' => ['Sent', '.', null, ['sent']];
+		yield 'top level, null delimiter' => ['Sent', null, null, ['sent']];
+		yield 'top level, empty delimiter' => ['Sent', '', null, ['sent']];
+		yield 'top level, namespace set' => ['Sent', '.', 'INBOX.', ['sent']];
+		yield 'top level junk alias' => ['Spam', '.', null, ['junk']];
+		yield 'top level unknown name' => ['Other', '.', null, []];
+		yield 'inbox, no namespace' => ['INBOX', '.', null, ['inbox']];
+		yield 'inbox, namespace set' => ['INBOX', '.', 'INBOX.', ['inbox']];
+		yield 'child of personal namespace' => ['INBOX.Sent', '.', 'INBOX.', ['sent']];
+		yield 'nested below personal namespace' => ['INBOX.Archive.2020', '.', 'INBOX.', []];
+		yield 'child of inbox, no namespace' => ['INBOX.Sent', '.', null, []];
+		yield 'child of inbox, slash' => ['INBOX/Archive', '/', null, []];
+		yield 'child named like inbox' => ['old_email/Inbox', '/', null, []];
+		yield 'child named like drafts' => ['MyProject/Drafts', '/', null, []];
+		yield 'child, dot delimiter' => ['T4.Sent', '.', null, []];
+		yield 'child of other namespace' => ['Shared.Sent', '.', 'INBOX.', []];
+		yield 'two levels below top' => ['a/b/Sent', '/', null, []];
 	}
 }

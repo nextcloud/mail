@@ -33,7 +33,7 @@ class LinkCheck {
 		foreach ($node->childNodes as $child) {
 			if ($child->nodeType === XML_TEXT_NODE) {
 				$innerText .= $child->nodeValue;
-			} elseif ($child->nodeType === XML_ELEMENT_NODE) {
+			} elseif ($child instanceof \DOMElement) {
 				$innerText .= $this->getInnerText($child);
 			}
 		}

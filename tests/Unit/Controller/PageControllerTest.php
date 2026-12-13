@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Unit\Controller;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use Horde_Imap_Client_Exception;
 use OCA\Mail\Account;
 use OCA\Mail\AppInfo\Application;
 use OCA\Mail\ConfigLexicon;
@@ -19,6 +20,9 @@ use OCA\Mail\Controller\PageController;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\OidcProvider;
 use OCA\Mail\Db\TagMapper;
+use OCA\Mail\Exception\CouldNotConnectException;
+use OCA\Mail\Exception\ServiceException;
+use OCA\Mail\Integration\MicrosoftIntegration;
 use OCA\Mail\Integration\OidcIntegration;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
@@ -28,6 +32,7 @@ use OCA\Mail\Service\ContextChat\ContextChatSettingsService;
 use OCA\Mail\Service\InternalAddressService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\OutboxService;
+use OCA\Mail\Service\Provisioning\Manager as ProvisioningManager;
 use OCA\Mail\Service\QuickActionsService;
 use OCA\Mail\Service\SmimeService;
 use OCP\App\IAppManager;
@@ -35,8 +40,6 @@ use OCP\AppFramework\Http\ContentSecurityPolicy;
 use OCP\AppFramework\Http\RedirectResponse;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
-use OCP\Authentication\LoginCredentials\ICredentials;
-use OCP\Authentication\LoginCredentials\IStore as ICredentialStore;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IAppConfig;
 use OCP\IConfig;
@@ -105,9 +108,6 @@ final class PageControllerTest extends TestCase {
 	/** @var IEventDispatcher|MockObject */
 	private $eventDispatcher;
 
-	/** @var ICredentialStore|MockObject */
-	private $credentialStore;
-
 	/** @var PageController */
 	private $controller;
 
@@ -126,6 +126,8 @@ final class PageControllerTest extends TestCase {
 	private ClassificationSettingsService|MockObject $classificationSettingsService;
 
 	private OidcIntegration&MockObject $oidcIntegration;
+	private MicrosoftIntegration&MockObject $microsoftIntegration;
+	private ProvisioningManager&MockObject $provisioningManager;
 	protected function setUp(): void {
 		parent::setUp();
 
@@ -146,16 +148,16 @@ final class PageControllerTest extends TestCase {
 		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->outboxService = $this->createMock(OutboxService::class);
 		$this->eventDispatcher = $this->createMock(IEventDispatcher::class);
-		$this->credentialStore = $this->createMock(ICredentialStore::class);
 		$this->smimeService = $this->createMock(SmimeService::class);
 		$this->userManager = $this->createMock(IUserManager::class);
 		$this->internalAddressService = $this->createMock(InternalAddressService::class);
 		$this->availabilityCoordinator = $this->createMock(IAvailabilityCoordinator::class);
 		$this->quickActionsService = $this->createMock(QuickActionsService::class);
 		$this->appManager = $this->createMock(IAppManager::class);
-		$this->appManager->method('getAppVersion')->willReturn('0.0.1-dev.0');
 		$this->contextChatSettingsService = $this->createMock(ContextChatSettingsService::class);
 		$this->oidcIntegration = $this->createMock(OidcIntegration::class);
+		$this->microsoftIntegration = $this->createMock(MicrosoftIntegration::class);
+		$this->provisioningManager = $this->createMock(ProvisioningManager::class);
 		$this->contextChatSettingsService->method('isIndexingEnabled')->willReturn(true);
 
 		$this->classificationSettingsService = $this->createMock(ClassificationSettingsService::class);
@@ -175,7 +177,6 @@ final class PageControllerTest extends TestCase {
 			$this->logger,
 			$this->outboxService,
 			$this->eventDispatcher,
-			$this->credentialStore,
 			$this->smimeService,
 			$this->aiIntegrationsService,
 			$this->userManager,
@@ -187,6 +188,8 @@ final class PageControllerTest extends TestCase {
 			$this->classificationSettingsService,
 			$this->appConfig,
 			$this->oidcIntegration,
+			$this->microsoftIntegration,
+			$this->provisioningManager,
 		);
 	}
 
@@ -210,7 +213,7 @@ final class PageControllerTest extends TestCase {
 				'mail.oidcIntegration.authorize' => 'https://cloud.example.com/apps/mail/integration/oidc-authorize',
 				default => '',
 			});
-		$this->preferences->expects($this->exactly(16))
+		$this->preferences->expects($this->exactly(17))
 			->method('getPreference')
 			->willReturnMap([
 				[$this->userId, 'account-settings', '[]', json_encode([])],
@@ -227,6 +230,7 @@ final class PageControllerTest extends TestCase {
 				[$this->userId, 'smime-sign-aliases', '[]', '[]'],
 				[$this->userId, 'sort-favorites', 'false', 'false'],
 				[$this->userId, 'compact-mode', 'false', 'false'],
+				[$this->userId, 'thread-order', 'oldest', 'oldest'],
 				[$this->userId, 'auto-mark-as-read', '3000', '3000'],
 				[$this->userId, 'always-show-external-images', 'false', 'false'],
 			]);
@@ -241,16 +245,16 @@ final class PageControllerTest extends TestCase {
 			->method('findDelegatedAccounts')
 			->with($this->userId)
 			->willReturn([]);
-		$this->mailManager->expects($this->exactly(2))
+		$this->mailManager->expects($this->once())
 			->method('getMailboxes')
-			->withConsecutive(
-				[$account1],
-				[$account2]
-			)
-			->willReturnOnConsecutiveCalls(
-				[$mailbox],
-				[]
-			);
+			->with($account1)
+			->willReturn([$mailbox]);
+		$this->provisioningManager->expects($this->exactly(2))
+			->method('isMissingPassword')
+			->willReturnMap([
+				[$account1, false],
+				[$account2, true],
+			]);
 		$account1->expects($this->once())
 			->method('jsonSerialize')
 			->willReturn([
@@ -284,6 +288,7 @@ final class PageControllerTest extends TestCase {
 					$mailbox,
 				],
 				'isDelegated' => false,
+				'isDisabled' => false,
 			],
 			[
 				'accountId' => 2,
@@ -293,6 +298,7 @@ final class PageControllerTest extends TestCase {
 				],
 				'mailboxes' => [],
 				'isDelegated' => false,
+				'isDisabled' => true,
 			],
 		];
 
@@ -304,28 +310,20 @@ final class PageControllerTest extends TestCase {
 			->method('getSystemValue')
 			->willReturnMap([
 				['debug', false, true],
-				['version', '0.0.0', '26.0.0'],
 				['app.mail.attachment-size-limit', 0, 123],
 			]);
-		$this->config->expects($this->exactly(2))
+		$this->config->expects($this->once())
 			->method('getAppValue')
-			->withConsecutive(
-				['mail', 'installed_version'],
-				['core', 'backgroundjobs_mode', 'ajax'],
-			)->willReturnOnConsecutiveCalls(
-				'1.2.3',
-				'cron',
-			);
-		$this->appConfig->expects($this->exactly(4))
+			->with('core', 'backgroundjobs_mode', 'ajax')
+			->willReturn('cron');
+		$this->appConfig->expects($this->exactly(3))
 			->method('getValueString')
 			->withConsecutive(
 				[Application::APP_ID, ConfigLexicon::LAYOUT_MESSAGE_VIEW, 'threaded'],
 				[Application::APP_ID, ConfigLexicon::GOOGLE_OAUTH_CLIENT_ID],
 				[Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_CLIENT_ID],
-				[Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_TENANT_ID, 'common'],
 			)->willReturnOnConsecutiveCalls(
 				'threaded',
-				'',
 				'',
 				'',
 			);
@@ -351,14 +349,6 @@ final class PageControllerTest extends TestCase {
 
 		$this->appManager->method('isEnabledForUser')->willReturn(true);
 
-		$loginCredentials = $this->createMock(ICredentials::class);
-		$loginCredentials->expects($this->once())
-			->method('getPassword')
-			->willReturn(null);
-		$this->credentialStore->expects($this->once())
-			->method('getLoginCredentials')
-			->willReturn($loginCredentials);
-
 		$this->availabilityCoordinator->expects(self::once())
 			->method('isEnabled')
 			->willReturn(true);
@@ -370,12 +360,10 @@ final class PageControllerTest extends TestCase {
 		$this->classificationSettingsService->expects(($this->once()))
 			->method(('isClassificationEnabledByDefault'))
 			->willReturn(true);
-		$this->initialState->expects($this->exactly(28))
+		$this->initialState->expects($this->exactly(25))
 			->method('provideInitialState')
 			->withConsecutive(
 				['debug', true],
-				['ncVersion', '26.0.0'],
-				['mailVersion', '0.0.1-dev.0'],
 				['accounts', $accountsJson],
 				['account-settings', []],
 				['tags', []],
@@ -383,12 +371,10 @@ final class PageControllerTest extends TestCase {
 				['internal-addresses', false],
 				['smime-sign-aliases',[]],
 				['sort-order', 'newest'],
-				['password-is-unavailable', true],
 				['preferences', [
 					'attachment-size-limit' => 123,
 					'external-avatars' => 'true',
 					'reply-mode' => 'bottom',
-					'app-version' => '1.2.3',
 					'collect-data' => 'true',
 					'start-mailbox-id' => '123',
 					'search-priority-body' => 'false',
@@ -398,6 +384,7 @@ final class PageControllerTest extends TestCase {
 					'sort-favorites' => 'false',
 					'index-context-chat' => 'true',
 					'compact-mode' => 'false',
+					'thread-order' => 'oldest',
 					'auto-mark-as-read' => '3000',
 					'always-show-external-images' => 'false',
 				]],
@@ -437,6 +424,137 @@ final class PageControllerTest extends TestCase {
 		$response = $this->controller->index();
 
 		$this->assertEquals($expected, $response);
+	}
+
+	public function testIndexProvidesMicrosoftOauthUrlWithTenantFromIntegration(): void {
+		$states = [];
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn($this->userId);
+		$this->userSession->method('getUser')->willReturn($user);
+		$this->preferences->method('getPreference')
+			->willReturnCallback(static fn (string $userId, string $key, $default = null) => $default);
+		$this->config->method('getSystemValue')
+			->willReturnCallback(static fn (string $key, $default = '') => $default);
+		$this->config->method('getAppValue')
+			->willReturnCallback(static fn (string $app, string $key, string $default = ''): string => $default);
+		$this->appConfig->method('getValueString')
+			->willReturnCallback(static fn (string $app, string $key, string $default = ''): string => match ($key) {
+				ConfigLexicon::MICROSOFT_OAUTH_CLIENT_ID => 'client-id',
+				default => $default,
+			});
+		$this->microsoftIntegration->expects($this->once())
+			->method('getTenantId')
+			->willReturn('my-tenant');
+		$this->initialState->method('provideInitialState')
+			->willReturnCallback(static function (string $key, mixed $data) use (&$states): void {
+				$states[$key] = $data;
+			});
+
+		$this->controller->index();
+
+		$url = $states['microsoft-oauth-url'] ?? null;
+		$this->assertIsString($url);
+		$this->assertStringStartsWith('https://login.microsoftonline.com/my-tenant/oauth2/v2.0/authorize?', $url);
+		$this->assertStringContainsString('client_id=client-id', $url);
+	}
+
+	public function testIndexNamesWhyAnAccountCannotConnect(): void {
+		$refused = $this->createAccount(1);
+		$failed = $this->createAccount(2);
+		$unreachable = $this->createAccount(3);
+		$this->accountService->method('findByUserId')->willReturn([$refused, $failed]);
+		$this->accountService->method('findDelegatedAccounts')->willReturn([$unreachable]);
+		$this->mailManager->method('getMailboxes')
+			->willReturnCallback(static fn (Account $account) => throw match ($account) {
+				$refused => self::couldNotConnect(Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED),
+				$failed => new ServiceException('IMAP error synchronizing account 2'),
+				$unreachable => self::couldNotConnect(Horde_Imap_Client_Exception::SERVER_CONNECT),
+			});
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn($this->userId);
+		$this->userSession->method('getUser')->willReturn($user);
+		$this->preferences->method('getPreference')->willReturnArgument(2);
+		$initialState = [];
+		$this->initialState->method('provideInitialState')
+			->willReturnCallback(static function (string $key, mixed $data) use (&$initialState): void {
+				$initialState[$key] = $data;
+			});
+
+		$this->controller->index();
+
+		$accounts = array_column($initialState['accounts'], null, 'accountId');
+		$this->assertTrue($accounts[1]['error']);
+		$this->assertSame('AUTHENTICATION_WRONG_PASSWORD', $accounts[1]['errorReason']);
+		$this->assertTrue($accounts[2]['error']);
+		$this->assertArrayNotHasKey('errorReason', $accounts[2]);
+		$this->assertTrue($accounts[3]['error']);
+		$this->assertSame('CONNECTION_ERROR', $accounts[3]['errorReason']);
+	}
+
+	public function testIndexLogsUnreachableAccountsAtInfo(): void {
+		$own = $this->createAccount(1);
+		$delegated = $this->createAccount(2);
+		$this->accountService->method('findByUserId')->willReturn([$own]);
+		$this->accountService->method('findDelegatedAccounts')->willReturn([$delegated]);
+		$this->mailManager->method('getMailboxes')
+			->willReturnCallback(static fn (Account $account) => throw match ($account) {
+				$own => self::couldNotConnect(Horde_Imap_Client_Exception::SERVER_CONNECT),
+				$delegated => self::couldNotConnect(Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED),
+			});
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn($this->userId);
+		$this->userSession->method('getUser')->willReturn($user);
+		$this->preferences->method('getPreference')->willReturnArgument(2);
+		$logged = [];
+		$contexts = [];
+		$this->logger->expects($this->exactly(2))
+			->method('info')
+			->willReturnCallback(static function (string $message, array $context) use (&$logged, &$contexts): void {
+				$logged[] = $message;
+				$contexts[] = array_keys($context);
+			});
+		$this->logger->expects($this->never())
+			->method('critical');
+
+		$this->controller->index();
+
+		$this->assertSame([['exception'], ['exception']], $contexts);
+		$this->assertSame([
+			'Could not load account mailboxes: Connection to IMAP at imap.mail.test:993 failed. Connection failed.',
+			'Could not load delegated account mailboxes: Connection to IMAP at imap.mail.test:993 failed. Authentication failed.',
+		], $logged);
+	}
+
+	public function testIndexLogsOtherMailboxFailuresAsCritical(): void {
+		$account = $this->createAccount(1);
+		$this->accountService->method('findByUserId')->willReturn([$account]);
+		$this->accountService->method('findDelegatedAccounts')->willReturn([]);
+		$exception = new ServiceException('IMAP error synchronizing account 1');
+		$this->mailManager->method('getMailboxes')->willThrowException($exception);
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn($this->userId);
+		$this->userSession->method('getUser')->willReturn($user);
+		$this->preferences->method('getPreference')->willReturnArgument(2);
+		$this->logger->expects($this->once())
+			->method('critical')
+			->with('Could not load account mailboxes: IMAP error synchronizing account 1', ['exception' => $exception]);
+		$this->logger->expects($this->never())
+			->method('info');
+
+		$this->controller->index();
+	}
+
+	private function createAccount(int $id): Account&MockObject {
+		$account = $this->createMock(Account::class);
+		$account->method('getId')->willReturn($id);
+		$account->method('getUserId')->willReturn($this->userId);
+		$account->method('jsonSerialize')->willReturn(['accountId' => $id]);
+		return $account;
+	}
+
+	private static function couldNotConnect(int $code): CouldNotConnectException {
+		$message = $code === Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED ? 'Authentication failed.' : 'Connection failed.';
+		return new CouldNotConnectException(new Horde_Imap_Client_Exception($message, $code), 'IMAP', 'imap.mail.test', 993);
 	}
 
 	public function testComposeSimple(): void {

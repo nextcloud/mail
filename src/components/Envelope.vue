@@ -14,7 +14,7 @@
 			isDraggable,
 		}"
 		class="list-item-style envelope"
-		:class="{ seen: data.flags.seen, draft, selected: selected }"
+		:class="{ seen: !isUnread, draft, selected: selected }"
 		:to="link"
 		:data-envelope-id="data.databaseId"
 		:name="addresses"
@@ -48,11 +48,11 @@
 					:class="{ 'important-one-line': oneLineLayout, 'icon-important': !oneLineLayout }"
 					data-starred="true" />
 				<JunkIcon
-					v-if="data.flags.$junk"
+					v-if="isJunk"
 					:size="20"
 					class="app-content-list-item-star junk-icon-style"
 					:class="{ 'one-line': oneLineLayout, 'junk-icon-style': !oneLineLayout }"
-					:data-starred="data.flags.$junk ? 'true' : 'false'"
+					:data-starred="isJunk ? 'true' : 'false'"
 					@click.prevent="hasWriteAcl ? onToggleJunk() : false" />
 			</div>
 			<div
@@ -64,7 +64,8 @@
 					<div
 						class="compact-checkbox-wrapper"
 						@mousedown.stop.prevent
-						@click.stop.prevent>
+						@click.stop.prevent
+						@click.capture="onCompactCheckboxClick">
 						<NcCheckboxRadioSwitch
 							type="checkbox"
 							class="compact-checkbox"
@@ -114,10 +115,10 @@
 						@click.stop.prevent="hasWriteAcl ? onToggleFlagged() : false" />
 
 					<JunkIcon
-						v-if="data.flags.$junk"
+						v-if="isJunk"
 						:size="20"
 						class="app-content-list-item-star junk-icon-style junk-icon--recipient"
-						:data-starred="data.flags.$junk ? 'true' : 'false'"
+						:data-starred="isJunk ? 'true' : 'false'"
 						@click.stop.prevent="hasWriteAcl ? onToggleJunk() : false" />
 				</template>
 
@@ -157,7 +158,7 @@
 							@click.prevent="hasWriteAcl ? onToggleFlagged() : false" />
 
 						<JunkIcon
-							v-if="data.flags.$junk"
+							v-if="isJunk"
 							:size="18"
 							class="junk-icon-style--compact"
 							@click.prevent="hasWriteAcl ? onToggleJunk() : false" />
@@ -186,10 +187,10 @@
 		<template #indicator>
 			<!-- Color dot -->
 			<IconBullet
-				v-if="!data.flags.seen"
+				v-if="isUnread"
 				:size="20"
 				:aria-hidden="false"
-				:aria-label="t('mail', 'This message is unread')"
+				:aria-label="data.flags.seen ? t('mail', 'This thread has unread messages') : t('mail', 'This message is unread')"
 				fillColor="var(--color-primary-element)" />
 		</template>
 		<template #actions>
@@ -225,7 +226,7 @@
 							:size="24" />
 					</template>
 					{{
-						data.flags.seen ? t('mail', 'Unread') : t('mail', 'Read')
+						isUnread ? t('mail', 'Read') : t('mail', 'Unread')
 					}}
 				</NcActionButton>
 				<NcActionButton
@@ -291,7 +292,7 @@
 						<AlertOctagonIcon :size="20" />
 					</template>
 					{{
-						data.flags.$junk ? t('mail', 'Mark not spam') : t('mail', 'Mark as spam')
+						isJunk ? t('mail', 'Mark not spam') : t('mail', 'Mark as spam')
 					}}
 				</NcActionButton>
 				<NcActionButton
@@ -604,7 +605,6 @@ import { mailboxHasRights } from '../util/acl.js'
 import { pickFolder } from '../util/filePicker.js'
 import { flatRelativeDatetime, groupedRelativeDatetime, messageDateTime } from '../util/relativeDatetime.js'
 import { tagTextColor, translateTagDisplayName } from '../util/tag.js'
-import { hiddenTags } from './tags.js'
 
 export default {
 	name: 'Envelope',
@@ -738,6 +738,10 @@ export default {
 			return isRTL()
 		},
 
+		isJunk() {
+			return this.mainStore.isEnvelopeJunk(this.data)
+		},
+
 		messageLongDate() {
 			return messageDateTime(new Date(this.data.dateInt))
 		},
@@ -834,7 +838,11 @@ export default {
 		},
 
 		showImportantIconVariant() {
-			return this.data.flags.seen
+			return !this.isUnread
+		},
+
+		isUnread() {
+			return this.mainStore.isEnvelopeUnread(this.data)
 		},
 
 		isEncrypted() {
@@ -849,7 +857,7 @@ export default {
 		},
 
 		tags() {
-			let tags = this.mainStore.getEnvelopeTags(this.data.databaseId).filter((tag) => tag.imapLabel && tag.imapLabel !== '$label1' && !(tag.displayName.toLowerCase() in hiddenTags))
+			let tags = this.mainStore.getEnvelopeExposedTags(this.data.databaseId)
 
 			// Don't show follow-up tag in unified mailbox as it has its own section at the top
 			if (this.mailbox.isUnified) {
@@ -1002,7 +1010,7 @@ export default {
 			const quickActions = this.mainStore.getQuickActions().filter((action) => action.accountId === this.data.accountId)
 			for (const action of quickActions) {
 				const check = action.actionSteps.every((step) => {
-					if (['markAsSpam', 'applyTag', 'markAsImportant', 'markAsFavorite'].includes(step.name) && !this.hasWriteAcl) {
+					if (['markAsSpam', 'applyTag', 'removeTags', 'markAsImportant', 'markAsFavorite'].includes(step.name) && !this.hasWriteAcl) {
 						return false
 					}
 					if (['markAsRead', 'markAsUnread'].includes(step.name) && !this.hasSeenAcl) {
@@ -1093,8 +1101,8 @@ export default {
 					switch (step.name) {
 						case 'markAsSpam':
 							if (this.layoutMessageViewThreaded) {
-								await this.onToggleJunkThread()
-							} else {
+								await this.onMarkThreadAsSpam()
+							} else if (!this.mainStore.isEnvelopeJunk(this.data)) {
 								await this.onToggleJunk()
 							}
 							break
@@ -1105,6 +1113,9 @@ export default {
 							// usually happens when the tag was deleted in the meantime
 								showWarning(t('mail', 'Could not apply tag, configured tag not found'))
 							}
+							break
+						case 'removeTags':
+							await this.removeTags()
 							break
 						case 'markAsImportant':
 							if (!this.isImportant) {
@@ -1125,14 +1136,10 @@ export default {
 							}
 							break
 						case 'markAsRead':
-							if (!this.data.flags.seen) {
-								this.onToggleSeen()
-							}
+							await this.mainStore.setThreadSeen({ envelope: this.data, seen: true })
 							break
 						case 'markAsUnread':
-							if (this.data.flags.seen) {
-								this.onToggleSeen()
-							}
+							await this.mainStore.setThreadSeen({ envelope: this.data, seen: false })
 							break
 						case 'moveThread':
 							if (step.mailboxId) {
@@ -1173,6 +1180,20 @@ export default {
 			}
 		},
 
+		async removeTags() {
+			const threadEnvelopes = this.layoutMessageViewThreaded
+				? this.mainStore.getEnvelopesByThreadRootId(this.data.accountId, this.data.threadRootId)
+				: [this.data]
+			for (const envelope of threadEnvelopes) {
+				const tags = this.mainStore.getEnvelopeExposedTags(envelope.databaseId)
+				for (const tag of tags) {
+					if (tag.imapLabel !== FOLLOW_UP_TAG_LABEL) {
+						await this.mainStore.removeEnvelopeTag({ envelope, imapLabel: tag.imapLabel })
+					}
+				}
+			}
+		},
+
 		unselect() {
 			if (this.selected) {
 				this.$emit('update:selected', false)
@@ -1197,6 +1218,16 @@ export default {
 
 		onSelectMultiple() {
 			this.$emit('selectMultiple')
+		},
+
+		onCompactCheckboxClick(event) {
+			if (!event.shiftKey) {
+				return
+			}
+
+			event.stopPropagation()
+			event.preventDefault()
+			this.onSelectMultiple()
 		},
 
 		onToggleImportant() {
@@ -1225,26 +1256,21 @@ export default {
 			})
 		},
 
-		onToggleSeen() {
-			if (this.layoutMessageViewThreaded) {
-				const threadEnvelopes = this.layoutMessageViewThreaded
-					? this.mainStore.getEnvelopesByThreadRootId(this.data.accountId, this.data.threadRootId)
-					: [this.data]
-				threadEnvelopes.forEach((envelope) => {
-					this.mainStore.toggleEnvelopeSeen({ envelope })
-				})
-			} else {
-				this.mainStore.toggleEnvelopeSeen({ envelope: this.data })
-			}
+		async onToggleSeen() {
+			await this.mainStore.setThreadSeen({ envelope: this.data })
 		},
 
-		async onToggleJunkThread() {
-			const removeEnvelope = await this.mainStore.moveEnvelopeToJunk(this.data)
-
+		async onMarkThreadAsSpam() {
 			const threadEnvelopes = this.layoutMessageViewThreaded
 				? this.mainStore.getEnvelopesByThreadRootId(this.data.accountId, this.data.threadRootId)
 				: [this.data]
 			threadEnvelopes.forEach(async (envelope) => {
+				if (this.mainStore.isEnvelopeJunk(envelope)) {
+					return
+				}
+
+				const removeEnvelope = await this.mainStore.moveEnvelopeToJunk(envelope)
+
 				if (this.isImportant) {
 					await this.mainStore.toggleEnvelopeImportant(envelope)
 				}
@@ -1454,11 +1480,14 @@ export default {
 			this.showEventModal = true
 		},
 
-		onMove() {
-			this.$emit('move')
+		onMove(envelopeIds) {
+			this.$emit('move', envelopeIds)
 		},
 
 		async moveThread(destMailboxId) {
+			// Emit before the move so the parent can navigate to the adjacent
+			// message while the envelope is still in the list
+			this.$emit('move', [this.data.databaseId])
 			if (this.layoutMessageViewThreaded) {
 				await this.mainStore.moveThread({
 					envelope: this.data,
@@ -1470,7 +1499,6 @@ export default {
 					destMailboxId,
 				})
 			}
-			this.onMove()
 		},
 
 		onCloseMoveModal() {
@@ -1607,7 +1635,11 @@ export default {
 
 .list-item {
 	&__wrapper {
-		&--active {
+		&--active:not(&--legacy) .envelope__preview-text {
+			color: var(--color-main-text);
+		}
+
+		&--active#{&}--legacy {
 			div:not(.compact-checkbox-wrapper, .compact-checkbox-wrapper *),
 			:deep(.list-item-content__inner__details__details) {
 				color: var(--color-primary-element-text) !important;
@@ -1834,7 +1866,7 @@ export default {
 	margin-inline-end: 6px;
 }
 
-.list-item__wrapper--active :deep(.compact-checkbox .checkbox-radio-switch__content) {
+.list-item__wrapper--active.list-item__wrapper--legacy :deep(.compact-checkbox .checkbox-radio-switch__content) {
 	background-color: var(--color-primary-element-text) !important;
 	color: var(--color-primary-element) !important;
 }

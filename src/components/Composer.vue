@@ -9,7 +9,7 @@
 		@drop="onDrop"
 		@paste="onPaste">
 		<NcReferencePickerModal
-			v-if="isPickerAvailable && isPickerOpen"
+			v-if="isPickerOpen"
 			id="reference-picker"
 			@submit="onPicked"
 			@cancel="closePicker" />
@@ -326,7 +326,8 @@
 			:bus="bus"
 			:accountId="selectedAlias.id"
 			:uploadSizeLimit="attachmentSizeLimit"
-			@update:blocksSending="attachmentsPending = $event" />
+			@update:blocksSending="attachmentsPending = $event"
+			@update:sharingLinks="sharingLinks = $event" />
 		<div class="composer-actions-right composer-actions">
 			<div class="composer-actions--primary-actions">
 				<p class="composer-actions-draft-status">
@@ -378,7 +379,8 @@
 
 				<NcActions v-model:open="isAddAttachmentsOpen">
 					<template #icon>
-						<Paperclip :size="20" />
+						<NcLoadingIcon v-if="sharingLinks" :size="20" />
+						<Paperclip v-else :size="20" />
 					</template>
 					<NcActionButton :closeAfterClick="true" @click="onAddLocalAttachment">
 						<template #icon>
@@ -402,7 +404,7 @@
 					v-model:open="isActionsOpen"
 					@close="isMoreActionsOpen = false">
 					<template v-if="!isMoreActionsOpen">
-						<NcActionButton v-if="isPickerAvailable" :closeAfterClick="true" @click="openPicker">
+						<NcActionButton :closeAfterClick="true" @click="openPicker">
 							<template #icon>
 								<IconLinkPicker :size="20" />
 							</template>
@@ -568,6 +570,7 @@ import NcActions from '@nextcloud/vue/components/NcActions'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcListItemIcon from '@nextcloud/vue/components/NcListItemIcon'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import { NcReferencePickerModal } from '@nextcloud/vue/components/NcRichText'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import ChevronLeft from 'vue-material-design-icons/ChevronLeft.vue'
@@ -623,6 +626,7 @@ export default {
 		IconLinkPicker,
 		NcSelect,
 		NcIconSvgWrapper,
+		NcLoadingIcon,
 		Paperclip,
 		TextEditor,
 		NcListItemIcon,
@@ -797,6 +801,7 @@ export default {
 		return {
 			sending: false,
 			attachmentsPending: false,
+			sharingLinks: false,
 			textBlockSvg,
 			showCC: this.cc.length > 0,
 			showBCC: this.bcc.length > 0,
@@ -805,6 +810,7 @@ export default {
 			newRecipients: [],
 			subjectVal: this.subject,
 			bodyVal: this.editorBody,
+			initialEditorBody: undefined,
 			attachments: this.attachmentsData,
 			noReply: this.to.some((to) => to.email?.startsWith('noreply@') || to.email?.startsWith('no-reply@')),
 			saveDraftDebounced: debounce(5 * 1000, this.saveDraft),
@@ -859,10 +865,6 @@ export default {
 	computed: {
 		...mapStores(useMainStore),
 		...mapState(useMainStore, ['isScheduledSendingDisabled']),
-		isPickerAvailable() {
-			return parseInt(this.mainStore.getNcVersion) >= 26
-		},
-
 		aliases() {
 			let cnt = 0
 			const accounts = this.accounts.filter((a) => !a.isUnified)
@@ -1134,7 +1136,9 @@ export default {
 		},
 
 		bodyVal(val) {
-			this.$emit('update:editorBody', val)
+			const edited = !this.isDraft
+				|| (this.initialEditorBody !== undefined && val !== this.initialEditorBody)
+			this.$emit('update:editorBody', val, edited)
 		},
 
 		attachments(val) {
@@ -1449,6 +1453,7 @@ export default {
 
 		onEditorReady(editor) {
 			this.bodyVal = editor.getData()
+			this.initialEditorBody ??= this.bodyVal
 
 			// Only append signature on opening drafts if alias changed.
 			// Otherwise leads to unwanted or even duplicate signatures.
@@ -1973,7 +1978,6 @@ $composer-text-inset: calc(var(--default-grid-baseline) * 2);
 	flex-wrap: wrap;
 	align-items: flex-start;
 	padding: 0 calc(var(--default-grid-baseline) * 2);
-	min-height: calc(var(--default-clickable-area) + calc(var(--default-grid-baseline) * 2));
 
 	&.mail-account {
 		border-top: none;
@@ -1993,7 +1997,6 @@ $composer-text-inset: calc(var(--default-grid-baseline) * 2);
 		display: flex;
 		align-items: flex-start;
 		justify-content: space-between;
-		padding: calc(var(--default-grid-baseline) * 1.5) 0;
 
 		button {
 			margin-top: 0;
@@ -2083,7 +2086,7 @@ $composer-text-inset: calc(var(--default-grid-baseline) * 2);
 .bcc-label {
 	width: calc(var(--default-grid-baseline) * 12);
 	flex-shrink: 0;
-	padding-top: calc(var(--default-grid-baseline) * 4 + 1px);
+	padding-top: calc(var(--default-grid-baseline) * 3);
 	color: var(--color-text-maxcontrast);
 	white-space: nowrap;
 	overflow: hidden;

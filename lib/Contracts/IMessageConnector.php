@@ -14,6 +14,7 @@ use OCA\Mail\Attachment;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\Tag;
+use OCA\Mail\Exception\MailboxLockedException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Model\IMAPMessage;
@@ -28,6 +29,7 @@ interface IMessageConnector {
 	 * Synchronize all relevant mailboxes for the account.
 	 *
 	 * @throws ServiceException
+	 * @throws MailboxLockedException if another process is syncing the mailbox
 	 */
 	public function syncAll(Account $account, bool $force = false): void;
 
@@ -37,6 +39,7 @@ interface IMessageConnector {
 	 * @param int[]|null $knownUids
 	 *
 	 * @throws ServiceException
+	 * @throws MailboxLockedException if another process is syncing the mailbox
 	 */
 	public function syncMailbox(Account $account, Mailbox $mailbox, LoggerInterface $logger, int $criteria, ?array $knownUids = null, bool $force = false): SyncResult;
 
@@ -121,6 +124,15 @@ interface IMessageConnector {
 	public function tagMessages(Account $account, Mailbox $mailbox, Tag $tag, bool $value, Message ...$messages): array;
 
 	/**
+	 * Mark every message that is in the mailbox on the remote at the time of the call as read.
+	 *
+	 * Does not update the local cache.
+	 *
+	 * @throws ServiceException
+	 */
+	public function markFolderRead(Account $account, Mailbox $mailbox): void;
+
+	/**
 	 * Get the quota for the account.
 	 *
 	 * @throws ServiceException
@@ -136,6 +148,7 @@ interface IMessageConnector {
 	 * Repair the local cache for a mailbox.
 	 *
 	 * @throws ServiceException
+	 * @throws MailboxLockedException if another process is syncing the mailbox
 	 */
 	public function repairSync(Account $account, Mailbox $mailbox): void;
 
