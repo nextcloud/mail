@@ -127,6 +127,7 @@ OC.L10N.register(
     "Loading account" : "Account laden",
     "Account updated" : "Account bijgewerkt",
     "Account already exists" : "Account bestaat al",
+    "Authorization pop-up blocked. Allow pop-ups for this site and try again." : "Pop-upvenster voor autorisatie geblokkeerd. Sta pop-ups toe voor deze site en probeer het opnieuw.",
     "Authorization pop-up closed" : "Pop-upvenster voor autorisatie gesloten",
     "Configuration discovery temporarily not available. Please try again later." : "Configuratiedetectie tijdelijk niet beschikbaar. Probeer het later opnieuw.",
     "There was an error while setting up your account" : "Er is een fout opgetreden bij het instellen van je account",

@@ -127,6 +127,7 @@ OC.L10N.register(
     "Loading account" : "Načítava sa účet",
     "Account updated" : "Účet bol upravený",
     "Account already exists" : "Účet už existuje",
+    "Authorization pop-up blocked. Allow pop-ups for this site and try again." : "Vyskakovacie okno autorizácie bolo zablokované. Povoľte vyskakovacie okná pre túto stránku a skúste znova.",
     "Authorization pop-up closed" : "Okno autorizácie zatvorené",
     "Configuration discovery temporarily not available. Please try again later." : "Automatické zisťovanie konfigurácie dočasne nie je k dispozícii. Skúste to prosím neskôr znova.",
     "There was an error while setting up your account" : "Pri nastavovaní vášho účtu sa vyskytla chyba",

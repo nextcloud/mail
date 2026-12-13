@@ -127,6 +127,7 @@ OC.L10N.register(
     "Loading account" : "Loading account",
     "Account updated" : "Account updated",
     "Account already exists" : "Account already exists",
+    "Authorization pop-up blocked. Allow pop-ups for this site and try again." : "Authorisation pop-up blocked. Allow pop-ups for this site and try again.",
     "Authorization pop-up closed" : "Authorisation pop-up closed",
     "Configuration discovery temporarily not available. Please try again later." : "Configuration discovery temporarily not available. Please try again later.",
     "There was an error while setting up your account" : "There was an error while setting up your account",

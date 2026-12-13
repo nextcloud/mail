@@ -127,6 +127,7 @@ OC.L10N.register(
     "Loading account" : "Lade Konto",
     "Account updated" : "Konto aktualisiert",
     "Account already exists" : "Konto existiert bereits",
+    "Authorization pop-up blocked. Allow pop-ups for this site and try again." : "Anmelde-Pop-Up blockiert. Pop-Ups für diese Website erlauben und erneut versuchen.",
     "Authorization pop-up closed" : "Anmelde-Pop-Up wurde geschlossen",
     "Configuration discovery temporarily not available. Please try again later." : "Konfigurationserkennung vorübergehend nicht verfügbar. Bitte später noch einmal versuchen.",
     "There was an error while setting up your account" : "Bei der Einrichtung deines Kontos ist ein Fehler aufgetreten.",

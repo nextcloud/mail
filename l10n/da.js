@@ -127,6 +127,7 @@ OC.L10N.register(
     "Loading account" : "Indlæser konto",
     "Account updated" : "Konto opdateret",
     "Account already exists" : "Kontoen findes allerede",
+    "Authorization pop-up blocked. Allow pop-ups for this site and try again." : "Pop op-vinduet til godkendelse blev blokeret. Tillad pop op-vinduer for dette websted, og prøv igen.",
     "Authorization pop-up closed" : "Pop op-vinduet til godkendelse er lukket",
     "Configuration discovery temporarily not available. Please try again later." : "Automatisk registrering af konfigurationen er midlertidigt utilgængelig. Prøv igen senere.",
     "There was an error while setting up your account" : "Der opstod en fejl under opsætning af din konto",
