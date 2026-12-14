@@ -197,6 +197,9 @@ final class SyncJobTest extends TestCase {
 		$this->serviceMock->getParameter('protocolFactory')
 			->method('mailboxConnector')
 			->willReturn($mailboxConnector);
+		$this->job->setArgument([
+			'accountId' => 123,
+		]);
 	}
 
 	public function testLogsUnreachableServerAtInfo(): void {
