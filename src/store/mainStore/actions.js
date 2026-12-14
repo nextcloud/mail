@@ -219,7 +219,6 @@ function transformMailboxName(account, mailbox) {
 export default function mainStoreActions() {
 	let accountSettingsSave = Promise.resolve()
 	const foldedVersions = {}
-	let modalSizeVersion = 0
 
 	return {
 		updateSyncTimestamp() {
@@ -240,21 +239,18 @@ export default function mainStoreActions() {
 		/**
 		 * Switch the composer size and save it on the server.
 		 * The new size is stored right away. If saving fails, the previous size is
-		 * restored, unless the size was changed again in the meantime.
+		 * restored. Callers must not start a second save while one is running.
 		 *
 		 * @param {'normal'|'large'} size the composer size to switch to
 		 */
 		async saveModalSize(size) {
 			const key = 'modalSize'
 			const previous = this.getPreference(key)
-			const version = ++modalSizeVersion
 			this.savePreferenceMutation({ key, value: size })
 			try {
 				await handleHttpAuthErrors(() => savePreference(key, size))
 			} catch (error) {
-				if (modalSizeVersion === version) {
-					this.savePreferenceMutation({ key, value: previous })
-				}
+				this.savePreferenceMutation({ key, value: previous })
 				throw error
 			}
 		},

@@ -380,6 +380,27 @@ describe('NewMessageModal', () => {
 			expect(view.vm.mainStore.getPreference('modalSize')).toBe('large')
 		})
 
+		it('disables the toggle while the size is being saved', async () => {
+			let finishSave
+			savePreference.mockReturnValue(new Promise((resolve) => {
+				finishSave = resolve
+			}))
+			const view = await mountWithSize('normal')
+			const toggle = () => view.find('.floating-composer__action--fullscreen-toggle')
+			expect(toggle().attributes('disabled')).toBe('false')
+
+			const saving = view.vm.onMaximize()
+			await flushPromises()
+
+			expect(toggle().attributes('disabled')).toBe('true')
+
+			finishSave(undefined)
+			await saving
+			await flushPromises()
+
+			expect(toggle().attributes('disabled')).toBe('false')
+		})
+
 		it('restores the previous size and shows an error when saving fails', async () => {
 			savePreference.mockRejectedValue(new Error('offline'))
 			const view = await mountWithSize('normal')

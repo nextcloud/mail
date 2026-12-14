@@ -33,6 +33,7 @@
 					variant="tertiary-no-background"
 					:aria-label="largerModal ? t('mail', 'Exit full screen') : t('mail', 'Full screen')"
 					:title="largerModal ? t('mail', 'Exit full screen') : t('mail', 'Full screen')"
+					:disabled="savingModalSize"
 					@click="onMaximize">
 					<template #icon>
 						<MaximizeIcon v-if="!largerModal" :size="20" />
@@ -225,6 +226,7 @@ export default {
 			modalFirstOpen: true,
 			cookedComposerData: undefined,
 			changed: false,
+			savingModalSize: false,
 			additionalTrapElements: [],
 			recipient: {
 				name: '',
@@ -316,12 +318,15 @@ export default {
 
 	methods: {
 		async onMaximize() {
+			this.savingModalSize = true
 			try {
 				await this.mainStore.saveModalSize(this.largerModal ? 'normal' : 'large')
 			} catch (error) {
 				logger.error('Failed to save the composer size', { error })
 				// TRANSLATORS The composer can be shown in a larger size ("full screen"). This choice is saved on the server.
 				showError(t('mail', 'Could not save the composer size'))
+			} finally {
+				this.savingModalSize = false
 			}
 		},
 
