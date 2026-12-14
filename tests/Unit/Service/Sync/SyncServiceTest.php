@@ -23,6 +23,7 @@ use OCA\Mail\IMAP\MailboxSync;
 use OCA\Mail\IMAP\PreviewEnhancer;
 use OCA\Mail\IMAP\Sync\Response;
 use OCA\Mail\Protocol\ProtocolFactory;
+use OCA\Mail\Service\MessagePermissionService;
 use OCA\Mail\Service\Search\FilterStringParser;
 use OCA\Mail\Service\Search\SearchQuery;
 use OCA\Mail\Service\Sync\ImapToDbSynchronizer;
@@ -81,6 +82,7 @@ final class SyncServiceTest extends TestCase {
 			$this->timeFactory,
 			$this->mailSearch,
 			$this->createStub(\OCA\Mail\Service\GovernanceLabelService::class),
+			$this->createMock(MessagePermissionService::class),
 		);
 	}
 
@@ -291,6 +293,7 @@ final class SyncServiceTest extends TestCase {
 			$this->timeFactory,
 			$this->mailSearch,
 			$this->createStub(\OCA\Mail\Service\GovernanceLabelService::class),
+			$this->createMock(MessagePermissionService::class),
 		);
 
 		$syncService->syncMailbox($account, $mailbox, 0, true, null, [1, 2], 'newest', 'is:unread', $threaded);
@@ -336,6 +339,7 @@ final class SyncServiceTest extends TestCase {
 			$this->timeFactory,
 			$this->mailSearch,
 			$this->createStub(\OCA\Mail\Service\GovernanceLabelService::class),
+			$this->createMock(MessagePermissionService::class),
 		);
 
 		$response = $syncService->syncMailbox($account, $mailbox, 0, true, null, [1], 'newest', null, true);
@@ -574,6 +578,7 @@ final class SyncServiceTest extends TestCase {
 			$this->timeFactory,
 			$this->mailSearch,
 			$this->createStub(\OCA\Mail\Service\GovernanceLabelService::class),
+			$this->createMock(MessagePermissionService::class),
 		);
 	}
 

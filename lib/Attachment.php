@@ -48,6 +48,15 @@ class Attachment {
 		);
 	}
 
+	/**
+	 * Whether the part is displayed within the HTML body, e.g. an image referenced by its Content-ID.
+	 */
+	public function isInline(): bool {
+		return $this->contentId !== null
+			&& $this->disposition !== 'attachment'
+			&& $this->type !== 'message/rfc822';
+	}
+
 	public function getId(): ?string {
 		return $this->id;
 	}

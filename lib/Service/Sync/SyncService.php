@@ -24,6 +24,7 @@ use OCA\Mail\IMAP\PreviewEnhancer;
 use OCA\Mail\IMAP\Sync\Response;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\GovernanceLabelService;
+use OCA\Mail\Service\MessagePermissionService;
 use OCA\Mail\Service\Search\FilterStringParser;
 use OCA\Mail\Service\Search\SearchQuery;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -48,6 +49,7 @@ class SyncService {
 		private ITimeFactory $timeFactory,
 		private IMailSearch $mailSearch,
 		private GovernanceLabelService $governanceLabelService,
+		private MessagePermissionService $messagePermissionService,
 	) {
 	}
 
@@ -205,7 +207,9 @@ class SyncService {
 		$vanished = array_values(array_diff($knownIds, $stillKnownIds));
 
 		$new = $this->previewEnhancer->process($account, $mailbox, $new);
-		$this->governanceLabelService->applyAssignedLabels($account->getUserId(), [...$new, ...$changed]);
+		$accountUserId = $account->getUserId();
+		$this->governanceLabelService->applyAssignedLabels($accountUserId, [...$new, ...$changed]);
+		$this->messagePermissionService->applyDownloadAllowed($accountUserId, [...$new, ...$changed]);
 
 		return new Response(
 			$new,
