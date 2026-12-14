@@ -78,7 +78,7 @@ describe('NewMessageModal', () => {
 
 		await view.vm.patchComposerData({ subject: 'Hello' })
 
-		expect(view.vm.mainStore.patchComposerData).toHaveBeenCalledWith({ subject: 'Hello', isHtml: true })
+		expect(view.vm.mainStore.patchComposerData).toHaveBeenCalledWith({ subject: 'Hello', isHtml: true }, { edited: true })
 	})
 
 	it('falls back to the stored format once the composer is torn down', async () => {
@@ -86,7 +86,7 @@ describe('NewMessageModal', () => {
 
 		await view.vm.patchComposerData({ bodyHtml: '<p>Bye</p>' })
 
-		expect(view.vm.mainStore.patchComposerData).toHaveBeenCalledWith({ bodyHtml: '<p>Bye</p>', isHtml: true })
+		expect(view.vm.mainStore.patchComposerData).toHaveBeenCalledWith({ bodyHtml: '<p>Bye</p>', isHtml: true }, { edited: true })
 	})
 
 	describe('closing a changed draft', () => {
@@ -153,6 +153,84 @@ describe('NewMessageModal', () => {
 			expect(view.vm.mainStore.showMessageComposerMutation).toHaveBeenCalled()
 			expect(showError).toHaveBeenCalledTimes(1)
 			expect(showError).toHaveBeenCalledWith('Failed to save draft', { timeout: TOAST_DEFAULT_TIMEOUT * 4 })
+		})
+	})
+
+	describe('closing an opened draft', () => {
+		let view
+
+		beforeEach(() => {
+			showLoading.mockReturnValue({ hideToast: vi.fn() })
+			saveDraft.mockResolvedValue({ id: 7 })
+			view = mountModal({ data: { isHtml: false, draftId: 5 }, composerOpen: true })
+			view.vm.cookedComposerData = { isHtml: false, attachments: [] }
+			view.vm.mainStore.stopComposerSession = vi.fn().mockResolvedValue()
+		})
+
+		it('keeps an untouched draft where it is', async () => {
+			await view.vm.patchEditorBody('<p>Draft</p>', false)
+
+			await view.vm.onClose()
+
+			expect(view.vm.changed).toBe(false)
+			expect(saveDraft).not.toHaveBeenCalled()
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: false }))
+			expect(showLoading).not.toHaveBeenCalled()
+			expect(showSuccess).not.toHaveBeenCalled()
+			expect(view.vm.mainStore.patchComposerData).toHaveBeenCalledWith({ bodyPlain: '<p>Draft</p>', isHtml: true }, { edited: false })
+		})
+
+		it('does not save an untouched draft when it is minimized', async () => {
+			await view.vm.patchEditorBody('<p>Draft</p>', false)
+
+			await view.vm.onMinimize()
+
+			expect(saveDraft).not.toHaveBeenCalled()
+		})
+
+		it('saves an edited draft when it is minimized', async () => {
+			view.vm.mainStore.composerMessageIsSaved = false
+			await view.vm.patchEditorBody('<p>Draft!</p>', true)
+
+			await view.vm.onMinimize()
+
+			expect(saveDraft).toHaveBeenCalledTimes(1)
+		})
+
+		it('saves and moves a draft after a body edit', async () => {
+			await view.vm.patchEditorBody('<p>Draft!</p>', true)
+
+			await view.vm.onClose()
+
+			expect(saveDraft).toHaveBeenCalledTimes(1)
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: true }))
+			expect(showSuccess).toHaveBeenCalledWith('Draft saved')
+		})
+
+		it('still saves a draft whose edit was reverted', async () => {
+			await view.vm.patchEditorBody('<p>Draft!</p>', true)
+			await view.vm.patchEditorBody('<p>Draft</p>', false)
+
+			await view.vm.onClose()
+
+			expect(view.vm.changed).toBe(true)
+			expect(saveDraft).toHaveBeenCalledTimes(1)
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: true }))
+		})
+
+		it('saves a draft after a subject change', async () => {
+			await view.vm.patchComposerData({ subject: 'New' })
+
+			await view.vm.onClose()
+
+			expect(saveDraft).toHaveBeenCalledTimes(1)
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: true }))
+		})
+
+		it('treats a body update without edit information as an edit', async () => {
+			await view.vm.patchEditorBody('a last keystroke')
+
+			expect(view.vm.changed).toBe(true)
 		})
 	})
 
@@ -354,6 +432,6 @@ describe('NewMessageModal', () => {
 		expect(view.vm.mainStore.patchComposerData).toHaveBeenCalledWith({
 			bodyPlain: 'a last keystroke',
 			isHtml: false,
-		})
+		}, { edited: true })
 	})
 })

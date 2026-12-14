@@ -653,6 +653,110 @@ describe('Composer', () => {
 
 		expect(insertSignature).toHaveBeenCalled()
 	})
+
+	describe('reporting body edits', () => {
+		const mountComposer = (isDraft) => shallowMount(Composer, {
+			props: {
+				isFirstOpen: true,
+				isDraft,
+				editorBody: 'Draft body',
+				accounts: [
+					{
+						id: 123,
+						editorMode: 'plaintext',
+						isUnified: false,
+						aliases: [],
+					},
+				],
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route,
+				},
+			},
+		})
+		const lastEmit = (view) => view.emitted('update:editorBody').at(-1)
+
+		beforeEach(() => {
+			vi.useFakeTimers()
+		})
+
+		afterEach(() => {
+			vi.useRealTimers()
+		})
+
+		it('does not report the body loaded into the draft editor as an edit', async () => {
+			const view = mountComposer(true)
+			vi.spyOn(view.vm, 'insertSignature').mockImplementation(() => {})
+
+			view.vm.onEditorReady({ getData: () => '<p>Draft body (loaded)</p>' })
+			await view.vm.$nextTick()
+
+			expect(lastEmit(view)).toEqual(['<p>Draft body (loaded)</p>', false])
+			expect(view.emitted('update:editorBody').every(([, edited]) => edited === false)).toBe(true)
+		})
+
+		it('reports a typed change of a draft as an edit', async () => {
+			const view = mountComposer(true)
+			view.vm.onEditorReady({ getData: () => '<p>Draft body (loaded)</p>' })
+			await view.vm.$nextTick()
+
+			view.vm.onEditorInput('<p>Draft body, edited</p>')
+			await view.vm.$nextTick()
+
+			expect(lastEmit(view)).toEqual(['<p>Draft body, edited</p>', true])
+		})
+
+		it('reports a draft body changed back to the loaded one as unedited', async () => {
+			const view = mountComposer(true)
+			view.vm.onEditorReady({ getData: () => '<p>Draft body (loaded)</p>' })
+			await view.vm.$nextTick()
+			view.vm.onEditorInput('<p>Draft body, edited</p>')
+			await view.vm.$nextTick()
+
+			view.vm.onEditorInput('<p>Draft body (loaded)</p>')
+			await view.vm.$nextTick()
+
+			expect(lastEmit(view)).toEqual(['<p>Draft body (loaded)</p>', false])
+		})
+
+		it('keeps the first loaded body as reference when the editor is recreated', async () => {
+			const view = mountComposer(true)
+			view.vm.onEditorReady({ getData: () => '<p>Draft body (loaded)</p>' })
+			await view.vm.$nextTick()
+
+			view.vm.onEditorReady({ getData: () => '<p>Other format</p>' })
+			await view.vm.$nextTick()
+
+			expect(lastEmit(view)).toEqual(['<p>Other format</p>', true])
+		})
+
+		it('keeps reporting typed text as an edit once a new message became a draft', async () => {
+			const view = mountComposer(false)
+			vi.spyOn(view.vm, 'insertSignature').mockImplementation(() => {})
+			view.vm.onEditorReady({ getData: () => '<p>Draft body (loaded)</p>' })
+			await view.vm.$nextTick()
+
+			await view.setProps({ isDraft: true })
+			view.vm.onEditorInput('<p>Typed after the autosave</p>')
+			await view.vm.$nextTick()
+
+			expect(lastEmit(view)).toEqual(['<p>Typed after the autosave</p>', true])
+		})
+
+		it('reports every body of a new message as an edit', async () => {
+			const view = mountComposer(false)
+			vi.spyOn(view.vm, 'insertSignature').mockImplementation(() => {})
+
+			view.vm.onEditorReady({ getData: () => '<p>Draft body (loaded)</p>' })
+			await view.vm.$nextTick()
+
+			expect(lastEmit(view)).toEqual(['<p>Draft body (loaded)</p>', true])
+			expect(view.emitted('update:editorBody').every(([, edited]) => edited === true)).toBe(true)
+		})
+	})
+
 	it('starts in rich text when the signature contains an image', () => {
 		const view = shallowMount(Composer, {
 			props: {
