@@ -454,6 +454,11 @@ export default {
 		},
 
 		searchQuery() {
+			// Without a filter, show the list the background sync keeps up to date
+			if (!this.filterChanged && !this.mentionsMe) {
+				return undefined
+			}
+
 			let _search = ''
 			Object.entries(this.filterData).filter(([key, val]) => {
 				if (['to', 'from', 'cc', 'bcc'].includes(key)) {
