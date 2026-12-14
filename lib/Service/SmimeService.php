@@ -13,7 +13,6 @@ use Exception;
 use Horde_Imap_Client;
 use Horde_Imap_Client_Data_Fetch;
 use Horde_Imap_Client_Fetch_Query;
-use Horde_Mail_Rfc822_Address;
 use Horde_Mime_Exception;
 use Horde_Mime_Headers;
 use Horde_Mime_Headers_ContentParam_ContentType;
@@ -39,17 +38,16 @@ class SmimeService {
 	private ITempManager $tempManager;
 	private ICertificateManager $certificateManager;
 	private ICrypto $crypto;
-	private SmimeCertificateMapper $certificateMapper;
 
-
-	public function __construct(ITempManager $tempManager,
+	public function __construct(
+		ITempManager $tempManager,
 		ICertificateManager $certificateManager,
 		ICrypto $crypto,
-		SmimeCertificateMapper $certificateMapper) {
+		private SmimeCertificateMapper $certificateMapper,
+	) {
 		$this->tempManager = $tempManager;
 		$this->certificateManager = $certificateManager;
 		$this->crypto = $crypto;
-		$this->certificateMapper = $certificateMapper;
 	}
 
 	/**
@@ -155,8 +153,8 @@ class SmimeService {
 
 		// Resolve email address from Subject emailAddress, then SAN (RFC 8550 preferred),
 		// then Subject CN only if it looks like an email address.
-		$cn = $certificateData['subject']['CN'] ?? null;
-		$emailAddress = $certificateData['subject']['emailAddress']
+		$cn = $this->getFirstSubjectValue($certificateData, 'CN');
+		$emailAddress = $this->getFirstSubjectValue($certificateData, 'emailAddress')
 			?? $this->extractEmailFromSan($certificateData)
 			?? (($cn !== null && str_contains($cn, '@')) ? $cn : null);
 
@@ -185,6 +183,15 @@ class SmimeService {
 			$purposes,
 			openssl_x509_checkpurpose($certificate, X509_PURPOSE_ANY, $caBundle, $decryptedCertificateFile) === true,
 		);
+	}
+
+	/**
+	 * openssl_x509_parse() returns a list of values for a repeated subject attribute.
+	 */
+	private function getFirstSubjectValue(array $certificateData, string $attribute): ?string {
+		$value = $certificateData['subject'][$attribute] ?? null;
+
+		return is_array($value) ? ($value[0] ?? null) : $value;
 	}
 
 	/**
@@ -263,28 +270,6 @@ class SmimeService {
 	 */
 	public function findCertificate(int $certificateId, string $userId): SmimeCertificate {
 		return $this->certificateMapper->find($certificateId, $userId);
-	}
-
-	/**
-	 * Get all S/MIME certificates belonging to an email address.
-	 *
-	 * @param string $emailAddress
-	 * @param string $userId
-	 * @return SmimeCertificate[]
-	 *
-	 * @throws ServiceException If the database query fails
-	 */
-	public function findCertificatesByEmailAddress(string $emailAddress,
-		string $userId): array {
-		try {
-			return $this->certificateMapper->findAllByEmailAddress($userId, $emailAddress);
-		} catch (\OCP\DB\Exception $e) {
-			throw new ServiceException(
-				'Failed to fetch certificates by email address: ' . $e->getMessage(),
-				0,
-				$e,
-			);
-		}
 	}
 
 	/**
@@ -521,7 +506,7 @@ class SmimeService {
 
 	/**
 	 * Try to decrypt a raw data fetch from horde and verify the signed message within.
-	 * The fetch needs to contain at least envelope, headerText and fullText.
+	 * The fetch needs to contain at least headerText and fullText.
 	 * See the addDecryptQueries() method.
 	 *
 	 * This method will do nothing to the full text if the message is not encrypted.
@@ -542,33 +527,24 @@ class SmimeService {
 			return SmimeDecryptionResult::fromPlain($encryptedText);
 		}
 
-		$decryptionResult = null;
-		$envelope = $message->getEnvelope();
-		foreach ($envelope->to as $recipient) {
-			/** @var Horde_Mail_Rfc822_Address $recipient */
-			$recipientAddress = $recipient->bare_address;
-			$certs = $this->findCertificatesByEmailAddress(
-				$recipientAddress,
-				$userId,
-			);
+		try {
+			$certificates = $this->certificateMapper->findAllWithPrivateKey($userId);
+		} catch (\OCP\DB\Exception $e) {
+			throw new ServiceException('Failed to fetch certificates with a private key: ' . $e->getMessage(), 0, $e);
+		}
 
-			foreach ($certs as $cert) {
-				try {
-					$decryptionResult = $this->decryptMimePartText($encryptedText, $cert);
-				} catch (ServiceException|SmimeDecryptException $e) {
-					// Certificate probably didn't match -> continue
-					// TODO: filter a real decryption error
-					// (is hard because openssl doesn't return a proper error code)
-					continue;
-				}
+		foreach ($certificates as $certificate) {
+			try {
+				return $this->decryptMimePartText($encryptedText, $certificate);
+			} catch (ServiceException|SmimeDecryptException $e) {
+				// Certificate probably didn't match -> continue
+				// TODO: filter a real decryption error
+				// (is hard because openssl doesn't return a proper error code)
+				continue;
 			}
 		}
 
-		if ($decryptionResult === null) {
-			throw new SmimeDecryptException('Failed to find a suitable S/MIME certificate for decryption');
-		}
-
-		return $decryptionResult;
+		throw new SmimeDecryptException('Failed to find a suitable S/MIME certificate for decryption');
 	}
 
 	public function addEncryptionCheckQueries(Horde_Imap_Client_Fetch_Query $query,
@@ -583,7 +559,6 @@ class SmimeService {
 	public function addDecryptQueries(Horde_Imap_Client_Fetch_Query $query,
 		bool $peek = true): void {
 		$this->addEncryptionCheckQueries($query, $peek);
-		$query->envelope();
 		if (!$query->contains(Horde_Imap_Client::FETCH_FULLMSG)) {
 			$query->fullText([
 				'peek' => $peek,

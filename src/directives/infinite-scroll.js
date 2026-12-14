@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2021-2024 Nextcloud GmbH and Nextcloud contributors
  * SPDX-FileCopyrightText: 2015-2017 vue-infinite-scroll authors
  * SPDX-License-Identifier: MIT
@@ -160,7 +160,7 @@ function doCheck(force) {
 	const viewportScrollTop = getScrollTop(scrollEventTarget)
 	const viewportBottom = viewportScrollTop + getVisibleHeight(scrollEventTarget)
 
-	let shouldTrigger = false
+	let shouldTrigger
 
 	if (scrollEventTarget === element) {
 		shouldTrigger = scrollEventTarget.scrollHeight - viewportBottom <= distance
@@ -211,11 +211,21 @@ function onUnbind(el) {
 	}
 }
 
+function onUpdate(el) {
+	nextTick(() => {
+		if (el?.[ctx]?.binded) {
+			el[ctx].scrollListener()
+		}
+	})
+}
+
 export default {
 	// Vue 2
 	bind: onBind,
+	componentUpdated: onUpdate,
 	unbind: onUnbind,
 	// Vue 3
 	mounted: onBind,
+	updated: onUpdate,
 	unmounted: onUnbind,
 }

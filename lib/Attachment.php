@@ -11,26 +11,23 @@ namespace OCA\Mail;
 use Horde_Mime_Part;
 
 class Attachment {
-	private ?string $id;
-	private ?string $name;
-	private string $type;
-	private string $content;
-	private int $size;
+	/** @var array<string, string> */
+	private array $typeParameters;
 
+	/**
+	 * @param array<string, string> $typeParameters Content-Type parameters, e.g. the iTIP method
+	 */
 	public function __construct(
-		?string $id,
-		?string $name,
-		string $type,
-		string $content,
-		int $size,
+		private ?string $id,
+		private ?string $name,
+		private string $type,
+		private string $content,
+		private int $size,
 		public readonly ?string $contentId,
 		public readonly ?string $disposition,
+		array $typeParameters = [],
 	) {
-		$this->id = $id;
-		$this->name = $name;
-		$this->type = $type;
-		$this->content = $content;
-		$this->size = $size;
+		$this->typeParameters = array_change_key_case($typeParameters);
 	}
 
 	public static function fromMimePart(Horde_Mime_Part $mimePart): self {
@@ -47,6 +44,7 @@ class Attachment {
 			(int)$mimePart->getBytes(),
 			$mimePart->getContentId(),
 			$disposition,
+			$mimePart->getAllContentTypeParameters(),
 		);
 	}
 
@@ -60,6 +58,13 @@ class Attachment {
 
 	public function getType(): string {
 		return $this->type;
+	}
+
+	/**
+	 * @return array<string, string> Content-Type parameters keyed by lower case name
+	 */
+	public function getTypeParameters(): array {
+		return $this->typeParameters;
 	}
 
 	public function getContent(): string {

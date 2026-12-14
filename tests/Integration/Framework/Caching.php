@@ -12,6 +12,7 @@ namespace OCA\Mail\Tests\Integration\Framework;
 use OC\Memcache\Factory;
 use OCA\Mail\Cache\HordeCacheFactory;
 use OCA\Mail\IMAP\IMAPClientFactory;
+use OCA\Mail\Support\DebugLogPathFactory;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IConfig;
@@ -28,7 +29,7 @@ class Caching {
 	 * service closure is hard-coded to always return an instance of ArrayCache when the global
 	 * PHPUNIT_RUN is defined.
 	 */
-	public static function getImapClientFactoryAndConfiguredCacheFactory(?ICrypto $crypto = null): array {
+	public static function getImapClientFactoryAndConfiguredCacheFactory(?ICrypto $crypto = null, ?ITimeFactory $timeFactory = null): array {
 		$config = Server::get(IConfig::class);
 		try {
 			// 32+ constructor
@@ -58,8 +59,9 @@ class Caching {
 			$config,
 			$cacheFactory,
 			Server::get(IEventDispatcher::class),
-			Server::get(ITimeFactory::class),
+			$timeFactory ?? Server::get(ITimeFactory::class),
 			Server::get(HordeCacheFactory::class),
+			new DebugLogPathFactory($config),
 		);
 		return [$imapClient, $cacheFactory];
 	}

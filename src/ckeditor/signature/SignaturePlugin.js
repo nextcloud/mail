@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2021 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-only
  */
@@ -23,6 +23,7 @@ export default class Signature extends Plugin {
 		schema.register('signature', {
 			inheritAllFrom: '$container',
 		})
+		schema.extend('$text', { allowIn: 'signature' })
 	}
 
 	_defineConverters() {

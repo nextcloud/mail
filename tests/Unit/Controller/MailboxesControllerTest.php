@@ -10,23 +10,31 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Unit\Controller;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use Horde_Imap_Client_Exception;
 use OCA\Mail\Account;
-use OCA\Mail\Contracts\IMailManager;
+use OCA\Mail\Contracts\IMailSearch;
 use OCA\Mail\Controller\MailboxesController;
 use OCA\Mail\Db\Mailbox;
+use OCA\Mail\Db\MailboxMapper;
+use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Exception\NotImplemented;
 use OCA\Mail\Folder;
+use OCA\Mail\Http\JsonResponse as MailJsonResponse;
 use OCA\Mail\IMAP\MailboxStats;
+use OCA\Mail\IMAP\Sync\Response;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\DelegationService;
+use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\Sync\SyncService;
+use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IConfig;
 use OCP\IRequest;
 use PHPUnit\Framework\MockObject\MockObject;
+use Psr\Log\LoggerInterface;
 
-class MailboxesControllerTest extends TestCase {
+final class MailboxesControllerTest extends TestCase {
 	/** @var string */
 	private $appName = 'mail';
 
@@ -39,7 +47,7 @@ class MailboxesControllerTest extends TestCase {
 	/** @var string */
 	private $userId = 'john';
 
-	/** @var IMailManager|MockObject */
+	/** @var MailManager|MockObject */
 	private $mailManager;
 
 	/** @var MailboxesController */
@@ -51,19 +59,23 @@ class MailboxesControllerTest extends TestCase {
 	private IConfig|MockObject $config;
 	private ITimeFactory|MockObject $timeFactory;
 	private DelegationService|MockObject $delegationService;
+	private MailboxMapper|MockObject $mailboxMapper;
+	private LoggerInterface&MockObject $logger;
 
 	public function setUp(): void {
 		parent::setUp();
 
 		$this->request = $this->createMock(IRequest::class);
 		$this->accountService = $this->createMock(AccountService::class);
-		$this->mailManager = $this->createMock(IMailManager::class);
+		$this->mailManager = $this->createMock(MailManager::class);
 		$this->syncService = $this->createMock(SyncService::class);
 		$this->config = $this->createMock(IConfig::class);
 		$this->timeFactory = $this->createMock(ITimeFactory::class);
 		$this->delegationService = $this->createMock(DelegationService::class);
 		$this->delegationService->method('resolveAccountUserId')->willReturn($this->userId);
 		$this->delegationService->method('resolveMailboxUserId')->willReturn($this->userId);
+		$this->mailboxMapper = $this->createMock(MailboxMapper::class);
+		$this->logger = $this->createMock(LoggerInterface::class);
 
 		$this->controller = new MailboxesController(
 			$this->appName,
@@ -75,20 +87,22 @@ class MailboxesControllerTest extends TestCase {
 			$this->config,
 			$this->timeFactory,
 			$this->delegationService,
+			$this->mailboxMapper,
+			$this->logger,
 		);
 	}
 
-	public function testIndex() {
+	public function testIndex(): void {
 		$account = $this->createMock(Account::class);
 		$folder = $this->createMock(Folder::class);
 		$accountId = 28;
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
+			->with($this->userId, $accountId)
 			->willReturn($account);
 		$this->mailManager->expects($this->once())
 			->method('getMailboxes')
-			->with($this->equalTo($account))
+			->with($account)
 			->willReturn([
 				$folder
 			]);
@@ -112,24 +126,47 @@ class MailboxesControllerTest extends TestCase {
 		$this->assertEquals($expected, $result);
 	}
 
-	public function testShow() {
+	public static function syncViewProvider(): \Iterator {
+		yield 'threaded view' => [IMailSearch::VIEW_THREADED, true];
+		yield 'singleton view' => [IMailSearch::VIEW_SINGLETON, false];
+		yield 'no view' => [null, false];
+	}
+
+	/**
+	 * @dataProvider syncViewProvider
+	 */
+	public function testSyncPassesTheViewToTheSyncService(?string $view, bool $threaded): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = new Mailbox();
+		$mailbox->setAccountId(28);
+		$this->mailManager->method('getMailbox')->willReturn($mailbox);
+		$this->accountService->method('find')->willReturn($account);
+		$this->syncService->expects($this->once())
+			->method('syncMailbox')
+			->with($account, $mailbox, $this->anything(), true, null, [1], IMailSearch::ORDER_NEWEST_FIRST, 'is:unread', $threaded)
+			->willReturn(new Response([], [], [], null));
+
+		$this->controller->sync(99, [1], null, false, 'newest', 'is:unread', $view);
+	}
+
+	public function testShow(): void {
 		$this->expectException(NotImplemented::class);
 
 		$this->controller->show();
 	}
 
-	public function testCreate() {
+	public function testCreate(): void {
 		$account = $this->createStub(Account::class);
 		$mailbox = new Mailbox();
 		$mailbox->setId(99);
 		$accountId = 28;
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo($this->userId), $this->equalTo($accountId))
+			->with($this->userId, $accountId)
 			->willReturn($account);
 		$this->mailManager->expects($this->once())
 			->method('createMailbox')
-			->with($this->equalTo($account), $this->equalTo('new'))
+			->with($account, 'new')
 			->willReturn($mailbox);
 		$this->delegationService->expects($this->once())
 			->method('logDelegatedAction')
@@ -161,7 +198,7 @@ class MailboxesControllerTest extends TestCase {
 			->willReturn($mailbox);
 		$this->delegationService->expects($this->once())
 			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId changed mailbox: id 's name to renamed  on behalf of $this->userId");
+			->with($this->userId, $this->userId, "$this->userId changed mailbox: {$mailboxId}'s name to renamed on behalf of $this->userId");
 
 		$response = $this->controller->patch($mailboxId, 'renamed');
 
@@ -226,9 +263,9 @@ class MailboxesControllerTest extends TestCase {
 		$this->accountService->expects($this->once())
 			->method('find')
 			->willReturn($account);
-		$this->mailManager->expects($this->once())
-			->method('enableMailboxBackgroundSync')
-			->with($mailbox, true)
+		$this->mailboxMapper->expects($this->once())
+			->method('update')
+			->with($mailbox)
 			->willReturn($mailbox);
 		$this->delegationService->expects($this->once())
 			->method('logDelegatedAction')
@@ -342,7 +379,42 @@ class MailboxesControllerTest extends TestCase {
 		$this->assertEquals($expected, $response);
 	}
 
-	public function testUpdate() {
+	public function testSyncReportsThatTheAccountCannotConnect(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setAccountId(28);
+		$this->mailManager->method('getMailbox')
+			->with($this->userId, 13)
+			->willReturn($mailbox);
+		$account = $this->createStub(Account::class);
+		$account->method('getId')->willReturn(28);
+		$this->accountService->method('find')
+			->with($this->userId, 28)
+			->willReturn($account);
+		$exception = new CouldNotConnectException(
+			new Horde_Imap_Client_Exception('Authentication failed.', Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED),
+			'IMAP',
+			'imap.mail.test',
+			993,
+		);
+		$this->syncService->method('syncMailbox')
+			->willThrowException($exception);
+		$this->logger->expects($this->once())
+			->method('info')
+			->with($exception->getMessage(), [
+				'accountId' => 28,
+				'exception' => $exception,
+			]);
+
+		$response = $this->controller->sync(13);
+
+		$this->assertEquals(MailJsonResponse::fail([
+			'message' => $exception->getMessage(),
+			'type' => CouldNotConnectException::class,
+			'reason' => 'AUTHENTICATION_WRONG_PASSWORD',
+		], Http::STATUS_SERVICE_UNAVAILABLE), $response);
+	}
+
+	public function testUpdate(): void {
 		$this->expectException(NotImplemented::class);
 
 		$this->controller->update();

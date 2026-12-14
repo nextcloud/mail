@@ -6,6 +6,7 @@ declare(strict_types=1);
  * SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
+
 namespace Unit\SetupChecks;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
@@ -16,7 +17,7 @@ use OCP\IL10N;
 use OCP\SetupCheck\SetupResult;
 use PHPUnit\Framework\MockObject\MockObject;
 
-class MailTransportTest extends TestCase {
+final class MailTransportTest extends TestCase {
 	private IConfig&MockObject $config;
 	private IL10N&MockObject $l10n;
 	private MailTransport $check;

@@ -14,12 +14,13 @@ use Horde\ManageSieve;
 use OCA\Mail\Account;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Sieve\SieveClientFactory;
+use OCA\Mail\Support\DebugLogPathFactory;
 use OCP\IConfig;
 use OCP\Security\ICrypto;
 use OCP\Server;
 use PHPUnit\Framework\MockObject\MockObject;
 
-class SieveClientFactoryTest extends TestCase {
+final class SieveClientFactoryTest extends TestCase {
 	/** @var ICrypto|MockObject */
 	private $crypto;
 
@@ -46,7 +47,7 @@ class SieveClientFactoryTest extends TestCase {
 				['app.mail.debug', false, false],
 			]);
 
-		$this->factory = new SieveClientFactory($this->crypto, $this->config);
+		$this->factory = new SieveClientFactory($this->crypto, $this->config, new DebugLogPathFactory($this->config));
 	}
 
 	/**
@@ -69,7 +70,7 @@ class SieveClientFactoryTest extends TestCase {
 		return new Account($mailAccount);
 	}
 
-	public function testClientConnectivity() {
+	public function testClientConnectivity(): void {
 		$account = $this->getTestAccount();
 		$this->crypto->expects($this->once())
 			->method('decrypt')
@@ -80,7 +81,24 @@ class SieveClientFactoryTest extends TestCase {
 		$this->assertInstanceOf(ManageSieve::class, $client);
 	}
 
-	public function testClientInstallScript() {
+	public function testClientWithDebug(): void {
+		$logFile = sys_get_temp_dir() . '/mail-bob-123-sieve.log';
+		@unlink($logFile);
+		$account = $this->getTestAccount();
+		$account->getMailAccount()->setUserId('bob');
+		$account->getMailAccount()->setDebug(true);
+		$this->config->method('getSystemValueString')
+			->willReturnCallback(fn (string $key) => $key === 'datadirectory' ? sys_get_temp_dir() : '');
+		$this->crypto->method('decrypt')
+			->willReturn('');
+
+		$this->factory->getClient($account);
+
+		$this->assertFileExists($logFile);
+		unlink($logFile);
+	}
+
+	public function testClientInstallScript(): void {
 		$account = $this->getTestAccount();
 		$this->crypto->expects($this->once())
 			->method('decrypt')

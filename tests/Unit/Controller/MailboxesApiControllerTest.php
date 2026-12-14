@@ -11,7 +11,6 @@ namespace Unit\Controller;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Account;
-use OCA\Mail\Contracts\IMailManager;
 use OCA\Mail\Contracts\IMailSearch;
 use OCA\Mail\Controller\MailboxesApiController;
 use OCA\Mail\Db\MailAccount;
@@ -20,18 +19,19 @@ use OCA\Mail\Db\Message as DbMessage;
 use OCA\Mail\Folder;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\DelegationService;
+use OCA\Mail\Service\MailManager;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
 use OCP\IRequest;
 use PHPUnit\Framework\MockObject\MockObject;
 
-class MailboxesApiControllerTest extends TestCase {
+final class MailboxesApiControllerTest extends TestCase {
 	private const USER_ID = 'user';
 
 	private MailboxesApiController $controller;
 
 	private IRequest&MockObject $request;
-	private IMailManager|MockObject $mailManager;
+	private MailManager|MockObject $mailManager;
 	private AccountService&MockObject $accountService;
 	private MockObject|IMailSearch $mailSearch;
 	private DelegationService&MockObject $delegationService;
@@ -41,7 +41,7 @@ class MailboxesApiControllerTest extends TestCase {
 
 		$this->request = $this->createMock(IRequest::class);
 		$this->accountService = $this->createMock(AccountService::class);
-		$this->mailManager = $this->createMock(IMailManager::class);
+		$this->mailManager = $this->createMock(MailManager::class);
 		$this->mailSearch = $this->createMock(IMailSearch::class);
 		$this->delegationService = $this->createMock(DelegationService::class);
 		$this->delegationService->method('resolveAccountUserId')
@@ -60,7 +60,7 @@ class MailboxesApiControllerTest extends TestCase {
 		);
 	}
 
-	public function testListMailboxesWithoutUser() {
+	public function testListMailboxesWithoutUser(): void {
 		$controller = new MailboxesApiController(
 			'mail',
 			$this->request,
@@ -80,18 +80,17 @@ class MailboxesApiControllerTest extends TestCase {
 		$this->assertEquals(Http::STATUS_NOT_FOUND, $actual->getStatus());
 	}
 
-
-	public function testListMailboxes() {
+	public function testListMailboxes(): void {
 		$account = $this->createStub(Account::class);
 		$folder = $this->createStub(Folder::class);
 		$accountId = 42;
 		$this->accountService->expects($this->once())
 			->method('find')
-			->with($this->equalTo(self::USER_ID), $this->equalTo($accountId))
+			->with(self::USER_ID, $accountId)
 			->willReturn($account);
 		$this->mailManager->expects($this->once())
 			->method('getMailboxes')
-			->with($this->equalTo($account))
+			->with($account)
 			->willReturn([
 				$folder
 			]);
@@ -101,7 +100,7 @@ class MailboxesApiControllerTest extends TestCase {
 		$this->assertEquals([$folder], $actual->getData());
 	}
 
-	public function testListMessagesWithoutUser() {
+	public function testListMessagesWithoutUser(): void {
 		$controller = new MailboxesApiController(
 			'mail',
 			$this->request,
@@ -120,7 +119,6 @@ class MailboxesApiControllerTest extends TestCase {
 		$actual = $controller->listMessages($accountId);
 		$this->assertEquals(Http::STATUS_NOT_FOUND, $actual->getStatus());
 	}
-
 
 	public function testListMessages(): void {
 		$accountId = 100;
@@ -173,18 +171,15 @@ class MailboxesApiControllerTest extends TestCase {
 		$this->accountService->expects(self::never())
 			->method('find');
 
-
 		$actual = $this->controller->listMessages($mailboxId);
 
 		$this->assertEquals(Http::STATUS_FORBIDDEN, $actual->getStatus());
 	}
 
-	public static function provideLimitData(): array {
-		return [
-			'20' => [20, 20],
-			'500' => [500, 100],
-			'null' => [null, 1],
-		];
+	public static function provideLimitData(): \Iterator {
+		yield '20' => [20, 20];
+		yield '500' => [500, 100];
+		yield 'null' => [null, 1];
 	}
 
 	/** @dataProvider provideLimitData */
@@ -218,6 +213,5 @@ class MailboxesApiControllerTest extends TestCase {
 
 		$this->controller->listMessages($mailboxId, null, null, $limit);
 	}
-
 
 }

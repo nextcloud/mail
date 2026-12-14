@@ -16,18 +16,14 @@ use OCP\BackgroundJob\IJobList;
 use OCP\Migration\IOutput;
 use OCP\Migration\SimpleMigrationStep;
 
-/**
- * @psalm-api
- */
 class Version1100Date20210512142306 extends SimpleMigrationStep {
-	/** @var MailboxMapper */
-	private $mailboxMapper;
-
 	/** @var IJobList */
 	private $jobList;
 
-	public function __construct(MailboxMapper $mailboxMapper, IJobList $jobList) {
-		$this->mailboxMapper = $mailboxMapper;
+	public function __construct(
+		private MailboxMapper $mailboxMapper,
+		IJobList $jobList,
+	) {
 		$this->jobList = $jobList;
 	}
 
@@ -38,6 +34,7 @@ class Version1100Date20210512142306 extends SimpleMigrationStep {
 	 */
 	#[\Override]
 	public function postSchemaChange(IOutput $output, Closure $schemaClosure, array $options): void {
+		/** @psalm-suppress TypeDoesNotContainType */
 		if (!method_exists($this->mailboxMapper, 'findAllIds')) {
 			$output->warning('New Mail code hasn\'t been loaded yet, skipping tag migration. Please run `occ mail:tags:migration-jobs` after the upgrade.');
 			return;

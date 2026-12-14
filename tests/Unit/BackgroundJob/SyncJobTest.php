@@ -11,14 +11,21 @@ namespace OCA\Mail\Tests\Unit\BackgroundJob;
 
 use ChristophWurst\Nextcloud\Testing\ServiceMockObject;
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use Horde_Imap_Client_Exception;
 use OC\BackgroundJob\JobList;
 use OCA\Mail\Account;
 use OCA\Mail\BackgroundJob\SyncJob;
+use OCA\Mail\Contracts\IMailboxConnector;
+use OCA\Mail\Contracts\IMessageConnector;
 use OCA\Mail\Db\MailAccount;
+use OCA\Mail\Exception\CouldNotConnectException;
+use OCA\Mail\Exception\ServiceException;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\IConfig;
 use OCP\IUser;
+use Throwable;
 
-class SyncJobTest extends TestCase {
+final class SyncJobTest extends TestCase {
 	/** @var ServiceMockObject */
 	private $serviceMock;
 
@@ -55,12 +62,9 @@ class SyncJobTest extends TestCase {
 			->expects(self::once())
 			->method('remove')
 			->with(SyncJob::class, ['accountId' => 123]);
-		$this->serviceMock->getParameter('mailboxSync')
+		$this->serviceMock->getParameter('protocolFactory')
 			->expects(self::never())
-			->method('sync');
-		$this->serviceMock->getParameter('syncService')
-			->expects(self::never())
-			->method('syncAccount');
+			->method('mailboxConnector');
 
 		$this->job->setArgument([
 			'accountId' => 123,
@@ -70,9 +74,8 @@ class SyncJobTest extends TestCase {
 	}
 
 	public function testNoAuthentication(): void {
-		$mailAccount = $this->createConfiguredMock(MailAccount::class, [
-			'canAuthenticateImap' => false,
-		]);
+		$mailAccount = new MailAccount();
+		$mailAccount->setProtocol(MailAccount::PROTOCOL_IMAP);
 		$account = $this->createMock(Account::class);
 		$account->method('getId')->willReturn(123);
 		$account->method('getUserId')->willReturn('user123');
@@ -90,12 +93,9 @@ class SyncJobTest extends TestCase {
 		$this->serviceMock->getParameter('userManager')
 			->expects(self::never())
 			->method('get');
-		$this->serviceMock->getParameter('mailboxSync')
+		$this->serviceMock->getParameter('protocolFactory')
 			->expects(self::never())
-			->method('sync');
-		$this->serviceMock->getParameter('syncService')
-			->expects(self::never())
-			->method('syncAccount');
+			->method('mailboxConnector');
 
 		$this->job->setArgument([
 			'accountId' => 123,
@@ -126,16 +126,150 @@ class SyncJobTest extends TestCase {
 			->expects(self::once())
 			->method('debug')
 			->with('Account 123 of user user123 could not be found or was disabled, skipping background sync');
-		$this->serviceMock->getParameter('mailboxSync')
+		$this->serviceMock->getParameter('protocolFactory')
 			->expects(self::never())
-			->method('sync');
-		$this->serviceMock->getParameter('syncService')
-			->expects(self::never())
-			->method('syncAccount');
+			->method('mailboxConnector');
 
 		$this->job->setArgument([
 			'accountId' => 123,
 		]);
 		$this->job->start($this->createMock(JobList::class));
+	}
+
+	private function mockSyncableAccount(): Account {
+		$mailAccount = new MailAccount();
+		$mailAccount->setProtocol(MailAccount::PROTOCOL_JMAP);
+		$account = $this->createMock(Account::class);
+		$account->method('getId')->willReturn(123);
+		$account->method('getUserId')->willReturn('user123');
+		$account->method('getMailAccount')->willReturn($mailAccount);
+		$this->serviceMock->getParameter('accountService')
+			->method('findById')
+			->with(123)
+			->willReturn($account);
+		$user = $this->createConfiguredMock(IUser::class, [
+			'isEnabled' => true,
+		]);
+		$this->serviceMock->getParameter('userManager')
+			->method('get')
+			->with('user123')
+			->willReturn($user);
+		return $account;
+	}
+
+	public function testReleasesClientsAfterSync(): void {
+		$account = $this->mockSyncableAccount();
+		$protocolFactory = $this->serviceMock->getParameter('protocolFactory');
+		$protocolFactory->method('mailboxConnector')
+			->willReturn($this->createMock(IMailboxConnector::class));
+		$protocolFactory->method('messageConnector')
+			->willReturn($this->createMock(IMessageConnector::class));
+		$protocolFactory->expects(self::once())
+			->method('releaseClients')
+			->with($account);
+
+		$this->job->start($this->createMock(JobList::class));
+	}
+
+	public function testReleasesClientsWhenSyncFails(): void {
+		$account = $this->mockSyncableAccount();
+		$mailboxConnector = $this->createMock(IMailboxConnector::class);
+		$mailboxConnector->method('syncAll')
+			->willThrowException(new ServiceException('Could not connect to JMAP server'));
+		$protocolFactory = $this->serviceMock->getParameter('protocolFactory');
+		$protocolFactory->method('mailboxConnector')
+			->willReturn($mailboxConnector);
+		$protocolFactory->expects(self::once())
+			->method('releaseClients')
+			->with($account);
+
+		$this->job->start($this->createMock(JobList::class));
+	}
+
+	private function mockFailingSync(Throwable $exception): void {
+		$this->mockSyncableAccount();
+		$mailboxConnector = $this->createMock(IMailboxConnector::class);
+		$mailboxConnector->method('syncAll')
+			->willThrowException($exception);
+		$this->serviceMock->getParameter('protocolFactory')
+			->method('mailboxConnector')
+			->willReturn($mailboxConnector);
+	}
+
+	public function testLogsUnreachableServerAtInfo(): void {
+		$exception = new CouldNotConnectException(
+			new Horde_Imap_Client_Exception('Error connecting to mail server.', Horde_Imap_Client_Exception::SERVER_CONNECT),
+			'IMAP',
+			'imap.example.com',
+			993,
+		);
+		$this->mockFailingSync($exception);
+		$logger = $this->serviceMock->getParameter('logger');
+		$logger->expects(self::once())
+			->method('info')
+			->with('Cron mail sync could not reach or log in to the mail server of account {accountId}', [
+				'accountId' => 123,
+				'exception' => $exception,
+			]);
+		$logger->expects(self::never())
+			->method('error');
+
+		$this->job->start($this->createMock(JobList::class));
+	}
+
+	public function testLogsAuthenticationFailureAtInfo(): void {
+		$exception = new CouldNotConnectException(
+			new Horde_Imap_Client_Exception('Authentication failed.', Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED),
+			'IMAP',
+			'imap.example.com',
+			993,
+		);
+		$this->mockFailingSync($exception);
+		$logger = $this->serviceMock->getParameter('logger');
+		$logger->expects(self::once())
+			->method('info')
+			->with('Cron mail sync authentication failed for account {accountId}', [
+				'accountId' => 123,
+				'exception' => $exception,
+			]);
+		$logger->expects(self::never())
+			->method('error');
+
+		$this->job->start($this->createMock(JobList::class));
+	}
+
+	public function testLogsOtherSyncFailuresAtError(): void {
+		$exception = new ServiceException('IMAP error');
+		$this->mockFailingSync($exception);
+		$logger = $this->serviceMock->getParameter('logger');
+		$logger->expects(self::once())
+			->method('error')
+			->with('Cron mail sync failed for account {accountId}', [
+				'accountId' => 123,
+				'exception' => $exception,
+			]);
+		$logger->expects(self::never())
+			->method('info');
+
+		$this->job->start($this->createMock(JobList::class));
+	}
+
+	public function testDisabledJob(): void {
+		$config = $this->createMock(IConfig::class);
+
+		$config->expects(self::once())
+			->method('getSystemValueInt')
+			->with('app.mail.background-sync-interval')
+			->willReturn(-1);
+
+		$serviceMock = $this->createServiceMock(SyncJob::class, [
+			'config' => $config,
+		]);
+
+		$serviceMock->getParameter('accountService')
+			->expects(self::never())
+			->method('findById');
+
+		$serviceMock->getService()->start($this->createMock(JobList::class));
 	}
 }

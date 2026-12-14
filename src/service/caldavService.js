@@ -1,10 +1,10 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2022 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
 import { getRequestToken } from '@nextcloud/auth'
-import DavClient, { CalendarHome, Collection, Principal } from '@nextcloud/cdav-library'
+import DavClient from '@nextcloud/cdav-library'
 import { generateRemoteUrl } from '@nextcloud/router'
 
 let client = null

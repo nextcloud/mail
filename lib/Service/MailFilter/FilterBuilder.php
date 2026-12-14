@@ -14,15 +14,19 @@ use OCA\Mail\IMAP\ImapFlag;
 use OCA\Mail\Sieve\SieveUtils;
 
 class FilterBuilder {
+	public const OPERATOR_ALL = 'allof';
+	public const OPERATOR_ANY = 'anyof';
+	public const OPERATOR_TRUE = 'true';
+
 	private const SEPARATOR = '### Nextcloud Mail: Filters ### DON\'T EDIT ###';
 	private const DATA_MARKER = '# FILTER: ';
+	/** @deprecated use SieveUtils::NEWLINE */
 	private const SIEVE_NEWLINE = "\r\n";
 
 	public function __construct(
 		private ImapFlag $imapFlag,
 	) {
 	}
-
 
 	public function buildSieveScript(array $filters, string $untouchedScript): string {
 		$commands = [];
@@ -37,6 +41,9 @@ class FilterBuilder {
 
 			$tests = [];
 			foreach ($filter['tests'] as $test) {
+				if ($test['values'] === []) {
+					continue;
+				}
 				if ($test['field'] === 'subject') {
 					$tests[] = sprintf(
 						'header :%s "Subject" %s',
@@ -58,6 +65,10 @@ class FilterBuilder {
 						SieveUtils::stringList($test['values']),
 					);
 				}
+			}
+
+			if ($filter['operator'] === self::OPERATOR_TRUE) {
+				$tests[] = 'true';
 			}
 
 			if (count($tests) === 0) {
@@ -90,6 +101,14 @@ class FilterBuilder {
 				if ($action['type'] === 'stop') {
 					$actions[] = 'stop;';
 				}
+				if ($action['type'] === 'redirect' && !empty($action['recipient'])) {
+					$extensions[] = 'copy';
+					// :copy leaves the implicit keep in place, which a plain redirect would cancel
+					$actions[] = sprintf(
+						'redirect :copy "%s";',
+						SieveUtils::escapeString($action['recipient'])
+					);
+				}
 			}
 
 			if (count($tests) > 1) {
@@ -121,15 +140,17 @@ class FilterBuilder {
 			$lines[] = self::SEPARATOR;
 		}
 
-		/*
-		 * Using implode("\r\n", $lines) may introduce an extra newline if the original script already ends with one.
-		 * There may be a cleaner solution, but I couldn't find one that works seamlessly with Filter and Autoresponder.
-		 * Feel free to give it a try!
-		 */
-		if (str_ends_with($untouchedScript, self::SIEVE_NEWLINE . self::SIEVE_NEWLINE)) {
-			$untouchedScript = substr($untouchedScript, 0, -2);
+		if (strlen($untouchedScript) !== 0) {
+			/*
+			 * Using implode("\r\n", $lines) may introduce an extra newline if the original script already ends with one.
+			 * There may be a cleaner solution, but I couldn't find one that works seamlessly with Filter and Autoresponder.
+			 * Feel free to give it a try!
+			 */
+			if (str_ends_with($untouchedScript, self::SIEVE_NEWLINE . self::SIEVE_NEWLINE)) {
+				$untouchedScript = substr($untouchedScript, 0, -2);
+			}
+			$lines[] = $untouchedScript;
 		}
-		$lines[] = $untouchedScript;
 
 		if (count($filters) > 0) {
 			$lines[] = self::SEPARATOR;

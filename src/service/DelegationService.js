@@ -1,7 +1,8 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
+
 import axios from '@nextcloud/axios'
 import { generateUrl } from '@nextcloud/router'
 
@@ -10,6 +11,7 @@ import { generateUrl } from '@nextcloud/router'
  * @property {number} id the delegation id
  * @property {number} accountId the account id
  * @property {string} userId the delegated user id
+ * @property {string} displayName the delegated user's display name
  */
 
 /**

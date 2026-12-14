@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Mail\Service\Provisioning;
 
 use Horde_Mail_Rfc822_Address;
+use OCA\Mail\Account;
 use OCA\Mail\AppInfo\Application;
 use OCA\Mail\Db\Alias;
 use OCA\Mail\Db\AliasMapper;
@@ -40,26 +41,11 @@ class Manager {
 	/** @var IUserManager */
 	private $userManager;
 
-	/** @var ProvisioningMapper */
-	private $provisioningMapper;
-
-	/** @var MailAccountMapper */
-	private $mailAccountMapper;
-
 	/** @var ICrypto */
 	private $crypto;
 
 	/** @var ILDAPProviderFactory */
 	private $ldapProviderFactory;
-
-	/** @var AliasMapper */
-	private $aliasMapper;
-
-	/** @var LoggerInterface */
-	private $logger;
-
-	/** @var TagMapper */
-	private $tagMapper;
 
 	/** @var ICacheFactory */
 	private $cacheFactory;
@@ -67,31 +53,56 @@ class Manager {
 	public function __construct(
 		IAppManager $appManager,
 		IUserManager $userManager,
-		ProvisioningMapper $provisioningMapper,
-		MailAccountMapper $mailAccountMapper,
+		private ProvisioningMapper $provisioningMapper,
+		private MailAccountMapper $mailAccountMapper,
 		ICrypto $crypto,
 		ILDAPProviderFactory $ldapProviderFactory,
-		AliasMapper $aliasMapper,
-		LoggerInterface $logger,
-		TagMapper $tagMapper,
+		private AliasMapper $aliasMapper,
+		private LoggerInterface $logger,
+		private TagMapper $tagMapper,
 		ICacheFactory $cacheFactory,
 		private AccountService $accountService,
 		private ClassificationSettingsService $classificationSettingsService,
 	) {
 		$this->appManager = $appManager;
 		$this->userManager = $userManager;
-		$this->provisioningMapper = $provisioningMapper;
-		$this->mailAccountMapper = $mailAccountMapper;
 		$this->crypto = $crypto;
 		$this->ldapProviderFactory = $ldapProviderFactory;
-		$this->aliasMapper = $aliasMapper;
-		$this->logger = $logger;
-		$this->tagMapper = $tagMapper;
 		$this->cacheFactory = $cacheFactory;
 	}
 
 	public function getConfigById(int $provisioningId): ?Provisioning {
 		return $this->provisioningMapper->get($provisioningId);
+	}
+
+	/**
+	 * A provisioned account gets its password from the login or the master password
+	 */
+	public function isMissingPassword(Account $account): bool {
+		$mailAccount = $account->getMailAccount();
+		if ($mailAccount->getProvisioningId() === null || $mailAccount->getAuthMethod() === 'xoauth2') {
+			return false;
+		}
+
+		return $this->decryptPassword($mailAccount, $mailAccount->getInboundPassword()) === '';
+	}
+
+	/**
+	 * @return string empty if there is no password or it can't be decrypted
+	 */
+	private function decryptPassword(MailAccount $account, ?string $encrypted): string {
+		if ($encrypted === null || $encrypted === '') {
+			return '';
+		}
+
+		try {
+			return $this->crypto->decrypt($encrypted);
+		} catch (\Exception $e) {
+			$this->logger->warning('Could not decrypt the password of provisioned account ' . $account->getId(), [
+				'exception' => $e,
+			]);
+			return '';
+		}
 	}
 
 	public function getConfigs(): array {
@@ -227,12 +238,18 @@ class Manager {
 			return false;
 		}
 
+		$ldapValues = $this->resolveLdapPlaceholders($provisioning, $user);
+		if ($ldapValues === null) {
+			// Persisting the raw templates would break an already working account
+			return false;
+		}
+
 		try {
 			// TODO: match by UID only, catch multiple objects returned below and delete all those accounts
 			$mailAccount = $this->mailAccountMapper->findProvisionedAccount($user);
 
 			$mailAccount = $this->mailAccountMapper->update(
-				$this->updateAccount($user, $mailAccount, $provisioning)
+				$this->updateAccount($user, $mailAccount, $provisioning, $ldapValues)
 			);
 		} catch (DoesNotExistException|MultipleObjectsReturnedException $e) {
 			if ($e instanceof MultipleObjectsReturnedException) {
@@ -246,7 +263,7 @@ class Manager {
 			$mailAccount->setUserId($user->getUID());
 			$mailAccount->setClassificationEnabled($this->classificationSettingsService->isClassificationEnabledByDefault());
 			$mailAccount = $this->mailAccountMapper->insert(
-				$this->updateAccount($user, $mailAccount, $provisioning)
+				$this->updateAccount($user, $mailAccount, $provisioning, $ldapValues)
 			);
 
 			$this->accountService->scheduleBackgroundJobs($mailAccount->getId());
@@ -303,24 +320,92 @@ class Manager {
 		}
 	}
 
-	private function updateAccount(IUser $user, MailAccount $account, Provisioning $config): MailAccount {
+	/**
+	 * Resolved values become login names and the account email address. Commas and
+	 * angle brackets would let the directory value break out of the templated domain,
+	 * spaces and control characters yield a login that can never authenticate, and 64
+	 * is the narrowest account column.
+	 */
+	private const LDAP_VALUE_REGEX = '/^[A-Za-z0-9._+@-]{1,64}$/D';
+
+	/**
+	 * Resolve the %LDAP:attr% placeholders of a config for a user.
+	 *
+	 * @return array<string, string>|null the token => value map, or null if a
+	 *                                    placeholder could not be resolved
+	 */
+	private function resolveLdapPlaceholders(Provisioning $config, IUser $user): ?array {
+		$attributes = $config->ldapAttributesInTemplates();
+		if ($attributes === []) {
+			return [];
+		}
+
+		if ($user->getBackendClassName() !== 'LDAP') {
+			// Expected in mixed setups, where a wildcard config also matches local users
+			$this->logger->debug('Provisioning config uses LDAP placeholders but user ' . $user->getUID() . ' is not an LDAP user');
+			return null;
+		}
+
+		if ($this->ldapProviderFactory->isAvailable() === false) {
+			$this->logger->warning('Provisioning config uses LDAP placeholders but LDAP is not available');
+			return null;
+		}
+
+		try {
+			$provider = $this->ldapProviderFactory->getLDAPProvider();
+		} catch (\Throwable $e) {
+			$this->logger->warning('LDAP provider unavailable for mail provisioning placeholders', ['exception' => $e]);
+			return null;
+		}
+
+		$fetched = [];
+		$values = [];
+		foreach ($attributes as $attribute) {
+			$key = strtolower($attribute);
+			if (!array_key_exists($key, $fetched)) {
+				try {
+					$fetched[$key] = $provider->getUserAttribute($user->getUID(), $attribute);
+				} catch (\Throwable $e) {
+					$this->logger->warning('Could not read LDAP attribute ' . $attribute . ' of user ' . $user->getUID() . ', skipping provisioning', ['exception' => $e]);
+					return null;
+				}
+			}
+			$value = $fetched[$key];
+			if ($value === null || $value === '') {
+				$this->logger->warning('LDAP attribute ' . $attribute . ' of user ' . $user->getUID() . ' is empty, skipping provisioning');
+				return null;
+			}
+			if (preg_match(self::LDAP_VALUE_REGEX, $value) !== 1) {
+				$this->logger->warning('LDAP attribute ' . $attribute . ' of user ' . $user->getUID() . ' contains unsupported characters or is too long, skipping provisioning');
+				return null;
+			}
+			$values['%LDAP:' . $attribute . '%'] = $value;
+		}
+		return $values;
+	}
+
+	/**
+	 * @param array<string, string> $ldapValues
+	 */
+	private function updateAccount(IUser $user, MailAccount $account, Provisioning $config, array $ldapValues): MailAccount {
 		// Set the ID to make sure it reflects when the account switches from one config to another
 		$account->setProvisioningId($config->getId());
 
-		$account->setEmail($config->buildEmail($user));
+		$account->setEmail($config->buildEmail($user, $ldapValues));
 		$account->setName($this->userManager->getDisplayName($user->getUID()));
-		$account->setInboundUser($config->buildImapUser($user));
+		$account->setInboundUser($config->buildImapUser($user, $ldapValues));
 		$account->setInboundHost($config->getImapHost());
 		$account->setInboundPort($config->getImapPort());
 		$account->setInboundSslMode($config->getImapSslMode());
-		$account->setOutboundUser($config->buildSmtpUser($user));
+		$account->setOutboundUser($config->buildSmtpUser($user, $ldapValues));
 		$account->setOutboundHost($config->getSmtpHost());
 		$account->setOutboundPort($config->getSmtpPort());
 		$account->setOutboundSslMode($config->getSmtpSslMode());
+		$account->setSaveSentCopy($config->getSaveSentCopy());
 		$account->setSieveEnabled($config->getSieveEnabled());
 
 		if ($config->getSieveEnabled()) {
-			$account->setSieveUser($config->buildSieveUser($user));
+			$account->setSieveUser($config->buildSieveUser($user, $ldapValues));
 			$account->setSieveHost($config->getSieveHost());
 			$account->setSievePort($config->getSievePort());
 			$account->setSieveSslMode($config->getSieveSslMode());
@@ -347,31 +432,25 @@ class Manager {
 	 * @param Provisioning[] $provisionings
 	 */
 	public function updatePassword(IUser $user, ?string $password, array $provisionings): void {
+		$provisioning = $this->findMatchingConfig($provisionings, $user);
+		if ($provisioning === null) {
+			return;
+		}
+
+		if ($provisioning->getMasterPasswordEnabled() === true && ($provisioning->getMasterPassword() ?? '') !== '') {
+			$password = $provisioning->getMasterPassword();
+			$this->logger->debug('Password set to master password for ' . $user->getUID());
+		} elseif ($password === null || $password === '') {
+			// The password is empty instead of null for a WebAuthn login
+			$this->logger->debug('No password set for ' . $user->getUID());
+			return;
+		}
+
 		try {
 			$account = $this->mailAccountMapper->findProvisionedAccount($user);
 
-			$provisioning = $this->findMatchingConfig($provisionings, $user);
-			if ($provisioning === null) {
-				return;
-			}
-
-			// FIXME: Need to check for an empty string here too?
-			// The password is empty (and not null) when using WebAuthn passwordless login.
-			// Maybe research other providers as well.
-			// Ref \OCA\Mail\Controller\PageController::index()
-			//     -> inital state for password-is-unavailable
-			if ($provisioning->getMasterPasswordEnabled() === true && $provisioning->getMasterPassword() !== null) {
-				$password = $provisioning->getMasterPassword();
-				$this->logger->debug('Password set to master password for ' . $user->getUID());
-			} elseif ($password === null) {
-				$this->logger->debug('No password set for ' . $user->getUID());
-				return;
-			}
-
-			if (!empty($account->getInboundPassword())
-				&& $this->crypto->decrypt($account->getInboundPassword()) === $password
-				&& !empty($account->getOutboundPassword())
-				&& $this->crypto->decrypt($account->getOutboundPassword()) === $password) {
+			if ($this->decryptPassword($account, $account->getInboundPassword()) === $password
+				&& $this->decryptPassword($account, $account->getOutboundPassword()) === $password) {
 				$this->logger->debug('Password of provisioned account is up to date');
 				return;
 			}
@@ -380,8 +459,8 @@ class Manager {
 			$account->setOutboundPassword($this->crypto->encrypt($password));
 			$this->mailAccountMapper->update($account);
 
-			$this->logger->debug('Provisioned account password udpated');
-		} catch (DoesNotExistException $e) {
+			$this->logger->debug('Provisioned account password updated');
+		} catch (DoesNotExistException|MultipleObjectsReturnedException $e) {
 			// Nothing to update
 		}
 	}

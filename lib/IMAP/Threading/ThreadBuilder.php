@@ -15,11 +15,9 @@ use function array_key_exists;
 use function count;
 
 class ThreadBuilder {
-	/** @var PerformanceLogger */
-	private $performanceLogger;
-
-	public function __construct(PerformanceLogger $performanceLogger) {
-		$this->performanceLogger = $performanceLogger;
+	public function __construct(
+		private PerformanceLogger $performanceLogger,
+	) {
 	}
 
 	/**
@@ -81,9 +79,7 @@ class ThreadBuilder {
 			$parent = null;
 			foreach ($message->getReferences() as $reference) {
 				$refContainer = $idTable[$reference] ?? null;
-				if ($refContainer === null) {
-					$refContainer = $idTable[$reference] = Container::empty($reference);
-				}
+				$refContainer ??= $idTable[$reference] = Container::empty($reference);
 				if (!$refContainer->hasParent()
 					&& !($parent !== null && !$parent->hasAncestor($refContainer))
 					&& !($parent !== null && !$refContainer->hasAncestor($parent))) {

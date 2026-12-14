@@ -76,11 +76,6 @@ return [
 			'verb' => 'GET'
 		],
 		[
-			'name' => 'accounts#draft',
-			'url' => '/api/accounts/{id}/draft',
-			'verb' => 'POST'
-		],
-		[
 			'name' => 'accounts#patchAccount',
 			'url' => '/api/accounts/{id}',
 			'verb' => 'PATCH'
@@ -106,19 +101,9 @@ return [
 			'verb' => 'GET'
 		],
 		[
-			'name' => 'autoConfig#queryIspdb',
-			'url' => '/api/autoconfig/ispdb/{host}/{email}',
-			'verb' => 'GET',
-		],
-		[
-			'name' => 'autoConfig#queryMx',
-			'url' => '/api/autoconfig/mx/{email}',
-			'verb' => 'GET',
-		],
-		[
-			'name' => 'autoConfig#testConnectivity',
-			'url' => '/api/autoconfig/test',
-			'verb' => 'GET',
+			'name' => 'discovery#discover',
+			'url' => '/api/discovery',
+			'verb' => 'POST',
 		],
 		[
 			'name' => 'tags#create',
@@ -211,6 +196,11 @@ return [
 			'verb' => 'POST'
 		],
 		[
+			'name' => 'messages#saveFile',
+			'url' => '/api/messages/{id}/file',
+			'verb' => 'POST'
+		],
+		[
 			'name' => 'messages#getBody',
 			'url' => '/api/messages/{id}/body',
 			'verb' => 'GET'
@@ -223,6 +213,11 @@ return [
 		[
 			'name' => 'messages#getDkim',
 			'url' => '/api/messages/{id}/dkim',
+			'verb' => 'GET'
+		],
+		[
+			'name' => 'messages#getSenderTrust',
+			'url' => '/api/messages/{id}/sender-trust',
 			'verb' => 'GET'
 		],
 		[
@@ -283,11 +278,6 @@ return [
 		[
 			'name' => 'messages#smartReply',
 			'url' => '/api/messages/{messageId}/smartreply',
-			'verb' => 'GET'
-		],
-		[
-			'name' => 'messages#needsTranslation',
-			'url' => '/api/messages/{messageId}/needsTranslation',
 			'verb' => 'GET'
 		],
 		[
@@ -461,6 +451,16 @@ return [
 			'verb' => 'GET',
 		],
 		[
+			'name' => 'oidcIntegration#authorize',
+			'url' => '/integration/oidc-auth/start',
+			'verb' => 'GET',
+		],
+		[
+			'name' => 'oidcIntegration#oauthRedirect',
+			'url' => '/integration/oidc-auth',
+			'verb' => 'GET',
+		],
+		[
 			'name' => 'microsoftIntegration#configure',
 			'url' => '/api/integration/microsoft',
 			'verb' => 'POST',
@@ -474,6 +474,11 @@ return [
 			'name' => 'microsoftIntegration#oauthRedirect',
 			'url' => '/integration/microsoft-auth',
 			'verb' => 'GET',
+		],
+		[
+			'name' => 'oauth#generateState',
+			'url' => '/api/oauth/state',
+			'verb' => 'POST',
 		],
 		[
 			'name' => 'list#unsubscribe',
@@ -534,6 +539,7 @@ return [
 		'localAttachments' => ['url' => '/api/attachments'],
 		'mailboxes' => ['url' => '/api/mailboxes'],
 		'messages' => ['url' => '/api/messages'],
+		'oidcIntegration' => ['url' => '/api/integration/oidc/providers'],
 		'outbox' => ['url' => '/api/outbox'],
 		'preferences' => ['url' => '/api/preferences'],
 		'smimeCertificates' => ['url' => '/api/smime/certificates'],

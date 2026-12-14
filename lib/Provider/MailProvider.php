@@ -6,11 +6,14 @@ declare(strict_types=1);
  * SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
+
 namespace OCA\Mail\Provider;
 
 use OCA\Mail\Account;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Service\AccountService;
+use OCA\Mail\Service\AliasesService;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\IL10N;
 use OCP\Mail\Provider\Address as MailAddress;
 use OCP\Mail\Provider\IProvider;
@@ -25,6 +28,7 @@ class MailProvider implements IProvider {
 		protected AccountService $accountService,
 		protected LoggerInterface $logger,
 		protected IL10N $l10n,
+		protected AliasesService $aliasesService,
 	) {
 	}
 
@@ -74,6 +78,8 @@ class MailProvider implements IProvider {
 	 * @param string $userId system user id
 	 *
 	 * @return array<string,IService> collection of service id and object ['1' => IServiceObject]
+	 *
+	 * @psalm-suppress InvalidReturnType, InvalidReturnStatement PHP coerces numeric string keys to int, so this can never actually satisfy the interface's string-keyed contract
 	 */
 	#[\Override]
 	public function listServices(string $userId): array {
@@ -129,15 +135,19 @@ class MailProvider implements IProvider {
 	 */
 	#[\Override]
 	public function findServiceByAddress(string $userId, string $address): ?IService {
-		// retrieve service details from data store
 		$accounts = $this->accountService->findByUserIdAndAddress($userId, $address);
-		// evaluate if service details where found
 		if (count($accounts) > 0) {
-			// return mail service object
 			return $this->serviceFromAccount($userId, $accounts[0]);
 		}
 
-		return null;
+		try {
+			$alias = $this->aliasesService->findByAlias($address, $userId);
+			$account = $this->accountService->find($userId, $alias->getAccountId());
+		} catch (DoesNotExistException|ClientException) {
+			return null;
+		}
+
+		return $this->serviceFromAccount($userId, $account);
 	}
 
 	/**

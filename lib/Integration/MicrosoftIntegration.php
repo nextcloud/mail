@@ -12,9 +12,10 @@ namespace OCA\Mail\Integration;
 use Exception;
 use OCA\Mail\Account;
 use OCA\Mail\AppInfo\Application;
+use OCA\Mail\ConfigLexicon;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Http\Client\IClientService;
-use OCP\IConfig;
+use OCP\IAppConfig;
 use OCP\IURLGenerator;
 use OCP\Security\ICrypto;
 use Psr\Log\LoggerInterface;
@@ -22,71 +23,75 @@ use function json_decode;
 
 class MicrosoftIntegration {
 	private ITimeFactory $timeFactory;
-	private IConfig $config;
+	private IAppConfig $appConfig;
 	private ICrypto $crypto;
 	private IClientService $clientService;
 	private IURLGenerator $urlGenerator;
-	private LoggerInterface $logger;
 
-	public function __construct(ITimeFactory $timeFactory,
-		IConfig $config,
+	public function __construct(
+		ITimeFactory $timeFactory,
+		IAppConfig $appConfig,
 		ICrypto $crypto,
 		IClientService $clientService,
 		IURLGenerator $urlGenerator,
-		LoggerInterface $logger) {
+		private LoggerInterface $logger,
+	) {
 		$this->timeFactory = $timeFactory;
 		$this->clientService = $clientService;
 		$this->crypto = $crypto;
-		$this->config = $config;
+		$this->appConfig = $appConfig;
 		$this->urlGenerator = $urlGenerator;
-		$this->logger = $logger;
 	}
 
 	public function configure(?string $tenantId, string $clientId, string $clientSecret): void {
-		if ($tenantId !== null) {
-			$this->config->setAppValue(
+		$tenantId = $tenantId === null ? null : trim($tenantId);
+		if ($tenantId === '') {
+			$this->appConfig->deleteKey(
 				Application::APP_ID,
-				'microsoft_oauth_tenant_id',
+				ConfigLexicon::MICROSOFT_OAUTH_TENANT_ID,
+			);
+		} elseif ($tenantId !== null) {
+			$this->appConfig->setValueString(
+				Application::APP_ID,
+				ConfigLexicon::MICROSOFT_OAUTH_TENANT_ID,
 				$tenantId
 			);
 		}
-		$this->config->setAppValue(
+		$this->appConfig->setValueString(
 			Application::APP_ID,
-			'microsoft_oauth_client_id',
+			ConfigLexicon::MICROSOFT_OAUTH_CLIENT_ID,
 			$clientId
 		);
-		$this->config->setAppValue(
+		$this->appConfig->setValueString(
 			Application::APP_ID,
-			'microsoft_oauth_client_secret',
+			ConfigLexicon::MICROSOFT_OAUTH_CLIENT_SECRET,
 			$this->crypto->encrypt($clientSecret),
 		);
 	}
 
 	public function unlink(): void {
-		$this->config->deleteAppValue(
+		$this->appConfig->deleteKey(
 			Application::APP_ID,
-			'microsoft_oauth_tenant_id',
+			ConfigLexicon::MICROSOFT_OAUTH_TENANT_ID,
 		);
-		$this->config->deleteAppValue(
+		$this->appConfig->deleteKey(
 			Application::APP_ID,
-			'microsoft_oauth_client_id',
+			ConfigLexicon::MICROSOFT_OAUTH_CLIENT_ID,
 		);
-		$this->config->deleteAppValue(
+		$this->appConfig->deleteKey(
 			Application::APP_ID,
-			'microsoft_oauth_client_secret',
+			ConfigLexicon::MICROSOFT_OAUTH_CLIENT_SECRET,
 		);
 	}
 
-	public function getTenantId(): ?string {
-		return $this->config->getAppValue(Application::APP_ID, 'microsoft_oauth_tenant_id', 'common');
+	public function getTenantId(): string {
+		// Earlier versions stored the optional tenant field untrimmed, also when it was cleared
+		$tenantId = trim($this->appConfig->getValueString(Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_TENANT_ID, 'common'));
+		return $tenantId === '' ? 'common' : $tenantId;
 	}
 
-	public function getClientId(): ?string {
-		$value = $this->config->getAppValue(Application::APP_ID, 'microsoft_oauth_client_id');
-		if ($value === '') {
-			return null;
-		}
-		return $value;
+	public function getClientId(): string {
+		return $this->appConfig->getValueString(Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_CLIENT_ID);
 	}
 
 	public function isMicrosoftOauthAccount(Account $account): bool {
@@ -97,9 +102,9 @@ class MicrosoftIntegration {
 	public function finishConnect(Account $account,
 		string $code): Account {
 		$tenantId = $this->getTenantId();
-		$clientId = $this->config->getAppValue(Application::APP_ID, 'microsoft_oauth_client_id');
-		$encryptedClientSecret = $this->config->getAppValue(Application::APP_ID, 'microsoft_oauth_client_secret');
-		if (empty($tenantId) || empty($clientId) || empty($encryptedClientSecret)) {
+		$clientId = $this->appConfig->getValueString(Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_CLIENT_ID);
+		$encryptedClientSecret = $this->appConfig->getValueString(Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_CLIENT_SECRET);
+		if (empty($clientId) || empty($encryptedClientSecret)) {
 			// This is highly unexpected
 			$this->logger->critical('Can not finish Microsoft account linking due to missing client secrets');
 			return $account;
@@ -145,10 +150,10 @@ class MicrosoftIntegration {
 			return $account;
 		}
 
-		$tenantId = $this->config->getAppValue(Application::APP_ID, 'microsoft_oauth_tenant_id');
-		$clientId = $this->config->getAppValue(Application::APP_ID, 'microsoft_oauth_client_id');
-		$encryptedClientSecret = $this->config->getAppValue(Application::APP_ID, 'microsoft_oauth_client_secret');
-		if (empty($tenantId) || empty($clientId) || empty($encryptedClientSecret)) {
+		$tenantId = $this->getTenantId();
+		$clientId = $this->appConfig->getValueString(Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_CLIENT_ID);
+		$encryptedClientSecret = $this->appConfig->getValueString(Application::APP_ID, ConfigLexicon::MICROSOFT_OAUTH_CLIENT_SECRET);
+		if (empty($clientId) || empty($encryptedClientSecret)) {
 			// Nothing to do here
 			return $account;
 		}
@@ -178,6 +183,9 @@ class MicrosoftIntegration {
 		$encryptedAccessToken = $this->crypto->encrypt($data['access_token']);
 		$account->getMailAccount()->setOauthAccessToken($encryptedAccessToken);
 		$account->getMailAccount()->setOauthTokenTtl($this->timeFactory->getTime() + $data['expires_in']);
+		if (isset($data['refresh_token'])) {
+			$account->getMailAccount()->setOauthRefreshToken($this->crypto->encrypt($data['refresh_token']));
+		}
 
 		return $account;
 	}

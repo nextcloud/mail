@@ -19,8 +19,10 @@ use OCA\Mail\Db\MailAccountMapper;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Events\MailboxesSynchronizedEvent;
+use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Folder;
+use OCA\Mail\Protocol\ProtocolFactory;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\EventDispatcher\IEventDispatcher;
@@ -39,17 +41,10 @@ use function str_starts_with;
 class MailboxSync {
 	use TTransactional;
 
-	/** @var MailboxMapper */
-	private $mailboxMapper;
-
-	/** @var FolderMapper */
-	private $folderMapper;
-
-	/** @var MailAccountMapper */
-	private $mailAccountMapper;
-
-	/** @var IMAPClientFactory */
-	private $imapClientFactory;
+	private const NON_PERSONAL_NAMESPACE_TYPES = [
+		Horde_Imap_Client_Data_Namespace::NS_OTHER,
+		Horde_Imap_Client_Data_Namespace::NS_SHARED,
+	];
 
 	/** @var ITimeFactory */
 	private $timeFactory;
@@ -58,90 +53,85 @@ class MailboxSync {
 	private $dispatcher;
 	private IDBConnection $dbConnection;
 
-	public function __construct(MailboxMapper $mailboxMapper,
-		FolderMapper $folderMapper,
-		MailAccountMapper $mailAccountMapper,
-		IMAPClientFactory $imapClientFactory,
+	public function __construct(
+		private MailboxMapper $mailboxMapper,
+		private FolderMapper $folderMapper,
+		private MailAccountMapper $mailAccountMapper,
+		private readonly ProtocolFactory $protocolFactory,
 		ITimeFactory $timeFactory,
 		IEventDispatcher $dispatcher,
-		IDBConnection $dbConnection) {
-		$this->mailboxMapper = $mailboxMapper;
-		$this->folderMapper = $folderMapper;
-		$this->mailAccountMapper = $mailAccountMapper;
-		$this->imapClientFactory = $imapClientFactory;
+		IDBConnection $dbConnection,
+	) {
 		$this->timeFactory = $timeFactory;
 		$this->dispatcher = $dispatcher;
 		$this->dbConnection = $dbConnection;
 	}
 
 	/**
+	 * @throws CouldNotConnectException if the login fails
 	 * @throws ServiceException
 	 */
 	public function sync(Account $account,
 		LoggerInterface $logger,
 		bool $force = false,
 		?Horde_Imap_Client_Socket $client = null): void {
-		if (!$force && $account->getMailAccount()->getLastMailboxSync() >= ($this->timeFactory->getTime() - 7200)) {
+		if (!$force && $account->getMailAccount()->getLastMailboxSync() >= ($this->timeFactory->getTime() - 900)) {
 			$logger->debug('account is up to date, skipping mailbox sync');
 			return;
 		}
 
-		if ($client === null) {
-			$client = $this->imapClientFactory->getClient($account);
-			$ownClient = true;
-		} else {
-			$ownClient = false;
-		}
+		$client ??= $this->protocolFactory->imapClient($account);
 		try {
-			try {
-				$namespaces = $client->getNamespaces([], [
-					'ob_return' => true,
-				]);
-				$personalNamespace = $this->getPersonalNamespace($namespaces);
-				$account->getMailAccount()->setPersonalNamespace(
-					$personalNamespace
-				);
-			} catch (Horde_Imap_Client_Exception $e) {
-				$id = $account->getId();
-				$logger->debug("Getting namespaces for account $id failed: " . $e->getMessage(), [
-					'exception' => $e,
-				]);
-				$namespaces = null;
-				$personalNamespace = null;
-			}
-
-			try {
-				$folders = $this->folderMapper->getFolders($account, $client);
-				$this->folderMapper->fetchFolderAcls($folders, $client);
-			} catch (Horde_Imap_Client_Exception $e) {
-				throw new ServiceException(
-					sprintf('IMAP error synchronizing account %d: %s', $account->getId(), $e->getMessage()),
-					$e->getCode(),
-					$e
-				);
-			}
-			$this->folderMapper->detectFolderSpecialUse($folders);
-
-			$mailboxes = $this->atomic(function () use ($account, $folders, $namespaces) {
-				$old = $this->mailboxMapper->findAll($account);
-				$indexedOld = array_combine(
-					array_map(static fn (Mailbox $mb) => $mb->getName(), $old),
-					$old
-				);
-
-				return $this->persist($account, $folders, $indexedOld, $namespaces);
-			}, $this->dbConnection);
-
-			$this->syncMailboxStatus($mailboxes, $personalNamespace, $client);
-
-			$this->dispatcher->dispatchTyped(
-				new MailboxesSynchronizedEvent($account)
-			);
-		} finally {
-			if ($ownClient) {
-				$client->logout();
-			}
+			$client->login();
+		} catch (Horde_Imap_Client_Exception $e) {
+			$mailAccount = $account->getMailAccount();
+			throw new CouldNotConnectException($e, 'IMAP', $mailAccount->getInboundHost(), $mailAccount->getInboundPort());
 		}
+
+		try {
+			$namespaces = $client->getNamespaces([], [
+				'ob_return' => true,
+			]);
+			$personalNamespace = $this->getPersonalNamespace($namespaces);
+			$account->getMailAccount()->setPersonalNamespace(
+				$personalNamespace
+			);
+		} catch (Horde_Imap_Client_Exception $e) {
+			$id = $account->getId();
+			$logger->debug("Getting namespaces for account $id failed: " . $e->getMessage(), [
+				'exception' => $e,
+			]);
+			$namespaces = null;
+			$personalNamespace = null;
+		}
+
+		try {
+			$folders = $this->folderMapper->getFolders($account, $client);
+			$this->folderMapper->fetchFolderAcls($folders, $client);
+		} catch (Horde_Imap_Client_Exception $e) {
+			throw new ServiceException(
+				sprintf('IMAP error synchronizing account %d: %s', $account->getId(), $e->getMessage()),
+				$e->getCode(),
+				$e
+			);
+		}
+		$this->folderMapper->detectFolderSpecialUse($folders, $personalNamespace);
+
+		$mailboxes = $this->atomic(function () use ($account, $folders, $namespaces) {
+			$old = $this->mailboxMapper->findAll($account);
+			$indexedOld = array_combine(
+				array_map(static fn (Mailbox $mb) => $mb->getName(), $old),
+				$old
+			);
+
+			return $this->persist($account, $folders, $indexedOld, $namespaces);
+		}, $this->dbConnection);
+
+		$this->syncMailboxStatus($mailboxes, $personalNamespace, $client);
+
+		$this->dispatcher->dispatchTyped(
+			new MailboxesSynchronizedEvent($account)
+		);
 	}
 
 	/**
@@ -253,7 +243,15 @@ class MailboxSync {
 	private function isMailboxShared(?Horde_Imap_Client_Namespace_List $namespaces, Mailbox $mailbox): bool {
 		foreach (($namespaces ?? []) as $namespace) {
 			/** @var Horde_Imap_Client_Data_Namespace $namespace */
-			if ($namespace->type === Horde_Imap_Client_Data_Namespace::NS_OTHER && str_starts_with($mailbox->getName(), $namespace->name)) {
+			// An empty prefix would match every mailbox
+			if ($namespace->name === '') {
+				continue;
+			}
+			if (!in_array($namespace->type, self::NON_PERSONAL_NAMESPACE_TYPES, true)) {
+				continue;
+			}
+			// The prefix ends with the delimiter, so the namespace's root itself only matches its base
+			if ($mailbox->getName() === $namespace->base || str_starts_with($mailbox->getName(), $namespace->name)) {
 				return true;
 			}
 		}
@@ -264,14 +262,15 @@ class MailboxSync {
 		/** @var array{0: Mailbox[], 1: Mailbox[]} */
 		[$sync, $doNotSync] = array_reduce($mailboxes, function (array $carry, Mailbox $mailbox) use ($personalNamespace): array {
 			[$sync, $doNotSync] = $carry;
+			if ($mailbox->getSelectable() === false) {
+				return [$sync, $doNotSync];
+			}
 			$inboxName = $personalNamespace === null ? 'INBOX' : ($personalNamespace . $mailbox->getDelimiter() . 'INBOX');
 			if ($inboxName === $mailbox->getName() || $mailbox->getSyncInBackground()) {
 				return [
 					array_merge($sync, [$mailbox]),
 					$doNotSync,
 				];
-			} elseif ($mailbox->getSelectable() === false) {
-				return [$sync, $doNotSync];
 			}
 			return [
 				$sync,

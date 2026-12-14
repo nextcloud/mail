@@ -15,7 +15,7 @@ use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeDecryptException;
-use OCA\Mail\IMAP\IMAPClientFactory;
+use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\ContextChat\TaskService;
 use OCA\Mail\Service\MailManager;
@@ -36,11 +36,11 @@ class SubmitContentJob extends TimedJob {
 		private AccountService $accountService,
 		private MailManager $mailManager,
 		private MessageMapper $messageMapper,
-		private IMAPClientFactory $clientFactory,
 		private ContextChatProvider $contextChatProvider,
 		private IContentManager $contentManager,
 		private LoggerInterface $logger,
 		private MailboxMapper $mailboxMapper,
+		private ProtocolFactory $protocolFactory,
 	) {
 		parent::__construct($time);
 
@@ -108,8 +108,6 @@ class SubmitContentJob extends TimedJob {
 			return;
 		}
 
-
-		$client = $this->clientFactory->getClient($account);
 		$items = [];
 
 		try {
@@ -119,7 +117,7 @@ class SubmitContentJob extends TimedJob {
 					break;
 				}
 				try {
-					$imapMessage = $this->mailManager->getImapMessage($client, $account, $mailbox, $message->getUid(), true);
+					$imapMessage = $this->mailManager->getImapMessage($account, $mailbox, $message, true);
 				} catch (ServiceException $e) {
 					// couldn't load message, let's skip it. Retrying would be too costly
 					continue;
@@ -128,15 +126,12 @@ class SubmitContentJob extends TimedJob {
 					continue;
 				}
 
-
 				// Skip encrypted messages
 				if ($imapMessage->isEncrypted()) {
 					continue;
 				}
 
-
 				$fullMessage = $imapMessage->getFullMessage($imapMessage->getUid(), true);
-
 
 				$items[] = new ContentItem(
 					"{$mailbox->getId()}:{$message->getId()}",
@@ -148,24 +143,18 @@ class SubmitContentJob extends TimedJob {
 					[$account->getUserId()],
 				);
 			}
-		} catch (\Throwable $e) {
-			$this->logger->warning('Exception occurred when trying to fetch messages for context chat', ['exception' => $e]);
-		} finally {
-			try {
-				$client->close();
-			} catch (\Horde_Imap_Client_Exception $e) {
-				$this->logger->debug('Failed to close IMAP client', ['exception' => $e]);
+
+			if (count($items) > 0) {
+				$this->contentManager->submitContent($this->contextChatProvider->getAppId(), $items);
 			}
-		}
 
-		if (count($items) > 0) {
-			$this->contentManager->submitContent($this->contextChatProvider->getAppId(), $items);
-		}
-
-		try {
-			$this->taskService->setLastMessage($task->getMailboxId(), $message?->getId() ?? $messageIds[0]);
-		} catch (MultipleObjectsReturnedException|Exception $e) {
-			$this->logger->warning('Exception occurred when trying to update task', ['exception' => $e]);
+			try {
+				$this->taskService->setLastMessage($task->getMailboxId(), $message->getId());
+			} catch (MultipleObjectsReturnedException|Exception $e) {
+				$this->logger->warning('Exception occurred when trying to update task', ['exception' => $e]);
+			}
+		} finally {
+			$this->protocolFactory->releaseClients($account);
 		}
 	}
 }

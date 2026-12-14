@@ -1,9 +1,10 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2018 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * Nextcloud - Tasks
  */
+
 import moment from '@nextcloud/moment'
 import ICAL from 'ical.js'
 import { v4 as uuid } from 'uuid'
@@ -514,12 +515,12 @@ export default class Task {
 	 */
 	set tags(newTags) {
 		if (newTags.length > 0) {
-			let tags = this.vtodo.getAllProperties('categories')
+			const tags = this.vtodo.getAllProperties('categories')
 			// If there are no tags set yet, just set them
 			if (tags.length < 1) {
 				const prop = new ICAL.Property('categories')
 				prop.setValues(newTags)
-				tags = this.vtodo.addProperty(prop)
+				this.vtodo.addProperty(prop)
 			// If there is only one tags property, overwrite it
 			} else if (tags.length < 2) {
 				tags[0].setValues(newTags)
@@ -643,7 +644,7 @@ export default class Task {
 	 * @return {boolean} If the task matches
 	 */
 	matches(searchQuery) {
-		// If the search query maches the previous search, we don't have to search again.
+		// If the search query matches the previous search, we don't have to search again.
 		if (this._searchQuery === searchQuery) {
 			return this._matchesSearchQuery
 		}

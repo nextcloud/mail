@@ -17,7 +17,7 @@ use OCP\IDBConnection;
 use OCP\IUser;
 use OCP\Server;
 
-class TrustedSenderMapperTest extends TestCase {
+final class TrustedSenderMapperTest extends TestCase {
 	use DatabaseTransaction, TestUser;
 
 	/** @var IDBConnection */
@@ -70,7 +70,6 @@ class TrustedSenderMapperTest extends TestCase {
 				'user_id' => $qb->createNamedParameter($uid),
 				'email' => $qb->createNamedParameter('next.cloud'),
 				'type' => $qb->createNamedParameter('domain'),
-
 			])
 			->executeStatement();
 

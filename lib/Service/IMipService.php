@@ -16,39 +16,31 @@ use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Model\IMAPMessage;
+use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Util\ServerVersion;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\Calendar\IManager;
 use Psr\Log\LoggerInterface;
 use Throwable;
-
 use function array_filter;
 
 class IMipService {
-	private AccountService $accountService;
+	/** iTIP methods (RFC 5546 section 1.4) */
+	public const CALENDAR_METHODS = ['ADD', 'CANCEL', 'COUNTER', 'DECLINECOUNTER', 'PUBLISH', 'REFRESH', 'REPLY', 'REQUEST'];
+
 	private IManager $calendarManager;
-	private LoggerInterface $logger;
-	private MailboxMapper $mailboxMapper;
-	private MailManager $mailManager;
-	private MessageMapper $messageMapper;
-	private ServerVersion $serverVersion;
 
 	public function __construct(
-		AccountService $accountService,
+		private AccountService $accountService,
 		IManager $manager,
-		LoggerInterface $logger,
-		MailboxMapper $mailboxMapper,
-		MailManager $mailManager,
-		MessageMapper $messageMapper,
-		ServerVersion $serverVersion,
+		private LoggerInterface $logger,
+		private MailboxMapper $mailboxMapper,
+		private MailManager $mailManager,
+		private MessageMapper $messageMapper,
+		private ServerVersion $serverVersion,
+		private ProtocolFactory $protocolFactory,
 	) {
-		$this->accountService = $accountService;
 		$this->calendarManager = $manager;
-		$this->logger = $logger;
-		$this->mailboxMapper = $mailboxMapper;
-		$this->mailManager = $mailManager;
-		$this->messageMapper = $messageMapper;
-		$this->serverVersion = $serverVersion;
 	}
 
 	public function process(): void {
@@ -113,7 +105,7 @@ class IMipService {
 			}
 
 			try {
-				$imapMessages = $this->mailManager->getImapMessagesForScheduleProcessing($account, $mailbox, array_map(static fn ($message) => $message->getUid(), $filteredMessages));
+				$imapMessages = $this->mailManager->getImapMessages($account, $mailbox, true, ...$filteredMessages);
 			} catch (ServiceException $e) {
 				$this->logger->error('Could not get IMAP messages form IMAP server', ['exception' => $e]);
 				continue;
@@ -125,10 +117,23 @@ class IMipService {
 			$systemVersion = $this->serverVersion->getMajorVersion();
 
 			foreach ($filteredMessages as $message) {
-				/** @var IMAPMessage $imapMessage */
+				$logContext = [
+					'messageId' => $message->getId(),
+					'mailboxId' => $mailbox->getId(),
+				];
+
 				$imapMessage = current(array_filter($imapMessages, static fn (IMAPMessage $imapMessage) => $message->getUid() === $imapMessage->getUid()));
+				if ($imapMessage === false) {
+					// the message vanished from the mailbox, the row is removed by the next sync run
+					$this->logger->debug('iMIP message could not be processed because it is no longer available on the IMAP server', $logContext);
+					$message->setImipProcessed(true);
+					$message->setImipError(true);
+					continue;
+				}
+
 				if (empty($imapMessage->scheduling)) {
-					// No scheduling info, maybe the DB is wrong
+					// the message advertises a scheduling method we do not support, see ImapMessageFetcher
+					$this->logger->info('iMIP message could not be processed because it does not contain a supported scheduling method', $logContext);
 					$message->setImipProcessed(true);
 					$message->setImipError(true);
 					continue;
@@ -136,6 +141,7 @@ class IMipService {
 
 				$sender = $imapMessage->getFrom()->first()?->getEmail();
 				if ($sender === null) {
+					$this->logger->info('iMIP message could not be processed because it does not contain a sender', $logContext);
 					$message->setImipProcessed(true);
 					$message->setImipError(true);
 					continue;
@@ -143,7 +149,9 @@ class IMipService {
 
 				try {
 					// an IMAP message could contain more than one iMIP object
+					$allProcessed = true;
 					foreach ($imapMessage->scheduling as $schedulingInfo) {
+						$logContext['method'] = $schedulingInfo['method'];
 						$processed = false;
 						if ($systemVersion < 33) {
 							$principalUri = 'principals/users/' . $userId;
@@ -156,8 +164,10 @@ class IMipService {
 								$processed = $this->calendarManager->handleIMipCancel($principalUri, $sender, $replyTo, $recipient, $schedulingInfo['contents']);
 							}
 						} else {
+							/** @psalm-suppress TypeDoesNotContainType */
 							if (!method_exists($this->calendarManager, 'handleIMip')) {
-								$this->logger->error('iMIP handling is not supported by server version installed.');
+								$this->logger->error('iMIP handling is not supported by server version installed', $logContext);
+								$allProcessed = false;
 								continue;
 							}
 							$processed = $this->calendarManager->handleIMip(
@@ -167,24 +177,30 @@ class IMipService {
 									'recipient' => $recipient,
 									'absent' => $imipCreate ? 'create' : 'ignore',
 									'absentCreateStatus' => 'tentative',
+									'mailMessageId' => $message->getId(),
 								],
 							);
 						}
 
-						$message->setImipProcessed($processed);
-						$message->setImipError(!$processed);
+						$allProcessed = $allProcessed && $processed;
 					}
+
+					$message->setImipProcessed($allProcessed);
+					$message->setImipError(!$allProcessed);
 				} catch (Throwable $e) {
-					$this->logger->error('iMIP message processing failed', [
-						'exception' => $e,
-						'messageId' => $message->getId(),
-						'mailboxId' => $mailbox->getId(),
-					]);
+					$logContext['exception'] = $e;
+					$this->logger->error('iMIP message processing failed', $logContext);
 					$message->setImipProcessed(true);
 					$message->setImipError(true);
 				}
 			}
 			$this->messageMapper->updateImipData(...$filteredMessages);
+		}
+
+		foreach ($accounts as $account) {
+			if ($account !== null) {
+				$this->protocolFactory->releaseClients($account);
+			}
 		}
 	}
 }

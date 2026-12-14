@@ -50,7 +50,7 @@ import { getReadableTimezoneName } from '@nextcloud/timezones'
 import AccountMultipleIcon from 'vue-material-design-icons/AccountMultipleOutline.vue'
 import CalendarIcon from 'vue-material-design-icons/CalendarOutline.vue'
 import MapMarkerIcon from 'vue-material-design-icons/MapMarkerOutline.vue'
-import { removeMailtoPrefix } from '../../util/eventAttendee.js'
+import { removeMailtoPrefix } from '../../util/eventAttendee.ts'
 
 /**
  * Check whether two dates are on the exact same day, month and year.
@@ -208,6 +208,6 @@ export default {
 }
 
 .muted {
-	color: var(--color-text-lighter);
+	color: var(--color-text-maxcontrast);
 }
 </style>

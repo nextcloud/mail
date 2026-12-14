@@ -17,7 +17,6 @@ use URL\Normalizer;
 class LinkCheck {
 	protected IL10N $l10n;
 
-
 	public function __construct(IL10N $l10n) {
 		$this->l10n = $l10n;
 	}
@@ -34,7 +33,7 @@ class LinkCheck {
 		foreach ($node->childNodes as $child) {
 			if ($child->nodeType === XML_TEXT_NODE) {
 				$innerText .= $child->nodeValue;
-			} elseif ($child->nodeType === XML_ELEMENT_NODE) {
+			} elseif ($child instanceof \DOMElement) {
 				$innerText .= $this->getInnerText($child);
 			}
 		}

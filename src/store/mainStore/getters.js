@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2020 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -54,8 +54,11 @@ export default function mainStore() {
 				return calendar.components.includes('VTODO') && calendar.currentUserPrivilegeSet.includes('{DAV:}write')
 			}).map((calendar) => toCalendar(calendar))
 		},
-		getNcVersion: (state) => state.preferences?.ncVersion,
-		getAppVersion: (state) => state.preferences?.version,
+		getEventCalendarsForCurrentUser: (state) => {
+			return state.calendars.filter((calendar) => {
+				return calendar.components.includes('VEVENT') && calendar.isWriteable()
+			}).map((calendar) => toCalendar(calendar))
+		},
 
 		isOneLineLayout: (state) => state.list,
 		getInternalAddresses: (state) => state.internalAddress?.filter((internalAddress) => internalAddress !== undefined),

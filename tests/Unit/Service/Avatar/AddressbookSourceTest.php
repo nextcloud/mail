@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * SPDX-FileCopyrightText: 2017 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
@@ -14,7 +16,7 @@ use OCA\Mail\Service\Avatar\AvatarFactory;
 use OCA\Mail\Service\ContactsIntegration;
 use PHPUnit\Framework\MockObject\MockObject;
 
-class AddressbookSourceTest extends TestCase {
+final class AddressbookSourceTest extends TestCase {
 	/** @var ContactsIntegration|MockObject */
 	private $ci;
 
@@ -29,11 +31,12 @@ class AddressbookSourceTest extends TestCase {
 		$this->source = new AddressbookSource($this->ci);
 	}
 
-	public function testFetch() {
+	public function testFetch(): void {
 		$email = 'john@doe.com';
 		$avatarFactory = $this->createMock(AvatarFactory::class);
 		$this->ci->expects($this->once())
 			->method('getPhoto')
+			->with('currentUser', $email)
 			->willReturn('https://next.cloud/photo');
 		$avatar = new Avatar('https://next.cloud/photo');
 		$avatarFactory->expects($this->once())
@@ -41,19 +44,20 @@ class AddressbookSourceTest extends TestCase {
 			->with('https://next.cloud/photo')
 			->willReturn($avatar);
 
-		$actualAvatar = $this->source->fetch($email, $avatarFactory);
+		$actualAvatar = $this->source->fetch('currentUser', $email, $avatarFactory);
 
 		$this->assertSame($avatar, $actualAvatar);
 	}
 
-	public function testFetchNoneFound() {
+	public function testFetchNoneFound(): void {
 		$email = 'john@doe.com';
 		$avatarFactory = $this->createStub(AvatarFactory::class);
 		$this->ci->expects($this->once())
 			->method('getPhoto')
+			->with('currentUser', $email)
 			->willReturn(null);
 
-		$avatar = $this->source->fetch($email, $avatarFactory);
+		$avatar = $this->source->fetch('currentUser', $email, $avatarFactory);
 
 		$this->assertNull($avatar);
 	}

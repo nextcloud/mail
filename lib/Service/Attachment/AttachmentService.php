@@ -11,10 +11,9 @@ namespace OCA\Mail\Service\Attachment;
 
 use finfo;
 use InvalidArgumentException;
-use OCA\Files_Sharing\SharedStorage;
 use OCA\Mail\Account;
+use OCA\Mail\Attachment;
 use OCA\Mail\Contracts\IAttachmentService;
-use OCA\Mail\Contracts\IMailManager;
 use OCA\Mail\Db\LocalAttachment;
 use OCA\Mail\Db\LocalAttachmentMapper;
 use OCA\Mail\Db\LocalMessage;
@@ -24,7 +23,8 @@ use OCA\Mail\Exception\AttachmentNotFoundException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Exception\UploadException;
-use OCA\Mail\IMAP\MessageMapper;
+use OCA\Mail\Service\IMipService;
+use OCA\Mail\Service\MailManager;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\File;
@@ -33,55 +33,32 @@ use OCP\Files\IMimeTypeDetector;
 use OCP\Files\NotFoundException;
 use OCP\Files\NotPermittedException;
 use OCP\Files\SimpleFS\ISimpleFile;
+use OCP\Files\Storage\ISharedStorage;
 use OCP\ICacheFactory;
 use OCP\IURLGenerator;
 use Psr\Log\LoggerInterface;
 
 class AttachmentService implements IAttachmentService {
-	/** @var LocalAttachmentMapper */
-	private $mapper;
-
-	/** @var AttachmentStorage */
-	private $storage;
-	/**
-	 * @var IMailManager
-	 */
-	private $mailManager;
-	/**
-	 * @var MessageMapper
-	 */
-	private $messageMapper;
-
 	/**
 	 * @var Folder
 	 */
 	private $userFolder;
-	/**
-	 * @var LoggerInterface
-	 */
-	private $logger;
 
 	/**
 	 * @param Folder $userFolder
 	 */
 	public function __construct(
 		$userFolder,
-		LocalAttachmentMapper $mapper,
-		AttachmentStorage $storage,
-		IMailManager $mailManager,
-		MessageMapper $imapMessageMapper,
+		private LocalAttachmentMapper $mapper,
+		private AttachmentStorage $storage,
+		private MailManager $mailManager,
 		private ICacheFactory $cacheFactory,
 		private IURLGenerator $urlGenerator,
 		private IMimeTypeDetector $mimeTypeDetector,
-		LoggerInterface $logger,
+		private LoggerInterface $logger,
 		private ITimeFactory $timeFactory,
 	) {
-		$this->mapper = $mapper;
-		$this->storage = $storage;
-		$this->mailManager = $mailManager;
-		$this->messageMapper = $imapMessageMapper;
 		$this->userFolder = $userFolder;
-		$this->logger = $logger;
 	}
 
 	/**
@@ -118,7 +95,6 @@ class AttachmentService implements IAttachmentService {
 		string $fileContents,
 		?string $contentId,
 		?string $disposition,
-
 	): LocalAttachment {
 		$attachment = new LocalAttachment();
 		$attachment->setUserId($userId);
@@ -236,12 +212,11 @@ class AttachmentService implements IAttachmentService {
 		return $this->mapper->findByLocalMessageId($userId, $message->getId());
 	}
 
-
 	/**
 	 * @param array $attachments
 	 * @return int[]
 	 */
-	public function handleAttachments(Account $account, array $attachments, \Horde_Imap_Client_Socket $client): array {
+	public function handleAttachments(Account $account, array $attachments): array {
 		$attachmentIds = [];
 
 		if ($attachments === []) {
@@ -260,12 +235,12 @@ class AttachmentService implements IAttachmentService {
 			}
 			if ($attachment['type'] === 'message' || $attachment['type'] === 'message/rfc822') {
 				// Adds another message as attachment
-				$attachmentIds[] = $this->handleForwardedMessageAttachment($account, $attachment, $client);
+				$attachmentIds[] = $this->handleForwardedMessageAttachment($account, $attachment);
 				continue;
 			}
 			if ($attachment['type'] === 'message-attachment' || $attachment['type'] === 'message-attachment-inline') {
 				// Adds an attachment from another email (use case is, eg., a mail forward)
-				$attachmentIds[] = $this->handleForwardedAttachment($account, $attachment, $client);
+				$attachmentIds[] = $this->handleForwardedAttachment($account, $attachment);
 				continue;
 			}
 
@@ -277,7 +252,7 @@ class AttachmentService implements IAttachmentService {
 	/**
 	 * @return list<array{id: string, fileName: string|null, mime: string, downloadUrl: string, mimeUrl: string}>
 	 */
-	public function getAttachmentNames(Account $account, Mailbox $mailbox, Message $message, \Horde_Imap_Client_Socket $client): array {
+	public function getAttachmentNames(Account $account, Mailbox $mailbox, Message $message): array {
 		if ($message->getStructureAnalyzed() === true && $message->getFlagAttachments() === false) {
 			// Structure analysis already confirmed no attachments, nothing to fetch.
 			return [];
@@ -301,10 +276,9 @@ class AttachmentService implements IAttachmentService {
 		$attachments = [];
 		try {
 			$imapMessage = $this->mailManager->getImapMessage(
-				$client,
 				$account,
 				$mailbox,
-				$message->getUid(),
+				$message,
 				true
 			);
 			$attachments = $imapMessage->getAttachments();
@@ -332,18 +306,12 @@ class AttachmentService implements IAttachmentService {
 	 *
 	 * @param Account $account
 	 * @param mixed[] $attachment
-	 * @param \Horde_Imap_Client_Socket $client
 	 * @return int|null
 	 */
-	private function handleForwardedMessageAttachment(Account $account, array $attachment, \Horde_Imap_Client_Socket $client): ?int {
+	private function handleForwardedMessageAttachment(Account $account, array $attachment): ?int {
 		$attachmentMessage = $this->mailManager->getMessage($account->getUserId(), (int)$attachment['id']);
 		$mailbox = $this->mailManager->getMailbox($account->getUserId(), $attachmentMessage->getMailboxId());
-		$fullText = $this->messageMapper->getFullText(
-			$client,
-			$mailbox->getName(),
-			$attachmentMessage->getUid(),
-			$account->getUserId()
-		);
+		$fullText = $this->mailManager->getSource($account, $mailbox, $attachmentMessage, true);
 
 		// detect mime type
 		$mime = 'application/octet-stream';
@@ -369,26 +337,30 @@ class AttachmentService implements IAttachmentService {
 	 *
 	 * @param Account $account
 	 * @param mixed[] $attachment
-	 * @param \Horde_Imap_Client_Socket $client
 	 * @return int
 	 * @throws DoesNotExistException
 	 */
-	private function handleForwardedAttachment(Account $account, array $attachment, \Horde_Imap_Client_Socket $client): ?int {
+	private function handleForwardedAttachment(Account $account, array $attachment): ?int {
 		$mailbox = $this->mailManager->getMailbox($account->getUserId(), $attachment['mailboxId']);
 
-		$imapAttachment = $this->messageMapper->getAttachment(
-			$client,
-			$mailbox->getName(),
-			(int)$attachment['uid'],
+		$messageId = $this->mailManager->getMessageIdForUid($mailbox, (int)$attachment['uid']);
+		if ($messageId === null) {
+			throw new DoesNotExistException('Unable to load the attachment.');
+		}
+		$message = $this->mailManager->getMessage($account->getUserId(), $messageId);
+
+		$imapAttachment = $this->mailManager->getMailAttachment(
+			$account,
+			$mailbox,
+			$message,
 			$attachment['id'],
-			$account->getUserId(),
 		);
 
 		try {
 			$localAttachment = $this->addFileFromString(
 				$account->getUserId(),
 				$imapAttachment->getName() ?? 'unknown',
-				$imapAttachment->getType(),
+				$this->forwardedType($imapAttachment),
 				$imapAttachment->getContent(),
 				$imapAttachment->contentId,
 				$imapAttachment->disposition,
@@ -400,18 +372,29 @@ class AttachmentService implements IAttachmentService {
 		return $localAttachment->getId();
 	}
 
+	/**
+	 * Keeps the iTIP method so a forwarded invitation is still recognised as iMIP (RFC 6047 section 2.4)
+	 */
+	private function forwardedType(Attachment $attachment): string {
+		$type = $attachment->getType();
+		$method = strtoupper($attachment->getTypeParameters()['method'] ?? '');
+		if (strtolower($type) !== 'text/calendar' || !in_array($method, IMipService::CALENDAR_METHODS, true)) {
+			return $type;
+		}
+		return $type . '; method=' . $method;
+	}
+
 	private function hasDownloadPermissions(File $file, string $fileName): bool {
 		$storage = $file->getStorage();
-		if ($storage->instanceOfStorage(SharedStorage::class)) {
+		if ($storage->instanceOfStorage(ISharedStorage::class)) {
 
-			/** @var SharedStorage $storage */
+			/** @var ISharedStorage $storage */
 			$share = $storage->getShare();
 			$attributes = $share->getAttributes();
 
-			if ($attributes->getAttribute('permissions', 'download') === false) {
+			if ($attributes?->getAttribute('permissions', 'download') === false) {
 				$this->logger->warning('Could not create attachment, no download permission for file: ' . $fileName);
 				return false;
-
 			}
 		}
 		return true;

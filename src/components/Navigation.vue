@@ -4,7 +4,7 @@
 -->
 
 <template>
-	<AppNavigation class="mail-navigation">
+	<NcAppNavigation class="mail-navigation" :aria-label="t('mail', 'Mail navigation')">
 		<template #search>
 			<NewMessageButtonHeader class="mail-navigation__new-message-button" />
 		</template>
@@ -22,35 +22,50 @@
 					v-if="group.account"
 					:key="group.account.id"
 					:account="group.account"
-					:first-mailbox="group.mailboxes[0]"
-					:is-first="isFirst(group.account)"
-					:is-last="isLast(group.account)"
-					:is-disabled="isDisabled(group.account)" />
+					:firstMailbox="group.mailboxes[0]"
+					:isFirst="isFirst(group.account)"
+					:isLast="isLast(group.account)" />
 				<div
-					v-if="group.account.error"
+					v-if="group.account.isDisabled"
+					:key="'disabled-' + group.account.id"
+					class="mail-navigation__error-message">
+					<IconAlertTriangle
+						:size="18"
+						:title="t('mail', 'Provisioned account is disabled')" />
+					<span>
+						{{ t('mail', 'Please login using a password to enable this account. The current session is using passwordless authentication, e.g. SSO or WebAuthn.') }}
+					</span>
+				</div>
+				<div
+					v-else-if="group.account.error"
 					:key="group.account.error"
 					class="mail-navigation__error-message">
 					<IconAlertTriangle
 						:size="18"
 						:title="t('mail', 'This account cannot connect')" />
 					<span>
-						{{ t('mail', 'Connection failed. Please verify your information and try again') }}
+						{{ accountErrorMessage(group.account) }}
+						<NcButton
+							v-if="hasServerSettings(group.account)"
+							:aria-label="accountFixLabel(group.account)"
+							variant="tertiary"
+							@click="showAccountSettings(group.account.id, 'mail-server')">{{ accountFixLabel(group.account) }}</NcButton>
 					</span>
 				</div>
-				<template v-else-if="!isDisabled(group.account)">
-					<template v-for="item in group.mailboxes">
+				<template v-if="!group.account.isDisabled && !group.account.folded">
+					<template v-for="item in group.mailboxes" :key="item.databaseId">
 						<NavigationMailbox
 							v-show="
 								!group.isCollapsible
 									|| !group.account.collapsed
 									|| !isCollapsed(group.account, item)
 							"
-							:key="'mailbox-' + item.databaseId"
+							class="navigation-account-mailboxes__item"
 							:account="group.account"
 							:mailbox="item" />
 						<NavigationMailbox
 							v-if="!group.account.isUnified && item.specialRole === 'inbox'"
-							:key="item.databaseId + '-starred'"
+							class="navigation-account-mailboxes__item"
 							:account="group.account"
 							:mailbox="item"
 							filter="starred" />
@@ -58,6 +73,7 @@
 					<NavigationAccountExpandCollapse
 						v-if="!group.account.isUnified && group.isCollapsible"
 						:key="'collapse-' + group.account.id"
+						class="navigation-account-mailboxes__item"
 						:account="group.account" />
 				</template>
 			</template>
@@ -67,24 +83,38 @@
 				<NavigationOutbox class="outbox" />
 			</div>
 			<div class="mail-settings">
-				<AppNavigationItem
+				<NcAppNavigationItem
 					class="mail-settings__button"
-					:close-after-click="true"
+					:closeAfterClick="true"
 					:name="t('mail', 'Mail settings')"
 					@click="showMailSettings">
 					<template #icon>
 						<IconSetting :size="20" />
 					</template>
-				</AppNavigationItem>
+				</NcAppNavigationItem>
 			</div>
 		</template>
-		<AppSettingsMenu :open.sync="showSettings" />
-	</AppNavigation>
+		<AppSettingsMenu v-model:open="showSettings" />
+
+		<!-- Must stay outside the #list slot: NcModal relocates the dialog to
+		     <body> but the clipped sidebar would pull it back in if it were
+		     rendered inside the slot. -->
+		<AccountSettings
+			v-if="settingsAccount"
+			:open="true"
+			:account="settingsAccount"
+			:scrollToSection="settingsSection"
+			@close="onCloseAccountSettings" />
+	</NcAppNavigation>
 </template>
 
 <script>
-import { NcAppNavigation as AppNavigation, NcAppNavigationItem as AppNavigationItem } from '@nextcloud/vue'
+import { t } from '@nextcloud/l10n'
 import { mapStores } from 'pinia'
+import { defineAsyncComponent } from 'vue'
+import NcAppNavigation from '@nextcloud/vue/components/NcAppNavigation'
+import NcAppNavigationItem from '@nextcloud/vue/components/NcAppNavigationItem'
+import NcButton from '@nextcloud/vue/components/NcButton'
 import IconAlertTriangle from 'vue-material-design-icons/AlertOutline.vue'
 import IconSetting from 'vue-material-design-icons/CogOutline.vue'
 import AppSettingsMenu from '../components/AppSettingsMenu.vue'
@@ -96,19 +126,24 @@ import NewMessageButtonHeader from './NewMessageButtonHeader.vue'
 import { UNIFIED_ACCOUNT_ID } from '../store/constants.js'
 import useMainStore from '../store/mainStore.js'
 import useOutboxStore from '../store/outboxStore.js'
+import { connectionErrorMessage, hasServerSettings } from '../util/account.js'
+
+const AUTHENTICATION_REASONS = ['AUTHENTICATION', 'AUTHENTICATION_WRONG_PASSWORD', 'AUTHENTICATION_DENIED']
 
 export default {
 	name: 'Navigation',
 	components: {
-		AppNavigation,
+		NcAppNavigation,
+		AccountSettings: defineAsyncComponent(() => import(/* webpackChunkName: "account-settings" */ './AccountSettings.vue')),
 		AppSettingsMenu,
 		NavigationAccount,
 		NavigationAccountExpandCollapse,
 		NavigationMailbox,
 		NavigationOutbox,
+		NcButton,
 		NewMessageButtonHeader,
 		IconSetting,
-		AppNavigationItem,
+		NcAppNavigationItem,
 		IconAlertTriangle,
 	},
 
@@ -116,11 +151,17 @@ export default {
 		return {
 			refreshing: false,
 			showSettings: false,
+			settingsAccountId: null,
+			settingsSection: undefined,
 		}
 	},
 
 	computed: {
 		...mapStores(useOutboxStore, useMainStore),
+		settingsAccount() {
+			return this.settingsAccountId ? this.mainStore.getAccount(this.settingsAccountId) : null
+		},
+
 		menu() {
 			return this.mainStore.getAccounts
 				.filter((account) => account.id !== UNIFIED_ACCOUNT_ID)
@@ -146,23 +187,68 @@ export default {
 			return this.mainStore.getMailboxes(UNIFIED_ACCOUNT_ID)
 		},
 
-		/**
-		 * Whether the current session is using passwordless authentication.
-		 *
-		 * @return {boolean}
-		 */
-		passwordIsUnavailable() {
-			return this.mainStore.getPreference('password-is-unavailable', false)
-		},
-
 		outboxMessages() {
 			return this.outboxStore.getAllMessages
 		},
 	},
 
+	watch: {
+		'mainStore.showAccountSettings': function(settings) {
+			if (settings?.accountId) {
+				this.settingsAccountId = settings.accountId
+				this.settingsSection = settings.section
+			} else {
+				this.settingsAccountId = null
+				this.settingsSection = undefined
+			}
+		},
+	},
+
 	methods: {
+		/**
+		 * @param {object} account the account the error belongs to
+		 * @return {string}
+		 */
+		accountErrorMessage(account) {
+			// Only IMAP connection failures come with a reason
+			if (!account.errorReason) {
+				return t('mail', 'Connection failed. Please verify your information and try again')
+			}
+			// A broken OAuth login isn't a wrong password
+			const reason = account.authMethod === 'xoauth2' && account.errorReason === 'AUTHENTICATION_WRONG_PASSWORD'
+				? 'AUTHENTICATION'
+				: account.errorReason
+			return connectionErrorMessage(reason, 'IMAP')
+		},
+
+		/**
+		 * A new password only helps against a refused login, and a broken OAuth
+		 * account has to be reconnected instead.
+		 *
+		 * @param {object} account the account the error belongs to
+		 * @return {string}
+		 */
+		accountFixLabel(account) {
+			if (!AUTHENTICATION_REASONS.includes(account.errorReason)) {
+				return t('mail', 'Account settings')
+			}
+			return account.authMethod === 'xoauth2'
+				? t('mail', 'Reconnect to Mailbox')
+				: t('mail', 'Change password')
+		},
+
+		hasServerSettings,
+
+		onCloseAccountSettings() {
+			this.mainStore.showSettingsForAccountMutation(null)
+		},
+
 		showMailSettings() {
 			this.showSettings = true
+		},
+
+		showAccountSettings(accountId, section) {
+			this.mainStore.showSettingsForAccountMutation(accountId, section)
 		},
 
 		isCollapsed(account, mailbox) {
@@ -190,31 +276,11 @@ export default {
 			const accounts = this.mainStore.getAccounts
 			return account === accounts[accounts.length - 1]
 		},
-
-		/**
-		 * Disable provisioned accounts when no password is available.
-		 * Loading messages of those accounts will fail and an endless spinner will be shown.
-		 *
-		 * @param {object} account Account object
-		 * @return {boolean} True if the account should be disabled
-		 */
-		isDisabled(account) {
-			return (this.passwordIsUnavailable && !!account.provisioningId) && !!this.mainStore.masterPasswordEnabled
-		},
 	},
 }
 </script>
 
 <style lang="scss" scoped>
-@keyframes rotation {
-from {
-	transform: rotate(-0deg);
-}
-to {
-		transform: rotate(-360deg);
-	}
-}
-
 .mail-navigation {
 	&__new-message-button {
 		padding: calc(var(--default-grid-baseline, 4px) * 2);
@@ -236,19 +302,19 @@ to {
 	}
 }
 
-.mail-settings {
-	padding: calc(var(--default-grid-baseline, 4px) * 2);
-	padding-top: 0;
-
-	&__button {
-		display: flex;
-		width: 100% !important;
-		justify-content: start !important;
+.navigation-account-mailboxes {
+	&__item {
+		// The item's root has an explicit width: 100%, so the inset has to come
+		// off that width too — a margin alone would push the right edge outside
+		// the list and misalign it with the account header's trailing icons.
+		width: calc(100% - calc(var(--default-clickable-area) / 2)) !important;
+		margin-inline-start: calc(var(--default-clickable-area) / 2);
 	}
 }
 
-.v-popper__inner {
-	height: unset !important;
+.mail-settings {
+	padding: calc(var(--default-grid-baseline, 4px) * 2);
+	padding-top: 0;
 }
 
 </style>

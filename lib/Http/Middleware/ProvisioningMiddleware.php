@@ -23,15 +23,13 @@ class ProvisioningMiddleware extends Middleware {
 	/** @var ICredentialStore */
 	private $credentialStore;
 
-	/** @var ProvisioningManager */
-	private $provisioningManager;
-
-	public function __construct(IUserSession $userSession,
+	public function __construct(
+		IUserSession $userSession,
 		ICredentialStore $credentialStore,
-		ProvisioningManager $provisioningManager) {
+		private ProvisioningManager $provisioningManager,
+	) {
 		$this->userSession = $userSession;
 		$this->credentialStore = $credentialStore;
-		$this->provisioningManager = $provisioningManager;
 	}
 
 	#[\Override]
@@ -45,17 +43,12 @@ class ProvisioningMiddleware extends Middleware {
 		if ($configs === []) {
 			return;
 		}
+		$this->provisioningManager->provisionSingleUser($configs, $user);
 		try {
-			$this->provisioningManager->provisionSingleUser($configs, $user);
 			$password = $this->credentialStore->getLoginCredentials()->getPassword();
-			$this->provisioningManager->updatePassword(
-				$user,
-				$password,
-				$configs
-			);
 		} catch (CredentialsUnavailableException|PasswordUnavailableException $e) {
-			// Nothing to update
-			return;
+			$password = null;
 		}
+		$this->provisioningManager->updatePassword($user, $password, $configs);
 	}
 }

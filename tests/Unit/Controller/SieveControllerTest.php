@@ -19,7 +19,7 @@ use OCA\Mail\Tests\Integration\TestCase;
 use OCP\Security\IRemoteHostValidator;
 use PHPUnit\Framework\MockObject\MockObject;
 
-class SieveControllerTest extends TestCase {
+final class SieveControllerTest extends TestCase {
 	/** @var IRemoteHostValidator|MockObject */
 	private $remoteHostValidator;
 
@@ -30,7 +30,6 @@ class SieveControllerTest extends TestCase {
 	private $sieveController;
 
 	private string $userId = 'testUser';
-
 
 	protected function setUp(): void {
 		parent::setUp();

@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -42,6 +42,9 @@ async function translateText(text, fromLanguage, toLanguage) {
 	const getTaskOutput = async (task) => {
 		if (task.output) {
 			return task.output.output
+		}
+		if (task.status === 'STATUS_FAILED' || task.status === 'STATUS_CANCELLED') {
+			throw new Error('Translation task failed')
 		}
 		await new Promise((resolve) => setTimeout(resolve, 2000))
 		const taskResponse = await axios.get(generateOcsUrl(`taskprocessing/task/${task.id}`))

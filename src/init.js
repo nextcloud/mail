@@ -1,7 +1,8 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
+
 import { loadState } from '@nextcloud/initial-state'
 import logger from './logger.js'
 import { fixAccountId } from './service/AccountService.js'
@@ -19,14 +20,6 @@ export default function initAfterAppCreation() {
 		key: 'debug',
 		value: loadState('mail', 'debug', false),
 	})
-	mainStore.savePreferenceMutation({
-		key: 'ncVersion',
-		value: loadState('mail', 'ncVersion'),
-	})
-	mainStore.savePreferenceMutation({
-		key: 'mailVersion',
-		value: loadState('mail', 'mailVersion'),
-	})
 
 	mainStore.savePreferenceMutation({
 		key: 'sort-order',
@@ -36,10 +29,6 @@ export default function initAfterAppCreation() {
 	mainStore.savePreferenceMutation({
 		key: 'attachment-size-limit',
 		value: Number.parseInt(preferences['attachment-size-limit'], 10),
-	})
-	mainStore.savePreferenceMutation({
-		key: 'version',
-		value: preferences['config-installed-version'],
 	})
 	mainStore.savePreferenceMutation({
 		key: 'external-avatars',
@@ -57,10 +46,13 @@ export default function initAfterAppCreation() {
 		key: 'sort-favorites',
 		value: preferences['sort-favorites'],
 	})
-	const startMailboxId = preferences['start-mailbox-id']
+	let startMailboxId = preferences['start-mailbox-id']
+	if (startMailboxId && !['unified', 'priority'].includes(startMailboxId)) {
+		startMailboxId = parseInt(startMailboxId, 10)
+	}
 	mainStore.savePreferenceMutation({
 		key: 'start-mailbox-id',
-		value: startMailboxId ? parseInt(startMailboxId, 10) : null,
+		value: startMailboxId,
 	})
 	mainStore.savePreferenceMutation({
 		key: 'index-context-chat',
@@ -69,10 +61,6 @@ export default function initAfterAppCreation() {
 	mainStore.savePreferenceMutation({
 		key: 'allow-new-accounts',
 		value: loadState('mail', 'allow-new-accounts', true),
-	})
-	mainStore.savePreferenceMutation({
-		key: 'password-is-unavailable',
-		value: loadState('mail', 'password-is-unavailable', false),
 	})
 	mainStore.savePreferenceMutation({
 		key: 'layout-mode',
@@ -97,6 +85,18 @@ export default function initAfterAppCreation() {
 	mainStore.savePreferenceMutation({
 		key: 'compact-mode',
 		value: preferences['compact-mode'],
+	})
+	mainStore.savePreferenceMutation({
+		key: 'thread-order',
+		value: preferences['thread-order'],
+	})
+	mainStore.savePreferenceMutation({
+		key: 'auto-mark-as-read',
+		value: preferences['auto-mark-as-read'],
+	})
+	mainStore.savePreferenceMutation({
+		key: 'always-show-external-images',
+		value: preferences['always-show-external-images'],
 	})
 
 	mainStore.setQuickActions(loadState('mail', 'quick-actions', []))

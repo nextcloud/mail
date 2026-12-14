@@ -22,7 +22,7 @@ use OCP\IUser;
 use OCP\IUserSession;
 use PHPUnit\Framework\MockObject\MockObject;
 
-class ProvisioningMiddlewareTest extends TestCase {
+final class ProvisioningMiddlewareTest extends TestCase {
 	/** @var IUserSession|MockObject */
 	private $userSession;
 
@@ -49,7 +49,7 @@ class ProvisioningMiddlewareTest extends TestCase {
 		);
 	}
 
-	public function testBeforeControllerNotLoggedIn() {
+	public function testBeforeControllerNotLoggedIn(): void {
 		$this->credentialStore->expects($this->never())
 			->method('getLoginCredentials');
 		$this->provisioningManager->expects($this->never())
@@ -61,7 +61,7 @@ class ProvisioningMiddlewareTest extends TestCase {
 		);
 	}
 
-	public function testBeforeControllerNoCredentialsAvailable() {
+	public function testBeforeControllerNoCredentialsAvailable(): void {
 		$user = $this->createConfiguredMock(IUser::class, [
 			'getEmailAddress' => 'bruce.wayne@batman.com'
 		]);
@@ -78,8 +78,9 @@ class ProvisioningMiddlewareTest extends TestCase {
 		$this->credentialStore->expects($this->once())
 			->method('getLoginCredentials')
 			->willThrowException($this->createMock(CredentialsUnavailableException::class));
-		$this->provisioningManager->expects($this->never())
-			->method('updatePassword');
+		$this->provisioningManager->expects($this->once())
+			->method('updatePassword')
+			->with($user, null, $configs);
 
 		$this->middleware->beforeController(
 			$this->createMock(PageController::class),
@@ -87,7 +88,7 @@ class ProvisioningMiddlewareTest extends TestCase {
 		);
 	}
 
-	public function testBeforeControllerNoPasswordAvailable() {
+	public function testBeforeControllerNoPasswordAvailable(): void {
 		$user = $this->createConfiguredMock(IUser::class, [
 			'getEmailAddress' => 'bruce.wayne@batman.com'
 		]);
@@ -108,8 +109,9 @@ class ProvisioningMiddlewareTest extends TestCase {
 		$credentials->expects($this->once())
 			->method('getPassword')
 			->willThrowException($this->createMock(PasswordUnavailableException::class));
-		$this->provisioningManager->expects($this->never())
-			->method('updatePassword');
+		$this->provisioningManager->expects($this->once())
+			->method('updatePassword')
+			->with($user, null, $configs);
 
 		$this->middleware->beforeController(
 			$this->createMock(PageController::class),
@@ -117,7 +119,7 @@ class ProvisioningMiddlewareTest extends TestCase {
 		);
 	}
 
-	public function testBeforeControllerPasswordlessSignin() {
+	public function testBeforeControllerPasswordlessSignin(): void {
 		$user = $this->createConfiguredMock(IUser::class, [
 			'getEmailAddress' => 'bruce.wayne@batman.com'
 		]);
@@ -138,6 +140,9 @@ class ProvisioningMiddlewareTest extends TestCase {
 		$credentials->expects($this->once())
 			->method('getPassword')
 			->willReturn(null);
+		$this->provisioningManager->expects($this->once())
+			->method('updatePassword')
+			->with($user, null, $configs);
 
 		$this->middleware->beforeController(
 			$this->createMock(PageController::class),
@@ -145,7 +150,7 @@ class ProvisioningMiddlewareTest extends TestCase {
 		);
 	}
 
-	public function testBeforeControllerNoConfigAvailable() {
+	public function testBeforeControllerNoConfigAvailable(): void {
 		$user = $this->createConfiguredMock(IUser::class, [
 			'getEmailAddress' => 'bruce.wayne@batman.com'
 		]);
@@ -166,7 +171,7 @@ class ProvisioningMiddlewareTest extends TestCase {
 		);
 	}
 
-	public function testBeforeController() {
+	public function testBeforeController(): void {
 		$user = $this->createConfiguredMock(IUser::class, [
 			'getEmailAddress' => 'bruce.wayne@batman.com'
 		]);

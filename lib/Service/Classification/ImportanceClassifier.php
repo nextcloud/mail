@@ -92,35 +92,14 @@ class ImportanceClassifier {
 	 */
 	private const MAX_TRAINING_SET_SIZE = 300;
 
-	/** @var MailboxMapper */
-	private $mailboxMapper;
-
-	/** @var MessageMapper */
-	private $messageMapper;
-
-	/** @var PersistenceService */
-	private $persistenceService;
-
-	/** @var PerformanceLogger */
-	private $performanceLogger;
-
-	/** @var ImportanceRulesClassifier */
-	private $rulesClassifier;
-
-	private ContainerInterface $container;
-
-	public function __construct(MailboxMapper $mailboxMapper,
-		MessageMapper $messageMapper,
-		PersistenceService $persistenceService,
-		PerformanceLogger $performanceLogger,
-		ImportanceRulesClassifier $rulesClassifier,
-		ContainerInterface $container) {
-		$this->mailboxMapper = $mailboxMapper;
-		$this->messageMapper = $messageMapper;
-		$this->persistenceService = $persistenceService;
-		$this->performanceLogger = $performanceLogger;
-		$this->rulesClassifier = $rulesClassifier;
-		$this->container = $container;
+	public function __construct(
+		private MailboxMapper $mailboxMapper,
+		private MessageMapper $messageMapper,
+		private PersistenceService $persistenceService,
+		private PerformanceLogger $performanceLogger,
+		private ImportanceRulesClassifier $rulesClassifier,
+		private ContainerInterface $container,
+	) {
 	}
 
 	private static function createDefaultEstimator(): KNearestNeighbors {
@@ -348,7 +327,6 @@ class ImportanceClassifier {
 		return new ClassifierPipeline($persistedEstimator, $extractor);
 	}
 
-
 	/**
 	 * @param Account $account
 	 *
@@ -442,9 +420,7 @@ class ImportanceClassifier {
 
 		// Persistence is disabled on some instances (due to no memory cache being available).
 		// Try to train a classifier on-the-fly on those instances.
-		if ($pipeline === null) {
-			$pipeline = $this->train($account, $logger);
-		}
+		$pipeline ??= $this->train($account, $logger);
 
 		// Can't train pipeline and no persistence available? -> Skip rule based classifier ...
 		// It won't yield good results. Instead, we have to wait for the user to accumulate more
@@ -530,7 +506,7 @@ class ImportanceClassifier {
 			'recall' => $recallImportant,
 			'precision' => $precisionImportant,
 			'f1Score' => $f1ScoreImportant,
-		]));
+		], JSON_THROW_ON_ERROR));
 		$logger->debug("classifier validated: recall(important)=$recallImportant, precision(important)=$precisionImportant f1(important)=$f1ScoreImportant");
 
 		$classifier = new Classifier();

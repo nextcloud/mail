@@ -19,7 +19,7 @@ use OCA\Mail\Service\QuickActionsService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use PHPUnit\Framework\MockObject\MockObject;
 
-class QuickActionsServiceTest extends TestCase {
+final class QuickActionsServiceTest extends TestCase {
 
 	/** @var ActionsMapper|MockObject */
 	private $actionsMapper;
@@ -52,7 +52,6 @@ class QuickActionsServiceTest extends TestCase {
 		$actionStep->setOrder(1);
 		$actionStep->setActionId(1);
 
-
 		$this->actionsMapper->expects($this->once())
 			->method('findAll')
 			->with($userId)
@@ -71,7 +70,6 @@ class QuickActionsServiceTest extends TestCase {
 		$this->assertIsArray($result);
 		$this->assertCount(1, $result);
 	}
-
 
 	public function testFind(): void {
 		$actionId = 1;
@@ -207,6 +205,24 @@ class QuickActionsServiceTest extends TestCase {
 		$this->assertEquals($actionId, $result->getActionId());
 		$this->assertNull($result->getTagId());
 		$this->assertNull($result->getMailboxId());
+	}
+
+	public function testCreateRemoveTagsActionStepWithoutTagId(): void {
+		$name = 'removeTags';
+		$actionStep = new ActionStep();
+		$actionStep->setName($name);
+		$actionStep->setOrder(1);
+		$actionStep->setActionId(1);
+
+		$this->actionStepMapper->expects($this->once())
+			->method('insert')
+			->with($actionStep)
+			->willReturn($actionStep);
+
+		$result = $this->quickActionsService->createActionStep($name, 1, 1);
+
+		$this->assertEquals($name, $result->getName());
+		$this->assertNull($result->getTagId());
 	}
 
 	public function testUpdateActionStep(): void {
@@ -345,6 +361,5 @@ class QuickActionsServiceTest extends TestCase {
 
 		$this->quickActionsService->createActionStep('moveThread', 1, 1);
 	}
-
 
 }

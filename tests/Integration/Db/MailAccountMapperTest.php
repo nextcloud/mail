@@ -22,7 +22,7 @@ use function random_int;
  * @group DB
  * @covers \OCA\Mail\Db\MailAccountMapper
  */
-class MailAccountMapperTest extends TestCase {
+final class MailAccountMapperTest extends TestCase {
 	use DatabaseTransaction;
 
 	/** @var MailAccountMapper */
@@ -61,7 +61,7 @@ class MailAccountMapperTest extends TestCase {
 		$this->account->setOrder(27);
 	}
 
-	public function testFind() {
+	public function testFind(): void {
 		/** @var MailAccount $b */
 		$b = $this->mapper->insert($this->account);
 
@@ -77,7 +77,7 @@ class MailAccountMapperTest extends TestCase {
 		$this->assertEquals($b->toJson(), $c->toJson());
 	}
 
-	public function testSave() {
+	public function testSave(): void {
 		$a = $this->account;
 
 		// test insert
@@ -104,5 +104,19 @@ class MailAccountMapperTest extends TestCase {
 
 		$this->expectException(DoesNotExistException::class);
 		$this->mapper->findById($this->account->getId());
+	}
+
+	public function testStoresLoginNamesUpToRfcMaximum(): void {
+		$login = str_repeat('a', 244) . '@domain.tld';
+		$this->account->setInboundUser($login);
+		$this->account->setOutboundUser($login);
+		$this->account->setSieveUser($login);
+
+		$this->mapper->insert($this->account);
+		$found = $this->mapper->findById($this->account->getId());
+
+		$this->assertSame($login, $found->getInboundUser());
+		$this->assertSame($login, $found->getOutboundUser());
+		$this->assertSame($login, $found->getSieveUser());
 	}
 }

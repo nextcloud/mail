@@ -15,9 +15,6 @@ use OCP\DB\Types;
 use OCP\Migration\IOutput;
 use OCP\Migration\SimpleMigrationStep;
 
-/**
- * @psalm-api
- */
 class Version1100Date20210317164707 extends SimpleMigrationStep {
 	/**
 	 * @param IOutput $output
@@ -33,7 +30,7 @@ class Version1100Date20210317164707 extends SimpleMigrationStep {
 		$table = $schema->getTable('mail_aliases');
 		$table->addColumn('signature', Types::TEXT, [
 			'notnull' => false,
-			'length' => 1024,
+			'length' => null,
 			'default' => '',
 		]);
 
