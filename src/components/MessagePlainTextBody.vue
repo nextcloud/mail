@@ -7,6 +7,7 @@
 		<NeedsTranslationInfo
 			v-if="detectedForeignLanguage"
 			:isHtml="false"
+			:accountId="message.accountId"
 			@translate="$emit('translate', detectedForeignLanguage)" />
 		<MdnRequest :message="message" />
 		<div id="message-container" v-html="nl2br(enhancedBody)" />
