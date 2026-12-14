@@ -22,6 +22,7 @@ use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\IMAP\PreviewEnhancer;
 use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\MailManager;
+use OCA\Mail\Service\MessagePermissionService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IUser;
@@ -37,6 +38,7 @@ class MailSearch implements IMailSearch {
 		private PreviewEnhancer $previewEnhancer,
 		ITimeFactory $timeFactory,
 		private GovernanceLabelService $governanceLabelService,
+		private MessagePermissionService $messagePermissionService,
 	) {
 		$this->timeFactory = $timeFactory;
 	}
@@ -54,6 +56,7 @@ class MailSearch implements IMailSearch {
 			throw new DoesNotExistException('Message does not exist');
 		}
 		$this->governanceLabelService->applyAssignedLabels($account->getUserId(), $processed);
+		$this->messagePermissionService->applyDownloadAllowed($account->getUserId(), $processed);
 		return $processed[0];
 	}
 
@@ -112,7 +115,6 @@ class MailSearch implements IMailSearch {
 		if ($query->getThreaded() && $matchUnreadThreads) {
 			$messages = $this->messageMapper->findThreadUnreadState($messages);
 		}
-
 		$messages = $this->previewEnhancer->process(
 			$account,
 			$mailbox,
@@ -121,6 +123,7 @@ class MailSearch implements IMailSearch {
 			$userId
 		);
 		$this->governanceLabelService->applyAssignedLabels($accountUserId, $messages);
+		$this->messagePermissionService->applyDownloadAllowed($accountUserId, $messages);
 
 		return $messages;
 	}

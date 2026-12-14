@@ -437,6 +437,7 @@
 					{{ t('mail', 'Create task') }}
 				</NcActionButton>
 				<NcActionLink
+					v-if="data.downloadAllowed !== false"
 					:closeAfterClick="true"
 					:href="exportMessageLink">
 					<template #icon>
@@ -445,6 +446,7 @@
 					{{ t('mail', 'Download message') }}
 				</NcActionLink>
 				<NcActionButton
+					v-if="data.downloadAllowed !== false"
 					class="message-save-to-cloud"
 					:disabled="savingToCloud"
 					:closeAfterClick="true"
