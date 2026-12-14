@@ -28,6 +28,7 @@ use OCA\Mail\Service\HtmlPurify\TransformURLScheme;
 use OCP\IRequest;
 use OCP\IURLGenerator;
 use OCP\Util;
+use Psr\Log\LoggerInterface;
 use Sabberworm\CSS\OutputFormat;
 use Sabberworm\CSS\Parser;
 use Sabberworm\CSS\Value\CSSString;
@@ -40,6 +41,8 @@ require_once __DIR__ . '/../../vendor/cerdic/css-tidy/class.csstidy.php';
  * @psalm-import-type IMAPAttachment from IMAPMessage
  */
 class Html {
+	public const MAX_SANITIZED_TAGS = 100_000;
+
 	/** @var IURLGenerator */
 	private $urlGenerator;
 
@@ -50,6 +53,7 @@ class Html {
 		IURLGenerator $urlGenerator,
 		IRequest $request,
 		private ProxyHmacGenerator $hmacGenerator,
+		private LoggerInterface $logger,
 	) {
 		$this->urlGenerator = $urlGenerator;
 		$this->request = $request;
@@ -144,6 +148,16 @@ class Html {
 	 * @param list<IMAPAttachment> $inlineAttachments
 	 */
 	public function sanitizeHtmlMailBody(int $messageId, string $mailBody, array $inlineAttachments): string {
+		$tagCount = substr_count($mailBody, '<');
+		if ($tagCount > self::MAX_SANITIZED_TAGS) {
+			$this->logger->info('HTML body of message {id} has {count} tags, more than {max}, rendering it as plain text', [
+				'id' => $messageId,
+				'count' => $tagCount,
+				'max' => self::MAX_SANITIZED_TAGS,
+			]);
+			return $this->renderAsPlainText($mailBody);
+		}
+
 		$inlineAttachments = $this->addAttachmentUrl($messageId, $inlineAttachments);
 
 		$config = HTMLPurifier_Config::createDefault();
@@ -221,6 +235,12 @@ class Html {
 			$result = $this->sanitizeStyleSheet($joinedStyles) . $result;
 		}
 		return $result;
+	}
+
+	private function renderAsPlainText(string $mailBody): string {
+		$withoutBlocks = preg_replace('/<(style|script|head)\b[^>]*>.*?<\/\1\s*>/is', '', $mailBody) ?? $mailBody;
+		$text = html_entity_decode(strip_tags($withoutBlocks), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+		return '<pre style="white-space: pre-wrap">' . htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</pre>';
 	}
 
 	/**

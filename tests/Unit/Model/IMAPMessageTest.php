@@ -22,6 +22,7 @@ use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Service\Html;
 use OCP\IRequest;
 use OCP\IURLGenerator;
+use Psr\Log\LoggerInterface;
 use RuntimeException;
 
 final class IMAPMessageTest extends TestCase {
@@ -44,7 +45,7 @@ final class IMAPMessageTest extends TestCase {
 			->disableOriginalConstructor()
 			->getMock();
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
-		$htmlService = new Html($urlGenerator, $request, $hmacGenerator);
+		$htmlService = new Html($urlGenerator, $request, $hmacGenerator, $this->createStub(LoggerInterface::class));
 
 		$part = Horde_Mime_Part::parseMessage(file_get_contents(__DIR__ . '/../../data/mail-message-123.txt'),
 			['level' => 1]);

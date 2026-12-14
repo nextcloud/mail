@@ -16,6 +16,7 @@ use OCA\Mail\Service\Html;
 use OCP\IRequest;
 use OCP\IURLGenerator;
 use OCP\Server;
+use Psr\Log\LoggerInterface;
 
 final class HtmlTest extends TestCase {
 	/**
@@ -28,7 +29,7 @@ final class HtmlTest extends TestCase {
 		$request = Server::get(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->createStub(LoggerInterface::class));
 		$withLinks = $html->convertLinks($text);
 
 		self::assertSame($expected, $withLinks);
@@ -64,7 +65,7 @@ final class HtmlTest extends TestCase {
 		$request = Server::get(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->createStub(LoggerInterface::class));
 		$withLinks = $html->convertLinks($text);
 
 		self::assertNotSame('', $withLinks);
@@ -86,7 +87,7 @@ final class HtmlTest extends TestCase {
 		$request = Server::get(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->createStub(LoggerInterface::class));
 		$text = "Hello team, \u{1F609}\r\n\r\nÜmlaut test: äöüß";
 		$withLinks = $html->convertLinks($text);
 
@@ -99,7 +100,7 @@ final class HtmlTest extends TestCase {
 		$request = Server::get(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->createStub(LoggerInterface::class));
 		$text = '/home/user/something/text.java';
 		$result = $html->convertLinks($text);
 
@@ -117,7 +118,7 @@ final class HtmlTest extends TestCase {
 		$request = \OCP\Server::get(\OCP\IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->createStub(LoggerInterface::class));
 		[$b, $s] = $html->parseMailBody($text);
 		$this->assertSame($expectedBody, $b);
 		$this->assertSame($expectedSignature, $s);
@@ -144,7 +145,7 @@ final class HtmlTest extends TestCase {
 		$urlGenerator = $this->createStub(IURLGenerator::class);
 		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
-		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->createStub(LoggerInterface::class));
 		$text = "> quote\r\n> -- \r\n> old signature\r\n\r\nBonjour\r\n";
 
 		[$body, $signature] = $html->parseMailBody($html->convertLinks($text));
@@ -164,7 +165,7 @@ final class HtmlTest extends TestCase {
 		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->createStub(LoggerInterface::class));
 		$inlineAttachments = [['id' => '7', 'cid' => 'image001@example.com']];
 
 		$result = $html->sanitizeHtmlMailBody(42, '<img src="cid:image001@example.com">', $inlineAttachments);
@@ -183,7 +184,7 @@ final class HtmlTest extends TestCase {
 		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->createStub(LoggerInterface::class));
 		$inlineAttachments = [['id' => '7', 'cid' => 'image001@example.com']];
 
 		$result = $html->sanitizeHtmlMailBody(42, '<img src="cid:image001@example.com">', $inlineAttachments);
@@ -219,7 +220,7 @@ final class HtmlTest extends TestCase {
 			</html>
 			HTML;
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->createStub(LoggerInterface::class));
 		$result = $html->sanitizeHtmlMailBody(42, $mailBody, []);
 
 		self::assertStringNotContainsString('[if !mso]', $result);
@@ -237,7 +238,7 @@ final class HtmlTest extends TestCase {
 		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->createStub(LoggerInterface::class));
 		$result = $html->sanitizeHtmlMailBody(42, "$conditional<p>Kept</p>", []);
 
 		self::assertDoesNotMatchRegularExpression('/<!\[\s*(?:end)?if\b/i', $result);
@@ -273,7 +274,7 @@ final class HtmlTest extends TestCase {
 			'</style>',
 		]);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->createStub(LoggerInterface::class));
 		$sanitizedStyleSheet = $html->sanitizeStyleSheet($styleSheet);
 		self::assertSame($expected, $sanitizedStyleSheet);
 	}
@@ -283,7 +284,7 @@ final class HtmlTest extends TestCase {
 		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->createStub(LoggerInterface::class));
 		$result = $html->sanitizeHtmlMailBody(42, '<p id="target">hello</p>', []);
 
 		$this->assertStringContainsString('id="target"', $result);
@@ -295,7 +296,7 @@ final class HtmlTest extends TestCase {
 		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->createStub(LoggerInterface::class));
 		$result = $html->sanitizeHtmlMailBody(
 			42,
 			'<figure class="image image-style-align-center"><img src="https://example.com/i.png" alt=""><figcaption>Caption</figcaption></figure>',
@@ -306,13 +307,13 @@ final class HtmlTest extends TestCase {
 		$this->assertStringContainsString('<figcaption>Caption</figcaption>', $result);
 	}
 
-	private function sanitizeMailBody(string $body): string {
+	private function sanitizeMailBody(string $body, ?LoggerInterface $logger = null): string {
 		$urlGenerator = $this->createStub(IURLGenerator::class);
 		$urlGenerator->method('linkToRoute')->willReturn('/apps/mail/proxy?id=42&hmac=abc');
 		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$html = new Html($urlGenerator, $request, $hmacGenerator, $logger ?? $this->createStub(LoggerInterface::class));
 
 		return $html->sanitizeHtmlMailBody(42, $body, []);
 	}
@@ -540,5 +541,64 @@ final class HtmlTest extends TestCase {
 		$this->assertSame($depth, substr_count($result, '<a '));
 		$this->assertSame($depth, substr_count($result, '</a>'));
 		$this->assertDoesNotMatchRegularExpression('#<a[^>]*>(?:(?!</a>).)*<a[ >]#s', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyRendersBodyWithTooManyTagsAsText(): void {
+		$result = $this->sanitizeMailBody(
+			'<p title="' . str_repeat('<', Html::MAX_SANITIZED_TAGS - 1) . '">kept <b>bold</b></p>'
+		);
+
+		$this->assertStringStartsWith('<pre', $result);
+		$this->assertStringContainsString('kept bold', $result);
+		$this->assertStringNotContainsString('<b>', $result);
+		$this->assertStringNotContainsString('<p title', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyEscapesTextOfBodyWithTooManyTags(): void {
+		$result = $this->sanitizeMailBody(
+			'<p title="' . str_repeat('<', Html::MAX_SANITIZED_TAGS - 1) . '">'
+			. '&lt;img src=x onerror=alert(1)&gt;<script>alert(2)</script><style>p{color:red}</style></p>'
+		);
+
+		$this->assertStringContainsString('&lt;img src=x onerror=alert(1)&gt;', $result);
+		$this->assertStringNotContainsString('<img', $result);
+		$this->assertStringNotContainsString('<script', $result);
+		$this->assertStringNotContainsString('alert(2)', $result);
+		$this->assertStringNotContainsString('color:red', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyEscapesUnterminatedStyleOfBodyWithTooManyTags(): void {
+		$result = $this->sanitizeMailBody(
+			'<p title="' . str_repeat('<', Html::MAX_SANITIZED_TAGS - 1) . '">kept</p><style>p{color:red}'
+		);
+
+		$this->assertStringContainsString('kept', $result);
+		$this->assertStringNotContainsString('<style', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyPurifiesBodyAtTagLimit(): void {
+		$result = $this->sanitizeMailBody(
+			'<p title="' . str_repeat('<', Html::MAX_SANITIZED_TAGS - 2) . '">kept</p>'
+		);
+
+		$this->assertStringNotContainsString('<pre', $result);
+		$this->assertStringContainsString('<p title="&lt;', $result);
+		$this->assertStringContainsString('kept</p>', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyLogsBodyWithTooManyTags(): void {
+		$logger = $this->createMock(LoggerInterface::class);
+		$logger->expects(self::once())
+			->method('info')
+			->with(self::anything(), self::callback(static fn (array $context): bool => $context['id'] === 42));
+
+		$this->sanitizeMailBody('<p title="' . str_repeat('<', Html::MAX_SANITIZED_TAGS) . '">kept</p>', $logger);
+	}
+
+	public function testSanitizeHtmlMailBodyDoesNotLogBodyWithinTagLimit(): void {
+		$logger = $this->createMock(LoggerInterface::class);
+		$logger->expects(self::never())->method('info');
+
+		$this->sanitizeMailBody('<p>kept</p>', $logger);
 	}
 }
