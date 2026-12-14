@@ -88,8 +88,24 @@ final class MessageApiControllerTest extends TestCase {
 		$this->delegationService->method('resolveAccountUserId')->willReturn($this->userId);
 		$this->delegationService->method('resolveMessageUserId')->willReturn($this->userId);
 
-		$this->controller = new MessageApiController($this->appName,
-			$this->userId,
+		$this->controller = $this->createController($this->userId);
+
+		$mailAccount = new MailAccount();
+		$mailAccount->setId($this->accountId);
+		$mailAccount->setEmail($this->fromEmail);
+		$this->account = new Account($mailAccount);
+		$this->message = new LocalMessage();
+		$this->message->setAccountId($this->accountId);
+		$this->message->setSubject('');
+		$this->message->setBodyHtml('');
+		$this->message->setHtml(true);
+		$this->message->setType(LocalMessage::TYPE_OUTGOING);
+	}
+
+	private function createController(?string $userId): MessageApiController {
+		return new MessageApiController(
+			$this->appName,
+			$userId,
 			$this->request,
 			$this->accountService,
 			$this->aliasesService,
@@ -105,17 +121,32 @@ final class MessageApiControllerTest extends TestCase {
 			$this->delegationService,
 			$this->snoozeService,
 		);
+	}
 
+	private function createAccount(?int $snoozeMailboxId): Account {
 		$mailAccount = new MailAccount();
 		$mailAccount->setId($this->accountId);
 		$mailAccount->setEmail($this->fromEmail);
-		$this->account = new Account($mailAccount);
-		$this->message = new LocalMessage();
-		$this->message->setAccountId($this->accountId);
-		$this->message->setSubject('');
-		$this->message->setBodyHtml('');
-		$this->message->setHtml(true);
-		$this->message->setType(LocalMessage::TYPE_OUTGOING);
+		$mailAccount->setSnoozeMailboxId($snoozeMailboxId);
+
+		return new Account($mailAccount);
+	}
+
+	private function createMessage(?int $mailboxId = null): Message {
+		$message = new Message();
+		$message->setId($this->messageId);
+		$message->setMailboxId($mailboxId ?? $this->mailboxId);
+		$message->setUid(1);
+
+		return $message;
+	}
+
+	private function createMailbox(int $id, ?int $accountId = null): Mailbox {
+		$mailbox = new Mailbox();
+		$mailbox->setId($id);
+		$mailbox->setAccountId($accountId ?? $this->accountId);
+
+		return $mailbox;
 	}
 
 	/**
@@ -129,7 +160,6 @@ final class MessageApiControllerTest extends TestCase {
 		$mailbox = new Mailbox();
 		$mailbox->setAccountId($this->accountId);
 		$imapMessage = $this->createMock(IMAPMessage::class);
-
 
 		$this->logger->expects(self::never())
 			->method('warning');
@@ -739,22 +769,18 @@ final class MessageApiControllerTest extends TestCase {
 	}
 
 	public function testSnooze(): void {
-		$destMailboxId = 99;
-		$unixTimestamp = 1755600000;
+		$snoozeMailboxId = 99;
+		$snoozedUntil = 1755600000;
+		$now = 1755500000;
 
-		$message = new Message();
-		$message->setId($this->messageId);
-		$message->setMailboxId($this->mailboxId);
-		$message->setUid(1);
+		$message = $this->createMessage();
+		$srcMailbox = $this->createMailbox($this->mailboxId);
+		$snoozeMailbox = $this->createMailbox($snoozeMailboxId);
+		$account = $this->createAccount($snoozeMailboxId);
 
-		$srcMailbox = new Mailbox();
-		$srcMailbox->setId($this->mailboxId);
-		$srcMailbox->setAccountId($this->accountId);
-
-		$dstMailbox = new Mailbox();
-		$dstMailbox->setId($destMailboxId);
-		$dstMailbox->setAccountId($this->accountId);
-
+		$this->time->expects(self::once())
+			->method('getTime')
+			->willReturn($now);
 		$this->mailManager->expects(self::once())
 			->method('getMessage')
 			->with($this->userId, $this->messageId)
@@ -763,21 +789,260 @@ final class MessageApiControllerTest extends TestCase {
 			->method('getMailbox')
 			->willReturnMap([
 				[$this->userId, $this->mailboxId, $srcMailbox],
-				[$this->userId, $destMailboxId, $dstMailbox],
+				[$this->userId, $snoozeMailboxId, $snoozeMailbox],
 			]);
-		$this->accountService->expects(self::exactly(2))
+		$this->accountService->expects(self::once())
 			->method('find')
 			->with($this->userId, $this->accountId)
-			->willReturn($this->account);
+			->willReturn($account);
 		$this->snoozeService->expects(self::once())
 			->method('snoozeMessage')
-			->with($message, $unixTimestamp, $this->account, $srcMailbox, $this->account, $dstMailbox);
+			->with($message, $snoozedUntil, $account, $srcMailbox, $account, $snoozeMailbox)
+			->willReturn(true);
 		$this->delegationService->expects(self::once())
 			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId snoozed message <$this->messageId> to <$unixTimestamp> on behalf of $this->userId");
+			->with($this->userId, $this->userId, "$this->userId snoozed message <$this->messageId> to <$snoozedUntil> on behalf of $this->userId");
 
-		$expected = new DataResponse('', Http::STATUS_OK);
-		$actual = $this->controller->snooze($this->messageId, $unixTimestamp, $destMailboxId);
+		$expected = new DataResponse([
+			'id' => $this->messageId,
+			'snoozedUntil' => $snoozedUntil,
+		], Http::STATUS_OK);
+		$actual = $this->controller->snooze($this->messageId, $snoozedUntil);
+
+		$this->assertEquals($expected, $actual);
+	}
+
+	public function testSnoozeWithoutUser(): void {
+		$controller = $this->createController(null);
+		$this->snoozeService->expects(self::never())
+			->method('snoozeMessage');
+
+		$expected = new DataResponse('User is not logged in', Http::STATUS_UNAUTHORIZED);
+		$actual = $controller->snooze($this->messageId, 1755600000);
+
+		$this->assertEquals($expected, $actual);
+	}
+
+	public function testSnoozeMessageNotFound(): void {
+		$this->time->method('getTime')
+			->willReturn(1755500000);
+		$this->mailManager->expects(self::once())
+			->method('getMessage')
+			->willThrowException(new DoesNotExistException(''));
+		$this->snoozeService->expects(self::never())
+			->method('snoozeMessage');
+
+		$expected = new DataResponse('Message, Account or Mailbox not found', Http::STATUS_NOT_FOUND);
+		$actual = $this->controller->snooze($this->messageId, 1755600000);
+
+		$this->assertEquals($expected, $actual);
+	}
+
+	public function testSnoozeMailboxNotFound(): void {
+		$this->time->method('getTime')
+			->willReturn(1755500000);
+		$this->mailManager->expects(self::once())
+			->method('getMessage')
+			->willReturn($this->createMessage());
+		$this->mailManager->expects(self::once())
+			->method('getMailbox')
+			->willThrowException(new ClientException());
+		$this->snoozeService->expects(self::never())
+			->method('snoozeMessage');
+
+		$expected = new DataResponse('Message, Account or Mailbox not found', Http::STATUS_NOT_FOUND);
+		$actual = $this->controller->snooze($this->messageId, 1755600000);
+
+		$this->assertEquals($expected, $actual);
+	}
+
+	public function testSnoozeAccountNotFound(): void {
+		$this->time->method('getTime')
+			->willReturn(1755500000);
+		$this->mailManager->expects(self::once())
+			->method('getMessage')
+			->willReturn($this->createMessage());
+		$this->mailManager->expects(self::once())
+			->method('getMailbox')
+			->willReturn($this->createMailbox($this->mailboxId));
+		$this->accountService->expects(self::once())
+			->method('find')
+			->willThrowException(new ClientException());
+		$this->snoozeService->expects(self::never())
+			->method('snoozeMessage');
+
+		$expected = new DataResponse('Message, Account or Mailbox not found', Http::STATUS_NOT_FOUND);
+		$actual = $this->controller->snooze($this->messageId, 1755600000);
+
+		$this->assertEquals($expected, $actual);
+	}
+
+	public function testSnoozeWithoutConfiguredSnoozeMailbox(): void {
+		$this->time->method('getTime')
+			->willReturn(1755500000);
+		$this->mailManager->expects(self::once())
+			->method('getMessage')
+			->willReturn($this->createMessage());
+		$this->mailManager->expects(self::once())
+			->method('getMailbox')
+			->willReturn($this->createMailbox($this->mailboxId));
+		$this->accountService->expects(self::once())
+			->method('find')
+			->willReturn($this->createAccount(null));
+		$this->snoozeService->expects(self::never())
+			->method('snoozeMessage');
+
+		$expected = new DataResponse('No snooze mailbox is configured for this account', Http::STATUS_CONFLICT);
+		$actual = $this->controller->snooze($this->messageId, 1755600000);
+
+		$this->assertEquals($expected, $actual);
+	}
+
+	public function testSnoozeMailboxMissing(): void {
+		$snoozeMailboxId = 99;
+
+		$this->time->method('getTime')
+			->willReturn(1755500000);
+		$this->mailManager->expects(self::once())
+			->method('getMessage')
+			->willReturn($this->createMessage());
+		$this->mailManager->expects(self::exactly(2))
+			->method('getMailbox')
+			->willReturnCallback(function (string $uid, int $id): Mailbox {
+				if ($id === 99) {
+					throw new ClientException();
+				}
+
+				$mailbox = new Mailbox();
+				$mailbox->setId($id);
+				$mailbox->setAccountId($this->accountId);
+
+				return $mailbox;
+			});
+		$this->accountService->expects(self::once())
+			->method('find')
+			->willReturn($this->createAccount($snoozeMailboxId));
+		$this->snoozeService->expects(self::never())
+			->method('snoozeMessage');
+
+		$expected = new DataResponse('Snooze mailbox not found', Http::STATUS_CONFLICT);
+		$actual = $this->controller->snooze($this->messageId, 1755600000);
+
+		$this->assertEquals($expected, $actual);
+	}
+
+	public function testSnoozeRejectsPastTimestamp(): void {
+		$now = 1755600000;
+
+		$this->time->expects(self::once())
+			->method('getTime')
+			->willReturn($now);
+		$this->mailManager->expects(self::never())
+			->method('getMessage');
+		$this->snoozeService->expects(self::never())
+			->method('snoozeMessage');
+
+		$expected = new DataResponse('The snooze time must be in the future and within the allowed range', Http::STATUS_UNPROCESSABLE_ENTITY);
+		$actual = $this->controller->snooze($this->messageId, $now);
+
+		$this->assertEquals($expected, $actual);
+	}
+
+	public function testSnoozeRejectsMillisecondTimestamp(): void {
+		$now = 1755600000;
+
+		$this->time->expects(self::once())
+			->method('getTime')
+			->willReturn($now);
+		$this->mailManager->expects(self::never())
+			->method('getMessage');
+		$this->snoozeService->expects(self::never())
+			->method('snoozeMessage');
+
+		$expected = new DataResponse('The snooze time must be in the future and within the allowed range', Http::STATUS_UNPROCESSABLE_ENTITY);
+		$actual = $this->controller->snooze($this->messageId, $now * 1000);
+
+		$this->assertEquals($expected, $actual);
+	}
+
+	public function testSnoozeFailsToScheduleWakeUp(): void {
+		$snoozeMailboxId = 99;
+		$snoozedUntil = 1755600000;
+
+		$message = $this->createMessage();
+		$srcMailbox = $this->createMailbox($this->mailboxId);
+		$snoozeMailbox = $this->createMailbox($snoozeMailboxId);
+		$account = $this->createAccount($snoozeMailboxId);
+
+		$this->time->method('getTime')
+			->willReturn(1755500000);
+		$this->mailManager->expects(self::once())
+			->method('getMessage')
+			->willReturn($message);
+		$this->mailManager->expects(self::exactly(2))
+			->method('getMailbox')
+			->willReturnMap([
+				[$this->userId, $this->mailboxId, $srcMailbox],
+				[$this->userId, $snoozeMailboxId, $snoozeMailbox],
+			]);
+		$this->accountService->expects(self::once())
+			->method('find')
+			->willReturn($account);
+		$this->snoozeService->expects(self::once())
+			->method('snoozeMessage')
+			->willReturn(false);
+		$this->delegationService->expects(self::never())
+			->method('logDelegatedAction');
+
+		$expected = new DataResponse('The message was moved but could not be scheduled to wake up', Http::STATUS_INTERNAL_SERVER_ERROR);
+		$actual = $this->controller->snooze($this->messageId, $snoozedUntil);
+
+		$this->assertEquals($expected, $actual);
+	}
+
+	public function testSnoozeOnBehalfOfDelegatedOwner(): void {
+		$owner = 'jane';
+		$snoozeMailboxId = 99;
+		$snoozedUntil = 1755600000;
+
+		$message = $this->createMessage();
+		$srcMailbox = $this->createMailbox($this->mailboxId);
+		$snoozeMailbox = $this->createMailbox($snoozeMailboxId);
+		$account = $this->createAccount($snoozeMailboxId);
+
+		$this->delegationService = $this->createMock(DelegationService::class);
+		$this->controller = $this->createController($this->userId);
+		$this->delegationService->method('resolveMessageUserId')
+			->with($this->messageId, $this->userId)
+			->willReturn($owner);
+		$this->time->method('getTime')
+			->willReturn(1755500000);
+		$this->mailManager->expects(self::once())
+			->method('getMessage')
+			->with($owner, $this->messageId)
+			->willReturn($message);
+		$this->mailManager->expects(self::exactly(2))
+			->method('getMailbox')
+			->willReturnMap([
+				[$owner, $this->mailboxId, $srcMailbox],
+				[$owner, $snoozeMailboxId, $snoozeMailbox],
+			]);
+		$this->accountService->expects(self::once())
+			->method('find')
+			->with($owner, $this->accountId)
+			->willReturn($account);
+		$this->snoozeService->expects(self::once())
+			->method('snoozeMessage')
+			->willReturn(true);
+		$this->delegationService->expects(self::once())
+			->method('logDelegatedAction')
+			->with($this->userId, $owner, "$this->userId snoozed message <$this->messageId> to <$snoozedUntil> on behalf of $owner");
+
+		$expected = new DataResponse([
+			'id' => $this->messageId,
+			'snoozedUntil' => $snoozedUntil,
+		], Http::STATUS_OK);
+		$actual = $this->controller->snooze($this->messageId, $snoozedUntil);
 
 		$this->assertEquals($expected, $actual);
 	}

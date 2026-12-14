@@ -46,6 +46,11 @@ namespace OCA\Mail;
  *
  * @psalm-type MailMessageApiAttachment = array{ name: string, mime: string, size: int<0, max>, content: string}
  *
+ * @psalm-type MailMessageSnoozeApiResponse = array{
+ *     id: int<1, max>,
+ *     snoozedUntil: int<0, max>,
+ * }
+ *
  * @psalm-type MailAccountListResponse = array{
  *      id: int,
  *      email: string,

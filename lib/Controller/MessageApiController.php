@@ -47,8 +47,11 @@ use function array_merge;
 /**
  * @psalm-import-type MailMessageApiResponse from ResponseDefinitions
  * @psalm-import-type MailMessageApiAttachment from ResponseDefinitions
+ * @psalm-import-type MailMessageSnoozeApiResponse from ResponseDefinitions
  */
 class MessageApiController extends OCSController {
+
+	private const MAX_SNOOZE_DURATION = 10 * 365 * 24 * 60 * 60;
 
 	public function __construct(
 		string $appName,
@@ -480,38 +483,69 @@ class MessageApiController extends OCSController {
 	 * Snooze a mail message
 	 *
 	 * @param int $id the message id
-	 * @param int $destMailboxId the destination mail box
-	 * @param int $unixTimestamp the time the message should reappear
-	 * @return DataResponse<Http::STATUS_OK, string, array{}>|DataResponse<Http::STATUS_NOT_FOUND, string, array{}>
+	 * @param int $snoozedUntil the timestamp in seconds since the Unix epoch when the message should reappear
+	 * @return DataResponse<Http::STATUS_OK, MailMessageSnoozeApiResponse, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_UNAUTHORIZED|Http::STATUS_NOT_FOUND|Http::STATUS_CONFLICT|Http::STATUS_UNPROCESSABLE_ENTITY|Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_SERVICE_UNAVAILABLE, string, array{}>
 	 *
-	 * 200: Mail Message snoozed successfully
-	 * 404: User, Message, Account or Mailbox not found
-	 * @throws ClientException
-	 * @throws ServiceException
-	 * @throws Throwable
+	 * 200: Mail message snoozed successfully
+	 * 400: The message could not be moved to the snooze mailbox
+	 * 401: User is not logged in
+	 * 404: Message, account or mailbox not found
+	 * 409: No snooze mailbox is configured for the account
+	 * 422: The snooze time is in the past or too far in the future
+	 * 500: The message was moved but could not be scheduled to wake up
+	 * 503: The mail server is temporarily unavailable
 	 */
-	#[ApiRoute(verb: 'POST', url: '/message/{id}/snooze/{destMailboxId}')]
+	#[ApiRoute(verb: 'POST', url: '/message/{id}/snooze')]
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
 	#[TrapError]
-	public function snooze(int $id, int $unixTimestamp, int $destMailboxId): DataResponse {
+	public function snooze(int $id, int $snoozedUntil): DataResponse {
 		if ($this->userId === null) {
-			return new DataResponse('Account not found.', Http::STATUS_NOT_FOUND);
+			return new DataResponse('User is not logged in', Http::STATUS_UNAUTHORIZED);
 		}
+
+		$now = $this->time->getTime();
+		if ($snoozedUntil <= $now || $snoozedUntil > $now + self::MAX_SNOOZE_DURATION) {
+			return new DataResponse('The snooze time must be in the future and within the allowed range', Http::STATUS_UNPROCESSABLE_ENTITY);
+		}
+
 		try {
 			$effectiveUserId = $this->delegationService->resolveMessageUserId($id, $this->userId);
 			$message = $this->mailManager->getMessage($effectiveUserId, $id);
 			$srcMailbox = $this->mailManager->getMailbox($effectiveUserId, $message->getMailboxId());
-			$dstMailbox = $this->mailManager->getMailbox($effectiveUserId, $destMailboxId);
 			$srcAccount = $this->accountService->find($effectiveUserId, $srcMailbox->getAccountId());
-			$dstAccount = $this->accountService->find($effectiveUserId, $dstMailbox->getAccountId());
-		} catch (DoesNotExistException $e) {
+		} catch (DoesNotExistException|ClientException) {
 			return new DataResponse('Message, Account or Mailbox not found', Http::STATUS_NOT_FOUND);
 		}
 
-		$this->snoozeService->snoozeMessage($message, $unixTimestamp, $srcAccount, $srcMailbox, $dstAccount, $dstMailbox);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId snoozed message <$id> to <$unixTimestamp> on behalf of $effectiveUserId");
+		$snoozeMailboxId = $srcAccount->getMailAccount()->getSnoozeMailboxId();
+		if ($snoozeMailboxId === null) {
+			return new DataResponse('No snooze mailbox is configured for this account', Http::STATUS_CONFLICT);
+		}
 
-		return new DataResponse('', Http::STATUS_OK);
+		try {
+			$snoozeMailbox = $this->mailManager->getMailbox($effectiveUserId, $snoozeMailboxId);
+		} catch (ClientException) {
+			return new DataResponse('Snooze mailbox not found', Http::STATUS_CONFLICT);
+		}
+
+		$snoozed = $this->snoozeService->snoozeMessage(
+			$message,
+			$snoozedUntil,
+			$srcAccount,
+			$srcMailbox,
+			$srcAccount,
+			$snoozeMailbox,
+		);
+		if (!$snoozed) {
+			return new DataResponse('The message was moved but could not be scheduled to wake up', Http::STATUS_INTERNAL_SERVER_ERROR);
+		}
+
+		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId snoozed message <$id> to <$snoozedUntil> on behalf of $effectiveUserId");
+
+		return new DataResponse([
+			'id' => $id,
+			'snoozedUntil' => $snoozedUntil,
+		], Http::STATUS_OK);
 	}
 }
