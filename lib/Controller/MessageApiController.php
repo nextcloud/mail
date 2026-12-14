@@ -24,6 +24,7 @@ use OCA\Mail\Service\Attachment\UploadedFile;
 use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\ItineraryService;
 use OCA\Mail\Service\MailManager;
+use OCA\Mail\Service\MessagePermissionService;
 use OCA\Mail\Service\OutboxService;
 use OCA\Mail\Service\TrustedSenderService;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -65,6 +66,7 @@ class MessageApiController extends OCSController {
 		private ItineraryService $itineraryService,
 		private TrustedSenderService $trustedSenderService,
 		private DelegationService $delegationService,
+		private MessagePermissionService $messagePermissionService,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -312,12 +314,13 @@ class MessageApiController extends OCSController {
 	 * Get the raw rfc2822 email
 	 *
 	 * @param int $id the id of the message
-	 * @return DataResponse<Http::STATUS_OK, ?string, array{}>|DataResponse<Http::STATUS_NOT_FOUND, string, array{}>
+	 * @return DataResponse<Http::STATUS_OK, ?string, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, string, array{}>
 	 *
 	 * 200: Message found
 	 * 404: User was not logged in
 	 * 404: Message, Account or Mailbox not found
 	 * 404: Could not find message on IMAP
+	 * 403: Downloading the message is not allowed
 	 */
 	#[BruteForceProtection('mailGetRawMessage')]
 	#[NoAdminRequired]
@@ -335,6 +338,9 @@ class MessageApiController extends OCSController {
 		} catch (ClientException|DoesNotExistException $e) {
 			$this->logger->error('Message, Account or Mailbox not found', ['exception' => $e->getMessage()]);
 			return new DataResponse('Message, Account or Mailbox not found', Http::STATUS_NOT_FOUND);
+		}
+		if (!$this->messagePermissionService->canDownload($effectiveUserId, $message)) {
+			return new DataResponse('Downloading the message is not allowed', Http::STATUS_FORBIDDEN);
 		}
 
 		try {
@@ -372,9 +378,10 @@ class MessageApiController extends OCSController {
 	 *
 	 * @param int $id the mail id
 	 * @param string $attachmentId the attachment id
-	 * @return DataResponse<Http::STATUS_OK, MailMessageApiAttachment, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, string, array{}>
+	 * @return DataResponse<Http::STATUS_OK, MailMessageApiAttachment, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_FORBIDDEN, string, array{}>
 	 *
 	 * 200: Message found
+	 * 403: Downloading the attachment is not allowed
 	 * 404: User was not logged in
 	 * 404: Message, Account or Mailbox not found
 	 * 404: Could not find attachment
@@ -411,6 +418,10 @@ class MessageApiController extends OCSController {
 		} catch (ServiceException|DoesNotExistException $e) {
 			$this->logger->error('Could not find attachment', ['exception' => $e]);
 			return new DataResponse('Could not find attachment', Http::STATUS_NOT_FOUND);
+		}
+
+		if (!$this->messagePermissionService->canDownloadAttachment($effectiveUserId, $message, $attachment)) {
+			return new DataResponse('Downloading the attachment is not allowed', Http::STATUS_FORBIDDEN);
 		}
 
 		// Body party and embedded messages do not have a name

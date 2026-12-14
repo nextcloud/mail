@@ -51,6 +51,7 @@ class MessageResourceType implements IResourceType {
 	public function getPermissionIds(): array {
 		return [
 			CorePermission::Read->value,
+			CorePermission::DOWNLOAD,
 			CorePermission::Update->value,
 			CorePermission::Delete->value,
 		];
@@ -75,8 +76,8 @@ class MessageResourceType implements IResourceType {
 
 		$userId = $principal->id;
 		$refs = array_keys($keysByRef);
-		$sender = [new AccessEntry(AccessEntry::RECIPIENT_USER, $userId, $this->getPermissionIds())];
-		$recipient = [new AccessEntry(AccessEntry::RECIPIENT_USER, $userId, [CorePermission::Read->value])];
+		$sender = [$this->getAccessEntry($userId, true)];
+		$recipient = [$this->getAccessEntry($userId, false)];
 
 		$access = [];
 		foreach ($this->localMessageMapper->findGovernanceRefsByUserId($userId, $refs) as $ref) {
@@ -92,5 +93,18 @@ class MessageResourceType implements IResourceType {
 		}
 
 		return $access;
+	}
+
+	/**
+	 * Access of a user holding a copy of the mail, only the sender may change it.
+	 *
+	 * @param non-empty-string $userId
+	 */
+	public function getAccessEntry(string $userId, bool $isSender): AccessEntry {
+		return new AccessEntry(
+			AccessEntry::RECIPIENT_USER,
+			$userId,
+			$isSender ? $this->getPermissionIds() : [CorePermission::Read->value, CorePermission::DOWNLOAD],
+		);
 	}
 }
