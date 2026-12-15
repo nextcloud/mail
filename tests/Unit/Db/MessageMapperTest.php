@@ -99,13 +99,7 @@ final class MessageMapperTest extends TestCase {
 		$this->mapper->updateBulk($this->account, false, $this->message);
 	}
 
-	public static function rowByRowWriters(): \Iterator {
-		yield 'preview data' => ['updatePreviewDataBulk'];
-		yield 'iMIP data' => ['updateImipData'];
-	}
-
-	/** @dataProvider rowByRowWriters */
-	public function testRowByRowWritersUpdateInMailboxAndUidOrder(string $writer): void {
+	public function testUpdatePreviewDataBulkUpdatesInMailboxAndUidOrder(): void {
 		$messages = [];
 		foreach ([[2, 5], [1, 9], [2, 1], [1, 3]] as [$mailboxId, $uid]) {
 			$message = new Message();
@@ -122,14 +116,13 @@ final class MessageMapperTest extends TestCase {
 				return 1;
 			});
 
-		$result = $this->mapper->$writer(...$messages);
+		$result = $this->mapper->updatePreviewDataBulk(...$messages);
 
 		self::assertSame([[1, 3], [1, 9], [2, 1], [2, 5]], $written);
 		self::assertSame($messages, $result);
 	}
 
-	/** @dataProvider rowByRowWriters */
-	public function testRowByRowWritersRetryAfterADeadlock(string $writer): void {
+	public function testUpdatePreviewDataBulkRetriesAfterADeadlock(): void {
 		$deadlock = DbalException::wrap(new DeadlockException($this->createMock(DriverException::class), null));
 		$attempts = 0;
 		$this->mockQueryBuilder()
@@ -147,7 +140,7 @@ final class MessageMapperTest extends TestCase {
 		$this->db->expects(self::once())
 			->method('commit');
 
-		$result = $this->mapper->$writer($this->message);
+		$result = $this->mapper->updatePreviewDataBulk($this->message);
 
 		self::assertSame([$this->message], $result);
 		self::assertSame(2, $attempts);

@@ -19,7 +19,7 @@ use OCP\Migration\IOutput;
 use OCP\Migration\SimpleMigrationStep;
 use Override;
 
-class Version6000Date20261209000000 extends SimpleMigrationStep {
+class Version6100Date20261209000000 extends SimpleMigrationStep {
 
 	public function __construct(
 		private IDBConnection $connection,
@@ -76,8 +76,8 @@ class Version6000Date20261209000000 extends SimpleMigrationStep {
 	}
 
 	/**
-	 * Copy the iMIP state of messages that were flagged before this migration
-	 * so invitations that are still unprocessed keep being picked up.
+	 * Copy unprocessed invitations the background job will still pick up,
+	 * matching its 14 day window and filters. Processed history is not copied.
 	 */
 	#[Override]
 	public function postSchemaChange(IOutput $output, Closure $schemaClosure, array $options): void {
@@ -93,39 +93,28 @@ class Version6000Date20261209000000 extends SimpleMigrationStep {
 			return;
 		}
 
-		$existing = [];
-		$selectExisting = $this->connection->getQueryBuilder();
-		$selectExisting->select('id')->from('mail_messages_imip');
-		$result = $selectExisting->executeQuery();
-		while (($id = $result->fetchOne()) !== false) {
-			$existing[(int)$id] = true;
-		}
-		$result->closeCursor();
-
+		$cutoff = $this->timeFactory->getTime() - 60 * 60 * 24 * 14;
 		$select = $this->connection->getQueryBuilder();
-		$select->select('id', 'imip_error', 'imip_processed')
-			->from('mail_messages')
+		$select->select('m.id')
+			->from('mail_messages', 'm')
+			->leftJoin('m', 'mail_messages_imip', 'i', $select->expr()->eq('i.id', 'm.id'))
 			->where(
-				$select->expr()->eq('imip_message', $select->createNamedParameter(true, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL)
+				$select->expr()->eq('m.imip_message', $select->createNamedParameter(true, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
+				$select->expr()->eq('m.imip_processed', $select->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
+				$select->expr()->eq('m.imip_error', $select->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
+				$select->expr()->eq('m.flag_junk', $select->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
+				$select->expr()->gt('m.sent_at', $select->createNamedParameter($cutoff, IQueryBuilder::PARAM_INT)),
+				$select->expr()->isNull('i.id'),
 			);
 
 		$result = $select->executeQuery();
-		$now = $this->timeFactory->getTime();
 		while (($row = $result->fetch()) !== false) {
-			$id = (int)$row['id'];
-			if (isset($existing[$id])) {
-				continue;
-			}
-
 			$insert = $this->connection->getQueryBuilder();
 			$insert->insert('mail_messages_imip')
 				->values([
-					'id' => $insert->createNamedParameter($id, IQueryBuilder::PARAM_INT),
-					'error' => $insert->createNamedParameter((bool)$row['imip_error'], IQueryBuilder::PARAM_BOOL),
-					'processed_at' => $insert->createNamedParameter(
-						((bool)$row['imip_processed']) ? $now : null,
-						((bool)$row['imip_processed']) ? IQueryBuilder::PARAM_INT : IQueryBuilder::PARAM_NULL
-					),
+					'id' => $insert->createNamedParameter((int)$row['id'], IQueryBuilder::PARAM_INT),
+					'error' => $insert->createNamedParameter(false, IQueryBuilder::PARAM_BOOL),
+					'processed_at' => $insert->createNamedParameter(null, IQueryBuilder::PARAM_NULL),
 				]);
 			$insert->executeStatement();
 		}
