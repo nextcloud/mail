@@ -1,3 +1,37 @@
+## [5.13.7](https://github.com/nextcloud/mail/compare/v5.13.6...v5.13.7) (2026-12-15)
+
+
+### Bug Fixes
+
+* **autoconfig:** skip the MX host and ask the ISPDB first ([45cb5ae](https://github.com/nextcloud/mail/commit/45cb5ae1d16f7d5fdcc12a696a6a26b73c8649d1)), closes [#14505](https://github.com/nextcloud/mail/issues/14505) [#14472](https://github.com/nextcloud/mail/issues/14472)
+* **composer:** keep invitations when forwarding ([56680a6](https://github.com/nextcloud/mail/commit/56680a6938cc9cc72c7244fed48d27bbce84f6e0))
+* **db:** apply the search limit across all chunks of ids ([6d22415](https://github.com/nextcloud/mail/commit/6d22415a7e83da248d018f5f795ed744f2bbaf3c)), closes [#14363](https://github.com/nextcloud/mail/issues/14363)
+* **deps:** Fix npm audit ([f3dd466](https://github.com/nextcloud/mail/commit/f3dd46684a812adf4990ae4f67688cd4e2273d9a))
+* **imap:** keep parent levels without a mailbox of their own ([27cf3d6](https://github.com/nextcloud/mail/commit/27cf3d652cc95d58e6344dde8f8ed94014f81966)), closes [#13368](https://github.com/nextcloud/mail/issues/13368)
+* **imip:** let more options close again ([7422d94](https://github.com/nextcloud/mail/commit/7422d9459ee1fe49aefe58117401fd43875317b0))
+* **imip:** link the labels of more options to their fields ([6a2261b](https://github.com/nextcloud/mail/commit/6a2261b66baf22b90f48d53a6d02c73c3a8e8ab1))
+* **imip:** show the target calendar if there is only one ([e6734f2](https://github.com/nextcloud/mail/commit/e6734f2777b3a636994b9567cd255e53e619c48f))
+* **l10n:** Update translations from Transifex ([f6ba42d](https://github.com/nextcloud/mail/commit/f6ba42d8348fe4c3df7aa46769a604df18d1d2c0))
+* **l10n:** Update translations from Transifex ([903302c](https://github.com/nextcloud/mail/commit/903302cca98c65b15709d59e384bd0c07334ae9a))
+* **l10n:** Update translations from Transifex ([87b016e](https://github.com/nextcloud/mail/commit/87b016e4a464dc0811f1f9896bf711574a272f99))
+* **l10n:** Update translations from Transifex ([a559a99](https://github.com/nextcloud/mail/commit/a559a99bbcfa82957f1d96738c4bfcced733ed66))
+* **l10n:** Update translations from Transifex ([196bd2b](https://github.com/nextcloud/mail/commit/196bd2b7823c5b1cd9035bb5ff949e9757e7fcff))
+* **l10n:** Update translations from Transifex ([021b609](https://github.com/nextcloud/mail/commit/021b60954eafb0d006c0b326db010310e4ee7381))
+* **oauth:** report a blocked sign-in pop-up ([e9b65b5](https://github.com/nextcloud/mail/commit/e9b65b52c449924fc5dbc432c5eb45164da648c4)), closes [#14583](https://github.com/nextcloud/mail/issues/14583) [#14583](https://github.com/nextcloud/mail/issues/14583) [#14472](https://github.com/nextcloud/mail/issues/14472)
+* **provisioning:** update the password on login and password change ([a751d8c](https://github.com/nextcloud/mail/commit/a751d8cc144eb9c175bfc361416e517cdff78850)), closes [#14211](https://github.com/nextcloud/mail/issues/14211)
+* **smime:** decrypt with any of the user's private keys ([22a9b95](https://github.com/nextcloud/mail/commit/22a9b956c1b540b1297f5323789144aeaf17851f)), closes [#12670](https://github.com/nextcloud/mail/issues/12670)
+* **sync:** log unreachable mail servers at info level ([88d80d0](https://github.com/nextcloud/mail/commit/88d80d04040e8aa9d170568ba54cf007692678df)), closes [#10409](https://github.com/nextcloud/mail/issues/10409)
+* **ui:** don't open folders that can't hold messages ([ef8381d](https://github.com/nextcloud/mail/commit/ef8381dd8926d8b2729a20794495dc5b19be8831)), closes [#13792](https://github.com/nextcloud/mail/issues/13792)
+* **ui:** keep sub-folders and loaded messages when a folder is updated ([4c83260](https://github.com/nextcloud/mail/commit/4c8326024e604f1eb9e51e6c444c4f5d8543c09e))
+* **ui:** prevent priority inbox overlap ([13bf645](https://github.com/nextcloud/mail/commit/13bf645abf38f477b7d62f72f9825d6679b4f9f2))
+
+
+### Performance Improvements
+
+* **messages:** cache sanitized HTML in getHtmlBody on a miss ([edb4ce5](https://github.com/nextcloud/mail/commit/edb4ce5735bec8d5ef8cf35a643ea5643b157c39)), closes [#14366](https://github.com/nextcloud/mail/issues/14366)
+
+
+
 ## [5.13.6](https://github.com/nextcloud/mail/compare/v5.13.5...v5.13.6) (2026-12-09)
 
 
