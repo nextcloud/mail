@@ -17,6 +17,7 @@ use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Events\NewMessagesSynchronized;
+use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Listener\NewMessagesSummarizeListener;
 use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCP\AppFramework\Services\IAppConfig;
@@ -171,5 +172,18 @@ final class NewMessagesSummarizeListenerTest extends TestCase {
 			->method('summarizeMessages');
 
 		$this->listener->handle($event);
+	}
+
+	public function testLogsServiceExceptionAndDoesNotRethrow(): void {
+		$account = new Account(new MailAccount());
+		$event = new NewMessagesSynchronized($account, $this->createMailbox(1), [$this->createMessage(self::NOW)]);
+		$this->enableLlm();
+		$this->aiService->expects($this->once())
+			->method('summarizeMessages')
+			->willThrowException(new ServiceException('Could not schedule message summary task'));
+
+		$this->listener->handle($event);
+
+		$this->assertTrue($this->logger->hasErrorThatContains('Could not initiate a message summarize task'));
 	}
 }
