@@ -127,6 +127,7 @@ OC.L10N.register(
     "Loading account" : "正在載入帳號",
     "Account updated" : "已更新帳號",
     "Account already exists" : "帳號已存在",
+    "Authorization pop-up blocked. Allow pop-ups for this site and try again." : "授權彈出式視窗已被封鎖。請允許此網站顯示彈出式視窗，然後重試。",
     "Authorization pop-up closed" : "已關閉授權彈出式視窗",
     "Configuration discovery temporarily not available. Please try again later." : "設定探索暫時無法使用。請稍後再試。",
     "There was an error while setting up your account" : "設定您的帳號時發生錯誤",
