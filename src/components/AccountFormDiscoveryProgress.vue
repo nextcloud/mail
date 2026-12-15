@@ -18,14 +18,17 @@ const props = withDefaults(defineProps<{
 	email?: string
 	message?: string
 	progress: DiscoveryProgress[]
+	signInLabel?: string
 }>(), {
 	choices: () => [],
 	email: '',
 	message: '',
+	signInLabel: '',
 })
 
 const emit = defineEmits<{
 	choose: [protocol: DiscoveryProtocol]
+	signIn: []
 }>()
 
 const selected = ref<DiscoveryProtocol | null>(null)
@@ -75,6 +78,10 @@ function onContinue(): void {
 	if (selected.value !== null) {
 		emit('choose', selected.value)
 	}
+}
+
+function onSignIn(): void {
+	emit('signIn')
 }
 
 function statusText(entry: DiscoveryProgress): string {
@@ -142,6 +149,13 @@ function statusText(entry: DiscoveryProgress): string {
 			:disabled="selected === null"
 			@click="onContinue">
 			{{ t('mail', 'Continue') }}
+		</NcButton>
+		<NcButton
+			v-if="signInLabel"
+			class="account-form-discovery-progress__continue"
+			variant="primary"
+			@click="onSignIn">
+			{{ signInLabel }}
 		</NcButton>
 	</section>
 </template>
