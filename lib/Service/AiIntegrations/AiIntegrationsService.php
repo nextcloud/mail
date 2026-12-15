@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Service\AiIntegrations;
 
+use Horde_Imap_Client_Socket;
 use JsonException;
 use OCA\Mail\Account;
 use OCA\Mail\AppInfo\Application;
@@ -73,6 +74,33 @@ class AiIntegrationsService {
 	}
 
 	/**
+	 * @return IMAPMessage|null null if the message is gone or cannot be decrypted
+	 *
+	 * @throws ServiceException
+	 */
+	private function loadMessageForSummary(Horde_Imap_Client_Socket $client, Account $account, Message $entry): ?IMAPMessage {
+		try {
+			$mailbox = $this->mailManager->getMailbox($account->getUserId(), $entry->getMailboxId());
+			return $this->mailManager->getImapMessage(
+				$client,
+				$account,
+				$mailbox,
+				$entry->getUid(),
+				true
+			);
+		} catch (ClientException|SmimeDecryptException $e) {
+			$this->logger->info('Skipped message summary: message could not be loaded', ['exception' => $e, 'messageId' => $entry->getId()]);
+			return null;
+		} catch (ServiceException $e) {
+			if ($e->getPrevious() instanceof DoesNotExistException) {
+				$this->logger->info('Skipped message summary: message could not be loaded', ['exception' => $e, 'messageId' => $entry->getId()]);
+				return null;
+			}
+			throw $e;
+		}
+	}
+
+	/**
 	 * generates summary for each message
 	 *
 	 * @param Account $account
@@ -97,29 +125,12 @@ class AiIntegrationsService {
 					continue;
 				}
 				// retrieve full message from server
-				$userId = $account->getUserId();
-				$mailboxId = $entry->getMailboxId();
-				$messageLocalId = $entry->getId();
-				$messageRemoteId = $entry->getUid();
-				try {
-					$mailbox = $this->mailManager->getMailbox($userId, $mailboxId);
-					$message = $this->mailManager->getImapMessage(
-						$client,
-						$account,
-						$mailbox,
-						$messageRemoteId,
-						true
-					);
-				} catch (ClientException|SmimeDecryptException $e) {
-					$this->logger->info('Skipped message summary: message could not be loaded', ['exception' => $e, 'messageId' => $messageLocalId]);
+				$message = $this->loadMessageForSummary($client, $account, $entry);
+				if ($message === null) {
 					continue;
-				} catch (ServiceException $e) {
-					if ($e->getPrevious() instanceof DoesNotExistException) {
-						$this->logger->info('Skipped message summary: message could not be loaded', ['exception' => $e, 'messageId' => $messageLocalId]);
-						continue;
-					}
-					throw $e;
 				}
+				$userId = $account->getUserId();
+				$messageLocalId = $entry->getId();
 				// skip message if it is encrypted or empty
 				if ($message->isEncrypted() || empty(trim($message->getPlainBody()))) {
 					continue;
