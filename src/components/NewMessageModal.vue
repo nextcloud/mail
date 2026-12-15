@@ -628,11 +628,11 @@ export default {
 			return composerData.bodyPlain
 		},
 
-		patchEditorBody(editorBody) {
+		patchEditorBody(editorBody, edited = true) {
 			if (this.composerData.isHtml) {
-				this.patchComposerData({ bodyHtml: editorBody })
+				this.patchComposerData({ bodyHtml: editorBody }, { edited })
 			} else {
-				this.patchComposerData({ bodyPlain: editorBody })
+				this.patchComposerData({ bodyPlain: editorBody }, { edited })
 			}
 		},
 
@@ -647,10 +647,12 @@ export default {
 			this.cookedComposerData = this.$refs.composer.getMessageData()
 		},
 
-		async patchComposerData(data) {
-			this.changed = true
+		async patchComposerData(data, { edited = true } = {}) {
+			if (edited) {
+				this.changed = true
+			}
 			this.updateCookedComposerData()
-			await this.mainStore.patchComposerData({ ...data, isHtml: this.cookedComposerData.isHtml })
+			await this.mainStore.patchComposerData({ ...data, isHtml: this.cookedComposerData.isHtml }, { edited })
 		},
 
 		onBeforeUnload(e) {

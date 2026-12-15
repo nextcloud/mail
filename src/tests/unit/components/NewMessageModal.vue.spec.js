@@ -3,13 +3,20 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { showSuccess } from '@nextcloud/dialogs'
 import { createLocalVue, shallowMount } from '@vue/test-utils'
 import { createPinia, PiniaVuePlugin, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import NewMessageModal from '../../../components/NewMessageModal.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
-import { updateDraft } from '../../../service/DraftService.js'
+import { saveDraft, updateDraft } from '../../../service/DraftService.js'
 import useMainStore from '../../../store/mainStore.js'
+
+vi.mock('@nextcloud/dialogs', async (importOriginal) => ({
+	...await importOriginal(),
+	showError: vi.fn(),
+	showSuccess: vi.fn(),
+}))
 
 vi.mock('../../../service/DraftService.js', () => ({
 	deleteDraft: vi.fn(),
@@ -54,5 +61,93 @@ describe('NewMessageModal', () => {
 		expect(updateDraft).not.toHaveBeenCalled()
 		expect(view.vm.outboxStore.enqueueFromDraft).not.toHaveBeenCalled()
 		expect(view.vm.outboxStore.sendMessageWithUndo).toHaveBeenCalledWith({ id: 42 })
+	})
+
+	describe('closing an opened draft', () => {
+		const ComposerStub = {
+			render: (h) => h('div'),
+			methods: {
+				getMessageData: () => ({ isHtml: true, attachments: [] }),
+			},
+		}
+		let view
+
+		beforeEach(() => {
+			saveDraft.mockResolvedValue({ id: 7 })
+			const pinia = createPinia()
+			setActivePinia(pinia)
+			const store = useMainStore()
+			store.newMessage = { type: 'imap', data: { isHtml: false, draftId: 5, accountId: 1 }, options: {} }
+			store.showMessageComposer = true
+			view = shallowMount(NewMessageModal, {
+				propsData: { accounts: [] },
+				mocks: { $route: { params: {} } },
+				stubs: { Composer: ComposerStub },
+				localVue,
+				pinia,
+			})
+			view.vm.mainStore.stopComposerSession = vi.fn().mockResolvedValue()
+			view.vm.mainStore.patchComposerData = vi.fn().mockResolvedValue()
+			view.vm.cookedComposerData = { isHtml: false, attachments: [], accountId: 1 }
+		})
+
+		it('keeps an untouched draft where it is', async () => {
+			await view.vm.patchEditorBody('<p>Draft</p>', false)
+
+			await view.vm.onClose()
+
+			expect(view.vm.changed).toBe(false)
+			expect(saveDraft).not.toHaveBeenCalled()
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: false }))
+			expect(showSuccess).not.toHaveBeenCalled()
+			expect(view.vm.mainStore.patchComposerData).toHaveBeenCalledWith({ bodyPlain: '<p>Draft</p>', isHtml: true }, { edited: false })
+		})
+
+		it('does not save an untouched draft when it is minimized', async () => {
+			await view.vm.patchEditorBody('<p>Draft</p>', false)
+
+			await view.vm.onMinimize()
+
+			expect(saveDraft).not.toHaveBeenCalled()
+		})
+
+		it('saves and moves a draft after a body edit', async () => {
+			view.vm.mainStore.composerMessageIsSaved = false
+			await view.vm.patchEditorBody('<p>Draft!</p>', true)
+
+			await view.vm.onClose()
+
+			expect(saveDraft).toHaveBeenCalledTimes(1)
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: true }))
+			expect(showSuccess).toHaveBeenCalledWith('Draft saved')
+		})
+
+		it('still saves a draft whose edit was reverted', async () => {
+			view.vm.mainStore.composerMessageIsSaved = false
+			await view.vm.patchEditorBody('<p>Draft!</p>', true)
+			await view.vm.patchEditorBody('<p>Draft</p>', false)
+
+			await view.vm.onClose()
+
+			expect(view.vm.changed).toBe(true)
+			expect(saveDraft).toHaveBeenCalledTimes(1)
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: true }))
+		})
+
+		it('saves a draft after a subject change', async () => {
+			view.vm.mainStore.composerMessageIsSaved = false
+			await view.vm.patchComposerData({ subject: 'New' })
+
+			await view.vm.onClose()
+
+			expect(saveDraft).toHaveBeenCalledTimes(1)
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: true }))
+		})
+
+		it('treats a body update without edit information as an edit', async () => {
+			await view.vm.patchEditorBody('a last keystroke')
+
+			expect(view.vm.changed).toBe(true)
+		})
 	})
 })
