@@ -163,6 +163,11 @@ class ThreadController extends Controller {
 				$thread,
 				$this->userId,
 			);
+		} catch (ClientException $e) {
+			$this->logger->info('Summarizing thread failed: ' . $e->getMessage(), [
+				'exception' => $e,
+			]);
+			return new JSONResponse([], Http::STATUS_NOT_FOUND);
 		} catch (\Throwable $e) {
 			$this->logger->error('Summarizing thread failed: ' . $e->getMessage(), [
 				'exception' => $e,
@@ -195,6 +200,11 @@ class ThreadController extends Controller {
 				$thread,
 				$this->userId,
 			);
+		} catch (ClientException $e) {
+			$this->logger->info('Generating event data failed: ' . $e->getMessage(), [
+				'exception' => $e,
+			]);
+			return new JSONResponse([], Http::STATUS_NOT_FOUND);
 		} catch (ServiceException $e) {
 			$this->logger->error('Generating event data failed: ' . $e->getMessage(), [
 				'exception' => $e,

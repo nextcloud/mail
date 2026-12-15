@@ -15,6 +15,7 @@ use OCA\Mail\Controller\ThreadController;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
+use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\DelegationForbiddenException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Model\EventData;
@@ -434,5 +435,87 @@ final class ThreadControllerTest extends TestCase {
 		$response = $this->controller->generateEventData(300);
 
 		$this->assertSame(Http::STATUS_NO_CONTENT, $response->getStatus());
+	}
+
+	/**
+	 * @return array{Account, string} the account and the thread root id the controller resolves
+	 */
+	private function arrangeThreadLookup(): array {
+		$mailAccount = new MailAccount();
+		$mailAccount->setId(1);
+		$account = new Account($mailAccount);
+		$this->accountService->method('find')->willReturn($account);
+		$mailbox = new Mailbox();
+		$mailbox->setId(20);
+		$mailbox->setAccountId($mailAccount->getId());
+		$this->mailManager->method('getMailbox')->willReturn($mailbox);
+		$message = new Message();
+		$message->setId(300);
+		$message->setMailboxId($mailbox->getId());
+		$message->setThreadRootId('some-thread-root-id-1');
+		$this->mailManager->method('getMessage')->willReturn($message);
+		$this->mailManager->method('getThread')->willReturn([]);
+
+		return [$account, $message->getThreadRootId()];
+	}
+
+	public function testSummarizeThreadNoMessageLoadable(): void {
+		[$account, $threadRootId] = $this->arrangeThreadLookup();
+		$exception = new ClientException('None of the thread messages could be loaded');
+		$this->aiIntergrationsService
+			->expects(self::once())
+			->method('summarizeThread')
+			->with($account, $threadRootId, [], $this->userId)
+			->willThrowException($exception);
+		$this->logger
+			->expects(self::once())
+			->method('info')
+			->with('Summarizing thread failed: None of the thread messages could be loaded', ['exception' => $exception]);
+		$this->logger
+			->expects(self::never())
+			->method('error');
+
+		$response = $this->controller->summarize(300);
+
+		$this->assertSame(Http::STATUS_NOT_FOUND, $response->getStatus());
+	}
+
+	public function testSummarizeThreadServiceFailure(): void {
+		[$account, $threadRootId] = $this->arrangeThreadLookup();
+		$exception = new ServiceException('AI task processing failed');
+		$this->aiIntergrationsService
+			->expects(self::once())
+			->method('summarizeThread')
+			->with($account, $threadRootId, [], $this->userId)
+			->willThrowException($exception);
+		$this->logger
+			->expects(self::once())
+			->method('error')
+			->with('Summarizing thread failed: AI task processing failed', ['exception' => $exception]);
+
+		$response = $this->controller->summarize(300);
+
+		$this->assertSame(Http::STATUS_NO_CONTENT, $response->getStatus());
+	}
+
+	public function testGenerateEventDataNoMessageLoadable(): void {
+		[$account, $threadRootId] = $this->arrangeThreadLookup();
+		$exception = new ClientException('None of the thread messages could be loaded');
+		$this->aiIntergrationsService
+			->expects(self::once())
+			->method('generateEventData')
+			->with($account, $threadRootId, [], $this->userId)
+			->willThrowException($exception);
+		$this->logger
+			->expects(self::once())
+			->method('info')
+			->with('Generating event data failed: None of the thread messages could be loaded', ['exception' => $exception]);
+		$this->logger
+			->expects(self::never())
+			->method('error');
+
+		$response = $this->controller->generateEventData(300);
+
+		$this->assertSame(Http::STATUS_NOT_FOUND, $response->getStatus());
 	}
 }
