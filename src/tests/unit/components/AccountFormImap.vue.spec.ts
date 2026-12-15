@@ -52,6 +52,19 @@ describe('AccountFormImap', () => {
 		expect(view.emitted('change')).toHaveLength(2)
 	})
 
+	it('shows the security mode labels on the IMAP and SMTP buttons', () => {
+		const view = shallowMount(AccountFormImap, {
+			props: { modelValue: config },
+			global: { stubs: { NcRadioGroup: false, NcRadioGroupButton: false } },
+		})
+
+		const groups = view.findAll('.account-form-imap__security')
+		expect(groups).toHaveLength(2)
+		for (const group of groups) {
+			expect(group.findAllComponents({ name: 'NcRadioGroupButton' }).map((button) => button.text())).toEqual(['None', 'SSL/TLS', 'STARTTLS'])
+		}
+	})
+
 	it('copies the IMAP credentials to SMTP', () => {
 		const view = mount()
 

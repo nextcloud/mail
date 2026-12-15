@@ -110,9 +110,8 @@ function unsyncCredentials(): void {
 					v-for="mode in securityModes"
 					:key="mode.value"
 					:value="mode.value"
-					:disabled="disabled">
-					{{ mode.label }}
-				</NcRadioGroupButton>
+					:label="mode.label"
+					:disabled="disabled" />
 			</NcRadioGroup>
 		</div>
 		<NcInputField
@@ -171,9 +170,8 @@ function unsyncCredentials(): void {
 					v-for="mode in securityModes"
 					:key="mode.value"
 					:value="mode.value"
-					:disabled="disabled">
-					{{ mode.label }}
-				</NcRadioGroupButton>
+					:label="mode.label"
+					:disabled="disabled" />
 			</NcRadioGroup>
 		</div>
 		<NcInputField
