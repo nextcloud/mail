@@ -92,6 +92,66 @@ describe('Composer', () => {
 		expect(composerData.inReplyToMessageId).toEqual('abc123')
 	})
 
+	it.each([
+		['plaintext', '<div class="signature">--&nbsp;<p>&nbsp;</p><p>Jane Doe</p></div>'],
+		['richtext', '<div class="signature"><p>Jane Doe</p></div>'],
+	])('treats an unchanged signature as an empty body in %s mode', (editorMode, editorBody) => {
+		const view = shallowMount(Composer, {
+			propsData: {
+				isFirstOpen: true,
+				editorBody,
+				accounts: [
+					{
+						id: 123,
+						editorMode,
+						isUnified: false,
+						aliases: [],
+						signature: '<p>Jane Doe</p>',
+					},
+				],
+			},
+			mocks: {
+				$route,
+			},
+			store,
+			localVue,
+		})
+
+		const composerData = view.vm.getMessageData()
+
+		expect(composerData.bodyIsEmpty).toBe(true)
+	})
+
+	it.each([
+		['plaintext', '<div class="signature">--&nbsp;<p>&nbsp;</p><p>Jane Doe</p><p>bonjour bonjour</p></div>'],
+		['richtext', '<div class="signature"><p>Jane Doe</p><p>bonjour bonjour</p></div>'],
+	])('keeps text added inside the signature block in %s mode', (editorMode, editorBody) => {
+		const view = shallowMount(Composer, {
+			propsData: {
+				isFirstOpen: true,
+				editorBody,
+				accounts: [
+					{
+						id: 123,
+						editorMode,
+						isUnified: false,
+						aliases: [],
+						signature: '<p>Jane Doe</p>',
+					},
+				],
+			},
+			mocks: {
+				$route,
+			},
+			store,
+			localVue,
+		})
+
+		const composerData = view.vm.getMessageData()
+
+		expect(composerData.bodyIsEmpty).toBe(false)
+	})
+
 	it('disabled the send button', () => {
 		const view = shallowMount(Composer, {
 			propsData: {

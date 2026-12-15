@@ -591,6 +591,7 @@ import textBlockSvg from './../../img/text_snippet.svg'
 const debouncedSearch = debouncePromise(findRecipient, 500)
 
 const NO_ALIAS_SET = -1
+const normalizeSignatureText = (text) => text.replace(/\s+/g, ' ').trim()
 
 export default {
 	name: 'Composer',
@@ -1331,8 +1332,25 @@ export default {
 			} else {
 				data.bodyPlain = toPlain(html(this.bodyVal)).value
 			}
+			if (data.subject !== ''
+				|| data.cc.length > 0
+				|| data.bcc.length > 0
+				|| data.to.length > 0
+				|| data.attachments.length > 0) {
+				data.bodyIsEmpty = false
+				return data
+			}
 			const body = new DOMParser().parseFromString(this.bodyVal, 'text/html').body
-			body.querySelectorAll('.signature').forEach((signature) => signature.remove())
+			const aliasSignature = new DOMParser().parseFromString(
+				toHtml(detect(this.selectedAlias.signature)).value,
+				'text/html',
+			).body
+			const signatureText = normalizeSignatureText(`${this.editorPlainText ? '-- ' : ''}${aliasSignature.textContent}`)
+			body.querySelectorAll('.signature').forEach((signature) => {
+				if (normalizeSignatureText(signature.textContent) === signatureText) {
+					signature.remove()
+				}
+			})
 			data.bodyIsEmpty = body.textContent.trim() === '' && !body.querySelector('img')
 
 			return data

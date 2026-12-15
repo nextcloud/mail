@@ -347,6 +347,7 @@ export default {
 				return this.draftsPromise
 			}
 			if (!this.composerData.id
+				&& !this.composerData.draftId
 				&& data.subject === ''
 				&& data.bodyIsEmpty
 				&& data.cc.length === 0
@@ -356,6 +357,7 @@ export default {
 				&& data.sendAt === undefined) {
 				logger.debug('Nothing substantial to save, ignoring draft save')
 				this.changed = false
+				this.canSaveDraft = true
 				this.mainStore.setComposerMessageSavedMutation(true)
 				return this.draftsPromise
 			}
