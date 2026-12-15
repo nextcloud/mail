@@ -63,6 +63,13 @@ describe('Thread', () => {
 					mailboxId: 23,
 				}
 			}
+			if (id === 303) {
+				return {
+					accountId: 200,
+					threadRootId: '456-789-123',
+					mailboxId: 24,
+				}
+			}
 			return undefined
 		})
 
@@ -145,6 +152,15 @@ describe('Thread', () => {
 						to: [],
 						cc: [],
 					},
+					{
+						accountId: 200,
+						threadRootId: '456-789-123',
+						mailboxId: 24,
+						databaseId: 2006,
+						from: [],
+						to: [],
+						cc: [],
+					},
 				]
 			}
 			return []
@@ -181,6 +197,14 @@ describe('Thread', () => {
 					name: 'Junk',
 					accountId: 200,
 					specialRole: 'junk',
+				}
+			}
+			if (id === 24) {
+				return {
+					databaseId: 24,
+					name: 'Drafts',
+					accountId: 200,
+					specialRole: 'drafts',
 				}
 			}
 			return undefined
@@ -223,6 +247,11 @@ describe('Thread', () => {
 						name: 'Junk',
 						specialRole: 'junk',
 					},
+					{
+						databaseId: 24,
+						name: 'Drafts',
+						specialRole: 'drafts',
+					},
 				]
 			}
 			return []
@@ -263,7 +292,7 @@ describe('Thread', () => {
 		expect(view.vm.thread).toHaveLength(3)
 	})
 
-	it('show messages for thread root from inbox and test folder, ignore trash', () => {
+	it('show messages for thread root from inbox and test folder, ignore trash, junk and drafts', () => {
 		const view = shallowMount(Thread, {
 			global: {
 				mixins: [Nextcloud],
@@ -316,6 +345,25 @@ describe('Thread', () => {
 		const envelopes = view.vm.thread
 		expect(envelopes).toHaveLength(1)
 		expect(envelopes[0].mailboxId).toBe(23)
+	})
+
+	it('show messages for thread root only from drafts', () => {
+		const view = shallowMount(Thread, {
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route: {
+						params: {
+							threadId: 303,
+						},
+					},
+				},
+			},
+		})
+
+		const envelopes = view.vm.thread
+		expect(envelopes).toHaveLength(1)
+		expect(envelopes[0].mailboxId).toBe(24)
 	})
 
 	describe('printing a message', () => {
@@ -784,6 +832,7 @@ describe('Thread with a message stored in several mailboxes', () => {
 	const starred = 31
 	const configuredTrash = 40
 	const configuredJunk = 41
+	const configuredDrafts = 43
 
 	let store
 
@@ -855,12 +904,14 @@ describe('Thread with a message stored in several mailboxes', () => {
 			[starred]: mailbox(starred, 'Starred', 'flagged', ['flagged']),
 			[configuredTrash]: mailbox(configuredTrash, 'Bin'),
 			[configuredJunk]: mailbox(configuredJunk, 'Spam'),
+			[configuredDrafts]: mailbox(configuredDrafts, 'Unsent'),
 		}
 		store.accountsUnmapped[100] = {
 			id: 100,
-			mailboxes: [inbox, listA, sent, allMail, starred, configuredTrash, configuredJunk],
+			mailboxes: [inbox, listA, sent, allMail, starred, configuredTrash, configuredJunk, configuredDrafts],
 			trashMailboxId: configuredTrash,
 			junkMailboxId: configuredJunk,
+			draftsMailboxId: configuredDrafts,
 		}
 		store.accountsUnmapped[0] = {
 			id: 0,
@@ -941,6 +992,14 @@ describe('Thread with a message stored in several mailboxes', () => {
 
 	it('keeps both copies when the junk folder has no special use', () => {
 		seed([copy(201, configuredJunk), copy(202, allMail), reply(200, inbox)])
+
+		const view = mountThread({ params: { threadId: 200 } })
+
+		expect(shownIds(view)).toEqual([201, 202, 200])
+	})
+
+	it('keeps both copies when the drafts folder has no special use', () => {
+		seed([copy(201, configuredDrafts), copy(202, allMail), reply(200, inbox)])
 
 		const view = mountThread({ params: { threadId: 200 } })
 
@@ -1103,6 +1162,20 @@ describe('Thread with a message stored in several mailboxes', () => {
 		store.accountsUnmapped[100].mailboxes = [firstJunk, secondJunk, ...store.accountsUnmapped[100].mailboxes]
 		store.accountsUnmapped[100].junkMailboxId = firstJunk
 		seed([reply(200, inbox), copy(201, secondJunk, { dateInt: 1 }), copy(202, allMail, { dateInt: 1 })])
+
+		const view = mountThread({ params: { threadId: 200 } })
+
+		expect(shownIds(view)).toEqual([201, 202, 200])
+	})
+
+	it('excludes a second drafts folder that has the drafts special role from hiding', () => {
+		const firstDrafts = 49
+		const secondDrafts = 50
+		store.mailboxes[firstDrafts] = mailbox(firstDrafts, 'Drafts', 'drafts', ['drafts'])
+		store.mailboxes[secondDrafts] = mailbox(secondDrafts, 'Drafts 2', 'drafts', ['drafts'])
+		store.accountsUnmapped[100].mailboxes = [firstDrafts, secondDrafts, ...store.accountsUnmapped[100].mailboxes]
+		store.accountsUnmapped[100].draftsMailboxId = firstDrafts
+		seed([reply(200, inbox), copy(201, secondDrafts, { dateInt: 1 }), copy(202, allMail, { dateInt: 1 })])
 
 		const view = mountThread({ params: { threadId: 200 } })
 
