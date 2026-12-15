@@ -29,6 +29,7 @@ use OCA\Mail\Events\MessageDeletedEvent;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\IMAP\ImapFlag;
+use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\MailManager;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -1150,5 +1151,65 @@ final class MailManagerTest extends TestCase {
 
 		self::assertEquals([$messageInInbox], $tagCalls[1]);
 		self::assertEquals([$messageInArchive], $tagCalls[2]);
+	}
+
+	public function testGetImapMessageReturnsTheFetchedMessage(): void {
+		$account = $this->createMock(Account::class);
+		$mailbox = new Mailbox();
+		$mailbox->setId(10);
+		$message = new Message();
+		$message->setId(123);
+		$imapMessage = $this->createStub(IMAPMessage::class);
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')
+			->with($account)
+			->willReturn($messageConnector);
+		$messageConnector->expects(self::once())
+			->method('fetchMessages')
+			->with($account, $mailbox, true, $message)
+			->willReturn([$imapMessage]);
+
+		$result = $this->manager->getImapMessage($account, $mailbox, $message, true);
+
+		self::assertSame($imapMessage, $result);
+	}
+
+	public function testGetImapMessageNamesTheMessageAndMailboxWhenItIsGone(): void {
+		$account = $this->createMock(Account::class);
+		$mailbox = new Mailbox();
+		$mailbox->setId(10);
+		$message = new Message();
+		$message->setId(123);
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')
+			->with($account)
+			->willReturn($messageConnector);
+		$messageConnector->method('fetchMessages')
+			->willReturn([]);
+
+		$this->expectException(ClientException::class);
+		$this->expectExceptionMessage('Message 123 of mailbox 10 not found on remote server');
+
+		$this->manager->getImapMessage($account, $mailbox, $message);
+	}
+
+	public function testGetSourceNamesTheMessageAndMailboxWhenItIsGone(): void {
+		$account = $this->createMock(Account::class);
+		$mailbox = new Mailbox();
+		$mailbox->setId(10);
+		$message = new Message();
+		$message->setId(123);
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')
+			->with($account)
+			->willReturn($messageConnector);
+		$messageConnector->method('fetchMessageRaw')
+			->with($account, $mailbox, $message, false)
+			->willReturn(null);
+
+		$this->expectException(ClientException::class);
+		$this->expectExceptionMessage('Message 123 of mailbox 10 not found on remote server');
+
+		$this->manager->getSource($account, $mailbox, $message);
 	}
 }

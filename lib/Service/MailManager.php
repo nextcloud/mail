@@ -153,7 +153,7 @@ class MailManager {
 			->fetchMessages($account, $mailbox, $loadBody, $message);
 
 		if ($messages === []) {
-			throw new ClientException('Message not found on remote server');
+			throw new ClientException("Message {$message->getId()} of mailbox {$mailbox->getId()} not found on remote server");
 		}
 		return reset($messages);
 	}
@@ -188,7 +188,7 @@ class MailManager {
 			->messageConnector($account)
 			->fetchMessageRaw($account, $mailbox, $message, $decrypt);
 		if ($raw === null) {
-			throw new ClientException('Message not found on remote server');
+			throw new ClientException("Message {$message->getId()} of mailbox {$mailbox->getId()} not found on remote server");
 		}
 		return $raw;
 	}

@@ -92,7 +92,7 @@ class ImapMessageConnector implements IMessageConnector {
 				true,
 			);
 		} catch (DoesNotExistException|Horde_Mime_Exception|Horde_Imap_Client_Exception $e) {
-			throw new ServiceException('Could not load messages: ' . $e->getMessage(), $e->getCode(), $e);
+			throw new ServiceException('Could not load messages of mailbox ' . $mailbox->getId() . ': ' . $e->getMessage(), $e->getCode(), $e);
 		}
 	}
 
@@ -139,7 +139,7 @@ class ImapMessageConnector implements IMessageConnector {
 				$account->getUserId(),
 			);
 		} catch (Horde_Imap_Client_Exception_NoSupportExtension|Horde_Imap_Client_Exception|Horde_Mime_Exception $e) {
-			throw new ServiceException('Could not load attachments from IMAP: ' . $e->getMessage(), $e->getCode(), $e);
+			throw new ServiceException('Could not load attachments of message ' . $message->getId() . ' from IMAP: ' . $e->getMessage(), $e->getCode(), $e);
 		}
 	}
 
@@ -159,7 +159,7 @@ class ImapMessageConnector implements IMessageConnector {
 				$account->getUserId(),
 			);
 		} catch (Horde_Imap_Client_Exception|Horde_Mime_Exception $e) {
-			throw new ServiceException('Could not load attachment from IMAP: ' . $e->getMessage(), $e->getCode(), $e);
+			throw new ServiceException('Could not load attachment of message ' . $message->getId() . ' from IMAP: ' . $e->getMessage(), $e->getCode(), $e);
 		}
 	}
 

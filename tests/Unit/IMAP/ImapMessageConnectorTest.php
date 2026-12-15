@@ -97,6 +97,54 @@ final class ImapMessageConnectorTest extends TestCase {
 		self::assertSame($fetchedMessages, $result);
 	}
 
+	public function testFetchMessagesNamesTheMailboxWhenLoadingFails(): void {
+		$this->account->method('getUserId')->willReturn('user');
+		$mailbox = new Mailbox();
+		$mailbox->setId(10);
+		$mailbox->setName('INBOX');
+		$message = new Message();
+		$message->setUid(1);
+		$this->imapMessageMapper->method('findByIds')
+			->willThrowException(new Horde_Imap_Client_Exception('connection lost'));
+
+		$this->expectException(ServiceException::class);
+		$this->expectExceptionMessage('Could not load messages of mailbox 10: connection lost');
+
+		$this->connector->fetchMessages($this->account, $mailbox, false, $message);
+	}
+
+	public function testFetchAttachmentsNamesTheMessageWhenLoadingFails(): void {
+		$this->account->method('getUserId')->willReturn('user');
+		$mailbox = new Mailbox();
+		$mailbox->setName('INBOX');
+		$message = new Message();
+		$message->setId(123);
+		$message->setUid(1);
+		$this->imapMessageMapper->method('getAttachments')
+			->willThrowException(new Horde_Imap_Client_Exception('connection lost'));
+
+		$this->expectException(ServiceException::class);
+		$this->expectExceptionMessage('Could not load attachments of message 123 from IMAP: connection lost');
+
+		$this->connector->fetchAttachments($this->account, $mailbox, $message);
+	}
+
+	public function testFetchAttachmentNamesTheMessageWhenLoadingFails(): void {
+		$this->account->method('getUserId')->willReturn('user');
+		$mailbox = new Mailbox();
+		$mailbox->setName('INBOX');
+		$message = new Message();
+		$message->setId(123);
+		$message->setUid(1);
+		$this->imapMessageMapper->method('getAttachment')
+			->willThrowException(new Horde_Imap_Client_Exception('connection lost'));
+
+		$this->expectException(ServiceException::class);
+		$this->expectExceptionMessage('Could not load attachment of message 123 from IMAP: connection lost');
+
+		$this->connector->fetchAttachment($this->account, $mailbox, $message, '2');
+	}
+
 	public function testMoveMessagesKeepsSharedClientWhenMapperThrows(): void {
 		$sourceMailbox = new Mailbox();
 		$sourceMailbox->setName('INBOX');
