@@ -466,4 +466,171 @@ describe('AccountForm auto discovery', () => {
 
 		expect(view.vm.feedback).toBe('Configuration discovery temporarily not available. Please try again later.')
 	})
+
+	describe('OAuth sign-in', () => {
+		const microsoftEvent = {
+			type: 'candidate',
+			protocol: 'imap',
+			source: 'autoconfig',
+			config: { imap: { incoming: endpoint('outlook.office365.com', 993), outgoing: endpoint('smtp.office365.com', 587) } },
+		}
+		const microsoftOauthUrl = 'https://login.microsoft/authorize?state=_state_&login_hint=_email_'
+		const signInUrl = 'https://login.microsoft/authorize?state=state&login_hint=tom%40tom.turbo'
+
+		const consentWindow = () => {
+			const popup = { closed: false, location: { href: '' }, focus: vi.fn() }
+			popup.close = vi.fn(() => {
+				popup.closed = true
+			})
+			return popup
+		}
+
+		const waitForSignIn = async (view) => {
+			await vi.waitFor(() => expect(view.vm.signInLabel).not.toBe(''))
+			await view.vm.$nextTick()
+			return view.findComponent({ name: 'AccountFormDiscoveryProgress' })
+		}
+
+		beforeEach(() => {
+			store.microsoftOauthUrl = microsoftOauthUrl
+		})
+
+		afterEach(() => {
+			vi.restoreAllMocks()
+		})
+
+		it('opens the pop-up from the sign-in button after discovery', async () => {
+			const account = { id: 7, emailAddress: 'tom@tom.turbo' }
+			const popup = consentWindow()
+			discovers(microsoftEvent)
+			vi.spyOn(store, 'startAccountSetup').mockResolvedValue(account)
+			vi.spyOn(store, 'finishAccountSetup').mockResolvedValue(account)
+			vi.spyOn(window, 'open').mockReturnValue(popup)
+			const view = mount()
+
+			const submit = view.vm.onSubmit()
+			const progress = await waitForSignIn(view)
+
+			expect(progress.props('signInLabel')).toBe('Sign in with Microsoft')
+			expect(store.startAccountSetup).not.toHaveBeenCalled()
+			expect(window.open).not.toHaveBeenCalled()
+
+			progress.vm.$emit('signIn')
+
+			expect(window.open).toHaveBeenCalledWith('', expect.any(String), expect.any(String))
+			await vi.waitFor(() => expect(popup.location.href).toBe(signInUrl))
+			window.dispatchEvent(new MessageEvent('message', { data: 'DONE' }))
+			await submit
+
+			expect(window.open).toHaveBeenCalledTimes(1)
+			expect(store.startAccountSetup.mock.calls[0][0]).toMatchObject({ imapHost: 'outlook.office365.com', authMethod: 'xoauth2' })
+			expect(view.emitted('accountCreated')).toEqual([[account]])
+			expect(view.vm.signInLabel).toBe('')
+		})
+
+		it('names Google on the sign-in button for a Google account', async () => {
+			store.googleOauthUrl = 'https://accounts.google/auth?state=_state_&login_hint=_email_'
+			discovers({
+				...microsoftEvent,
+				config: { imap: { incoming: endpoint('imap.gmail.com', 993), outgoing: endpoint('smtp.gmail.com', 465) } },
+			})
+			vi.spyOn(store, 'startAccountSetup').mockResolvedValue({ id: 7, emailAddress: 'tom@tom.turbo' })
+			const view = mount()
+
+			view.vm.onSubmit()
+			const progress = await waitForSignIn(view)
+
+			expect(progress.props('signInLabel')).toBe('Sign in with Google')
+			expect(store.startAccountSetup).not.toHaveBeenCalled()
+			view.unmount()
+		})
+
+		it('reports a blocked pop-up without creating an account', async () => {
+			discovers(microsoftEvent)
+			vi.spyOn(store, 'startAccountSetup').mockResolvedValue({ id: 7, emailAddress: 'tom@tom.turbo' })
+			vi.spyOn(window, 'open').mockReturnValue(null)
+			const view = mount()
+
+			const submit = view.vm.onSubmit()
+			const progress = await waitForSignIn(view)
+			progress.vm.$emit('signIn')
+			await submit
+
+			expect(store.startAccountSetup).not.toHaveBeenCalled()
+			expect(view.vm.feedback).toBe('Authorization pop-up blocked. Allow pop-ups for this site and try again.')
+		})
+
+		it('closes the pop-up when the account cannot be created', async () => {
+			const popup = consentWindow()
+			discovers(microsoftEvent)
+			vi.spyOn(store, 'startAccountSetup').mockRejectedValue(new Error('server error'))
+			vi.spyOn(window, 'open').mockReturnValue(popup)
+			const view = mount()
+
+			const submit = view.vm.onSubmit()
+			const progress = await waitForSignIn(view)
+			progress.vm.$emit('signIn')
+			await submit
+
+			expect(popup.close).toHaveBeenCalled()
+			expect(popup.location.href).toBe('')
+			expect(view.vm.feedback).toBe('There was an error while setting up your account')
+		})
+
+		it('asks to reconnect an existing account before updating it', async () => {
+			const account = {
+				id: 7,
+				protocol: 'imap',
+				emailAddress: 'tom@tom.turbo',
+				imapHost: 'outlook.office365.com',
+				imapPort: 993,
+				imapSslMode: 'ssl',
+				imapUser: 'tom@tom.turbo',
+				smtpHost: 'smtp.office365.com',
+				smtpPort: 587,
+				smtpSslMode: 'tls',
+				smtpUser: 'tom@tom.turbo',
+			}
+			const popup = consentWindow()
+			discovers(microsoftEvent)
+			vi.spyOn(store, 'updateAccount').mockResolvedValue(account)
+			vi.spyOn(window, 'open').mockReturnValue(popup)
+			const view = shallowMount(AccountForm, {
+				props: { displayName: 'Tom Turbo', email: 'tom@tom.turbo', account },
+				global: { mixins: [Nextcloud], plugins: [pinia] },
+			})
+			view.vm.mode = 'auto'
+			view.vm.autoConfig.password = 'secret'
+
+			const submit = view.vm.onSubmit()
+			const progress = await waitForSignIn(view)
+
+			expect(progress.props('signInLabel')).toBe('Reconnect Microsoft account')
+			expect(store.updateAccount).not.toHaveBeenCalled()
+
+			progress.vm.$emit('signIn')
+			await vi.waitFor(() => expect(popup.location.href).toBe(signInUrl))
+			window.dispatchEvent(new MessageEvent('message', { data: 'DONE' }))
+			await submit
+
+			expect(store.updateAccount).toHaveBeenCalledTimes(1)
+			expect(view.vm.feedback).toBe('Account updated')
+		})
+
+		it('continues without a sign-in step when the provider has no OAuth configured', async () => {
+			const account = { id: 7, emailAddress: 'tom@tom.turbo' }
+			store.microsoftOauthUrl = undefined
+			discovers(microsoftEvent)
+			vi.spyOn(store, 'startAccountSetup').mockResolvedValue(account)
+			vi.spyOn(store, 'finishAccountSetup').mockResolvedValue(account)
+			vi.spyOn(window, 'open')
+			const view = mount()
+
+			await view.vm.onSubmit()
+
+			expect(window.open).not.toHaveBeenCalled()
+			expect(store.startAccountSetup.mock.calls[0][0]).toMatchObject({ imapHost: 'outlook.office365.com', imapPassword: 'secret', authMethod: 'password' })
+			expect(view.emitted('accountCreated')).toEqual([[account]])
+		})
+	})
 })
