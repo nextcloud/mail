@@ -20,6 +20,7 @@ use OCA\Mail\Db\TagMapper;
 use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Integration\MicrosoftIntegration;
 use OCA\Mail\Integration\OidcIntegration;
+use OCA\Mail\Listener\NewMessageNotificationListener;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\AliasesService;
@@ -219,6 +220,7 @@ class PageController extends Controller {
 			'reply-mode' => $this->preferences->getPreference($this->userId, 'reply-mode', 'top'),
 			'collect-data' => $this->preferences->getPreference($this->userId, 'collect-data', 'true'),
 			'search-priority-body' => $this->preferences->getPreference($this->userId, 'search-priority-body', 'false'),
+			NewMessageNotificationListener::PREFERENCE_KEY => $this->preferences->getPreference($this->userId, NewMessageNotificationListener::PREFERENCE_KEY, 'true'),
 			'start-mailbox-id' => $this->preferences->getPreference($this->userId, 'start-mailbox-id'),
 			'follow-up-reminders' => $this->preferences->getPreference($this->userId, 'follow-up-reminders', 'true'),
 			'sort-favorites' => $this->preferences->getPreference($this->userId, 'sort-favorites', 'false'),
