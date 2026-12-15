@@ -18,7 +18,9 @@ use OCA\Mail\ConfigLexicon;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
+use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\ServiceException;
+use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\AiIntegrations\Cache;
@@ -48,6 +50,7 @@ final class AiIntegrationsServiceTest extends TestCase {
 	private TaskProcessingProvider|MockObject $taskProcessingProvider;
 	private IFactory|MockObject $l10nFactory;
 	private IUserManager|MockObject $userManager;
+	private ?string $capturedTaskInput = null;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -941,6 +944,141 @@ final class AiIntegrationsServiceTest extends TestCase {
 		$result = $this->aiIntegrationsService->summarizeThread($account, 'thread-id', [$message], 'user');
 
 		self::assertSame('a summary', $result);
+	}
+
+	/**
+	 * @param array<int, string|\Throwable> $byId plain body or the exception thrown while loading, by message id
+	 * @return list<Message>
+	 */
+	private function prepareThreadMocks(string $taskTypeId, array $byId): array {
+		$this->taskProcessingManager
+			->method('getAvailableTaskTypes')
+			->willReturn([$taskTypeId => $this->taskProcessingProvider]);
+		$this->cache->method('getValue')->willReturn(false);
+		$this->mailManager->method('getMailbox')->willReturn(new Mailbox());
+		$messages = [];
+		foreach (array_keys($byId) as $id) {
+			$messages[] = $this->createThreadMessage($id);
+		}
+		$this->mailManager->method('getImapMessage')
+			->willReturnCallback(function (Account $account, Mailbox $mailbox, Message $message) use ($byId) {
+				$loaded = $byId[$message->getId()];
+				if ($loaded instanceof \Throwable) {
+					throw $loaded;
+				}
+				$imapMessage = $this->createMock(IMAPMessage::class);
+				$imapMessage->method('getPlainBody')->willReturn($loaded);
+				return $imapMessage;
+			});
+
+		return $messages;
+	}
+
+	private function createThreadMessage(int $id): Message {
+		$message = new Message();
+		$message->setId($id);
+		$message->setUid($id);
+		$message->setMailboxId(123);
+
+		return $message;
+	}
+
+	private function captureTaskInput(string $output): \Closure {
+		return function (TaskProcessingTask $task) use ($output) {
+			$this->capturedTaskInput = $task->getInput()['input'];
+			$task->setOutput(['output' => $output]);
+			return $task;
+		};
+	}
+
+	public function testSummarizeThreadSkipsMissingMessage(): void {
+		$account = new Account(new MailAccount());
+		$messages = $this->prepareThreadMocks(TextToTextSummary::ID, [1 => 'one', 2 => new ClientException('Message not found on remote server'), 3 => 'three']);
+		$this->taskProcessingManager->method('runTask')->willReturnCallback($this->captureTaskInput('a summary'));
+		$this->logger->expects(self::once())
+			->method('info')
+			->with('Skipped thread message: message could not be loaded', self::callback(static fn (array $context) => $context['messageId'] === 2));
+		$this->cache->expects(self::once())->method('addValue');
+
+		$result = $this->aiIntegrationsService->summarizeThread($account, 'thread-id', $messages, 'user');
+
+		self::assertSame('a summary', $result);
+		self::assertSame("one\nthree", $this->capturedTaskInput);
+	}
+
+	public function testSummarizeThreadSkipsMissingFirstMessage(): void {
+		$account = new Account(new MailAccount());
+		$messages = $this->prepareThreadMocks(TextToTextSummary::ID, [1 => new ClientException('Message not found on remote server'), 2 => 'two', 3 => 'three']);
+		$this->taskProcessingManager->method('runTask')->willReturnCallback($this->captureTaskInput('a summary'));
+
+		$this->aiIntegrationsService->summarizeThread($account, 'thread-id', $messages, 'user');
+
+		self::assertSame("two\nthree", $this->capturedTaskInput);
+	}
+
+	public function testSummarizeThreadSkipsUndecryptableMessage(): void {
+		$account = new Account(new MailAccount());
+		$messages = $this->prepareThreadMocks(TextToTextSummary::ID, [1 => 'one', 2 => new SmimeDecryptException(), 3 => 'three']);
+		$this->taskProcessingManager->method('runTask')->willReturnCallback($this->captureTaskInput('a summary'));
+
+		$this->aiIntegrationsService->summarizeThread($account, 'thread-id', $messages, 'user');
+
+		self::assertSame("one\nthree", $this->capturedTaskInput);
+	}
+
+	public function testSummarizeThreadThrowsWhenNoMessageCanBeLoaded(): void {
+		$account = new Account(new MailAccount());
+		$last = new ClientException('Message not found on remote server');
+		$messages = $this->prepareThreadMocks(TextToTextSummary::ID, [1 => new ClientException('first'), 2 => new ClientException('second'), 3 => $last]);
+		$this->taskProcessingManager->expects(self::never())->method('runTask');
+		$this->cache->expects(self::never())->method('addFailure');
+
+		try {
+			$this->aiIntegrationsService->summarizeThread($account, 'thread-id', $messages, 'user');
+			self::fail('Expected a ClientException');
+		} catch (ClientException $e) {
+			self::assertSame('None of the thread messages could be loaded', $e->getMessage());
+			self::assertSame($last, $e->getPrevious());
+		}
+	}
+
+	public function testSummarizeThreadPropagatesServiceException(): void {
+		$account = new Account(new MailAccount());
+		$exception = new ServiceException('Could not load messages');
+		$messages = $this->prepareThreadMocks(TextToTextSummary::ID, [1 => 'one', 2 => $exception, 3 => 'three']);
+		$this->taskProcessingManager->expects(self::never())->method('runTask');
+
+		try {
+			$this->aiIntegrationsService->summarizeThread($account, 'thread-id', $messages, 'user');
+			self::fail('Expected a ServiceException');
+		} catch (ServiceException $e) {
+			self::assertSame($exception, $e);
+		}
+	}
+
+	public function testGenerateEventDataSkipsMissingMessage(): void {
+		$account = new Account(new MailAccount());
+		$messages = $this->prepareThreadMocks(TextToText::ID, [1 => new ClientException('Message not found on remote server'), 2 => 'two']);
+		$this->taskProcessingManager->method('runTask')
+			->willReturnCallback($this->captureTaskInput('{"title":"Meeting","agenda":"* Q&A"}'));
+
+		$result = $this->aiIntegrationsService->generateEventData($account, 'thread-id', $messages, 'user');
+
+		self::assertNotNull($result);
+		self::assertSame('Meeting', $result->getSummary());
+		self::assertSame('* Q&A', $result->getDescription());
+		self::assertSame(DefaultPrompts::EVENT_DATA_PREAMBLE . 'two', $this->capturedTaskInput);
+	}
+
+	public function testGenerateEventDataThrowsWhenNoMessageCanBeLoaded(): void {
+		$account = new Account(new MailAccount());
+		$messages = $this->prepareThreadMocks(TextToText::ID, [1 => new ClientException('first'), 2 => new ClientException('second')]);
+		$this->taskProcessingManager->expects(self::never())->method('runTask');
+
+		$this->expectException(ClientException::class);
+		$this->expectExceptionMessage('None of the thread messages could be loaded');
+
+		$this->aiIntegrationsService->generateEventData($account, 'thread-id', $messages, 'user');
 	}
 
 }

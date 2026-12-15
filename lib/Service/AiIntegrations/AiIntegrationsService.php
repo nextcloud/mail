@@ -15,8 +15,10 @@ use OCA\Mail\AppInfo\Application;
 use OCA\Mail\ConfigLexicon;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
+use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\PotentialPromptInjectionException;
 use OCA\Mail\Exception\ServiceException;
+use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Model\EventData;
 use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Service\MailManager;
@@ -61,6 +63,36 @@ class AiIntegrationsService {
 		if (preg_match('/\*{0,3}\s*(?:START|END)_OF_E-?MAIL\s*\*{0,3}/i', $body) === 1) {
 			throw new PotentialPromptInjectionException('Message body contains prompt delimiters');
 		}
+	}
+
+	/**
+	 * @param Message[] $messages
+	 * @return list<string> plain bodies of the messages that could be loaded
+	 *
+	 * @throws ClientException if none of the messages could be loaded
+	 * @throws PotentialPromptInjectionException
+	 * @throws ServiceException
+	 */
+	private function getThreadBodies(Account $account, array $messages, string $currentUserId): array {
+		$bodies = [];
+		$lastError = null;
+		foreach ($messages as $message) {
+			$mailbox = $this->mailManager->getMailbox($currentUserId, $message->getMailboxId());
+			try {
+				$imapMessage = $this->mailManager->getImapMessage($account, $mailbox, $message, true);
+			} catch (ClientException|SmimeDecryptException $e) {
+				$this->logger->info('Skipped thread message: message could not be loaded', ['exception' => $e, 'messageId' => $message->getId()]);
+				$lastError = $e;
+				continue;
+			}
+			$body = $imapMessage->getPlainBody();
+			self::assertNoPromptInjection($body);
+			$bodies[] = $body;
+		}
+		if ($bodies === [] && $lastError !== null) {
+			throw new ClientException('None of the thread messages could be loaded', 0, $lastError);
+		}
+		return $bodies;
 	}
 
 	/**
@@ -129,6 +161,7 @@ class AiIntegrationsService {
 	 *
 	 * @return null|string
 	 *
+	 * @throws ClientException
 	 * @throws ServiceException
 	 */
 	public function summarizeThread(Account $account, string $threadId, array $messages, string $currentUserId): ?string {
@@ -140,18 +173,7 @@ class AiIntegrationsService {
 				return $cachedSummary === Cache::FAILURE_MARKER ? null : $cachedSummary;
 			}
 			try {
-				$messagesBodies = array_map(function ($message) use ($account, $currentUserId) {
-					$mailbox = $this->mailManager->getMailbox($currentUserId, $message->getMailboxId());
-					$imapMessage = $this->mailManager->getImapMessage(
-						$account,
-						$mailbox,
-						$message,
-						true
-					);
-					$body = $imapMessage->getPlainBody();
-					self::assertNoPromptInjection($body);
-					return $body;
-				}, $messages);
+				$messagesBodies = $this->getThreadBodies($account, $messages, $currentUserId);
 			} catch (PotentialPromptInjectionException $e) {
 				$this->logger->warning('Skipped thread summary: potential prompt injection', ['exception' => $e, 'threadId' => $threadId]);
 				return null;
@@ -191,6 +213,7 @@ class AiIntegrationsService {
 
 	/**
 	 * @param Message[] $messages
+	 * @throws ClientException
 	 * @throws ServiceException
 	 */
 	public function generateEventData(Account $account, string $threadId, array $messages, string $currentUserId): ?EventData {
@@ -198,18 +221,7 @@ class AiIntegrationsService {
 			return null;
 		}
 		try {
-			$messageBodies = array_map(function ($message) use ($account, $currentUserId) {
-				$mailbox = $this->mailManager->getMailbox($currentUserId, $message->getMailboxId());
-				$imapMessage = $this->mailManager->getImapMessage(
-					$account,
-					$mailbox,
-					$message,
-					true
-				);
-				$body = $imapMessage->getPlainBody();
-				self::assertNoPromptInjection($body);
-				return $body;
-			}, $messages);
+			$messageBodies = $this->getThreadBodies($account, $messages, $currentUserId);
 		} catch (PotentialPromptInjectionException $e) {
 			$this->logger->warning('Skipped event data generation: potential prompt injection', ['exception' => $e, 'threadId' => $threadId]);
 			return null;
