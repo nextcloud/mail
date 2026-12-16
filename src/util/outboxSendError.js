@@ -52,6 +52,9 @@ export function getSendErrorMessage(message) {
 		case STATUS_IMAP_SENT_MAILBOX_FAIL:
 			return t('mail', 'Could not copy to "Sent" folder')
 		case STATUS_GOVERNANCE_LABEL_FAIL:
+			if (message.governanceLabelLocked) {
+				return t('mail', 'The sensitivity label of the forwarded message changed or is no longer available to you, so the message was not sent.')
+			}
 			return t('mail', 'The sensitivity label could not be applied. Choose another label or try again later.')
 	}
 

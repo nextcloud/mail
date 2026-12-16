@@ -20,7 +20,7 @@ use OCA\Mail\Service\GovernanceLabelService;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
-class GovernanceLabelHandlerTest extends TestCase {
+final class GovernanceLabelHandlerTest extends TestCase {
 	private GovernanceLabelService&MockObject $governanceLabelService;
 	private SendHandler&MockObject $sendHandler;
 	private GovernanceLabelHandler $handler;
@@ -68,6 +68,21 @@ class GovernanceLabelHandlerTest extends TestCase {
 		$message = $this->createLabelledMessage(LocalMessage::STATUS_RAW);
 		$this->governanceLabelService->method('assignLabel')
 			->willThrowException(new ServiceException('denied'));
+		$this->sendHandler->expects(self::never())
+			->method('process');
+
+		$result = $this->handler->process($this->account, $message);
+
+		self::assertSame(LocalMessage::STATUS_GOVERNANCE_LABEL_FAIL, $result->getStatus());
+	}
+
+	public function testStopsWhenTheInheritedLabelIsNoLongerValid(): void {
+		$message = $this->createLabelledMessage(LocalMessage::STATUS_RAW);
+		$message->setGovernanceSourceRefs('ZYXWVUTSRQPONMLKJIHGFEDCBA987654');
+		$this->governanceLabelService->method('verifyInheritedLabel')
+			->willThrowException(new ServiceException('changed'));
+		$this->governanceLabelService->expects(self::never())
+			->method('assignLabel');
 		$this->sendHandler->expects(self::never())
 			->method('process');
 

@@ -18,6 +18,9 @@ use function in_array;
 
 /**
  * Assigns the governance label before the mail leaves, so a labelled mail is never delivered without its label.
+ *
+ * A forward is only sent while it still carries the label of the forwarded mails and that label is
+ * assignable by the user, otherwise it fails with STATUS_GOVERNANCE_LABEL_FAIL.
  */
 class GovernanceLabelHandler extends AHandler {
 	public function __construct(
@@ -37,6 +40,7 @@ class GovernanceLabelHandler extends AHandler {
 		}
 
 		try {
+			$this->governanceLabelService->verifyInheritedLabel($account->getUserId(), $localMessage);
 			$this->governanceLabelService->assignLabel($account->getUserId(), $localMessage);
 		} catch (ServiceException $e) {
 			$this->logger->warning('Could not assign the governance label, the mail is not sent', [

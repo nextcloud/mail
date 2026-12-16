@@ -275,7 +275,11 @@
 				autocomplete="off"
 				:placeholder="t('mail', 'Subject …')"
 				@input="saveDraftDebounced">
-			<GovernanceLabelPicker v-model="governanceLabelIdVal" :labels="governanceLabels" />
+			<GovernanceLabelChip
+				v-if="governanceLabelLocked && lockedGovernanceLabel"
+				:label="lockedGovernanceLabel"
+				:title="t('mail', 'The sensitivity label of the forwarded message cannot be changed')" />
+			<GovernanceLabelPicker v-else-if="!governanceLabelLocked" v-model="governanceLabelIdVal" :labels="governanceLabels" />
 		</div>
 		<div v-if="governanceLabelReasonRequired" class="composer-fields">
 			<NcTextField
@@ -594,6 +598,7 @@ import Delete from 'vue-material-design-icons/TrashCanOutline.vue'
 import Download from 'vue-material-design-icons/TrayArrowDown.vue'
 import IconUpload from 'vue-material-design-icons/TrayArrowUp.vue'
 import ComposerAttachments from './ComposerAttachments.vue'
+import GovernanceLabelChip from './GovernanceLabelChip.vue'
 import GovernanceLabelPicker from './GovernanceLabelPicker.vue'
 import MailvelopeEditor from './MailvelopeEditor.vue'
 import RecipientListItem from './RecipientListItem.vue'
@@ -629,6 +634,7 @@ export default {
 		NcActionRadio,
 		NcButton,
 		ComposerAttachments,
+		GovernanceLabelChip,
 		GovernanceLabelPicker,
 		TextBlockModal,
 		ChevronLeft,
@@ -791,6 +797,16 @@ export default {
 			default: null,
 		},
 
+		governanceLabel: {
+			type: Object,
+			default: null,
+		},
+
+		governanceLabelLocked: {
+			type: Boolean,
+			default: false,
+		},
+
 		accounts: {
 			type: Array,
 			required: true,
@@ -897,6 +913,17 @@ export default {
 
 		governanceLabelReasonRequired() {
 			return this.governanceLabels.some((label) => label.id === this.governanceLabelIdVal && label.reasonRequired)
+		},
+
+		lockedGovernanceLabel() {
+			return this.governanceLabel ?? this.governanceLabels.find((label) => label.id === this.governanceLabelIdVal)
+		},
+
+		forwardedMessageIds() {
+			if (this.forwardFrom) {
+				return [this.forwardFrom.databaseId]
+			}
+			return this.forwardedMessages.length > 0 ? this.forwardedMessages : undefined
 		},
 
 		aliases() {
@@ -1230,7 +1257,7 @@ export default {
 		} catch (error) {
 			logger.error('Could not fetch governance labels', { error })
 		}
-		if (this.governanceLabelIdVal && !this.governanceLabels.some((label) => label.id === this.governanceLabelIdVal)) {
+		if (!this.governanceLabelLocked && this.governanceLabelIdVal && !this.governanceLabels.some((label) => label.id === this.governanceLabelIdVal)) {
 			this.governanceLabelIdVal = null
 		}
 	},
@@ -1419,6 +1446,7 @@ export default {
 				isAiGenerated: this.isAiGeneratedVal,
 				governanceLabelId: this.governanceLabelIdVal ?? undefined,
 				governanceLabelReason: this.governanceLabelReasonRequired ? this.governanceLabelReasonVal : undefined,
+				forwardedMessageIds: this.forwardedMessageIds,
 				sendAt: this.sendAtVal !== 0 ? Math.floor(this.sendAtVal / 1000) : undefined,
 				smimeSign: this.shouldSmimeSign,
 				smimeEncrypt: this.shouldSmimeEncrypt,

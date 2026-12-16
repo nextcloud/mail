@@ -48,6 +48,11 @@ class Version6100Date20261211000000 extends SimpleMigrationStep {
 				'length' => 32,
 			]);
 		}
+		if (!$localMessagesTable->hasColumn('governance_source_refs')) {
+			$localMessagesTable->addColumn('governance_source_refs', Types::TEXT, [
+				'notnull' => false,
+			]);
+		}
 		if (!$localMessagesTable->hasIndex('mail_lcl_msg_gov_ref_idx')) {
 			$localMessagesTable->addIndex(['governance_ref'], 'mail_lcl_msg_gov_ref_idx');
 		}

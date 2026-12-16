@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Unit\Resource;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use NCU\Resource\IResourceType;
 use NCU\Resource\Permission\AccessEntry;
 use NCU\Resource\Permission\CorePermission;
 use NCU\Resource\ResourceReference;
@@ -22,13 +23,17 @@ use OCP\IL10N;
 use PHPUnit\Framework\MockObject\MockObject;
 use function str_repeat;
 
-class MessageResourceTypeTest extends TestCase {
+final class MessageResourceTypeTest extends TestCase {
 	private MessageMapper&MockObject $messageMapper;
 	private LocalMessageMapper&MockObject $localMessageMapper;
 	private MessageResourceType $resourceType;
 
 	protected function setUp(): void {
 		parent::setUp();
+
+		if (!interface_exists(IResourceType::class)) {
+			$this->markTestSkipped();
+		}
 
 		$this->messageMapper = $this->createMock(MessageMapper::class);
 		$this->localMessageMapper = $this->createMock(LocalMessageMapper::class);

@@ -61,6 +61,8 @@ use function array_filter;
  * @method void setGovernanceLabelReason(?string $governanceLabelReason)
  * @method string|null getGovernanceRef()
  * @method void setGovernanceRef(?string $governanceRef)
+ * @method string|null getGovernanceSourceRefs()
+ * @method void setGovernanceSourceRefs(?string $governanceSourceRefs)
  */
 class LocalMessage extends Entity implements JsonSerializable {
 	public const TYPE_OUTGOING = 0;
@@ -165,6 +167,14 @@ class LocalMessage extends Entity implements JsonSerializable {
 	/** @var string|null */
 	protected $governanceRef;
 
+	/**
+	 * Comma separated governance references of the forwarded mails the label is inherited from,
+	 * null if the label was chosen by the user
+	 *
+	 * @var string|null
+	 */
+	protected $governanceSourceRefs;
+
 	/** @var list<string> */
 	private array $rejectedRecipients = [];
 
@@ -226,6 +236,7 @@ class LocalMessage extends Entity implements JsonSerializable {
 			'isAiGenerated' => $this->isAiGenerated(),
 			'governanceLabelId' => $this->getGovernanceLabelId(),
 			'governanceLabelReason' => $this->getGovernanceLabelReason(),
+			'governanceLabelLocked' => $this->getGovernanceSourceRefs() !== null,
 		];
 	}
 

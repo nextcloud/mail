@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Service;
 
+use InvalidArgumentException;
 use NCU\Governance\Exception\GovernanceException;
 use NCU\Governance\Exception\GovernanceUnavailableException;
 use NCU\Governance\ILabelManager;
@@ -18,17 +19,29 @@ use NCU\Governance\ResourceLabel;
 use NCU\Resource\ResourceReference;
 use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Db\Message;
+use OCA\Mail\Db\MessageMapper;
+use OCA\Mail\Exception\GovernanceLabelNotInheritableException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Resource\MessageResourceType;
 use OCP\Actor\Actor;
 use OCP\Actor\Principal;
+use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\IL10N;
 use OCP\Security\ICrypto;
 use OCP\Security\ISecureRandom;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
+use function array_column;
+use function array_filter;
+use function array_key_first;
+use function array_keys;
 use function array_values;
 use function bin2hex;
+use function count;
+use function explode;
 use function hash_equals;
+use function implode;
+use function in_array;
 use function interface_exists;
 use function ltrim;
 use function preg_match;
@@ -54,6 +67,8 @@ class GovernanceLabelService {
 		private ICrypto $crypto,
 		private ISecureRandom $secureRandom,
 		private LoggerInterface $logger,
+		private MessageMapper $messageMapper,
+		private IL10N $l10n,
 	) {
 	}
 
@@ -74,7 +89,7 @@ class GovernanceLabelService {
 
 		$labels = [];
 		$resourceLabels = $labelManager->getAssignableLabelsForResourceType(
-			Actor::of(Principal::user($userId)),
+			$this->getActor($userId),
 			MessageResourceType::ID,
 			null,
 			LabelType::Sensitivity,
@@ -112,6 +127,69 @@ class GovernanceLabelService {
 	}
 
 	/**
+	 * Set the label of an outgoing mail that may forward other mails.
+	 *
+	 * A forward is a new resource with its own reference, but its sensitivity label is fixed to the
+	 * label of the forwarded mails and the user cannot change it. The forwarder assigns that label as
+	 * the sender of the new resource when the mail is sent.
+	 *
+	 * The forward is rejected if:
+	 * - a forwarded mail does not belong to the user
+	 * - the forwarded mails carry different sensitivity labels
+	 * - the inherited label is not published to the user by a governance policy, so they could not assign it
+	 * - a forwarded mail has a governance reference but the user sees no sensitivity label on it: governance
+	 *   hides labels from users outside their policy, so the mail is treated as carrying a label the user
+	 *   cannot assign, even if the sender removed the label since
+	 * - governance is unavailable, so the labels of the forwarded mails cannot be read
+	 *
+	 * Only labelled mails carry a governance reference. Without such forwarded mails the user picks the
+	 * label like for a new mail.
+	 *
+	 * @param list<int>|null $forwardedMessageIds database IDs of the forwarded mails, null to keep the mails the label was inherited from before
+	 *
+	 * @throws GovernanceLabelNotInheritableException
+	 */
+	public function setRequestedLabel(string $userId, LocalMessage $message, ?string $labelId, ?string $reason, ?array $forwardedMessageIds): void {
+		$sourceRefs = $forwardedMessageIds === null || $forwardedMessageIds === []
+			? $this->getSourceRefs($message)
+			: $this->findForwardedRefs($userId, $forwardedMessageIds);
+
+		if ($sourceRefs === []) {
+			$message->setGovernanceSourceRefs(null);
+			$this->setLabel($message, $labelId, $reason);
+			return;
+		}
+
+		$inheritedLabelId = $this->resolveInheritedLabelId($userId, $sourceRefs);
+		$message->setGovernanceSourceRefs(implode(',', $sourceRefs));
+		$this->setLabel($message, $inheritedLabelId, $reason);
+	}
+
+	/**
+	 * Check before sending that a forward still carries the label of the forwarded mails.
+	 *
+	 * Between composing and sending, the label of a forwarded mail may change, or the label may be
+	 * unpublished for the user or become unavailable together with governance.
+	 *
+	 * @throws ServiceException if the label of the forward is no longer the one of the forwarded mails
+	 */
+	public function verifyInheritedLabel(string $userId, LocalMessage $message): void {
+		$sourceRefs = $this->getSourceRefs($message);
+		if ($sourceRefs === []) {
+			return;
+		}
+
+		try {
+			$inheritedLabelId = $this->resolveInheritedLabelId($userId, $sourceRefs);
+		} catch (GovernanceLabelNotInheritableException $e) {
+			throw new ServiceException('The governance label of the forwarded mails cannot be inherited: ' . $e->getMessage(), 0, $e);
+		}
+		if ($inheritedLabelId !== $message->getGovernanceLabelId()) {
+			throw new ServiceException('The governance label of the forwarded mails changed');
+		}
+	}
+
+	/**
 	 * Assign the label of an outgoing mail as the sender.
 	 *
 	 * @throws ServiceException if the label cannot be assigned
@@ -130,12 +208,13 @@ class GovernanceLabelService {
 
 		try {
 			$labelManager->assignLabel(
-				Actor::of(Principal::user($userId)),
+				$this->getActor($userId),
 				new ResourceReference(MessageResourceType::ID, $ref),
 				$labelId,
 				$message->getGovernanceLabelReason(),
 			);
 		} catch (GovernanceException $e) {
+			/** @psalm-suppress InvalidArgument GovernanceException is unknown to psalm on servers without governance */
 			throw new ServiceException('Could not assign the governance label: ' . $e->getMessage(), 0, $e);
 		}
 	}
@@ -189,7 +268,7 @@ class GovernanceLabelService {
 		}
 
 		try {
-			$assigned = $labelManager->getAssignedLabelsForResources(Actor::of(Principal::user($userId)), array_values($resources));
+			$assigned = $labelManager->getAssignedLabelsForResources($this->getActor($userId), array_values($resources));
 		} catch (GovernanceUnavailableException $e) {
 			$this->logger->info('Governance became unavailable while reading mail labels', ['exception' => $e]);
 			return;
@@ -207,6 +286,95 @@ class GovernanceLabelService {
 				}
 			}
 		}
+	}
+
+	/**
+	 * @return list<non-empty-string>
+	 */
+	private function getSourceRefs(LocalMessage $message): array {
+		$sourceRefs = $message->getGovernanceSourceRefs();
+		return $sourceRefs === null || $sourceRefs === '' ? [] : array_values(array_filter(explode(',', $sourceRefs)));
+	}
+
+	/**
+	 * @param list<int> $messageIds
+	 * @return list<non-empty-string> governance references of the labelled forwarded mails
+	 *
+	 * @throws GovernanceLabelNotInheritableException if a mail does not belong to the user
+	 */
+	private function findForwardedRefs(string $userId, array $messageIds): array {
+		$refs = [];
+		foreach ($messageIds as $messageId) {
+			try {
+				$ref = $this->messageMapper->findByUserId($userId, $messageId)->getGovernanceRef();
+			} catch (DoesNotExistException $e) {
+				throw new GovernanceLabelNotInheritableException($this->l10n->t('A forwarded message could not be found.'), 0, $e);
+			}
+			if ($ref !== null && $ref !== '') {
+				$refs[$ref] = true;
+			}
+		}
+
+		return array_keys($refs);
+	}
+
+	/**
+	 * @param non-empty-list<non-empty-string> $refs
+	 * @return string the sensitivity label shared by the forwarded mails
+	 *
+	 * @throws GovernanceLabelNotInheritableException
+	 */
+	private function resolveInheritedLabelId(string $userId, array $refs): string {
+		$labelManager = $this->getLabelManager();
+		if ($labelManager === null) {
+			throw new GovernanceLabelNotInheritableException($this->l10n->t('The sensitivity label of the forwarded message cannot be read right now. Please try again later.'));
+		}
+
+		$actor = $this->getActor($userId);
+		$resources = [];
+		foreach ($refs as $ref) {
+			$resources[] = new ResourceReference(MessageResourceType::ID, $ref);
+		}
+		try {
+			$assigned = $labelManager->getAssignedLabelsForResources($actor, $resources);
+		} catch (GovernanceException $e) {
+			/** @psalm-suppress InvalidArgument GovernanceException is unknown to psalm on servers without governance */
+			throw new GovernanceLabelNotInheritableException($this->l10n->t('The sensitivity label of the forwarded message cannot be read right now. Please try again later.'), 0, $e);
+		}
+
+		$labelIds = [];
+		foreach ($assigned as $labels) {
+			$labelId = null;
+			foreach ($labels as $label) {
+				if ($label->type === LabelType::Sensitivity) {
+					$labelId = $label->id;
+					break;
+				}
+			}
+			// A referenced mail was labelled when sent, a missing label is one governance hides from the user
+			if ($labelId === null) {
+				throw new GovernanceLabelNotInheritableException($this->l10n->t('The sensitivity label of the forwarded message is not available to you, so it cannot be forwarded.'));
+			}
+			$labelIds[$labelId] = true;
+		}
+		if (count($labelIds) > 1) {
+			throw new GovernanceLabelNotInheritableException($this->l10n->t('The messages have different sensitivity labels and cannot be forwarded together.'));
+		}
+
+		// The forwarder assigns the label as the sender of the forward, which governance only allows for published labels
+		$labelId = (string)array_key_first($labelIds);
+		if (!in_array($labelId, array_column($this->getAssignableLabels($userId), 'id'), true)) {
+			throw new GovernanceLabelNotInheritableException($this->l10n->t('The sensitivity label of the forwarded message is not available to you, so it cannot be forwarded.'));
+		}
+
+		return $labelId;
+	}
+
+	private function getActor(string $userId): Actor {
+		if ($userId === '') {
+			throw new InvalidArgumentException('Governance labels need a user');
+		}
+		return Actor::of(Principal::user($userId));
 	}
 
 	private function sign(string $ref, string $senderUserId): string {

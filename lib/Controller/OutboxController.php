@@ -78,6 +78,7 @@ class OutboxController extends Controller {
 	 * @param int|null $aliasId
 	 * @param string|null $inReplyToMessageId
 	 * @param int|null $sendAt
+	 * @param list<int>|null $forwardedMessageIds database IDs of the forwarded mails
 	 *
 	 * @return JsonResponse
 	 * @throws DoesNotExistException
@@ -108,6 +109,7 @@ class OutboxController extends Controller {
 		bool $isAiGenerated = false,
 		?string $governanceLabelId = null,
 		?string $governanceLabelReason = null,
+		?array $forwardedMessageIds = null,
 	): JsonResponse {
 		$effectiveUserId = $this->delegationService->resolveAccountUserId($accountId, $this->userId);
 		$account = $this->accountService->find($effectiveUserId, $accountId);
@@ -135,7 +137,7 @@ class OutboxController extends Controller {
 		$message->setSmimeEncrypt($smimeEncrypt);
 		$message->setRequestMdn($requestMdn);
 		$message->setAiGenerated($isAiGenerated);
-		$this->governanceLabelService->setLabel($message, $governanceLabelId, $governanceLabelReason);
+		$this->governanceLabelService->setRequestedLabel($effectiveUserId, $message, $governanceLabelId, $governanceLabelReason, $forwardedMessageIds);
 
 		if (!empty($smimeCertificateId)) {
 			$smimeCertificate = $this->smimeService->findCertificate($smimeCertificateId, $effectiveUserId);
@@ -182,6 +184,7 @@ class OutboxController extends Controller {
 	 * @param int|null $aliasId
 	 * @param string|null $inReplyToMessageId
 	 * @param int|null $sendAt
+	 * @param list<int>|null $forwardedMessageIds database IDs of the forwarded mails
 	 * @return JsonResponse
 	 */
 	#[NoAdminRequired]
@@ -209,6 +212,7 @@ class OutboxController extends Controller {
 		bool $isAiGenerated = false,
 		?string $governanceLabelId = null,
 		?string $governanceLabelReason = null,
+		?array $forwardedMessageIds = null,
 	): JsonResponse {
 		$effectiveUserId = $this->delegationService->resolveLocalMessageUserId($id, $this->userId);
 		$message = $this->service->getMessage($id, $effectiveUserId);
@@ -236,7 +240,7 @@ class OutboxController extends Controller {
 		$message->setSmimeEncrypt($smimeEncrypt);
 		$message->setRequestMdn($requestMdn);
 		$message->setAiGenerated($isAiGenerated);
-		$this->governanceLabelService->setLabel($message, $governanceLabelId, $governanceLabelReason);
+		$this->governanceLabelService->setRequestedLabel($effectiveUserId, $message, $governanceLabelId, $governanceLabelReason, $forwardedMessageIds);
 
 		// Reset the status to make it retryable.
 		$message->setFailed(false);

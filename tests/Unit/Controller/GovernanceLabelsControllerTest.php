@@ -17,7 +17,7 @@ use OCP\AppFramework\Http;
 use OCP\IRequest;
 use PHPUnit\Framework\MockObject\MockObject;
 
-class GovernanceLabelsControllerTest extends TestCase {
+final class GovernanceLabelsControllerTest extends TestCase {
 	private GovernanceLabelService&MockObject $governanceLabelService;
 
 	protected function setUp(): void {

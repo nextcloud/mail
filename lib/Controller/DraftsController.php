@@ -65,6 +65,7 @@ class DraftsController extends Controller {
 	 * @param int|null $smimeCertificateId
 	 * @param int|null $sendAt
 	 * @param int|null $draftId
+	 * @param list<int>|null $forwardedMessageIds database IDs of the forwarded mails
 	 *
 	 * @return JsonResponse
 	 * @throws DoesNotExistException
@@ -94,7 +95,8 @@ class DraftsController extends Controller {
 		bool $isPgpMime = false,
 		bool $isAiGenerated = false,
 		?string $governanceLabelId = null,
-		?string $governanceLabelReason = null) : JsonResponse {
+		?string $governanceLabelReason = null,
+		?array $forwardedMessageIds = null) : JsonResponse {
 		$effectiveUserId = $this->delegationService->resolveAccountUserId($accountId, $this->userId);
 		$account = $this->accountService->find($effectiveUserId, $accountId);
 		if ($aliasId !== null) {
@@ -117,7 +119,7 @@ class DraftsController extends Controller {
 		$message->setRequestMdn($requestMdn);
 		$message->setPgpMime($isPgpMime);
 		$message->setAiGenerated($isAiGenerated);
-		$this->governanceLabelService->setLabel($message, $governanceLabelId, $governanceLabelReason);
+		$this->governanceLabelService->setRequestedLabel($effectiveUserId, $message, $governanceLabelId, $governanceLabelReason, $forwardedMessageIds);
 
 		if (!empty($smimeCertificateId)) {
 			$smimeCertificate = $this->smimeService->findCertificate($smimeCertificateId, $effectiveUserId);
@@ -149,6 +151,7 @@ class DraftsController extends Controller {
 	 * @param int|null $aliasId
 	 * @param string|null $inReplyToMessageId
 	 * @param int|null $sendAt
+	 * @param list<int>|null $forwardedMessageIds database IDs of the forwarded mails
 	 * @return JsonResponse
 	 */
 	#[NoAdminRequired]
@@ -175,7 +178,8 @@ class DraftsController extends Controller {
 		bool $isPgpMime = false,
 		bool $isAiGenerated = false,
 		?string $governanceLabelId = null,
-		?string $governanceLabelReason = null): JsonResponse {
+		?string $governanceLabelReason = null,
+		?array $forwardedMessageIds = null): JsonResponse {
 		$effectiveUserId = $this->delegationService->resolveLocalMessageUserId($id, $this->userId);
 		$message = $this->service->getMessage($id, $effectiveUserId);
 
@@ -202,7 +206,7 @@ class DraftsController extends Controller {
 		$message->setRequestMdn($requestMdn);
 		$message->setPgpMime($isPgpMime);
 		$message->setAiGenerated($isAiGenerated);
-		$this->governanceLabelService->setLabel($message, $governanceLabelId, $governanceLabelReason);
+		$this->governanceLabelService->setRequestedLabel($effectiveUserId, $message, $governanceLabelId, $governanceLabelReason, $forwardedMessageIds);
 
 		if (!empty($smimeCertificateId)) {
 			$smimeCertificate = $this->smimeService->findCertificate($smimeCertificateId, $effectiveUserId);

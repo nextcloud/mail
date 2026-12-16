@@ -660,10 +660,34 @@ export default function mainStoreActions() {
 								bodyPlain: data.bodyPlain,
 								forwardFrom: reply.data,
 								governanceLabelId: reply.data.governanceLabel?.id ?? null,
+								governanceLabel: reply.data.governanceLabel ?? null,
+								governanceLabelLocked: !!reply.data.governanceLabel,
 								attachments: this.prepareAttachments(original, true),
 							},
 						})
 						return
+					}
+				} else if (forwardedMessages.length > 0) {
+					// A forward carries the sensitivity label of the forwarded messages, the server rejects mixed labels
+					const labels = new Map()
+					for (const id of forwardedMessages) {
+						const label = this.getEnvelope(id)?.governanceLabel
+						if (label) {
+							labels.set(label.id, label)
+						}
+					}
+					if (labels.size > 1) {
+						showError(t('mail', 'The messages have different sensitivity labels and cannot be forwarded together.'))
+						return
+					}
+					const [label] = labels.values()
+					if (label) {
+						data = {
+							...data,
+							governanceLabelId: label.id,
+							governanceLabel: label,
+							governanceLabelLocked: true,
+						}
 					}
 				} else if (templateMessageId) {
 					const message = await this.fetchMessage(templateMessageId)

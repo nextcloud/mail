@@ -179,6 +179,7 @@ final class Application extends App implements IBootstrap {
 		$context->registerConfigLexicon(ConfigLexicon::class);
 
 		// Added in Nextcloud 36
+		/** @psalm-suppress RedundantCondition */
 		if (method_exists($context, 'registerResourceType')) {
 			$context->registerResourceType(MessageResourceType::class);
 		}

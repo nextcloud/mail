@@ -41,6 +41,7 @@
 				<file name="lib/Command/CreateProvisioning.php" />
 				<file name="lib/Command/UpdateProvisioning.php" />
 				<file name="lib/Command/DeleteProvisioning.php" />
+				<referencedClass name="NCU\Resource\IResourceType" />
 			</errorLevel>
 		</MissingDependency>
 		<UndefinedClass>

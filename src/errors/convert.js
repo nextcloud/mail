@@ -4,6 +4,7 @@
  */
 
 import CouldNotConnectError from './CouldNotConnectError.js'
+import GovernanceLabelNotInheritableError from './GovernanceLabelNotInheritableError.js'
 import MailboxLockedError from './MailboxLockedError.js'
 import MailboxNotCachedError from './MailboxNotCachedError.js'
 import ManageSieveError from './ManageSieveError.js'
@@ -20,6 +21,7 @@ const map = {
 	'OCA\\Mail\\Exception\\TrashMailboxNotSetException': NoTrashMailboxConfiguredError,
 	'OCA\\Mail\\Exception\\CouldNotConnectException': CouldNotConnectError,
 	'OCA\\Mail\\Exception\\ManyRecipientsException': ManyRecipientsError,
+	'OCA\\Mail\\Exception\\GovernanceLabelNotInheritableException': GovernanceLabelNotInheritableError,
 	'Horde\\ManageSieve\\Exception': ManageSieveError,
 }
 

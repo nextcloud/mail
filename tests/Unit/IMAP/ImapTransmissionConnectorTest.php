@@ -558,7 +558,7 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
 
 		$unfolded = preg_replace('/\r?\n(?=[ \t])/', '', (string)$localMessage->getRaw());
-		$this->assertStringContainsString(GovernanceLabelService::HEADER . ': ref=abcdefghijklmnopqrstuvwxyz012345; by=bob; sig=00', $unfolded);
+		$this->assertStringContainsString(GovernanceLabelService::HEADER . ': ref=abcdefghijklmnopqrstuvwxyz012345; by=bob; sig=00', (string)$unfolded);
 	}
 
 	public function testSendMessageWithoutGovernanceLabel(): void {
