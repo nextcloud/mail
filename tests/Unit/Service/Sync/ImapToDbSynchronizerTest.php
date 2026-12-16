@@ -24,6 +24,7 @@ use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper as DatabaseMessageMapper;
 use OCA\Mail\Db\TagMapper;
+use OCA\Mail\Events\MailboxCacheClearedEvent;
 use OCA\Mail\Events\NewMessagesSynchronized;
 use OCA\Mail\Events\SynchronizationEvent;
 use OCA\Mail\Exception\CouldNotConnectException;
@@ -439,7 +440,7 @@ class ImapToDbSynchronizerTest extends TestCase {
 		$this->assertSame(['refresh', 'clear cache', 'refresh'], $steps);
 	}
 
-	public function testClearCacheDeletesTheMessagesAndClearsTheTokensInOneTransaction(): void {
+	public function testClearCacheClearsAndAnnouncesTheCacheInOneTransaction(): void {
 		[$account, $mailbox] = $this->createAccountAndCachedMailbox();
 		$steps = [];
 		$this->db->method('beginTransaction')
@@ -459,10 +460,16 @@ class ImapToDbSynchronizerTest extends TestCase {
 				$steps[] = $mailbox->isCached() ? 'save cached mailbox' : 'save uncached mailbox';
 				return $mailbox;
 			});
+		$this->dispatcher->method('dispatchTyped')
+			->willReturnCallback(function (object $event) use (&$steps, $mailbox): void {
+				$this->assertInstanceOf(MailboxCacheClearedEvent::class, $event);
+				$this->assertSame($mailbox, $event->getMailbox());
+				$steps[] = 'announce';
+			});
 
 		$this->synchronizer->clearCache($account, $mailbox);
 
-		$this->assertSame(['begin', 'clear cache', 'save uncached mailbox', 'commit'], $steps);
+		$this->assertSame(['begin', 'clear cache', 'save uncached mailbox', 'announce', 'commit'], $steps);
 	}
 
 	public function testClearCacheRollsBackAFailedDelete(): void {
@@ -473,16 +480,6 @@ class ImapToDbSynchronizerTest extends TestCase {
 			->method('unlockFromVanishedSync')
 			->with($this->callback(static fn (Mailbox $mailbox): bool => $mailbox->isCached()));
 		$this->expectException(ServiceException::class);
-
-		$this->synchronizer->clearCache($account, $mailbox);
-	}
-
-	public function testClearCacheLetsContextChatImportTheMailboxAgain(): void {
-		[$account, $mailbox] = $this->createAccountAndCachedMailbox();
-		$mailbox->setContextChatImportScheduled(true);
-		$this->mailboxMapper->expects($this->once())
-			->method('update')
-			->with($this->callback(static fn (Mailbox $mailbox): bool => $mailbox->getContextChatImportScheduled() === false));
 
 		$this->synchronizer->clearCache($account, $mailbox);
 	}
