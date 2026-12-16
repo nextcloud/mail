@@ -237,6 +237,24 @@ export default function mainStoreActions() {
 				})
 			})
 		},
+		/**
+		 * Switch the composer size and save it on the server.
+		 * The new size is stored right away. If saving fails, the previous size is
+		 * restored. Callers must not start a second save while one is running.
+		 *
+		 * @param {'normal'|'large'} size the composer size to switch to
+		 */
+		async saveModalSize(size) {
+			const key = 'modalSize'
+			const previous = this.getPreference(key)
+			this.savePreferenceMutation({ key, value: size })
+			try {
+				await handleHttpAuthErrors(() => savePreference(key, size))
+			} catch (error) {
+				this.savePreferenceMutation({ key, value: previous })
+				throw error
+			}
+		},
 		async fetchAccounts() {
 			return handleHttpAuthErrors(async () => {
 				const accounts = await fetchAllAccounts()

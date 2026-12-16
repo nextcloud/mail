@@ -218,6 +218,24 @@ describe('Vuex store actions', () => {
 		expect(store.accountsUnmapped[13].folded).toBe(true)
 	})
 
+	it('saves the composer size and keeps it in the store', async () => {
+		PreferenceService.savePreference.mockResolvedValue(undefined)
+
+		await store.saveModalSize('large')
+
+		expect(store.getPreference('modalSize')).toBe('large')
+		expect(PreferenceService.savePreference).toHaveBeenCalledWith('modalSize', 'large')
+	})
+
+	it('restores the composer size when saving it fails', async () => {
+		store.savePreferenceMutation({ key: 'modalSize', value: 'normal' })
+		PreferenceService.savePreference.mockRejectedValue(new Error('network down'))
+
+		await expect(store.saveModalSize('large')).rejects.toThrow('network down')
+
+		expect(store.getPreference('modalSize')).toBe('normal')
+	})
+
 	it('restores the folded state when saving it fails', async () => {
 		store.addAccountMutation({
 			id: 13,
