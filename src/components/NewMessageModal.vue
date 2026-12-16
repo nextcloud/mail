@@ -702,17 +702,20 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-$composer-width: 600px;
-$recipient-pane-width: 400px;
+@use '../../css/variables.scss';
+$floating-margin: calc(var(--body-container-margin, 0px) + var(--default-grid-baseline));
+$composer-width: calc(#{variables.$breakpoint-mobile} * 0.6 - $floating-margin);
+$recipient-pane-width: calc(#{variables.$breakpoint-mobile} * 0.4 - $floating-margin);
 $composer-height: 500px;
+$fullscreen-x-margin: 10vw;
+$fullscreen-y-margin: 10vh;
 $header-height: calc(var(--default-clickable-area) + calc(var(--default-grid-baseline) * 2));
-$bottom-offset: calc(var(--body-container-margin, 0px) + var(--default-grid-baseline));
 $panel-max-height: calc(100vh - (var(--body-container-margin, 0px) + var(--default-grid-baseline) * 3) - 40px);
 
 .floating-composer {
 	position: fixed;
-	bottom: $bottom-offset;
-	inset-inline-end: calc(var(--body-container-margin, 0px) + var(--default-grid-baseline));
+	bottom: $floating-margin;
+	inset-inline-end: $floating-margin;
 	z-index: 9001;
 
 	width: $composer-width;
@@ -731,19 +734,19 @@ $panel-max-height: calc(100vh - (var(--body-container-margin, 0px) + var(--defau
 	box-shadow: 0 4px 24px rgba(0, 0, 0, 0.15);
 
 	&--maximized {
-		inset-inline-end: 10vw;
-		bottom: 10vh;
-		width: 80vw;
-		max-width: 80vw;
-		height: 80vh;
-		max-height: 80vh;
+		inset-inline-end: $fullscreen-x-margin;
+		bottom: $fullscreen-y-margin;
+		width: calc(100vw - #{$fullscreen-x-margin} * 2);
+		max-width: calc(100vw - #{$fullscreen-x-margin} * 2);
+		height: calc(100vh - #{$fullscreen-y-margin} * 2);
+		max-height: calc(100vh - #{$fullscreen-y-margin} * 2);
 	}
 
 	&--with-recipient {
 		width: calc(#{$composer-width} + #{$recipient-pane-width});
 	}
 
-	@media (max-width: #{$composer-width}) {
+	@media (max-width: #{variables.$breakpoint-mobile}) {
 		inset-inline-end: 0;
 		inset-inline-start: 0;
 		top: var(--header-height, 44px);
@@ -770,7 +773,7 @@ $panel-max-height: calc(100vh - (var(--body-container-margin, 0px) + var(--defau
 	padding: calc(var(--default-grid-baseline) * 2);
 	padding-top: calc(var(--default-grid-baseline) * 6);
 
-	@media (max-width: #{$composer-width}) {
+	@media (max-width: #{variables.$breakpoint-mobile}) {
 		display: none;
 	}
 }
