@@ -25,10 +25,12 @@ use OCA\Mail\Service\MailManager;
 use OCP\BackgroundJob\IJobList;
 use OCP\ContextChat\Events\ContentProviderRegisterEvent;
 use OCP\ContextChat\IContentManager;
+use OCP\DB\Exception;
 use OCP\IURLGenerator;
 use OCP\IUserManager;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
+use Psr\Log\LoggerInterface;
 
 final class ContextChatProviderTest extends TestCase {
 	private TaskService&MockObject $taskService;
@@ -46,6 +48,8 @@ final class ContextChatProviderTest extends TestCase {
 	private IContentManager&MockObject $contentManager;
 
 	private IJobList&MockObject $jobList;
+
+	private LoggerInterface&MockObject $logger;
 
 	/** @var ContextChatProvider */
 	private $contextChatProvider;
@@ -65,6 +69,7 @@ final class ContextChatProviderTest extends TestCase {
 		$this->userManager = $this->createMock(IUserManager::class);
 		$this->contentManager = $this->createMock(IContentManager::class);
 		$this->jobList = $this->createMock(IJobList::class);
+		$this->logger = $this->createMock(LoggerInterface::class);
 
 		$this->contextChatProvider = new ContextChatProvider(
 			$this->taskService,
@@ -75,6 +80,7 @@ final class ContextChatProviderTest extends TestCase {
 			$this->userManager,
 			$this->contentManager,
 			$this->jobList,
+			$this->logger,
 		);
 	}
 
@@ -142,27 +148,54 @@ final class ContextChatProviderTest extends TestCase {
 		$this->contextChatProvider->handle($event);
 	}
 
-	public function testTriggerInitialImportSchedulesEveryAccount(): void {
+	public function testTriggerInitialImportSchedulesEveryAccountAgain(): void {
 		$first = new MailAccount();
 		$first->setId(1);
 		$second = new MailAccount();
 		$second->setId(2);
 		$this->accountService->method('getAllAcounts')->willReturn([$first, $second]);
-		$scheduled = [];
-		$this->jobList->expects($this->exactly(2))
-			->method('add')
-			->willReturnCallback(function (string $job, array $argument) use (&$scheduled): void {
+		$steps = [];
+		$this->taskService->method('resetImports')
+			->willReturnCallback(function (int $accountId) use (&$steps): void {
+				$steps[] = "clear $accountId";
+			});
+		$this->jobList->method('add')
+			->willReturnCallback(function (string $job, array $argument) use (&$steps): void {
 				$this->assertSame(ScheduleJob::class, $job);
-				$scheduled[] = $argument;
+				$steps[] = "schedule {$argument['accountId']}";
 			});
 
 		$this->contextChatProvider->triggerInitialImport();
 
-		$this->assertSame([['accountId' => 1], ['accountId' => 2]], $scheduled);
+		$this->assertSame(['clear 1', 'schedule 1', 'clear 2', 'schedule 2'], $steps);
+	}
+
+	public function testTriggerInitialImportSchedulesTheOtherAccountsWhenOneFails(): void {
+		$first = new MailAccount();
+		$first->setId(1);
+		$second = new MailAccount();
+		$second->setId(2);
+		$this->accountService->method('getAllAcounts')->willReturn([$first, $second]);
+		$exception = new Exception('update failed');
+		$this->taskService->method('resetImports')
+			->willReturnCallback(function (int $accountId) use ($exception): void {
+				if ($accountId === 1) {
+					throw $exception;
+				}
+			});
+		$this->logger->expects($this->once())
+			->method('warning')
+			->with($this->anything(), ['exception' => $exception]);
+		$this->jobList->expects($this->once())
+			->method('add')
+			->with(ScheduleJob::class, ['accountId' => 2]);
+
+		$this->contextChatProvider->triggerInitialImport();
 	}
 
 	public function testTriggerInitialImportWithoutAccounts(): void {
 		$this->accountService->method('getAllAcounts')->willReturn([]);
+		$this->taskService->expects($this->never())->method('resetImports');
 		$this->jobList->expects($this->never())->method('add');
 
 		$this->contextChatProvider->triggerInitialImport();
