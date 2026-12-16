@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "cdd58581c15c472459833f69357420a9",
+    "content-hash": "c05a0dc6a801897b12c422a3d98d84f2",
     "packages": [
         {
             "name": "amphp/amp",
@@ -824,16 +824,16 @@
         },
         {
             "name": "bytestream/horde-imap-client",
-            "version": "v2.34.1",
+            "version": "v2.34.8",
             "source": {
                 "type": "git",
                 "url": "https://github.com/bytestream/Imap_Client.git",
-                "reference": "0171a72c144fa050250e4b40dc0160507c265300"
+                "reference": "399c6eb16f527af1a1e1e9b429e5af2eedcbee57"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/bytestream/Imap_Client/zipball/0171a72c144fa050250e4b40dc0160507c265300",
-                "reference": "0171a72c144fa050250e4b40dc0160507c265300",
+                "url": "https://api.github.com/repos/bytestream/Imap_Client/zipball/399c6eb16f527af1a1e1e9b429e5af2eedcbee57",
+                "reference": "399c6eb16f527af1a1e1e9b429e5af2eedcbee57",
                 "shasum": ""
             },
             "require": {
@@ -875,9 +875,10 @@
             "description": "Horde IMAP client library",
             "homepage": "https://www.horde.org/libraries/Horde_Imap_Client",
             "support": {
-                "source": "https://github.com/bytestream/Imap_Client/tree/v2.34.1"
+                "source": "https://github.com/bytestream/Imap_Client/tree/v2.34.8"
             },
-            "time": "2026-04-23T09:47:18+00:00"
+            "time": "2026-12-15T14:10:58+00:00",
+            "published-time": "2026-12-15T14:11:34+00:00"
         },
         {
             "name": "bytestream/horde-listheaders",
@@ -4225,5 +4226,5 @@
     "platform-overrides": {
         "php": "8.1"
     },
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }
