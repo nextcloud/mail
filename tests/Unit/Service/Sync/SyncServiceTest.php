@@ -409,6 +409,35 @@ final class SyncServiceTest extends TestCase {
 		$this->assertSame([], $response->getVanishedMessageUids());
 	}
 
+	public function testPartialSyncKeepsBodyMatches(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = $this->createCachedMailbox();
+		$query = new SearchQuery();
+		$query->addBody('needle');
+		$parser = $this->createMock(FilterStringParser::class);
+		$parser->method('parse')->willReturn($query);
+		$this->messageConnector->method('syncMailbox')->willReturn(new \OCA\Mail\Protocol\SyncResult());
+		$this->messageConnector->expects($this->once())->method('findMessages')
+			->with($account, $mailbox, $query)->willReturn([10, 30, 50]);
+		$this->messageMapper->method('findUidsForIds')
+			->willReturnCallback(static fn (Mailbox $mailbox, array $ids) => array_map(static fn (int $id) => $id * 10, $ids));
+		$this->messageMapper->method('findNewIds')->willReturn([3, 4]);
+		$this->messageMapper->expects($this->once())->method('findIdsByQuery')
+			->with($mailbox, $query, IMailSearch::ORDER_NEWEST_FIRST, null, [10, 30])
+			->willReturn([3, 1]);
+		$messages = [1 => $this->createMessage(1, false), 3 => $this->createMessage(3, false)];
+		$this->messageMapper->method('findByMailboxAndIds')
+			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids): array => array_map(static fn (int $id) => $messages[$id], $ids));
+
+		$response = $this->createSyncService(null, $parser)
+			->syncMailbox($account, $mailbox, 0, true, null, [1, 2], 'newest', 'body:needle');
+
+		$this->assertSame([$messages[3]], $response->getNewMessages());
+		$this->assertSame([$messages[1]], $response->getChangedMessages());
+		$this->assertSame([2], $response->getVanishedMessageUids());
+	}
+
 	public function testPartialSyncWithAFilterSkipsDeletedMessages(): void {
 		$account = $this->createMock(Account::class);
 		$account->method('getUserId')->willReturn('user');
