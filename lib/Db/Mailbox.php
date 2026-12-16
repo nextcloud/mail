@@ -62,6 +62,8 @@ use function strtolower;
  * @method void setRemoteId(?string $remoteId)
  * @method string|null getState()
  * @method void setState(?string $state)
+ * @method bool|null getContextChatImportScheduled()
+ * @method void setContextChatImportScheduled(bool $contextChatImportScheduled)
  */
 class Mailbox extends Entity implements JsonSerializable {
 	protected $name;
@@ -85,6 +87,7 @@ class Mailbox extends Entity implements JsonSerializable {
 	protected ?string $remoteParentId = null;
 	protected ?string $remoteId = null;
 	protected ?string $state = null;
+	protected ?bool $contextChatImportScheduled = null;
 
 	/**
 	 * @var int
@@ -104,6 +107,7 @@ class Mailbox extends Entity implements JsonSerializable {
 		$this->addType('selectable', 'boolean');
 		$this->addType('syncInBackground', 'boolean');
 		$this->addType('shared', 'boolean');
+		$this->addType('contextChatImportScheduled', 'boolean');
 	}
 
 	public function isInbox(): bool {

@@ -177,6 +177,7 @@ class ImapToDbSynchronizer {
 			$mailbox->setSyncNewToken(null);
 			$mailbox->setSyncChangedToken(null);
 			$mailbox->setSyncVanishedToken(null);
+			$mailbox->setContextChatImportScheduled(false);
 			$this->mailboxMapper->update($mailbox);
 		}, $this->db);
 		$this->logger->debug("All messages of $id cleared");
