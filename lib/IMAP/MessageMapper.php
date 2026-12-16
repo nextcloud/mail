@@ -457,14 +457,14 @@ class MessageMapper {
 	}
 
 	/**
-	 * @param Horde_Imap_Client_Socket $client
+	 * @param Horde_Imap_Client_Base $client
 	 * @param Mailbox $mailbox
 	 * @param string $flag
 	 * @return int[]
 	 *
 	 * @throws Horde_Imap_Client_Exception
 	 */
-	public function getFlagged(Horde_Imap_Client_Socket $client,
+	public function getFlagged(Horde_Imap_Client_Base $client,
 		Mailbox $mailbox,
 		string $flag): array {
 		$query = new Horde_Imap_Client_Search_Query();
