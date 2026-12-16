@@ -18,15 +18,19 @@ final class FolderTest extends TestCase {
 	/** @var int */
 	private $accountId;
 
-	/** @var Horde_Imap_Client_Mailbox|MockObject */
-	private $mailbox;
+	private Horde_Imap_Client_Mailbox&MockObject $mailbox;
 
 	/** @var Folder */
 	private $folder;
 
+	protected function setUp(): void {
+		parent::setUp();
+
+		$this->mailbox = $this->createMock(Horde_Imap_Client_Mailbox::class);
+	}
+
 	private function mockFolder(array $attributes = [], $delimiter = '.') {
 		$this->accountId = 15;
-		$this->mailbox = $this->createMock(Horde_Imap_Client_Mailbox::class);
 
 		$this->folder = new Folder($this->accountId, $this->mailbox, $attributes, $delimiter, []);
 	}

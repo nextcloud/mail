@@ -22,8 +22,7 @@ use Psr\Log\LoggerInterface;
 use function range;
 
 final class SynchronizerTest extends TestCase {
-	/** @var LoggerInterface|MockObject */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
 	/** @var Synchronizer */
 	private $synchronizer;

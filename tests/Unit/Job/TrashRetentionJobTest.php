@@ -32,26 +32,19 @@ final class TrashRetentionJobTest extends TestCase {
 
 	private const ARGUMENT = null;
 
-	/** @var ITimeFactory|MockObject */
-	private $timeFactory;
+	private ITimeFactory&MockObject $timeFactory;
 
-	/** @var LoggerInterface|MockObject */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
-	/** @var MessageMapper|MockObject */
-	private $messageMapper;
+	private MessageMapper&MockObject $messageMapper;
 
-	/** @var MessageRetentionMapper|MockObject */
-	private $messageRetentionMapper;
+	private MessageRetentionMapper&MockObject $messageRetentionMapper;
 
-	/** @var MailAccountMapper|MockObject */
-	private $accountMapper;
+	private MailAccountMapper&MockObject $accountMapper;
 
-	/** @var MailboxMapper|MockObject */
-	private $mailboxMapper;
+	private MailboxMapper&MockObject $mailboxMapper;
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
 	private TrashRetentionJob $job;
 

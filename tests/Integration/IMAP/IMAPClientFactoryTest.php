@@ -33,20 +33,18 @@ use function ltrim;
 use function random_int;
 
 final class IMAPClientFactoryTest extends TestCase {
-	/** @var ICrypto|MockObject */
-	private $crypto;
+	private ICrypto&MockObject $crypto;
 
-	/** @var IConfig|MockObject */
-	private $config;
+	private IConfig&MockObject $config;
 
 	/** @var ICacheFactory|MockObject */
 	private $cacheFactory;
 
 	/** @var IMAPClientFactory */
 	private $factory;
-	private IEventDispatcher|MockObject $eventDispatcher;
-	private ITimeFactory|MockObject $timeFactory;
-	private HordeCacheFactory|MockObject $hordeCacheFactory;
+	private IEventDispatcher&MockObject $eventDispatcher;
+	private ITimeFactory&MockObject $timeFactory;
+	private HordeCacheFactory&MockObject $hordeCacheFactory;
 
 	protected function setUp(): void {
 		parent::setUp();

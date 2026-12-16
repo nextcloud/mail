@@ -20,8 +20,7 @@ use PHPUnit\Framework\TestCase;
 
 final class TextBlockControllerTest extends TestCase {
 
-	/** @var TextBlockService|MockObject */
-	private $textBlockService;
+	private TextBlockService&MockObject $textBlockService;
 
 	/** @var string */
 	private $userId;

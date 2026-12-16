@@ -33,6 +33,7 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
 use OCP\IUser;
+use PHPUnit\Framework\MockObject\MockObject;
 use function array_map;
 use function range;
 use function time;
@@ -46,8 +47,7 @@ final class MessageMapperTest extends TestCase {
 	/** @var IDBConnection */
 	private $db;
 
-	/** @var ITimeFactory */
-	private $time;
+	private ITimeFactory&MockObject $time;
 
 	private int $timestamp = 1234567890;
 

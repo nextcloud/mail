@@ -14,11 +14,12 @@ use DateTime;
 use OCA\Mail\Service\PhishingDetection\DateCheck;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IL10N;
+use PHPUnit\Framework\MockObject\MockObject;
 
 final class DateCheckTest extends TestCase {
 	private DateCheck $check;
-	private IL10N $l10n;
-	private ITimeFactory $timeFactory;
+	private IL10N&MockObject $l10n;
+	private ITimeFactory&MockObject $timeFactory;
 
 	protected function setUp(): void {
 		parent::setUp();

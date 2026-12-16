@@ -39,11 +39,11 @@ use RuntimeException;
 
 final class JmapOperationsServiceTest extends TestCase {
 
-	private ProtocolFactory|MockObject $protocolFactory;
-	private JmapMailboxAdapter|MockObject $jmapMailboxAdapter;
-	private JmapMessageAdapter|MockObject $jmapMessageAdapter;
-	private LoggerInterface|MockObject $logger;
-	private Client|MockObject $dataStore;
+	private ProtocolFactory&MockObject $protocolFactory;
+	private JmapMailboxAdapter&MockObject $jmapMailboxAdapter;
+	private JmapMessageAdapter&MockObject $jmapMessageAdapter;
+	private LoggerInterface&MockObject $logger;
+	private Client&MockObject $dataStore;
 	private JmapOperationsService $service;
 
 	protected function setUp(): void {

@@ -18,9 +18,9 @@ use PHPUnit\Framework\MockObject\MockObject;
 
 final class DateCheckTest extends TestCase {
 
-	private IL10N|MockObject $l10n;
+	private IL10N&MockObject $l10n;
 	private DateCheck|MockObject $service;
-	private ITimeFactory|MockObject $time;
+	private ITimeFactory&MockObject $time;
 
 	protected function setUp(): void {
 		parent::setUp();

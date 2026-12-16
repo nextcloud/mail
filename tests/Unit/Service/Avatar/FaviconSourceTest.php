@@ -22,19 +22,15 @@ use OCP\Security\IRemoteHostValidator;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class FaviconSourceTest extends TestCase {
-	/** @var IClientService|MockObject */
-	private $clientService;
+	private IClientService&MockObject $clientService;
 
-	/** @var Favicon|MockObject */
-	private $favicon;
+	private Favicon&MockObject $favicon;
 
-	/** @var IMimeTypeDetector|MockObject */
-	private $mimeDetector;
+	private IMimeTypeDetector&MockObject $mimeDetector;
 
 	/** @var FaviconSource */
 	private $source;
-	/** @var IRemoteHostValidator|(IRemoteHostValidator&MockObject)|MockObject */
-	private IRemoteHostValidator|MockObject $remoteHostValidator;
+	private IRemoteHostValidator&MockObject $remoteHostValidator;
 
 	protected function setUp(): void {
 		parent::setUp();

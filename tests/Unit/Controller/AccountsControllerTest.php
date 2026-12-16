@@ -42,20 +42,16 @@ final class AccountsControllerTest extends TestCase {
 	/** @var string */
 	private $appName;
 
-	/** @var IRequest|MockObject */
-	private $request;
+	private IRequest&MockObject $request;
 
-	/** @var AccountService|MockObject */
-	private $accountService;
+	private AccountService&MockObject $accountService;
 
 	/** @var string */
 	private $userId;
 
-	/** @var LoggerInterface|MockObject */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
-	/** @var IL10N|MockObject */
-	private $l10n;
+	private IL10N&MockObject $l10n;
 
 	/** @var AccountsController */
 	private $controller;
@@ -63,34 +59,24 @@ final class AccountsControllerTest extends TestCase {
 	/** @var int */
 	private $accountId;
 
-	/** @var Account|MockObject */
-	private $account;
+	private Account&MockObject $account;
 
-	/** @var AliasesService|MockObject */
-	private $aliasesService;
+	private AliasesService&MockObject $aliasesService;
 
-	/** @var SetupService|MockObject */
-	private $setupService;
+	private SetupService&MockObject $setupService;
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
-	/** @var MailboxSync|MockObject */
-	private $mailboxSync;
+	private MailboxSync&MockObject $mailboxSync;
 
-	/** @var ITimeFactory|MockObject */
-	private $timeFactory;
+	private ITimeFactory&MockObject $timeFactory;
 
-	/** @var IConfig|(IConfig&MockObject)|MockObject */
-	private IConfig|MockObject $config;
+	private IConfig&MockObject $config;
 
-	/** @var IAppConfig|MockObject */
-	private IAppConfig|MockObject $appConfig;
+	private IAppConfig&MockObject $appConfig;
 
-	/** @var DelegationService|MockObject */
-	private $delegationService;
-	/** @var IRemoteHostValidator|MockObject */
-	private $hostValidator;
+	private DelegationService&MockObject $delegationService;
+	private IRemoteHostValidator&MockObject $hostValidator;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -104,7 +90,7 @@ final class AccountsControllerTest extends TestCase {
 		$this->aliasesService = $this->createMock(AliasesService::class);
 		$this->setupService = $this->createMock(SetupService::class);
 		$this->mailManager = $this->createMock(MailManager::class);
-		$this->mailboxSync = $this->createMock(mailboxSync::class);
+		$this->mailboxSync = $this->createMock(MailboxSync::class);
 		$this->config = $this->createMock(IConfig::class);
 		$this->appConfig = $this->createMock(IAppConfig::class);
 		$this->hostValidator = $this->createMock(IRemoteHostValidator::class);

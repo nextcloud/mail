@@ -24,8 +24,8 @@ use OCP\IL10N;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class PhishingDetectionServiceIntegrationTest extends TestCase {
-	private ContactsIntegration|MockObject $contactsIntegration;
-	private IL10N|MockObject $l10n;
+	private ContactsIntegration&MockObject $contactsIntegration;
+	private IL10N&MockObject $l10n;
 	private ITimeFactory $timeFactory;
 	private ContactCheck $contactCheck;
 	private CustomEmailCheck $customEmailCheck;

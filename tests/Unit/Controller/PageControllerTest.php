@@ -57,73 +57,56 @@ final class PageControllerTest extends TestCase {
 	/** @var string */
 	private $appName;
 
-	/** @var IRequest|MockObject */
-	private $request;
+	private IRequest&MockObject $request;
 
 	/** @var string */
 	private $userId;
 
-	/** @var IURLGenerator|MockObject */
-	private $urlGenerator;
+	private IURLGenerator&MockObject $urlGenerator;
 
-	/** @var IConfig|MockObject */
-	private $config;
+	private IConfig&MockObject $config;
 
-	/** @var IAppConfig|MockObject */
-	private $appConfig;
+	private IAppConfig&MockObject $appConfig;
 
-	/** @var AccountService|MockObject */
-	private $accountService;
+	private AccountService&MockObject $accountService;
 
-	/** @var AiIntegrationsService|MockObject */
-	private $aiIntegrationsService;
+	private AiIntegrationsService&MockObject $aiIntegrationsService;
 
-	/** @var AliasesService|MockObject */
-	private $aliasesService;
+	private AliasesService&MockObject $aliasesService;
 
-	/** @var IUserSession|MockObject */
-	private $userSession;
+	private IUserSession&MockObject $userSession;
 
-	/** @var IUserManager|MockObject */
-	private $userManager;
+	private IUserManager&MockObject $userManager;
 
-	/** @var IUserPreferences|MockObject */
-	private $preferences;
+	private IUserPreferences&MockObject $preferences;
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
-	/** @var TagMapper|MockObject */
-	private $tagMapper;
+	private TagMapper&MockObject $tagMapper;
 
-	/** @var IInitialState|MockObject */
-	private $initialState;
+	private IInitialState&MockObject $initialState;
 
-	/** @var LoggerInterface|MockObject */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
-	/** @var OutboxService|MockObject */
-	private $outboxService;
+	private OutboxService&MockObject $outboxService;
 
-	/** @var IEventDispatcher|MockObject */
-	private $eventDispatcher;
+	private IEventDispatcher&MockObject $eventDispatcher;
 
 	/** @var PageController */
 	private $controller;
 
-	private SmimeService $smimeService;
+	private SmimeService&MockObject $smimeService;
 
-	/** @var InternalAddressService|MockObject */
-	private $internalAddressService;
+	private InternalAddressService&MockObject $internalAddressService;
 
-	private QuickActionsService|MockObject $quickActionsService;
+	private QuickActionsService&MockObject $quickActionsService;
 
 	private IAvailabilityCoordinator&MockObject $availabilityCoordinator;
-	private IAppManager $appManager;
+	private IAppManager&MockObject $appManager;
 
-	private ContextChatSettingsService $contextChatSettingsService;
+	private ContextChatSettingsService&MockObject $contextChatSettingsService;
 
-	private ClassificationSettingsService|MockObject $classificationSettingsService;
+	private ClassificationSettingsService&MockObject $classificationSettingsService;
 
 	private OidcIntegration&MockObject $oidcIntegration;
 	private MicrosoftIntegration&MockObject $microsoftIntegration;
@@ -306,7 +289,7 @@ final class PageControllerTest extends TestCase {
 		$this->userSession->expects($this->once())
 			->method('getUser')
 			->willReturn($user);
-		$this->config
+		$this->config->expects($this->atLeast(2))
 			->method('getSystemValue')
 			->willReturnMap([
 				['debug', false, true],
@@ -465,7 +448,7 @@ final class PageControllerTest extends TestCase {
 		$this->accountService->method('findByUserId')->willReturn([$refused, $failed]);
 		$this->accountService->method('findDelegatedAccounts')->willReturn([$unreachable]);
 		$this->mailManager->method('getMailboxes')
-			->willReturnCallback(static fn (Account $account) => throw match ($account) {
+			->willReturnCallback(static fn (Account $account): array => throw match ($account) {
 				$refused => self::couldNotConnect(Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED),
 				$failed => new ServiceException('IMAP error synchronizing account 2'),
 				$unreachable => self::couldNotConnect(Horde_Imap_Client_Exception::SERVER_CONNECT),
@@ -497,7 +480,7 @@ final class PageControllerTest extends TestCase {
 		$this->accountService->method('findByUserId')->willReturn([$own]);
 		$this->accountService->method('findDelegatedAccounts')->willReturn([$delegated]);
 		$this->mailManager->method('getMailboxes')
-			->willReturnCallback(static fn (Account $account) => throw match ($account) {
+			->willReturnCallback(static fn (Account $account): array => throw match ($account) {
 				$own => self::couldNotConnect(Horde_Imap_Client_Exception::SERVER_CONNECT),
 				$delegated => self::couldNotConnect(Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED),
 			});

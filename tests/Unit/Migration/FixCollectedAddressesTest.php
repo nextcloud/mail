@@ -14,16 +14,15 @@ use OCA\Mail\Db\CollectedAddress;
 use OCA\Mail\Db\CollectedAddressMapper;
 use OCA\Mail\Migration\FixCollectedAddresses;
 use OCP\Migration\IOutput;
+use PHPUnit\Framework\MockObject\MockObject;
 
 /**
  * @group DB
  */
 final class FixCollectedAddressesTest extends TestCase {
-	/** @var CollectedAddressMapper */
-	private $mapper;
+	private CollectedAddressMapper&MockObject $mapper;
 
-	/** @var IOutput */
-	private $output;
+	private IOutput&MockObject $output;
 
 	/** @var FixCollectedAddresses */
 	private $repairStep;

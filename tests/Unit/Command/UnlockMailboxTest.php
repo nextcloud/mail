@@ -15,12 +15,13 @@ use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
+use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 
 final class UnlockMailboxTest extends TestCase {
-	private MailboxMapper|\PHPUnit\Framework\MockObject\MockObject $mailboxMapper;
-	private ITimeFactory|\PHPUnit\Framework\MockObject\MockObject $timeFactory;
+	private MailboxMapper&MockObject $mailboxMapper;
+	private ITimeFactory&MockObject $timeFactory;
 	private UnlockMailbox $command;
 
 	protected function setUp(): void {

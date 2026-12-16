@@ -29,23 +29,17 @@ use Psr\Log\LoggerInterface;
 class TestMigrateImportantJob extends TestCase {
 	use ImapTest;
 
-	/** @var MailboxMapper|MockObject */
-	private $mailboxMapper;
+	private MailboxMapper&MockObject $mailboxMapper;
 
-	/** @var MailAccountMapper|MockObject */
-	private $mailAccountMapper;
+	private MailAccountMapper&MockObject $mailAccountMapper;
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
-	/** @var MigrateImportantFromImapAndDb|MockObject */
-	private $migration;
+	private MigrateImportantFromImapAndDb&MockObject $migration;
 
-	/** @var LoggerInterface|MockObject */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
-	/** @var IJobList|MockObject */
-	private $jobList;
+	private IJobList&MockObject $jobList;
 
 	/** @var MigrateImportantJob */
 	private $job;

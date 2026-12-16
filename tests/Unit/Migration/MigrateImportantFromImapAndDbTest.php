@@ -19,23 +19,20 @@ use OCA\Mail\Db\Tag;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\IMAP\MessageMapper;
 use OCA\Mail\Migration\MigrateImportantFromImapAndDb;
+use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
 final class MigrateImportantFromImapAndDbTest extends TestCase {
 	/** @var MockObject */
 	private $clientFactory;
 
-	/** @var MockObject */
-	private $client;
+	private Horde_Imap_Client_Socket&MockObject $client;
 
-	/** @var MockObject */
-	private $messageMapper;
+	private MessageMapper&MockObject $messageMapper;
 
-	/** @var MockObject */
-	private $mailboxMapper;
+	private MailboxMapper&MockObject $mailboxMapper;
 
-	/** @var MockObject */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
 	/** @var MigrateImportantFromImapAndDb */
 	private $migration;

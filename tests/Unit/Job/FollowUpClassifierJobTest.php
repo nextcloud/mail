@@ -31,23 +31,17 @@ final class FollowUpClassifierJobTest extends TestCase {
 
 	private FollowUpClassifierJob $job;
 
-	/** @var ITimeFactory|MockObject */
-	private $time;
+	private ITimeFactory&MockObject $time;
 
-	/** @var LoggerInterface|MockObject */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
-	/** @var AccountService|MockObject */
-	private $accountService;
+	private AccountService&MockObject $accountService;
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
-	/** @var AiIntegrationsService|MockObject */
-	private $aiService;
+	private AiIntegrationsService&MockObject $aiService;
 
-	/** @var ThreadMapper|MockObject */
-	private $threadMapper;
+	private ThreadMapper&MockObject $threadMapper;
 
 	protected function setUp(): void {
 		parent::setUp();

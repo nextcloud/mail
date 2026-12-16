@@ -30,29 +30,21 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class ContextChatProviderTest extends TestCase {
-	/** @var TaskService|MockObject */
-	private $taskService;
+	private TaskService&MockObject $taskService;
 
-	/** @var AccountService|MockObject */
-	private $accountService;
+	private AccountService&MockObject $accountService;
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
-	/** @var MessageMapper|MockObject */
-	private $messageMapper;
+	private MessageMapper&MockObject $messageMapper;
 
-	/** @var IURLGenerator|MockObject */
-	private $urlGenerator;
+	private IURLGenerator&MockObject $urlGenerator;
 
-	/** @var IUserManager|MockObject */
-	private $userManager;
+	private IUserManager&MockObject $userManager;
 
-	/** @var IContentManager|MockObject */
-	private $contentManager;
+	private IContentManager&MockObject $contentManager;
 
-	/** @var IJobList|MockObject */
-	private $jobList;
+	private IJobList&MockObject $jobList;
 
 	/** @var ContextChatProvider */
 	private $contextChatProvider;

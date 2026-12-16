@@ -16,6 +16,7 @@ use OCA\Mail\Db\MailAccountMapper;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Service\AliasesService;
 use OCP\AppFramework\Db\DoesNotExistException;
+use PHPUnit\Framework\MockObject\MockObject;
 
 final class AliasesServiceTest extends TestCase {
 	/** @var AliasesService */
@@ -24,11 +25,9 @@ final class AliasesServiceTest extends TestCase {
 	/** @var string */
 	private $user = 'herbert';
 
-	/** @var AliasMapper */
-	private $aliasMapper;
+	private AliasMapper&MockObject $aliasMapper;
 
-	/** @var MailAccountMapper */
-	private $mailAccountMapper;
+	private MailAccountMapper&MockObject $mailAccountMapper;
 
 	protected function setUp(): void {
 		parent::setUp();

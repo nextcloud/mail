@@ -32,27 +32,22 @@ use Psr\Log\LoggerInterface;
 
 final class IMipServiceTest extends TestCase {
 	private ProtocolFactory&MockObject $protocolFactory;
-	/** @var MailboxMapper|MockObject */
-	private $mailboxMapper;
+	private MailboxMapper&MockObject $mailboxMapper;
 
-	/** @var MessageMapper|MockObject */
-	private $messageMapper;
+	private MessageMapper&MockObject $messageMapper;
 
-	/** @var AccountService|MockObject */
-	private $accountService;
+	private AccountService&MockObject $accountService;
 
-	private IManager $calendarManager;
+	private IManager&MockObject $calendarManager;
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
-	/** @var MockObject|LoggerInterface */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
 	private IMipService $service;
 
 	/** mocked to pick the code path under test */
-	private ServerVersion|MockObject $serverVersion;
+	private ServerVersion&MockObject $serverVersion;
 
 	/** the version of the server the tests run against, to skip what it does not support */
 	private OCPServerVersion $installedServerVersion;

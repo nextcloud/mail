@@ -18,17 +18,13 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
 final class ItineraryExtractorTest extends TestCase {
-	/** @var BinaryAdapter|MockObject */
-	private $binaryAdapter;
+	private BinaryAdapter&MockObject $binaryAdapter;
 
-	/** @var FlatpakAdapter|MockObject */
-	private $flatpakAdapter;
+	private FlatpakAdapter&MockObject $flatpakAdapter;
 
-	/** @var SysAdapter|MockObject */
-	private $sysAdapter;
+	private SysAdapter&MockObject $sysAdapter;
 
-	/** @var LoggerInterface|MockObject */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
 	/** @var ItineraryExtractor */
 	private $extractor;

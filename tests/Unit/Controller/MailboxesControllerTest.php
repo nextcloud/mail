@@ -38,28 +38,24 @@ final class MailboxesControllerTest extends TestCase {
 	/** @var string */
 	private $appName = 'mail';
 
-	/** @var IRequest|MockObject */
-	private $request;
+	private IRequest&MockObject $request;
 
-	/** @var AccountService|MockObject */
-	private $accountService;
+	private AccountService&MockObject $accountService;
 
 	/** @var string */
 	private $userId = 'john';
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
 	/** @var MailboxesController */
 	private $controller;
 
-	/** @var SyncService|MockObject */
-	private $syncService;
+	private SyncService&MockObject $syncService;
 
-	private IConfig|MockObject $config;
-	private ITimeFactory|MockObject $timeFactory;
-	private DelegationService|MockObject $delegationService;
-	private MailboxMapper|MockObject $mailboxMapper;
+	private IConfig&MockObject $config;
+	private ITimeFactory&MockObject $timeFactory;
+	private DelegationService&MockObject $delegationService;
+	private MailboxMapper&MockObject $mailboxMapper;
 	private LoggerInterface&MockObject $logger;
 
 	public function setUp(): void {

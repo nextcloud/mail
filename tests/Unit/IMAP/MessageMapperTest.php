@@ -35,19 +35,16 @@ use Psr\Log\LoggerInterface;
 use function range;
 
 final class MessageMapperTest extends TestCase {
-	/** @var LoggerInterface|MockObject */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
 	/** @var MessageMapper */
 	private $mapper;
 
-	/** @var SmimeService|MockObject */
-	private $sMimeService;
+	private SmimeService&MockObject $sMimeService;
 
-	/** @var ImapMessageFetcherFactory|MockObject */
-	private $imapMessageFactory;
+	private ImapMessageFetcherFactory&MockObject $imapMessageFactory;
 
-	private Converter|MockObject $converter;
+	private Converter&MockObject $converter;
 
 	protected function setUp(): void {
 		parent::setUp();

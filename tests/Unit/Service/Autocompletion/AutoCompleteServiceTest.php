@@ -16,11 +16,12 @@ use OCA\Mail\Service\AutoCompletion\AddressCollector;
 use OCA\Mail\Service\AutoCompletion\AutoCompleteService;
 use OCA\Mail\Service\ContactsIntegration;
 use OCA\Mail\Service\GroupsIntegration;
+use PHPUnit\Framework\MockObject\MockObject;
 
 final class AutoCompleteServiceTest extends TestCase {
-	private $contactsIntegration;
-	private $groupsIntegration;
-	private $addressCollector;
+	private ContactsIntegration&MockObject $contactsIntegration;
+	private GroupsIntegration&MockObject $groupsIntegration;
+	private AddressCollector&MockObject $addressCollector;
 	private $service;
 
 	protected function setUp(): void {

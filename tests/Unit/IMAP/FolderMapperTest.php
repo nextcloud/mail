@@ -26,8 +26,7 @@ final class FolderMapperTest extends TestCase {
 	/** @var FolderMapper */
 	private $mapper;
 
-	/** @var LoggerInterface|MockObject */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
 	protected function setUp(): void {
 		parent::setUp();

@@ -33,16 +33,13 @@ use OCA\Mail\Service\OutboxService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
-use OCP\EventDispatcher\IEventDispatcher;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
 final class DraftsServiceTest extends TestCase {
-	/** @var MailboxMapper|MockObject */
-	private $mailboxMapper;
+	private MailboxMapper&MockObject $mailboxMapper;
 
-	/** @var LocalMessageMapper|MockObject */
-	private $mapper;
+	private LocalMessageMapper&MockObject $mapper;
 
 	/** @var OutboxService */
 	private $draftsService;
@@ -50,26 +47,19 @@ final class DraftsServiceTest extends TestCase {
 	/** @var string */
 	private $userId;
 
-	/** @var ITimeFactory|MockObject */
-	private $time;
+	private ITimeFactory&MockObject $time;
 
-	/** @var AttachmentService|MockObject */
-	private $attachmentService;
+	private AttachmentService&MockObject $attachmentService;
 
-	/** @var ProtocolFactory|MockObject */
-	private $protocolFactory;
+	private ProtocolFactory&MockObject $protocolFactory;
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
-	private IEventDispatcher $eventDispatcher;
-	/** @var AccountService|MockObject */
-	private $accountService;
+	private MailManager&MockObject $mailManager;
+	private EventDispatcher&MockObject $eventDispatcher;
+	private AccountService&MockObject $accountService;
 
-	/** @var ITimeFactory|MockObject */
-	private $timeFactory;
+	private ITimeFactory&MockObject $timeFactory;
 
-	/** @var MockObject|LoggerInterface */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
 	protected function setUp(): void {
 		parent::setUp();
