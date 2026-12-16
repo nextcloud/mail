@@ -74,7 +74,7 @@ class SnoozeService {
 	 * @param Account $dstAccount
 	 * @param Mailbox $dstMailbox
 	 *
-	 * @return void
+	 * @return bool whether the message was moved and scheduled to wake up
 	 *
 	 * @throws Throwable
 	 */
@@ -85,7 +85,7 @@ class SnoozeService {
 		Mailbox $srcMailbox,
 		Account $dstAccount,
 		Mailbox $dstMailbox,
-	): void {
+	): bool {
 		$newUid = $this->mailManager->moveMessage(
 			$srcAccount,
 			$srcMailbox,
@@ -97,13 +97,20 @@ class SnoozeService {
 		// TODO: This is bad - we should handle this case more gracefully!
 		//       Perhaps disable the snooze feature if the IMAP server does not support UIDPLUS?
 		if ($newUid === null) {
-			return;
+			$this->logger->warning('Message was moved to the snooze mailbox but cannot be scheduled to wake up, the IMAP server does not support UIDPLUS', [
+				'accountId' => $srcAccount->getId(),
+				'messageId' => $message->getId(),
+			]);
+
+			return false;
 		}
 
 		$snoozedMessage = clone $message;
 		$snoozedMessage->setMailboxId($dstMailbox->getId());
 		$snoozedMessage->setUid($newUid);
 		$this->snoozeMessageDB($snoozedMessage, $unixTimestamp, $srcMailbox);
+
+		return true;
 	}
 
 	/**
