@@ -98,6 +98,10 @@ export default function initAfterAppCreation() {
 		key: 'always-show-external-images',
 		value: preferences['always-show-external-images'],
 	})
+	mainStore.savePreferenceMutation({
+		key: 'modal-size',
+		value: preferences['modal-size'],
+	})
 
 	mainStore.setQuickActions(loadState('mail', 'quick-actions', []))
 
