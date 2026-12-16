@@ -46,6 +46,11 @@ class TransformStyleURLs extends HTMLPurifier_AttrTransform {
 				return '';
 			}
 
+			if (!str_contains($cssAttribute, ':')) {
+				// Not a declaration, e.g. the tail of a data URI split at its ';'
+				return $cssAttribute;
+			}
+
 			[$name, $value] = explode(':', $cssAttribute, 2);
 			if (str_contains($value, 'url(')) {
 				// Replace image URL

@@ -212,4 +212,29 @@ final class TransformStyleURLsTest extends TestCase {
 
 		$this->assertSame('background-image: url(http://example.com/image.jpg);', $result['data-original-style']);
 	}
+
+	public function testDeclarationWithoutColonKept(): void {
+		$attr = ['style' => 'background: url(data:image/png;base64,iVBORw0KGgo=); color: red'];
+		$config = HTMLPurifier_Config::createDefault();
+		$context = new HTMLPurifier_Context();
+
+		$result = $this->transform->transform($attr, $config, $context);
+
+		$this->assertSame($attr, $result);
+	}
+
+	public function testDeclarationWithoutColonNextToBlockedUrl(): void {
+		$attr = ['style' => 'foo; background-image: url(http://example.com/image.jpg)'];
+		$config = HTMLPurifier_Config::createDefault();
+		$context = new HTMLPurifier_Context();
+
+		$this->urlGenerator->expects($this->once())
+			->method('imagePath')
+			->with('mail', 'blocked-image.png')
+			->willReturn('/apps/mail/img/blocked-image.png');
+
+		$result = $this->transform->transform($attr, $config, $context);
+
+		$this->assertSame('foo; background-image: url(/apps/mail/img/blocked-image.png)', $result['style']);
+	}
 }
