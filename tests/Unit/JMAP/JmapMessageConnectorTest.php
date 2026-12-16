@@ -396,4 +396,16 @@ final class JmapMessageConnectorTest extends TestCase {
 
 		$this->connector->clearCache($this->account, $this->mailbox);
 	}
+
+	public function testClearCacheLetsContextChatImportTheMailboxAgain(): void {
+		$this->mailbox->setContextChatImportScheduled(true);
+		$this->dbMessageMapper->expects($this->once())
+			->method('deleteAll')
+			->with($this->mailbox);
+		$this->mailboxMapper->expects($this->once())
+			->method('update')
+			->with($this->callback(static fn (Mailbox $mailbox): bool => $mailbox->getContextChatImportScheduled() === false));
+
+		$this->connector->clearCache($this->account, $this->mailbox);
+	}
 }
