@@ -24,9 +24,18 @@ vi.mock('../../../service/DraftService.js', () => ({
 	updateDraft: vi.fn(),
 }))
 
+const flushPromises = () => new Promise((resolve) => setTimeout(resolve))
+
 const localVue = createLocalVue()
 localVue.mixin(Nextcloud)
 localVue.use(PiniaVuePlugin)
+
+const ComposerStub = {
+	render: (h) => h('div'),
+	methods: {
+		getMessageData: () => ({ isHtml: true, attachments: [] }),
+	},
+}
 
 describe('NewMessageModal', () => {
 	let view
@@ -63,13 +72,48 @@ describe('NewMessageModal', () => {
 		expect(view.vm.outboxStore.sendMessageWithUndo).toHaveBeenCalledWith({ id: 42 })
 	})
 
-	describe('closing an opened draft', () => {
-		const ComposerStub = {
-			render: (h) => h('div'),
-			methods: {
-				getMessageData: () => ({ isHtml: true, attachments: [] }),
-			},
+	describe('composer size', () => {
+		let pinia
+
+		beforeEach(() => {
+			pinia = createPinia()
+			setActivePinia(pinia)
+			const store = useMainStore()
+			store.newMessage = { type: 'imap', data: {}, options: {} }
+			store.showMessageComposer = true
+		})
+
+		function mountModal() {
+			return shallowMount(NewMessageModal, {
+				propsData: { accounts: [] },
+				mocks: { $route: { params: {} } },
+				stubs: { Composer: ComposerStub },
+				localVue,
+				pinia,
+			})
 		}
+
+		it('opens maximized if the saved size is large', async () => {
+			useMainStore().savePreferenceMutation({ key: 'modal-size', value: 'large' })
+
+			const view = mountModal()
+			await flushPromises()
+
+			expect(view.classes()).toContain('floating-composer--maximized')
+		})
+
+		it('saves the size when switching to full screen', async () => {
+			const view = mountModal()
+			await flushPromises()
+			view.vm.mainStore.savePreference = vi.fn().mockResolvedValue()
+
+			await view.vm.onMaximize()
+
+			expect(view.vm.mainStore.savePreference).toHaveBeenCalledWith({ key: 'modal-size', value: 'large' })
+		})
+	})
+
+	describe('closing an opened draft', () => {
 		let view
 
 		beforeEach(() => {

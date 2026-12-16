@@ -97,6 +97,10 @@ export default function initAfterAppCreation() {
 		key: 'auto-mark-as-read',
 		value: preferences['auto-mark-as-read'],
 	})
+	mainStore.savePreferenceMutation({
+		key: 'modal-size',
+		value: preferences['modal-size'],
+	})
 
 	mainStore.setQuickActions(loadState('mail', 'quick-actions', []))
 
