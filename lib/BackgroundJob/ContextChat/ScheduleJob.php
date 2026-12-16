@@ -75,10 +75,9 @@ class ScheduleJob extends TimedJob {
 
 		foreach ($mailboxes as $mailbox) {
 			try {
-				$this->taskService->findByMailboxId($mailbox->getId());
-				$this->taskService->updateOrCreate($mailbox->getId(), 0);
-			} catch (DoesNotExistException|MultipleObjectsReturnedException|Exception $e) {
-				$this->logger->warning("Could not schedule context chat indexing tasks for mailbox <{$mailbox->getId()}>");
+				$this->taskService->scheduleImport($mailbox);
+			} catch (MultipleObjectsReturnedException|Exception $e) {
+				$this->logger->warning("Could not schedule context chat indexing tasks for mailbox <{$mailbox->getId()}>", ['exception' => $e]);
 			}
 		}
 	}
