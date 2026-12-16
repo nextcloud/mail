@@ -13,6 +13,7 @@ use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Account;
 use OCA\Mail\Address;
 use OCA\Mail\AddressList;
+use OCA\Mail\Db\ImipDataMapper;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
@@ -57,6 +58,9 @@ final class IMipServiceTest extends TestCase {
 	/** the version of the server the tests run against, to skip what it does not support */
 	private OCPServerVersion $installedServerVersion;
 
+	/** @var ImipDataMapper|MockObject */
+	private ImipDataMapper $imipDataMapper;
+
 	protected function setUp(): void {
 		parent::setUp();
 
@@ -68,6 +72,7 @@ final class IMipServiceTest extends TestCase {
 		$this->messageMapper = $this->createMock(MessageMapper::class);
 		$this->serverVersion = $this->createMock(ServerVersion::class);
 		$this->installedServerVersion = new OCPServerVersion();
+		$this->imipDataMapper = $this->createMock(ImipDataMapper::class);
 
 		$this->protocolFactory = $this->createMock(ProtocolFactory::class);
 		$this->service = new IMipService(
@@ -79,6 +84,7 @@ final class IMipServiceTest extends TestCase {
 			$this->messageMapper,
 			$this->serverVersion,
 			$this->protocolFactory,
+			$this->imipDataMapper,
 		);
 	}
 
@@ -98,8 +104,8 @@ final class IMipServiceTest extends TestCase {
 			->method('handleIMipReply');
 		$this->calendarManager->expects(self::never())
 			->method('handleIMipCancel');
-		$this->messageMapper->expects(self::never())
-			->method('updateImipData');
+		$this->imipDataMapper->expects(self::never())
+			->method('markProcessedBulk');
 
 		$this->service->process();
 	}
@@ -128,8 +134,8 @@ final class IMipServiceTest extends TestCase {
 			->method('findById')
 			->with($mailbox->getAccountId())
 			->willReturn($account);
-		$this->messageMapper->expects(self::once())
-			->method('updateImipData');
+		$this->imipDataMapper->expects(self::once())
+			->method('markProcessedBulk');
 		$this->calendarManager->expects(self::never())
 			->method('handleIMipRequest');
 		$this->calendarManager->expects(self::never())
@@ -163,8 +169,8 @@ final class IMipServiceTest extends TestCase {
 			->method('findById')
 			->with($mailbox->getAccountId())
 			->willReturn($account);
-		$this->messageMapper->expects(self::once())
-			->method('updateImipData');
+		$this->imipDataMapper->expects(self::once())
+			->method('markProcessedBulk');
 		$this->calendarManager->expects(self::never())
 			->method('handleIMipRequest');
 		$this->calendarManager->expects(self::never())
@@ -217,8 +223,8 @@ final class IMipServiceTest extends TestCase {
 				'iMIP message could not be processed because it does not contain a supported scheduling method',
 				['messageId' => $message->getId(), 'mailboxId' => $mailbox->getId()]
 			);
-		$this->messageMapper->expects(self::once())
-			->method('updateImipData')
+		$this->imipDataMapper->expects(self::once())
+			->method('markProcessedBulk')
 			->with(self::callback(fn (Message $msg) => $msg->isImipProcessed() === true && $msg->isImipError() === true));
 
 		$this->service->process();
@@ -258,8 +264,8 @@ final class IMipServiceTest extends TestCase {
 				'iMIP message could not be processed because it is no longer available on the IMAP server',
 				['messageId' => $message->getId(), 'mailboxId' => $mailbox->getId()]
 			);
-		$this->messageMapper->expects(self::once())
-			->method('updateImipData')
+		$this->imipDataMapper->expects(self::once())
+			->method('markProcessedBulk')
 			->with(self::callback(fn (Message $msg) => $msg->isImipProcessed() === true && $msg->isImipError() === true));
 
 		$this->service->process();
@@ -302,8 +308,8 @@ final class IMipServiceTest extends TestCase {
 			->method('handleIMipReply');
 		$this->calendarManager->expects(self::never())
 			->method('handleIMipCancel');
-		$this->messageMapper->expects(self::never())
-			->method('updateImipData');
+		$this->imipDataMapper->expects(self::never())
+			->method('markProcessedBulk');
 		$this->protocolFactory->expects(self::once())
 			->method('releaseClients')
 			->with($account);
@@ -365,8 +371,8 @@ final class IMipServiceTest extends TestCase {
 				'pam@stardew-bus-service.com',
 				$account->getEmail(),
 				$imapMessage->scheduling[0]['contents']);
-		$this->messageMapper->expects(self::once())
-			->method('updateImipData');
+		$this->imipDataMapper->expects(self::once())
+			->method('markProcessedBulk');
 
 		$this->service->process();
 	}
@@ -423,8 +429,8 @@ final class IMipServiceTest extends TestCase {
 				'pam@stardew-bus-service.com',
 				$account->getEmail(),
 				$imapMessage->scheduling[0]['contents']);
-		$this->messageMapper->expects(self::once())
-			->method('updateImipData');
+		$this->imipDataMapper->expects(self::once())
+			->method('markProcessedBulk');
 
 		$this->service->process();
 	}
@@ -485,8 +491,8 @@ final class IMipServiceTest extends TestCase {
 				$account->getEmail(),
 				$imapMessage->scheduling[0]['contents']
 			);
-		$this->messageMapper->expects(self::once())
-			->method('updateImipData');
+		$this->imipDataMapper->expects(self::once())
+			->method('markProcessedBulk');
 
 		$this->service->process();
 	}
@@ -552,8 +558,8 @@ final class IMipServiceTest extends TestCase {
 				'mailMessageId' => $message->getId(),
 			])
 			->willReturn(true);
-		$this->messageMapper->expects(self::once())
-			->method('updateImipData');
+		$this->imipDataMapper->expects(self::once())
+			->method('markProcessedBulk');
 
 		$this->service->process();
 	}
@@ -619,8 +625,8 @@ final class IMipServiceTest extends TestCase {
 				'mailMessageId' => $message->getId(),
 			])
 			->willReturn(true);
-		$this->messageMapper->expects(self::once())
-			->method('updateImipData');
+		$this->imipDataMapper->expects(self::once())
+			->method('markProcessedBulk');
 
 		$this->service->process();
 	}
@@ -686,8 +692,8 @@ final class IMipServiceTest extends TestCase {
 				'mailMessageId' => $message->getId(),
 			])
 			->willReturn(true);
-		$this->messageMapper->expects(self::once())
-			->method('updateImipData');
+		$this->imipDataMapper->expects(self::once())
+			->method('markProcessedBulk');
 
 		$this->service->process();
 	}
@@ -746,8 +752,8 @@ final class IMipServiceTest extends TestCase {
 						&& $context['messageId'] === $message->getId()
 						&& $context['mailboxId'] === $mailbox->getId())
 			);
-		$this->messageMapper->expects(self::once())
-			->method('updateImipData')
+		$this->imipDataMapper->expects(self::once())
+			->method('markProcessedBulk')
 			->with(self::callback(fn (Message $msg) => $msg->isImipProcessed() === true && $msg->isImipError() === true));
 
 		$this->service->process();
@@ -806,8 +812,8 @@ final class IMipServiceTest extends TestCase {
 		$this->calendarManager->expects(self::once())
 			->method('handleIMip')
 			->willReturn(false);
-		$this->messageMapper->expects(self::once())
-			->method('updateImipData')
+		$this->imipDataMapper->expects(self::once())
+			->method('markProcessedBulk')
 			->with(self::callback(fn (Message $msg) => $msg->isImipProcessed() === false && $msg->isImipError() === true));
 
 		$this->service->process();
@@ -867,8 +873,8 @@ final class IMipServiceTest extends TestCase {
 		$this->calendarManager->expects(self::exactly(2))
 			->method('handleIMip')
 			->willReturnOnConsecutiveCalls(false, true);
-		$this->messageMapper->expects(self::once())
-			->method('updateImipData')
+		$this->imipDataMapper->expects(self::once())
+			->method('markProcessedBulk')
 			->with(self::callback(fn (Message $msg) => $msg->isImipProcessed() === false && $msg->isImipError() === true));
 
 		$this->service->process();
