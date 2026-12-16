@@ -68,7 +68,7 @@ class ContextChatProvider implements IContentProvider, IEventListener {
 
 			$mailboxId = $event->getMailbox()->getId();
 
-			$this->taskService->updateOrCreate($mailboxId, min($messageIds));
+			$this->taskService->updateOrCreate($mailboxId, min($messageIds) - 1);
 			return;
 		}
 
