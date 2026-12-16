@@ -232,6 +232,7 @@ class PageController extends Controller {
 			'thread-order' => $this->preferences->getPreference($this->userId, 'thread-order', 'oldest'),
 			'auto-mark-as-read' => $this->preferences->getPreference($this->userId, 'auto-mark-as-read', '3000'),
 			'always-show-external-images' => $this->preferences->getPreference($this->userId, 'always-show-external-images', 'false'),
+			'modal-size' => $this->preferences->getPreference($this->userId, 'modal-size', 'normal'),
 		]);
 		$this->initialStateService->provideInitialState(
 			'prefill_displayName',
