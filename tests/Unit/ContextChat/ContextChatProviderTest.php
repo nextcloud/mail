@@ -91,9 +91,9 @@ final class ContextChatProviderTest extends TestCase {
 		$mailbox->setId(1);
 		$messages = [];
 		$messages[] = new Message();
-		$messages[0]->setId(1);
+		$messages[0]->setId(6);
 		$messages[] = new Message();
-		$messages[1]->setId(2);
+		$messages[1]->setId(5);
 
 		if (class_exists(\OCP\ContextChat\Events\ContentProviderRegisterEvent::class)) {
 			return [
@@ -137,7 +137,8 @@ final class ContextChatProviderTest extends TestCase {
 
 		if ($event instanceof NewMessagesSynchronized) {
 			$this->taskService->expects($this->once())
-				->method('updateOrCreate');
+				->method('updateOrCreate')
+				->with(1, 4);
 		}
 
 		if ($event instanceof MessageDeletedEvent) {
