@@ -1,5 +1,5 @@
 # App maintainers
-* @ChristophWurst @kesselb @DerDreschner @gretad
+* @nextcloud/groupware-mail-maintainers
 
-/css @ChristophWurst @gretad @DerDreschner
-/lib @ChristophWurst @kesselb @DerDreschner
+/css @nextcloud/groupware-mail-maintainers
+/lib @nextcloud/groupware-mail-maintainers
