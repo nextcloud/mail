@@ -61,6 +61,15 @@ class TaskService {
 	}
 
 	/**
+	 * Lets scheduleImport() queue every mailbox of the account again
+	 *
+	 * @throws Exception
+	 */
+	public function resetImports(int $accountId): void {
+		$this->mailboxMapper->unmarkContextChatImportScheduledByAccount($accountId);
+	}
+
+	/**
 	 * Update job, or create it if it doesn't exist
 	 *
 	 * @param int $mailboxId

@@ -311,6 +311,17 @@ class MailboxMapper extends QBMapper {
 		$this->update($mailbox);
 	}
 
+	/**
+	 * @throws Exception
+	 */
+	public function unmarkContextChatImportScheduledByAccount(int $accountId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update($this->getTableName())
+			->set('context_chat_import_scheduled', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL))
+			->where($qb->expr()->eq('account_id', $qb->createNamedParameter($accountId, IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT));
+		$qb->executeStatement();
+	}
+
 	public function deleteOrphans(): void {
 		$qb1 = $this->db->getQueryBuilder();
 		$idsQuery = $qb1->select('m.id')
