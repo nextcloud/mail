@@ -981,7 +981,10 @@ class MessageMapper extends QBMapper {
 				), $query->getSubjects())
 			);
 		}
-		// createParameter
+		// An empty UID list has no chunks to query, but subject matches still count.
+		if ($uids === [] && !empty($query->getSubjects())) {
+			$uids = null;
+		}
 		if ($uids !== null) {
 			// In the case of body+subject search we need a combination of both results,
 			// thus the orWhere in every other case andWhere should do the job.

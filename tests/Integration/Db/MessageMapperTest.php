@@ -889,6 +889,19 @@ final class MessageMapperTest extends TestCase {
 		self::assertEquals([], $result);
 	}
 
+	public function testSubjectMatchesWithoutBodyMatches(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$id = $this->insertThreadMessage(1, 'thread', 1, true);
+		$query = new SearchQuery();
+		$query->addSubject('TEST');
+		$query->addBody('TEST');
+
+		$ids = $this->mapper->findIdsByQuery($mailbox, $query, IMailSearch::ORDER_NEWEST_FIRST, null, []);
+
+		self::assertSame([$id], $ids);
+	}
+
 	public function testFindIdsByQueryAcrossSeveralChunksReturnsOnePage(): void {
 		$mailbox = new Mailbox();
 		$mailbox->setId(1);

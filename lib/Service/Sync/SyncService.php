@@ -29,6 +29,7 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use Psr\Log\LoggerInterface;
 use function array_diff;
 use function array_filter;
+use function array_intersect;
 use function array_map;
 use function array_values;
 
@@ -178,17 +179,20 @@ class SyncService {
 		bool $threaded): Response {
 		$newIds = $this->messageMapper->findNewIds($mailbox, $knownIds, $lastMessageTimestamp, $sortOrder);
 		$order = $sortOrder === 'oldest' ? IMailSearch::ORDER_OLDEST_FIRST : IMailSearch::ORDER_NEWEST_FIRST;
-		if ($query !== null) {
+		if ($query !== null && $query->getBodies() !== []) {
+			$uids = $this->protocolFactory->messageConnector($account)->findMessages($account, $mailbox, $query);
+			$matches = $this->messageMapper->findIdsByQuery($mailbox, $query, $order, null, $uids, matchUnreadThreads: $threaded);
+			$newIds = array_values(array_intersect($newIds, $matches));
+			$changedIds = array_values(array_intersect($knownIds, $matches));
+		} elseif ($query !== null) {
 			$newIds = $this->messageMapper->findIdsByQuery($mailbox, $query, $order, null, null, $newIds, $threaded);
-		}
-		$new = $this->messageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $newIds, true);
-
-		// TODO: $changed = $this->messageMapper->findChanged($account, $mailbox, $uids);
-		if ($query !== null) {
 			$changedIds = $this->messageMapper->findIdsByQuery($mailbox, $query, $order, null, null, $knownIds, $threaded);
 		} else {
 			$changedIds = $knownIds;
 		}
+		$new = $this->messageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $newIds, true);
+
+		// TODO: $changed = $this->messageMapper->findChanged($account, $mailbox, $uids);
 		$changed = $this->messageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $changedIds, true);
 		if (!$mailbox->isSpecialUse(Horde_Imap_Client::SPECIALUSE_TRASH)) {
 			$new = $this->withoutDeleted($new);
