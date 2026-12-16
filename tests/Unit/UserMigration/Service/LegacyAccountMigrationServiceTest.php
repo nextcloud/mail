@@ -19,6 +19,7 @@ use OCA\Mail\UserMigration\Service\LegacyAccountMigrationService;
 use OCP\IUser;
 use OCP\UserMigration\IImportSource;
 use OCP\UserMigration\UserMigrationException;
+use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\Console\Output\OutputInterface;
 
 final class LegacyAccountMigrationServiceTest extends TestCase {
@@ -30,9 +31,9 @@ final class LegacyAccountMigrationServiceTest extends TestCase {
 	private const ACCOUNT_PATH = 'mail/accounts/19.json';
 	private const DISALLOWED_HOST = '127.0.0.1';
 
-	private OutputInterface $output;
-	private IUser $user;
-	private IImportSource $importSource;
+	private OutputInterface&MockObject $output;
+	private IUser&MockObject $user;
+	private IImportSource&MockObject $importSource;
 	private ServiceMockObject $serviceMock;
 	private LegacyAccountMigrationService $migrationService;
 	private ?MailAccount $savedAccount = null;

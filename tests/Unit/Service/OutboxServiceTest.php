@@ -32,8 +32,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
 final class OutboxServiceTest extends TestCase {
-	/** @var LocalMessageMapper|MockObject */
-	private $mapper;
+	private LocalMessageMapper&MockObject $mapper;
 
 	/** @var OutboxService */
 	private $outboxService;
@@ -41,24 +40,18 @@ final class OutboxServiceTest extends TestCase {
 	/** @var string */
 	private $userId;
 
-	/** @var ITimeFactory|MockObject */
-	private $time;
+	private ITimeFactory&MockObject $time;
 
-	/** @var AttachmentService|MockObject */
-	private $attachmentService;
+	private AttachmentService&MockObject $attachmentService;
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
-	/** @var AccountService|MockObject */
-	private $accountService;
+	private AccountService&MockObject $accountService;
 
-	/** @var ITimeFactory|MockObject */
-	private $timeFactory;
+	private ITimeFactory&MockObject $timeFactory;
 
-	/** @var MockObject|LoggerInterface */
-	private $logger;
-	private MockObject|Chain $chain;
+	private LoggerInterface&MockObject $logger;
+	private Chain&MockObject $chain;
 	private ProtocolFactory&MockObject $protocolFactory;
 
 	protected function setUp(): void {

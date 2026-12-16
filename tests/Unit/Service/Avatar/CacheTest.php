@@ -20,14 +20,11 @@ use PHPUnit\Framework\MockObject\MockObject;
 final class CacheTest extends TestCase {
 	public const BLACK_DOT_BASE64 = 'R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs=';
 
-	/** @var ICacheFactory|MockObject */
-	private $cacheFactory;
+	private ICacheFactory&MockObject $cacheFactory;
 
-	/** @var ICache|MockObject */
-	private $cacheImpl;
+	private ICache&MockObject $cacheImpl;
 
-	/** @var AvatarFactory|MockObject */
-	private $avatarFactory;
+	private AvatarFactory&MockObject $avatarFactory;
 
 	/** @var Cache */
 	private $cache;

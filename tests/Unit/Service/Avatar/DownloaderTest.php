@@ -18,8 +18,7 @@ use OCP\Http\Client\IResponse;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class DownloaderTest extends TestCase {
-	/** @var IClientService|MockObject */
-	private $clientService;
+	private IClientService&MockObject $clientService;
 
 	/** @var Downloader */
 	private $downloader;

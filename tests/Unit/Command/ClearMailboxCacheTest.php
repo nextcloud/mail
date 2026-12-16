@@ -18,13 +18,14 @@ use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\Sync\SyncService;
 use OCP\AppFramework\Db\DoesNotExistException;
+use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 
 final class ClearMailboxCacheTest extends TestCase {
-	private MailboxMapper|\PHPUnit\Framework\MockObject\MockObject $mailboxMapper;
-	private AccountService|\PHPUnit\Framework\MockObject\MockObject $accountService;
-	private SyncService|\PHPUnit\Framework\MockObject\MockObject $syncService;
+	private MailboxMapper&MockObject $mailboxMapper;
+	private AccountService&MockObject $accountService;
+	private SyncService&MockObject $syncService;
 	private ClearMailboxCache $command;
 
 	protected function setUp(): void {

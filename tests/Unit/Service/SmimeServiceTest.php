@@ -32,17 +32,13 @@ use PHPUnit\Framework\MockObject\MockObject;
 final class SmimeServiceTest extends TestCase {
 	private $tempFiles = [];
 
-	/** @var ITempManager|MockObject */
-	private $tempManager;
+	private ITempManager&MockObject $tempManager;
 
-	/** @var ICertificateManager|MockObject */
-	private $certificateManager;
+	private ICertificateManager&MockObject $certificateManager;
 
-	/** @var ICrypto|MockObject */
-	private $crypto;
+	private ICrypto&MockObject $crypto;
 
-	/** @var SmimeCertificateMapper|MockObject */
-	private $certificateMapper;
+	private SmimeCertificateMapper&MockObject $certificateMapper;
 
 	/** @var SmimeService&MockObject */
 	private $smimeService;

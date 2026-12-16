@@ -20,12 +20,13 @@ use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Listener\MoveJunkListener;
 use OCA\Mail\Service\MailManager;
+use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use Psr\Log\Test\TestLogger;
 
 final class MoveJunkListenerTest extends TestCase {
-	private MailManager $mailManager;
-	private MailboxMapper $mailboxMapper;
+	private MailManager&MockObject $mailManager;
+	private MailboxMapper&MockObject $mailboxMapper;
 	private LoggerInterface $logger;
 	private MoveJunkListener $listener;
 

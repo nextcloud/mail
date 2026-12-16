@@ -28,17 +28,18 @@ use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
 use OCP\IRequest;
+use PHPUnit\Framework\MockObject\MockObject;
 
 final class DraftsControllerTest extends TestCase {
 	private string $appName;
-	private DraftsService $service;
+	private DraftsService&MockObject $service;
 	private string $userId;
-	private IRequest $request;
-	private ITimeFactory $timeFactory;
-	private AccountService $accountService;
+	private IRequest&MockObject $request;
+	private ITimeFactory&MockObject $timeFactory;
+	private AccountService&MockObject $accountService;
 	private DraftsController $controller;
-	private SmimeService $smimeService;
-	private DelegationService $delegationService;
+	private SmimeService&MockObject $smimeService;
+	private DelegationService&MockObject $delegationService;
 
 	protected function setUp(): void {
 		parent::setUp();

@@ -17,11 +17,12 @@ use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Events\MailboxesSynchronizedEvent;
 use OCA\Mail\Listener\MailboxesSynchronizedSpecialMailboxesUpdater;
+use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
 final class MailboxesSynchronizedSpecialMailboxesUpdaterTest extends TestCase {
-	private MailAccountMapper $mailAccountMapper;
-	private MailboxMapper $mailboxMapper;
+	private MailAccountMapper&MockObject $mailAccountMapper;
+	private MailboxMapper&MockObject $mailboxMapper;
 	private MailboxesSynchronizedSpecialMailboxesUpdater $listener;
 
 	protected function setUp(): void {

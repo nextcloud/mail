@@ -12,10 +12,10 @@ namespace OCA\Mail\Tests\Unit\Service;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Service\UserPreferenceService;
 use OCP\IConfig;
+use PHPUnit\Framework\MockObject\MockObject;
 
 final class UserPreferenceServiceTest extends TestCase {
-	/** @var IConfig */
-	private $config;
+	private IConfig&MockObject $config;
 
 	/** @var string */
 	private $userId = 'claire';

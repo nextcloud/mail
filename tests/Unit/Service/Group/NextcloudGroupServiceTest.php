@@ -20,14 +20,8 @@ use OCP\IUser;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class NextcloudGroupServiceTest extends TestCase {
-	/**
-	 * @var IGroupManager|MockObject
-	 */
-	private $groupsManager;
-	/**
-	 * @var IGroupManager|MockObject
-	 */
-	private $config;
+	private IGroupManager&MockObject $groupsManager;
+	private IConfig&MockObject $config;
 	/**
 	 * @var NextcloudGroupService
 	 */
@@ -44,7 +38,7 @@ final class NextcloudGroupServiceTest extends TestCase {
 		$this->groupService = new NextcloudGroupService($this->groupsManager, $this->config, $this->sharingRestrictionService);
 	}
 
-	private function createTestGroup($id, $name, $users = []) {
+	private function createTestGroup($id, $name, $users = []): IGroup&MockObject {
 		$mockGroup = $this->createMock(IGroup::class);
 		$mockGroup->expects($this->any())
 			->method('getGID')
@@ -58,7 +52,7 @@ final class NextcloudGroupServiceTest extends TestCase {
 		return $mockGroup;
 	}
 
-	private function createTestUser($id, $name, $email) {
+	private function createTestUser($id, $name, $email): IUser&MockObject {
 		$mockUser = $this->createMock(IUser::class);
 		$mockUser->expects($this->any())
 			->method('getUID')

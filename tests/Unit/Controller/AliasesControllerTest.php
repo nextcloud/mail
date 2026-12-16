@@ -21,32 +21,31 @@ use OCA\Mail\Service\DelegationService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\JSONResponse;
+use OCP\IRequest;
+use PHPUnit\Framework\MockObject\MockObject;
 
 final class AliasesControllerTest extends TestCase {
 	private $controller;
 	private $appName = 'mail';
-	private $request;
+	private IRequest&MockObject $request;
 	private $userId = 'user12345';
-	private $alias;
+	private Alias&MockObject $alias;
 
-	/** @var AliasMapper */
-	private $aliasMapper;
+	private AliasMapper&MockObject $aliasMapper;
 
-	/** @var MailAccountMapper */
-	private $mailAccountMapper;
+	private MailAccountMapper&MockObject $mailAccountMapper;
 
 	/** @var AliasesService */
 	private $aliasService;
 
-	/** @var DelegationService */
-	private $delegationService;
+	private DelegationService&MockObject $delegationService;
 
 	public function setUp(): void {
 		parent::setUp();
-		$this->request = $this->getMockBuilder('OCP\IRequest')
+		$this->request = $this->getMockBuilder(IRequest::class)
 			->getMock();
 
-		$this->alias = $this->getMockBuilder(\OCA\Mail\Db\Alias::class)
+		$this->alias = $this->getMockBuilder(Alias::class)
 			->disableOriginalConstructor()
 			->getMock();
 

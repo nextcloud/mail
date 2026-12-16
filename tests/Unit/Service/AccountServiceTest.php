@@ -32,17 +32,14 @@ final class AccountServiceTest extends TestCase {
 	private string $user = 'herbert';
 	private string $user2 = 'user';
 
-	/** @var MailAccountMapper|MockObject */
-	private $mapper;
+	private MailAccountMapper&MockObject $mapper;
 
-	/** @var IL10N|MockObject */
-	private $l10n;
+	private IL10N&MockObject $l10n;
 
 	/** @var AccountService|MockObject */
 	private $accountService;
 
-	/** @var AliasesService|MockObject */
-	private $aliasesService;
+	private AliasesService&MockObject $aliasesService;
 
 	/** @var MailAccount|MockObject */
 	private $account1;
@@ -53,14 +50,11 @@ final class AccountServiceTest extends TestCase {
 	/** @var MailAccount|MockObject */
 	private $account3;
 
-	/** @var IJobList|MockObject */
-	private $jobList;
+	private IJobList&MockObject $jobList;
 
-	/** @var ProtocolFactory|MockObject */
-	private $protocolFactory;
+	private ProtocolFactory&MockObject $protocolFactory;
 
-	/** @var Horde_Imap_Client_Socket|MockObject */
-	private $client;
+	private Horde_Imap_Client_Socket&MockObject $client;
 
 	private IConfig&MockObject $config;
 	private ITimeFactory&MockObject $time;

@@ -19,14 +19,11 @@ use OCA\Mail\Service\Avatar\GravatarSource;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class CompositeAvatarSourceTest extends TestCase {
-	/** @var AddressbookSource|MockObject */
-	private $addressbookSource;
+	private AddressbookSource&MockObject $addressbookSource;
 
-	/** @var GravatarSource|MockObject */
-	private $gravatarSource;
+	private GravatarSource&MockObject $gravatarSource;
 
-	/** @var FaviconSource|MockObject */
-	private $faviconSource;
+	private FaviconSource&MockObject $faviconSource;
 
 	/** @var CompositeAvatarSource */
 	private $source;

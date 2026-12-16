@@ -21,11 +21,9 @@ use OCP\Server;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class SieveClientFactoryTest extends TestCase {
-	/** @var ICrypto|MockObject */
-	private $crypto;
+	private ICrypto&MockObject $crypto;
 
-	/** @var IConfig|MockObject */
-	private $config;
+	private IConfig&MockObject $config;
 
 	/** @var SieveClientFactory */
 	private $factory;

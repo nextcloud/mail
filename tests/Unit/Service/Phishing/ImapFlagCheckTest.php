@@ -17,7 +17,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 
 final class ImapFlagCheckTest extends TestCase {
 
-	private IL10N|MockObject $l10n;
+	private IL10N&MockObject $l10n;
 	private ImapFlagCheck $service;
 
 	protected function setUp(): void {

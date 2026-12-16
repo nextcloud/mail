@@ -23,14 +23,11 @@ use OCP\IUserSession;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class ProvisioningMiddlewareTest extends TestCase {
-	/** @var IUserSession|MockObject */
-	private $userSession;
+	private IUserSession&MockObject $userSession;
 
-	/** @var IStore|MockObject */
-	private $credentialStore;
+	private IStore&MockObject $credentialStore;
 
-	/** @var Manager|MockObject */
-	private $provisioningManager;
+	private Manager&MockObject $provisioningManager;
 
 	/** @var ProvisioningMiddleware */
 	private $middleware;

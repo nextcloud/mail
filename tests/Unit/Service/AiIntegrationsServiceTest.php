@@ -42,15 +42,15 @@ use Psr\Log\NullLogger;
 
 final class AiIntegrationsServiceTest extends TestCase {
 
-	private IAppConfig|MockObject $appConfig;
-	private NullLogger|MockObject $logger;
+	private IAppConfig&MockObject $appConfig;
+	private NullLogger&MockObject $logger;
 	private AiIntegrationsService $aiIntegrationsService;
-	private Cache|MockObject $cache;
-	private MailManager|MockObject $mailManager;
-	private TaskProcessingManager|MockObject $taskProcessingManager;
-	private TaskProcessingProvider|MockObject $taskProcessingProvider;
-	private IFactory|MockObject $l10nFactory;
-	private IUserManager|MockObject $userManager;
+	private Cache&MockObject $cache;
+	private MailManager&MockObject $mailManager;
+	private TaskProcessingManager&MockObject $taskProcessingManager;
+	private TaskProcessingProvider&MockObject $taskProcessingProvider;
+	private IFactory&MockObject $l10nFactory;
+	private IUserManager&MockObject $userManager;
 	private ?string $capturedTaskInput = null;
 
 	protected function setUp(): void {

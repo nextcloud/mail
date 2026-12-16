@@ -37,17 +37,13 @@ use Psr\Log\LoggerInterface;
 
 final class SubmitContentJobTest extends TestCase {
 	private ProtocolFactory&MockObject $protocolFactory;
-	/** @var TaskService|MockObject */
-	private $taskService;
+	private TaskService&MockObject $taskService;
 
-	/** @var AccountService|MockObject */
-	private $accountService;
+	private AccountService&MockObject $accountService;
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
-	/** @var MessageMapper|MockObject */
-	private $messageMapper;
+	private MessageMapper&MockObject $messageMapper;
 
 	/** @var IURLGenerator|MockObject */
 	private $urlGenerator;
@@ -55,20 +51,15 @@ final class SubmitContentJobTest extends TestCase {
 	/** @var IUserManager|MockObject */
 	private $userManager;
 
-	/** @var IContentManager|MockObject */
-	private $contentManager;
+	private IContentManager&MockObject $contentManager;
 
-	/** @var ContextChatProvider */
-	private $contextChatProvider;
+	private ContextChatProvider&MockObject $contextChatProvider;
 
-	/** @var ITimeFactory|MockObject */
-	private $time;
+	private ITimeFactory&MockObject $time;
 
-	/** @var LoggerInterface|MockObject */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
-	/** @var MailboxMapper|MockObject */
-	private $mailboxMapper;
+	private MailboxMapper&MockObject $mailboxMapper;
 
 	/** @var SubmitContentJob */
 	private $submitContentJob;

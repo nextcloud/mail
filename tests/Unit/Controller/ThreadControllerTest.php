@@ -34,32 +34,25 @@ final class ThreadControllerTest extends TestCase {
 	/** @var string */
 	private $appName;
 
-	/** @var IRequest|MockObject */
-	private $request;
+	private IRequest&MockObject $request;
 
 	/** @var string */
 	private $userId;
 
-	/** @var AccountService|MockObject */
-	private $accountService;
+	private AccountService&MockObject $accountService;
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
-	/** @var SnoozeService|MockObject */
-	private $snoozeService;
+	private SnoozeService&MockObject $snoozeService;
 
-	/** @var AiIntegrationsService|MockObject */
-	private $aiIntergrationsService;
+	private AiIntegrationsService&MockObject $aiIntergrationsService;
 
 	/** @var ThreadController */
 	private $controller;
 
-	/** @var LoggerInterface|MockObject */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
-	/** @var DelegationService|MockObject */
-	private $delegationService;
+	private DelegationService&MockObject $delegationService;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -114,7 +107,7 @@ final class ThreadControllerTest extends TestCase {
 		$dstMailbox->setId(40);
 		$dstMailbox->setName('Archive');
 		$dstMailbox->setAccountId($mailAccount->getId());
-		$this->mailManager
+		$this->mailManager->expects($this->atLeast(2))
 			->method('getMailbox')
 			->willReturnMap([
 				[$this->userId, $srcMailbox->getId(), $srcMailbox],
@@ -151,7 +144,7 @@ final class ThreadControllerTest extends TestCase {
 		$dstMailbox = new Mailbox();
 		$dstMailbox->setId(40);
 		$dstMailbox->setAccountId(2);
-		$this->mailManager
+		$this->mailManager->expects($this->atLeast(2))
 			->method('getMailbox')
 			->willReturnMap([
 				[$this->userId, $srcMailbox->getId(), $srcMailbox],
@@ -189,7 +182,7 @@ final class ThreadControllerTest extends TestCase {
 		$dstMailbox = new Mailbox();
 		$dstMailbox->setId(40);
 		$dstMailbox->setAccountId(2);
-		$this->mailManager
+		$this->mailManager->expects($this->atLeast(2))
 			->method('getMailbox')
 			->willReturnMap([
 				[$this->userId, $srcMailbox->getId(), $srcMailbox],
@@ -230,7 +223,7 @@ final class ThreadControllerTest extends TestCase {
 		$dstMailbox->setId(20);
 		$dstMailbox->setName('Archive');
 		$dstMailbox->setAccountId($mailAccount->getId());
-		$this->mailManager
+		$this->mailManager->expects($this->atLeast(2))
 			->method('getMailbox')
 			->willReturnMap([
 				[$this->userId, $srcMailbox->getId(), $srcMailbox],

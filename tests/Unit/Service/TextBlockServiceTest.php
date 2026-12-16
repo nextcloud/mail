@@ -23,17 +23,13 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
 final class TextBlockServiceTest extends TestCase {
-	/** @var TextBlockMapper|MockObject */
-	private $textBlockMapper;
+	private TextBlockMapper&MockObject $textBlockMapper;
 
-	/** @var TextBlockShareMapper|MockObject */
-	private $textBlockShareMapper;
+	private TextBlockShareMapper&MockObject $textBlockShareMapper;
 
-	/** @var IUserManager|MockObject */
-	private $userManager;
+	private IUserManager&MockObject $userManager;
 
-	/** @var IGroupManager|MockObject */
-	private $groupManager;
+	private IGroupManager&MockObject $groupManager;
 
 	private SharingRestrictionService&MockObject $sharingRestrictionService;
 

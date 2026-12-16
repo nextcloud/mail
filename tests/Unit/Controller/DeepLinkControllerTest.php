@@ -22,17 +22,18 @@ use OCP\IRequest;
 use OCP\IURLGenerator;
 use OCP\IUser;
 use OCP\IUserSession;
+use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
 final class DeepLinkControllerTest extends TestCase {
 	private string $appName;
-	private IRequest $request;
-	private MailAccountMapper $mailAccountMapper;
-	private AccountService $accountService;
-	private MessageMapper $messageMapper;
-	private IURLGenerator $urlGenerator;
-	private IUserSession $userSession;
-	private LoggerInterface $logger;
+	private IRequest&MockObject $request;
+	private MailAccountMapper&MockObject $mailAccountMapper;
+	private AccountService&MockObject $accountService;
+	private MessageMapper&MockObject $messageMapper;
+	private IURLGenerator&MockObject $urlGenerator;
+	private IUserSession&MockObject $userSession;
+	private LoggerInterface&MockObject $logger;
 	private DeepLinkController $controller;
 
 	protected function setUp(): void {

@@ -22,12 +22,13 @@ use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\DkimService;
 use OCP\ICache;
 use OCP\ICacheFactory;
+use PHPUnit\Framework\MockObject\MockObject;
 
 final class DkimServiceTest extends TestCase {
-	private ProtocolFactory $protocolFactory;
-	private IMessageConnector $messageConnector;
+	private ProtocolFactory&MockObject $protocolFactory;
+	private IMessageConnector&MockObject $messageConnector;
 	private ICache $cache;
-	private IDkimValidator $dkimValidator;
+	private IDkimValidator&MockObject $dkimValidator;
 	private DkimService $dkimService;
 
 	protected function setUp(): void {

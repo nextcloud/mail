@@ -51,16 +51,16 @@ use ReflectionMethod;
 
 final class ImapTransmissionConnectorTest extends TestCase {
 
-	private ProtocolFactory|MockObject $protocolFactory;
-	private TransmissionService|MockObject $transmissionService;
-	private AliasesService|MockObject $aliasesService;
-	private SmtpClientFactory|MockObject $smtpClientFactory;
+	private ProtocolFactory&MockObject $protocolFactory;
+	private TransmissionService&MockObject $transmissionService;
+	private AliasesService&MockObject $aliasesService;
+	private SmtpClientFactory&MockObject $smtpClientFactory;
 	private MimeMessage $mimeMessage;
-	private MessageMapper|MockObject $messageMapper;
-	private PerformanceLogger|MockObject $performanceLogger;
-	private SmimeService|MockObject $smimeService;
-	private AttachmentService|MockObject $attachmentService;
-	private LoggerInterface|MockObject $logger;
+	private MessageMapper&MockObject $messageMapper;
+	private PerformanceLogger&MockObject $performanceLogger;
+	private SmimeService&MockObject $smimeService;
+	private AttachmentService&MockObject $attachmentService;
+	private LoggerInterface&MockObject $logger;
 	private ImapTransmissionConnector $connector;
 
 	protected function setUp(): void {
@@ -485,7 +485,7 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$capturedRaw = null;
 		$this->messageMapper->expects(self::once())
 			->method('save')
-			->willReturnCallback(function ($client, $mailboxArg, $raw) use (&$capturedRaw) {
+			->willReturnCallback(function ($client, $mailboxArg, string $raw) use (&$capturedRaw) {
 				$capturedRaw = $raw;
 				return 1;
 			});
@@ -806,7 +806,7 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$capturedRaw = null;
 		$this->messageMapper->expects(self::once())
 			->method('save')
-			->willReturnCallback(function ($client, $mailboxArg, $raw) use (&$capturedRaw) {
+			->willReturnCallback(function ($client, $mailboxArg, string $raw) use (&$capturedRaw) {
 				$capturedRaw = $raw;
 				return 1;
 			});
@@ -841,7 +841,7 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$capturedRaw = null;
 		$this->messageMapper->expects(self::once())
 			->method('save')
-			->willReturnCallback(function ($client, $mailboxArg, $raw) use (&$capturedRaw) {
+			->willReturnCallback(function ($client, $mailboxArg, string $raw) use (&$capturedRaw) {
 				$capturedRaw = $raw;
 				return 1;
 			});

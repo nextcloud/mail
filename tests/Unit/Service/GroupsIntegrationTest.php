@@ -18,8 +18,8 @@ use OCA\Mail\Service\GroupsIntegration;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class GroupsIntegrationTest extends TestCase {
-	private NextcloudGroupService|MockObject $groupService1;
-	private NextcloudGroupService|MockObject $groupService2;
+	private ContactsGroupService&MockObject $groupService1;
+	private NextcloudGroupService&MockObject $groupService2;
 	/** @var GroupsIntegration */
 	private $groupsIntegration;
 

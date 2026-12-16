@@ -29,7 +29,7 @@ final class FilterServiceTest extends TestCase {
 
 	private string $testFolder;
 
-	private AllowedRecipientsService $allowedRecipientsService;
+	private AllowedRecipientsService&MockObject $allowedRecipientsService;
 	private OutOfOfficeParser $outOfOfficeParser;
 	private FilterParser $filterParser;
 	private FilterBuilder $filterBuilder;

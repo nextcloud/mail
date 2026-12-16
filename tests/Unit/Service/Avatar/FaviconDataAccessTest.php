@@ -17,7 +17,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 
 final class FaviconDataAccessTest extends TestCase {
 
-	private IClientService|MockObject $clientService;
+	private IClientService&MockObject $clientService;
 	private FaviconDataAccess $dataAccess;
 
 	protected function setUp(): void {

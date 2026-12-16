@@ -14,7 +14,6 @@ use Horde_Imap_Client_Data_Namespace;
 use Horde_Imap_Client_Exception;
 use Horde_Imap_Client_Namespace_List;
 use Horde_Imap_Client_Socket;
-use OC\AppFramework\Utility\TimeFactory;
 use OCA\Mail\Account;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\MailAccountMapper;
@@ -34,28 +33,21 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\NullLogger;
 
 final class MailboxSyncTest extends TestCase {
-	/** @var MailboxMapper|MockObject */
-	private $mailboxMapper;
+	private MailboxMapper&MockObject $mailboxMapper;
 
-	/** @var FolderMapper|MockObject */
-	private $folderMapper;
+	private FolderMapper&MockObject $folderMapper;
 
-	/** @var MailAccountMapper|MockObject */
-	private $mailAccountMapper;
+	private MailAccountMapper&MockObject $mailAccountMapper;
 
-	/** @var ProtocolFactory|MockObject */
-	private $protocolFactory;
+	private ProtocolFactory&MockObject $protocolFactory;
 
-	/** @var TimeFactory|MockObject */
-	private $timeFactory;
+	private ITimeFactory&MockObject $timeFactory;
 
 	/** @var MailboxSync */
 	private $sync;
 
-	/** @var IEventDispatcher|MockObject */
-	private $dispatcher;
-	/** @var IDBConnection|(IDBConnection&MockObject)|MockObject */
-	private IDBConnection|MockObject $dbConnection;
+	private IEventDispatcher&MockObject $dispatcher;
+	private IDBConnection&MockObject $dbConnection;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -127,7 +119,7 @@ final class MailboxSyncTest extends TestCase {
 			->willReturn($folders);
 		$this->folderMapper->expects($this->exactly(3))
 			->method('getFolderStatus')
-			->willReturnCallback(function (Horde_Imap_Client_Socket $c, string $name) {
+			->willReturnCallback(function (Horde_Imap_Client_Socket $c, string $name): ?MailboxStats {
 				if ($name === 'mb3') {
 					return null;
 				}

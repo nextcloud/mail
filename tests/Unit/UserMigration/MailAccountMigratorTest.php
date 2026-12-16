@@ -44,7 +44,7 @@ final class MailAccountMigratorTest extends TestCase {
 
 	/** @var ServiceMockObject<MailAccountMigrator> */
 	private ServiceMockObject $serviceMock;
-	private OutputInterface|MockObject $output;
+	private OutputInterface&MockObject $output;
 	private bool $newAccountsAllowed = true;
 
 	protected function setUp(): void {

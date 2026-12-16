@@ -32,11 +32,11 @@ use Psr\Log\LoggerInterface;
 
 final class JmapTransmissionConnectorTest extends TestCase {
 
-	private JmapOperationsService|MockObject $jmapOperationsService;
-	private TransmissionService|MockObject $transmissionService;
-	private AliasesService|MockObject $aliasesService;
-	private MailboxMapper|MockObject $mailboxMapper;
-	private LoggerInterface|MockObject $logger;
+	private JmapOperationsService&MockObject $jmapOperationsService;
+	private TransmissionService&MockObject $transmissionService;
+	private AliasesService&MockObject $aliasesService;
+	private MailboxMapper&MockObject $mailboxMapper;
+	private LoggerInterface&MockObject $logger;
 	private JmapTransmissionConnector $connector;
 
 	protected function setUp(): void {
@@ -223,7 +223,7 @@ final class JmapTransmissionConnectorTest extends TestCase {
 		$sentParameters = null;
 		$this->jmapOperationsService->expects(self::once())
 			->method('entitySend')
-			->willReturnCallback(function (string $identity, MailParametersRequest $parameters) use (&$sentParameters) {
+			->willReturnCallback(function (string $identity, MailParametersRequest $parameters) use (&$sentParameters): void {
 				$sentParameters = $parameters;
 			});
 

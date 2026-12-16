@@ -17,8 +17,8 @@ use PHPUnit\Framework\MockObject\MockObject;
 
 final class ProxyHmacGeneratorTest extends TestCase {
 	private ProxyHmacGenerator $generator;
-	private IConfig|MockObject $config;
-	private ICrypto|MockObject $crypto;
+	private IConfig&MockObject $config;
+	private ICrypto&MockObject $crypto;
 
 	protected function setUp(): void {
 		parent::setUp();

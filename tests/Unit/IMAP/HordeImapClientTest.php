@@ -76,7 +76,7 @@ final class HordeImapClientTest extends TestCase {
 	private const NEXT_WINDOW = 10 * HordeImapClient::RATE_LIMIT_WINDOW;
 
 	private ExpiringCache $cache;
-	private ITimeFactory|MockObject $timeFactory;
+	private ITimeFactory&MockObject $timeFactory;
 
 	protected function setUp(): void {
 		parent::setUp();
