@@ -13,6 +13,7 @@ use OCA\Mail\ContextChat\ContextChatProvider;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
+use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Protocol\ProtocolFactory;
@@ -127,7 +128,7 @@ class SubmitContentJob extends TimedJob {
 				$position++;
 				try {
 					$imapMessage = $this->mailManager->getImapMessage($account, $mailbox, $message, true);
-				} catch (ServiceException $e) {
+				} catch (ClientException|ServiceException $e) {
 					// couldn't load message, let's skip it. Retrying would be too costly
 					$skipped++;
 					continue;
