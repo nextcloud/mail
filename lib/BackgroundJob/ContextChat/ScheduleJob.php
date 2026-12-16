@@ -26,6 +26,9 @@ use OCP\DB\Exception;
 use Psr\Log\LoggerInterface;
 
 class ScheduleJob extends TimedJob {
+	private const INTERVAL = 60 * 60 * 24;
+	private const RESUBMIT_STAGES = 7;
+
 	public function __construct(
 		ITimeFactory $time,
 		private TaskService $taskService,
@@ -39,7 +42,7 @@ class ScheduleJob extends TimedJob {
 	) {
 		parent::__construct($time);
 
-		$this->setInterval(60 * 60 * 24);
+		$this->setInterval(self::INTERVAL);
 		$this->setTimeSensitivity(IJob::TIME_INSENSITIVE);
 	}
 
@@ -73,12 +76,19 @@ class ScheduleJob extends TimedJob {
 			$this->protocolFactory->releaseClients($account);
 		}
 
+		$stage = intdiv($this->time->getTime(), self::INTERVAL) % self::RESUBMIT_STAGES;
 		foreach ($mailboxes as $mailbox) {
+			// Spread re-submission over several days so the queue of the single SubmitContentJob can drain
+			if ($mailbox->getId() % self::RESUBMIT_STAGES !== $stage) {
+				continue;
+			}
+
 			try {
-				$this->taskService->findByMailboxId($mailbox->getId());
 				$this->taskService->updateOrCreate($mailbox->getId(), 0);
-			} catch (DoesNotExistException|MultipleObjectsReturnedException|Exception $e) {
-				$this->logger->warning("Could not schedule context chat indexing tasks for mailbox <{$mailbox->getId()}>");
+			} catch (MultipleObjectsReturnedException|Exception $e) {
+				$this->logger->warning("Could not schedule context chat indexing tasks for mailbox <{$mailbox->getId()}> of account <{$accountId}>", [
+					'exception' => $e,
+				]);
 			}
 		}
 	}
