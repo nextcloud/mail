@@ -196,6 +196,22 @@ class MessageMapper extends QBMapper {
 		return $this->findUids($query);
 	}
 
+	/**
+	 * @return int[]
+	 */
+	public function findDeletedUids(Mailbox $mailbox): array {
+		$query = $this->db->getQueryBuilder();
+
+		$query->select('uid')
+			->from($this->getTableName())
+			->where(
+				$query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
+				$query->expr()->eq('flag_deleted', $query->createNamedParameter(true, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
+			);
+
+		return $this->findUids($query);
+	}
+
 	public function findAllIds(Mailbox $mailbox): array {
 		$query = $this->db->getQueryBuilder();
 
