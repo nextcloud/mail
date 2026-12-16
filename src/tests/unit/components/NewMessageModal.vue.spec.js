@@ -4,7 +4,7 @@
  */
 
 import { showError, showLoading, showSuccess, TOAST_DEFAULT_TIMEOUT } from '@nextcloud/dialogs'
-import { shallowMount } from '@vue/test-utils'
+import { flushPromises, shallowMount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import NewMessageModal from '../../../components/NewMessageModal.vue'
@@ -87,6 +87,27 @@ describe('NewMessageModal', () => {
 		await view.vm.patchComposerData({ bodyHtml: '<p>Bye</p>' })
 
 		expect(view.vm.mainStore.patchComposerData).toHaveBeenCalledWith({ bodyHtml: '<p>Bye</p>', isHtml: true }, { edited: true })
+	})
+
+	describe('composer size', () => {
+		it('opens maximized if the saved size is large', async () => {
+			useMainStore().savePreferenceMutation({ key: 'modal-size', value: 'large' })
+
+			const view = mountModal({ data: {}, composerOpen: true })
+			await flushPromises()
+
+			expect(view.classes()).toContain('floating-composer--maximized')
+		})
+
+		it('saves the size when switching to full screen', async () => {
+			const view = mountModal({ data: {}, composerOpen: true })
+			await flushPromises()
+			view.vm.mainStore.savePreference = vi.fn().mockResolvedValue()
+
+			await view.vm.onMaximize()
+
+			expect(view.vm.mainStore.savePreference).toHaveBeenCalledWith({ key: 'modal-size', value: 'large' })
+		})
 	})
 
 	describe('closing a changed draft', () => {
