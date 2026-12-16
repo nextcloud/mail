@@ -24,10 +24,6 @@ export default function initAfterAppCreation() {
 		key: 'ncVersion',
 		value: loadState('mail', 'ncVersion'),
 	})
-	mainStore.savePreferenceMutation({
-		key: 'mailVersion',
-		value: loadState('mail', 'mailVersion'),
-	})
 
 	mainStore.savePreferenceMutation({
 		key: 'sort-order',
@@ -37,10 +33,6 @@ export default function initAfterAppCreation() {
 	mainStore.savePreferenceMutation({
 		key: 'attachment-size-limit',
 		value: Number.parseInt(preferences['attachment-size-limit'], 10),
-	})
-	mainStore.savePreferenceMutation({
-		key: 'version',
-		value: preferences['config-installed-version'],
 	})
 	mainStore.savePreferenceMutation({
 		key: 'external-avatars',
