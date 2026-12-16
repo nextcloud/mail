@@ -437,6 +437,16 @@ class ImapToDbSynchronizerTest extends TestCase {
 		$this->synchronizer->clearCache($account, $mailbox);
 	}
 
+	public function testClearCacheLetsContextChatImportTheMailboxAgain(): void {
+		[$account, $mailbox] = $this->createAccountAndCachedMailbox();
+		$mailbox->setContextChatImportScheduled(true);
+		$this->mailboxMapper->expects($this->once())
+			->method('update')
+			->with($this->callback(static fn (Mailbox $mailbox): bool => $mailbox->getContextChatImportScheduled() === false));
+
+		$this->synchronizer->clearCache($account, $mailbox);
+	}
+
 	public function testSyncAccountSkipsMailboxesThatAnotherProcessIsSyncing(): void {
 		[$account, , $client] = $this->createPartialSyncFixture();
 		$locked = $this->createBackgroundMailbox(101);
