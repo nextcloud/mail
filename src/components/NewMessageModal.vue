@@ -320,7 +320,7 @@ export default {
 	methods: {
 		async openModalSize() {
 			try {
-				const sizePreference = this.mainStore.getPreference('modalSize')
+				const sizePreference = this.mainStore.getPreference('modal-size')
 				this.largerModal = sizePreference === 'large'
 			} catch (error) {
 				logger.error('Error getting modal size preference', { error })
@@ -331,7 +331,7 @@ export default {
 			this.largerModal = !this.largerModal
 			try {
 				await this.mainStore.savePreference({
-					key: 'modalSize',
+					key: 'modal-size',
 					value: this.largerModal ? 'large' : 'normal',
 				})
 			} catch (error) {

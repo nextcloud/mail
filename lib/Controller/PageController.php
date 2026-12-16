@@ -241,6 +241,7 @@ class PageController extends Controller {
 			'index-context-chat' => $this->contextChatSettingsService->isIndexingEnabled($this->userId) ? 'true' : 'false',
 			'compact-mode' => $this->preferences->getPreference($this->userId, 'compact-mode', 'false'),
 			'auto-mark-as-read' => $this->preferences->getPreference($this->userId, 'auto-mark-as-read', '3000'),
+			'modal-size' => $this->preferences->getPreference($this->userId, 'modal-size', 'normal'),
 		]);
 		$this->initialStateService->provideInitialState(
 			'prefill_displayName',
