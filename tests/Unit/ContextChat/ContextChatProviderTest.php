@@ -30,29 +30,21 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class ContextChatProviderTest extends TestCase {
-	/** @var TaskService|MockObject */
-	private $taskService;
+	private TaskService&MockObject $taskService;
 
-	/** @var AccountService|MockObject */
-	private $accountService;
+	private AccountService&MockObject $accountService;
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
-	/** @var MessageMapper|MockObject */
-	private $messageMapper;
+	private MessageMapper&MockObject $messageMapper;
 
-	/** @var IURLGenerator|MockObject */
-	private $urlGenerator;
+	private IURLGenerator&MockObject $urlGenerator;
 
-	/** @var IUserManager|MockObject */
-	private $userManager;
+	private IUserManager&MockObject $userManager;
 
-	/** @var IContentManager|MockObject */
-	private $contentManager;
+	private IContentManager&MockObject $contentManager;
 
-	/** @var IJobList|MockObject */
-	private $jobList;
+	private IJobList&MockObject $jobList;
 
 	/** @var ContextChatProvider */
 	private $contextChatProvider;
@@ -91,9 +83,9 @@ final class ContextChatProviderTest extends TestCase {
 		$mailbox->setId(1);
 		$messages = [];
 		$messages[] = new Message();
-		$messages[0]->setId(1);
+		$messages[0]->setId(6);
 		$messages[] = new Message();
-		$messages[1]->setId(2);
+		$messages[1]->setId(5);
 
 		if (class_exists(\OCP\ContextChat\Events\ContentProviderRegisterEvent::class)) {
 			return [
@@ -137,7 +129,8 @@ final class ContextChatProviderTest extends TestCase {
 
 		if ($event instanceof NewMessagesSynchronized) {
 			$this->taskService->expects($this->once())
-				->method('updateOrCreate');
+				->method('updateOrCreate')
+				->with(1, 4);
 		}
 
 		if ($event instanceof MessageDeletedEvent) {

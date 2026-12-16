@@ -21,14 +21,11 @@ use OCP\IRequest;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class LocalAttachmentsControllerTest extends TestCase {
-	/** @var IRequest|MockObject */
-	private $request;
+	private IRequest&MockObject $request;
 
-	/** @var IAttachmentService|MockObject */
-	private $service;
+	private IAttachmentService&MockObject $service;
 
-	/** @var DelegationService|MockObject */
-	private $delegationService;
+	private DelegationService&MockObject $delegationService;
 
 	/** @var string */
 	private $userId;

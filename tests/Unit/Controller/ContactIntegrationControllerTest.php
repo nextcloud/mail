@@ -20,11 +20,9 @@ use OCP\IRequest;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class ContactIntegrationControllerTest extends TestCase {
-	/** @var ContactIntegrationService&MockObject */
-	private $service;
+	private ContactIntegrationService&MockObject $service;
 
-	/** @var ICache&MockObject */
-	private $cache;
+	private ICache&MockObject $cache;
 
 	/** @var ContactIntegrationController */
 	private $controller;

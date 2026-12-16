@@ -12,10 +12,11 @@ namespace OCA\Mail\Tests\Unit\Service\PhishingDetection;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Service\PhishingDetection\CustomEmailCheck;
 use OCP\IL10N;
+use PHPUnit\Framework\MockObject\MockObject;
 
 final class CustomEmailCheckTest extends TestCase {
 	private CustomEmailCheck $check;
-	private IL10N $l10n;
+	private IL10N&MockObject $l10n;
 
 	protected function setUp(): void {
 		parent::setUp();

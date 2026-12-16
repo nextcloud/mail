@@ -30,8 +30,7 @@ final class MailboxMapperTest extends TestCase {
 	/** @var MailboxMapper */
 	private $mapper;
 
-	/** @var ITimeFactory| MockObject */
-	private $timeFactory;
+	private ITimeFactory&MockObject $timeFactory;
 
 	private int $now = 1000;
 

@@ -45,19 +45,19 @@ use Psr\Log\LoggerInterface;
 final class MessageApiControllerTest extends TestCase {
 	private string $appName = 'mail';
 	private string $userId = 'john';
-	private MockObject|IRequest $request;
-	private MockObject|AccountService $accountService;
-	private AliasesService|MockObject $aliasesService;
-	private AttachmentService|MockObject $attachmentService;
-	private OutboxService|MockObject $outboxService;
-	private MailManager|MockObject $mailManager;
-	private LoggerInterface|MockObject $logger;
-	private MockObject|ITimeFactory $time;
-	private MockObject|IURLGenerator $urlGenerator;
-	private DkimService|MockObject $dkimService;
-	private MockObject|ItineraryService $itineraryService;
-	private TrustedSenderService|MockObject $trustedSenderService;
-	private DelegationService|MockObject $delegationService;
+	private IRequest&MockObject $request;
+	private AccountService&MockObject $accountService;
+	private AliasesService&MockObject $aliasesService;
+	private AttachmentService&MockObject $attachmentService;
+	private OutboxService&MockObject $outboxService;
+	private MailManager&MockObject $mailManager;
+	private LoggerInterface&MockObject $logger;
+	private ITimeFactory&MockObject $time;
+	private IURLGenerator&MockObject $urlGenerator;
+	private DkimService&MockObject $dkimService;
+	private ItineraryService&MockObject $itineraryService;
+	private TrustedSenderService&MockObject $trustedSenderService;
+	private DelegationService&MockObject $delegationService;
 	private MessageApiController $controller;
 	private string $fromEmail = 'john@test.com';
 	private int $accountId = 1;
@@ -261,7 +261,7 @@ final class MessageApiControllerTest extends TestCase {
 			->willReturn($this->account);
 		$this->mailManager->expects(self::exactly(2))
 			->method('getImapMessage')
-			->willReturnCallback(function ($account, $mailbox, $message, $loadBody) use ($imapMessage) {
+			->willReturnCallback(function ($account, $mailbox, $message, bool $loadBody) use ($imapMessage) {
 				if ($loadBody) {
 					throw new SmimeDecryptException();
 				}

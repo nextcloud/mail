@@ -16,7 +16,6 @@ use OCA\Mail\Service\Avatar\AvatarFactory;
 use OCA\Mail\Service\Avatar\Cache;
 use OCA\Mail\Service\Avatar\CompositeAvatarSource;
 use OCA\Mail\Service\Avatar\Downloader;
-use OCA\Mail\Service\Avatar\IAvatarSource;
 use OCA\Mail\Service\AvatarService;
 use OCP\IUser;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -24,20 +23,15 @@ use PHPUnit\Framework\MockObject\MockObject;
 final class AvatarServiceTest extends TestCase {
 	public const BLACK_DOT_BASE64 = 'R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs=';
 
-	/** @var IAvatarSource|MockObject */
-	private $source;
+	private CompositeAvatarSource&MockObject $source;
 
-	/** @var Downloader|MockObject */
-	private $downloader;
+	private Downloader&MockObject $downloader;
 
-	/** @var Cache|MockObject */
-	private $cache;
+	private Cache&MockObject $cache;
 
-	/** @var AvatarFactory|MockObject */
-	private $avatarFactory;
+	private AvatarFactory&MockObject $avatarFactory;
 
-	/** @var IUserPreferences */
-	private $preferences;
+	private IUserPreferences&MockObject $preferences;
 
 	/** @var AvatarService */
 	private $avatarService;

@@ -13,13 +13,12 @@ use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Service\Group\ContactsGroupService;
 use OCP\Contacts\IManager;
 use OCP\IConfig;
+use PHPUnit\Framework\MockObject\MockObject;
 
 final class ContactsGroupServiceTest extends TestCase {
-	/** @var IManager */
-	private $contactsManager;
+	private IManager&MockObject $contactsManager;
 
-	/** @var IConfig */
-	private $config;
+	private IConfig&MockObject $config;
 
 	private $groupService;
 

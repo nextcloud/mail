@@ -32,19 +32,15 @@ use PHPUnit\Framework\MockObject\MockObject;
 final class OutboxControllerTest extends TestCase {
 	private string $appName;
 
-	/** @var OutboxService&MockObject */
-	private $service;
+	private OutboxService&MockObject $service;
 
 	private string $userId;
 
-	/** @var IRequest&MockObject */
-	private $request;
+	private IRequest&MockObject $request;
 
-	/** @var AccountService&MockObject */
-	private $accountService;
+	private AccountService&MockObject $accountService;
 
-	/** @var SmimeService&MockObject */
-	private $smimeService;
+	private SmimeService&MockObject $smimeService;
 
 	private DelegationService&MockObject $delegationService;
 

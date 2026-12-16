@@ -12,11 +12,12 @@ namespace OCA\Mail\Tests\Unit\Command;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Command\DeleteAccount;
 use OCA\Mail\Service\AccountService;
+use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
 final class DeleteAccountTest extends TestCase {
-	private $accountService;
-	private $logger;
+	private AccountService&MockObject $accountService;
+	private LoggerInterface&MockObject $logger;
 	private $command;
 	private $args = [
 		'account-id',

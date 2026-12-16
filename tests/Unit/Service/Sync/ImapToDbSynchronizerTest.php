@@ -465,7 +465,9 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->stubRepairClient($account, [5]);
 		$this->dbMapper->method('findAllUids')->willReturn([5, 6]);
 		$this->mailboxMapper->method('lockForVanishedSync')
-			->willReturnCallback(static fn (Mailbox $mailbox) => $mailbox->setSyncVanishedLock(1000));
+			->willReturnCallback(static function (Mailbox $mailbox): void {
+				$mailbox->setSyncVanishedLock(1000);
+			});
 		$steps = [];
 		$this->recordLockSteps($steps);
 		$this->mailboxMapper->expects($this->once())->method('unlockFromVanishedSync');
@@ -489,7 +491,9 @@ final class ImapToDbSynchronizerTest extends TestCase {
 			->with($account, false)
 			->willReturn($client);
 		$this->mailboxMapper->method('lockForVanishedSync')
-			->willReturnCallback(static fn (Mailbox $mailbox) => $mailbox->setSyncVanishedLock(1000));
+			->willReturnCallback(static function (Mailbox $mailbox): void {
+				$mailbox->setSyncVanishedLock(1000);
+			});
 		$this->dbMapper->expects($this->never())->method('findAllUids');
 		$this->dbMapper->expects($this->never())->method('deleteByUid');
 		$this->mailboxMapper->expects($this->once())->method('unlockFromVanishedSync');
@@ -513,7 +517,9 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->stubRepairClient($account, [5]);
 		$this->dbMapper->method('findAllUids')->willReturn([5, 6]);
 		$this->mailboxMapper->method('lockForVanishedSync')
-			->willReturnCallback(static fn (Mailbox $mailbox) => $mailbox->setSyncVanishedLock(1000));
+			->willReturnCallback(static function (Mailbox $mailbox): void {
+				$mailbox->setSyncVanishedLock(1000);
+			});
 		$this->mailboxMapper->method('refreshSyncLocks')
 			->willReturnCallback(static function (Mailbox $mailbox): void {
 				$mailbox->setSyncVanishedLock(null);

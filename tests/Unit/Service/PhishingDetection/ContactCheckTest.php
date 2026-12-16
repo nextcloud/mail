@@ -13,11 +13,12 @@ use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Service\ContactsIntegration;
 use OCA\Mail\Service\PhishingDetection\ContactCheck;
 use OCP\IL10N;
+use PHPUnit\Framework\MockObject\MockObject;
 
 final class ContactCheckTest extends TestCase {
 	private ContactCheck $check;
-	private ContactsIntegration $contactsIntegration;
-	private IL10N $l10n;
+	private ContactsIntegration&MockObject $contactsIntegration;
+	private IL10N&MockObject $l10n;
 
 	protected function setUp(): void {
 		parent::setUp();

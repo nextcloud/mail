@@ -24,13 +24,17 @@ use OCA\Mail\Protocol\SyncResult;
 use OCA\Mail\Service\JMAP\JmapOperationsService;
 use OCA\Mail\Service\Quota;
 use OCA\Mail\Service\Search\SearchQuery;
+use OCP\AppFramework\Db\TTransactional;
 use OCP\EventDispatcher\IEventDispatcher;
+use OCP\IDBConnection;
 use Psr\Log\LoggerInterface;
 
 /**
  * @psalm-import-type JmapEntityListFilter from JmapOperationsService
  */
 class JmapMessageConnector implements IMessageConnector {
+	use TTransactional;
+
 	public function __construct(
 		private readonly JmapOperationsService $jmapOperationsService,
 		private readonly JmapMessageAdapter $jmapMessageAdapter,
@@ -38,6 +42,7 @@ class JmapMessageConnector implements IMessageConnector {
 		private readonly MailboxMapper $mailboxMapper,
 		private readonly IEventDispatcher $eventDispatcher,
 		private readonly LoggerInterface $logger,
+		private readonly IDBConnection $db,
 	) {
 	}
 
@@ -340,9 +345,11 @@ class JmapMessageConnector implements IMessageConnector {
 
 	#[\Override]
 	public function clearCache(Account $account, Mailbox $mailbox): void {
-		$this->dbMessageMapper->deleteAll($mailbox);
-		$mailbox->setState(null);
-		$this->mailboxMapper->update($mailbox);
+		$this->atomicRetry(function () use ($mailbox): void {
+			$this->dbMessageMapper->deleteAll($mailbox);
+			$mailbox->setState(null);
+			$this->mailboxMapper->update($mailbox);
+		}, $this->db);
 	}
 
 	#[\Override]

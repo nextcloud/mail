@@ -22,10 +22,10 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
 final class AntiAbuseHandlerTest extends TestCase {
-	private IUserManager|MockObject $userManager;
-	private MockObject|AntiAbuseService $antiAbuseService;
-	private LoggerInterface|MockObject $logger;
-	private SendHandler|MockObject $sendHandler;
+	private IUserManager&MockObject $userManager;
+	private AntiAbuseService&MockObject $antiAbuseService;
+	private LoggerInterface&MockObject $logger;
+	private SendHandler&MockObject $sendHandler;
 	private AntiAbuseHandler $handler;
 
 	protected function setUp(): void {

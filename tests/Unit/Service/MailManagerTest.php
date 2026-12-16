@@ -37,32 +37,24 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
 final class MailManagerTest extends TestCase {
-	/** @var ProtocolFactory|MockObject */
-	private $protocolFactory;
+	private ProtocolFactory&MockObject $protocolFactory;
 
-	/** @var MailboxMapper|MockObject */
-	private $mailboxMapper;
+	private MailboxMapper&MockObject $mailboxMapper;
 
-	/** @var DbMessageMapper|MockObject */
-	private $dbMessageMapper;
+	private DbMessageMapper&MockObject $dbMessageMapper;
 
-	/** @var IEventDispatcher|MockObject */
-	private $eventDispatcher;
+	private IEventDispatcher&MockObject $eventDispatcher;
 
 	/** @var MailManager */
 	private $manager;
 
-	/** @var MockObject|LoggerInterface */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
-	/** @var MockObject|TagMapper */
-	private $tagMapper;
+	private TagMapper&MockObject $tagMapper;
 
-	/** @var MessageTagsMapper|MockObject */
-	private $messageTagsMapper;
+	private MessageTagsMapper&MockObject $messageTagsMapper;
 
-	/** @var ThreadMapper|MockObject */
-	private $threadMapper;
+	private ThreadMapper&MockObject $threadMapper;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -1115,7 +1107,7 @@ final class MailManagerTest extends TestCase {
 		$inbox->setId(1);
 		$archive = new Mailbox();
 		$archive->setId(2);
-		$this->mailboxMapper->method('findById')
+		$this->mailboxMapper->expects($this->atLeast(2))->method('findById')
 			->willReturnMap([
 				[1, $inbox],
 				[2, $archive],

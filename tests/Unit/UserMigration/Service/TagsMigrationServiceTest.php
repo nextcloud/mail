@@ -19,16 +19,17 @@ use OCP\IUser;
 use OCP\UserMigration\IExportDestination;
 use OCP\UserMigration\IImportSource;
 use OCP\UserMigration\UserMigrationException;
+use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\Console\Output\OutputInterface;
 
 final class TagsMigrationServiceTest extends TestCase {
 	use RecordsConsoleOutput;
 
 	private const USER_ID = '123';
-	private OutputInterface $output;
-	private IUser $user;
-	private IExportDestination $exportDestination;
-	private IImportSource $importSource;
+	private OutputInterface&MockObject $output;
+	private IUser&MockObject $user;
+	private IExportDestination&MockObject $exportDestination;
+	private IImportSource&MockObject $importSource;
 	private ServiceMockObject $serviceMock;
 	private TagsMigrationService $migrationService;
 

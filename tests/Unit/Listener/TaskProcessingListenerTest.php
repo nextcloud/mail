@@ -18,16 +18,15 @@ use OCP\TaskProcessing\Events\TaskSuccessfulEvent;
 use OCP\TaskProcessing\Task as TaskProcessingTask;
 use OCP\TaskProcessing\TaskTypes\TextToText;
 use OCP\TaskProcessing\TaskTypes\TextToTextSummary;
+use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
 final class TaskProcessingListenerTest extends TestCase {
 
 	/** @var TaskProcessingListener */
 	private $listener;
-	/** @var LoggerInterface|MockObject */
-	private $logger;
-	/** @var MessageMapper|MockObject */
-	private $messageMapper;
+	private LoggerInterface&MockObject $logger;
+	private MessageMapper&MockObject $messageMapper;
 
 	protected function setUp(): void {
 		parent::setUp();

@@ -21,11 +21,9 @@ use PHPUnit\Framework\MockObject\MockObject;
 
 final class QuickActionsServiceTest extends TestCase {
 
-	/** @var ActionsMapper|MockObject */
-	private $actionsMapper;
+	private ActionsMapper&MockObject $actionsMapper;
 
-	/** @var ActionStepMapper|MockObject */
-	private $actionStepMapper;
+	private ActionStepMapper&MockObject $actionStepMapper;
 
 	private QuickActionsService $quickActionsService;
 

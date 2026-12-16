@@ -20,8 +20,7 @@ use OCP\Security\IRemoteHostValidator;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class SieveControllerTest extends TestCase {
-	/** @var IRemoteHostValidator|MockObject */
-	private $remoteHostValidator;
+	private IRemoteHostValidator&MockObject $remoteHostValidator;
 
 	/** @var ServiceMockObject */
 	private $serviceMock;

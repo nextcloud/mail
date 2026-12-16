@@ -23,11 +23,9 @@ use PHPUnit\Framework\MockObject\MockObject;
 
 final class MessageKnownSinceListenerTest extends TestCase {
 
-	/** @var MessageRetentionMapper|MockObject */
-	private $messageRetentionMapper;
+	private MessageRetentionMapper&MockObject $messageRetentionMapper;
 
-	/** @var ITimeFactory|MockObject */
-	private $timeFactory;
+	private ITimeFactory&MockObject $timeFactory;
 
 	private MessageKnownSinceListener $messageKnownSinceListener;
 

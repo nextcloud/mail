@@ -22,14 +22,11 @@ use OCP\Security\ICrypto;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class SmtpClientFactoryTest extends TestCase {
-	/** @var IConfig|MockObject */
-	private $config;
+	private IConfig&MockObject $config;
 
-	/** @var ICrypto|MockObject */
-	private $crypto;
+	private ICrypto&MockObject $crypto;
 
-	/** @var HostNameFactory|MockObject */
-	private $hostNameFactory;
+	private HostNameFactory&MockObject $hostNameFactory;
 
 	private DebugLogPathFactory&MockObject $debugLogPathFactory;
 
