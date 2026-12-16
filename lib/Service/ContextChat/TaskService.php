@@ -9,15 +9,23 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Service\ContextChat;
 
+use OCA\Mail\ContextChat\ContextChatProvider;
 use OCA\Mail\Db\ContextChat\Task;
 use OCA\Mail\Db\ContextChat\TaskMapper;
+use OCA\Mail\Db\Mailbox;
+use OCA\Mail\Db\MailboxMapper;
+use OCA\Mail\Db\MessageMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
 
 class TaskService {
 	public function __construct(
 		private TaskMapper $taskMapper,
+		private MailboxMapper $mailboxMapper,
+		private MessageMapper $messageMapper,
+		private ITimeFactory $timeFactory,
 	) {
 	}
 
@@ -32,14 +40,24 @@ class TaskService {
 	}
 
 	/**
-	 * @param int $mailboxId
-	 * @return Task
-	 * @throws DoesNotExistException
+	 * Queues the import of a synced mailbox's mail, once per mailbox
+	 *
 	 * @throws Exception
 	 * @throws MultipleObjectsReturnedException
 	 */
-	public function findByMailboxId(int $mailboxId): Task {
-		return $this->taskMapper->findByMailbox($mailboxId);
+	public function scheduleImport(Mailbox $mailbox): void {
+		if ($mailbox->getContextChatImportScheduled() === true
+			|| $mailbox->getSelectable() === false
+			|| !$mailbox->isCached()) {
+			return;
+		}
+
+		$sentAfter = $this->timeFactory->getTime() - ContextChatProvider::CONTEXT_CHAT_MESSAGE_MAX_AGE;
+		if ($this->messageMapper->findIdsAfter($mailbox, afterId: 0, sentAfter: $sentAfter, limit: 1) !== []) {
+			$this->updateOrCreate($mailbox->getId(), 0);
+		}
+		$mailbox->setContextChatImportScheduled(true);
+		$this->mailboxMapper->update($mailbox);
 	}
 
 	/**

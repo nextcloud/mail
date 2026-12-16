@@ -348,6 +348,7 @@ class JmapMessageConnector implements IMessageConnector {
 		$this->atomicRetry(function () use ($mailbox): void {
 			$this->dbMessageMapper->deleteAll($mailbox);
 			$mailbox->setState(null);
+			$mailbox->setContextChatImportScheduled(false);
 			$this->mailboxMapper->update($mailbox);
 		}, $this->db);
 	}
