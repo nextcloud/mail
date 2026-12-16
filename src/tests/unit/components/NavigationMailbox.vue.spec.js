@@ -10,9 +10,11 @@ import { PiniaVuePlugin, setActivePinia } from 'pinia'
 import NavigationMailbox from '../../../components/NavigationMailbox.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
 import { getMailboxStatus } from '../../../service/MailboxService.js'
+import { clearCache } from '../../../service/MessageService.js'
 import useMainStore from '../../../store/mainStore.js'
 
 vi.mock('../../../service/MailboxService.js')
+vi.mock('../../../service/MessageService.js')
 // The stubbed navigation item renders no link to attach the drop listeners to
 vi.mock('../../../directives/drag-and-drop/droppable-mailbox/index.js', () => ({ DroppableMailboxDirective: {} }))
 
@@ -503,6 +505,15 @@ describe('NavigationMailbox', () => {
 		const view = mountMailbox(attributes)
 
 		expect(view.vm.canRenameOrDelete).toBe(expected)
+	})
+
+	it('resets the loading state when clearing the cache fails', async () => {
+		clearCache.mockRejectedValue(new Error('Clearing failed'))
+		const view = mountMailbox([])
+
+		await expect(view.vm.clearCache()).rejects.toThrow('Clearing failed')
+
+		expect(view.vm.clearingCache).toBe(false)
 	})
 
 	describe('changing the subscription', () => {
