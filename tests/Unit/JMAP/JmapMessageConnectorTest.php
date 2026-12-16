@@ -22,7 +22,9 @@ use OCA\Mail\JMAP\JmapMessageAdapter;
 use OCA\Mail\JMAP\JmapMessageConnector;
 use OCA\Mail\Service\JMAP\JmapOperationsService;
 use OCA\Mail\Service\Search\SearchQuery;
+use OCP\DB\Exception as DBException;
 use OCP\EventDispatcher\IEventDispatcher;
+use OCP\IDBConnection;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
@@ -30,6 +32,7 @@ final class JmapMessageConnectorTest extends TestCase {
 	private JmapOperationsService&MockObject $jmapOperationsService;
 	private MessageMapper&MockObject $dbMessageMapper;
 	private MailboxMapper&MockObject $mailboxMapper;
+	private IDBConnection&MockObject $db;
 	private JmapMessageConnector $connector;
 	private Account&MockObject $account;
 	private Mailbox $mailbox;
@@ -40,6 +43,7 @@ final class JmapMessageConnectorTest extends TestCase {
 		$this->jmapOperationsService = $this->createMock(JmapOperationsService::class);
 		$this->dbMessageMapper = $this->createMock(MessageMapper::class);
 		$this->mailboxMapper = $this->createMock(MailboxMapper::class);
+		$this->db = $this->createMock(IDBConnection::class);
 		$this->account = $this->createMock(Account::class);
 		$this->mailbox = new Mailbox();
 		$this->mailbox->setId(7);
@@ -53,6 +57,7 @@ final class JmapMessageConnectorTest extends TestCase {
 			$this->mailboxMapper,
 			$this->createMock(IEventDispatcher::class),
 			$this->createMock(LoggerInterface::class),
+			$this->db,
 		);
 	}
 
@@ -354,5 +359,41 @@ final class JmapMessageConnectorTest extends TestCase {
 		$this->expectException(ServiceException::class);
 
 		$this->connector->markFolderRead($this->account, $this->mailbox);
+	}
+
+	public function testClearCacheDeletesTheMessagesAndClearsTheStateInOneTransaction(): void {
+		$this->mailbox->setState('state-1');
+		$steps = [];
+		$this->db->method('beginTransaction')
+			->willReturnCallback(function () use (&$steps): void {
+				$steps[] = 'begin';
+			});
+		$this->db->method('commit')
+			->willReturnCallback(function () use (&$steps): void {
+				$steps[] = 'commit';
+			});
+		$this->dbMessageMapper->method('deleteAll')
+			->with($this->mailbox)
+			->willReturnCallback(function () use (&$steps): void {
+				$steps[] = 'clear cache';
+			});
+		$this->mailboxMapper->method('update')
+			->willReturnCallback(function (Mailbox $mailbox) use (&$steps): Mailbox {
+				$steps[] = $mailbox->isCached() ? 'save cached mailbox' : 'save uncached mailbox';
+				return $mailbox;
+			});
+
+		$this->connector->clearCache($this->account, $this->mailbox);
+
+		$this->assertSame(['begin', 'clear cache', 'save uncached mailbox', 'commit'], $steps);
+	}
+
+	public function testClearCacheRollsBackAFailedStateUpdate(): void {
+		$this->mailboxMapper->method('update')->willThrowException(new DBException('update failed'));
+		$this->db->expects($this->once())->method('rollBack');
+		$this->db->expects($this->never())->method('commit');
+		$this->expectException(DBException::class);
+
+		$this->connector->clearCache($this->account, $this->mailbox);
 	}
 }
