@@ -26,6 +26,7 @@ use OCA\Mail\Dashboard\UnreadMailWidget;
 use OCA\Mail\Events\BeforeImapClientCreated;
 use OCA\Mail\Events\DraftMessageCreatedEvent;
 use OCA\Mail\Events\DraftSavedEvent;
+use OCA\Mail\Events\MailboxCacheClearedEvent;
 use OCA\Mail\Events\MailboxesSynchronizedEvent;
 use OCA\Mail\Events\MessageDeletedEvent;
 use OCA\Mail\Events\MessageFlaggedEvent;
@@ -187,6 +188,7 @@ final class Application extends App implements IBootstrap {
 			$context->registerEventListener(ContentProviderRegisterEvent::class, ContextChatProvider::class);
 			$context->registerEventListener(NewMessagesSynchronized::class, ContextChatProvider::class);
 			$context->registerEventListener(MessageDeletedEvent::class, ContextChatProvider::class);
+			$context->registerEventListener(MailboxCacheClearedEvent::class, ContextChatProvider::class);
 		}
 	}
 

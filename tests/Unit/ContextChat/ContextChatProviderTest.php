@@ -16,6 +16,7 @@ use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
+use OCA\Mail\Events\MailboxCacheClearedEvent;
 use OCA\Mail\Events\MessageDeletedEvent;
 use OCA\Mail\Events\NewMessagesSynchronized;
 use OCA\Mail\Service\AccountService;
@@ -112,6 +113,18 @@ final class ContextChatProviderTest extends TestCase {
 		$this->contentManager->expects($this->never())->method('deleteContent');
 		$this->taskService->expects($this->never())->method('updateOrCreate');
 		$this->contextChatProvider->handle($event);
+	}
+
+	public function testHandleCacheClearedLetsTheMailboxBeImportedAgainWhileContextChatIsUnavailable(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(7);
+		$this->contentManager->method('isContextChatAvailable')
+			->willReturn(false);
+		$this->taskService->expects($this->once())
+			->method('resetImport')
+			->with(7);
+
+		$this->contextChatProvider->handle(new MailboxCacheClearedEvent($this->createMock(Account::class), $mailbox));
 	}
 
 	/**

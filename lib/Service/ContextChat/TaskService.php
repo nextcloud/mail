@@ -17,15 +17,20 @@ use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\MessageMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
+use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
+use OCP\IDBConnection;
 
 class TaskService {
+	use TTransactional;
+
 	public function __construct(
 		private TaskMapper $taskMapper,
 		private MailboxMapper $mailboxMapper,
 		private MessageMapper $messageMapper,
 		private ITimeFactory $timeFactory,
+		private IDBConnection $db,
 	) {
 	}
 
@@ -52,12 +57,25 @@ class TaskService {
 			return;
 		}
 
-		$sentAfter = $this->timeFactory->getTime() - ContextChatProvider::CONTEXT_CHAT_MESSAGE_MAX_AGE;
-		if ($this->messageMapper->findIdsAfter($mailbox, afterId: 0, sentAfter: $sentAfter, limit: 1) !== []) {
-			$this->updateOrCreate($mailbox->getId(), 0);
-		}
-		$mailbox->setContextChatImportScheduled(true);
-		$this->mailboxMapper->update($mailbox);
+		$this->atomic(function () use ($mailbox): void {
+			if (!$this->mailboxMapper->markContextChatImportScheduled($mailbox->getId())) {
+				return;
+			}
+
+			$sentAfter = $this->timeFactory->getTime() - ContextChatProvider::CONTEXT_CHAT_MESSAGE_MAX_AGE;
+			if ($this->messageMapper->findIdsAfter($mailbox, afterId: 0, sentAfter: $sentAfter, limit: 1) !== []) {
+				$this->updateOrCreate($mailbox->getId(), 0);
+			}
+		}, $this->db);
+	}
+
+	/**
+	 * Lets scheduleImport() queue the mailbox again
+	 *
+	 * @throws Exception
+	 */
+	public function resetImport(int $mailboxId): void {
+		$this->mailboxMapper->unmarkContextChatImportScheduled($mailboxId);
 	}
 
 	/**
