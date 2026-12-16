@@ -259,11 +259,25 @@ final class MailboxMapperTest extends TestCase {
 		$this->assertNull($this->mapper->findById($mailbox->getId())->getSyncNewLock());
 	}
 
-	private function insertMailbox(): Mailbox {
+	public function testClearContextChatImportScheduledOnlyClearsTheMailboxesOfTheAccount(): void {
+		$inbox = $this->insertMailbox();
+		$inbox->setContextChatImportScheduled(true);
+		$this->mapper->update($inbox);
+		$otherAccountsInbox = $this->insertMailbox(14);
+		$otherAccountsInbox->setContextChatImportScheduled(true);
+		$this->mapper->update($otherAccountsInbox);
+
+		$this->mapper->unmarkContextChatImportScheduledByAccount(13);
+
+		$this->assertFalse($this->mapper->findById($inbox->getId())->getContextChatImportScheduled());
+		$this->assertTrue($this->mapper->findById($otherAccountsInbox->getId())->getContextChatImportScheduled());
+	}
+
+	private function insertMailbox(int $accountId = 13): Mailbox {
 		$mailbox = new Mailbox();
 		$mailbox->setName('INBOX');
 		$mailbox->setNameHash(md5('INBOX'));
-		$mailbox->setAccountId(13);
+		$mailbox->setAccountId($accountId);
 		$mailbox->setDelimiter('.');
 		$mailbox->setMessages(0);
 		$mailbox->setUnseen(0);
