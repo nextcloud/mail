@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Service\AiIntegrations;
 
+use Horde_Imap_Client_Socket;
 use JsonException;
 use OCA\Mail\Account;
 use OCA\Mail\AppInfo\Application;
@@ -16,15 +17,19 @@ use OCA\Mail\ConfigLexicon;
 use OCA\Mail\Contracts\IMailManager;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
+use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\PotentialPromptInjectionException;
 use OCA\Mail\Exception\ServiceException;
+use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\IMAP\IMAPClientFactory;
 use OCA\Mail\Model\EventData;
 use OCA\Mail\Model\IMAPMessage;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\IAppConfig;
 use OCP\IUserManager;
 use OCP\L10N\IFactory;
 use OCP\TaskProcessing\Exception\Exception as TaskProcessingException;
+use OCP\TaskProcessing\Exception\ValidationException;
 use OCP\TaskProcessing\IManager as TaskProcessingManager;
 use OCP\TaskProcessing\Task as TaskProcessingTask;
 use OCP\TaskProcessing\TaskTypes\TextToText;
@@ -35,11 +40,14 @@ use function implode;
 use function is_array;
 use function is_string;
 use function json_decode;
+use function mb_scrub;
+use function mb_strcut;
 use function sprintf;
 
 class AiIntegrationsService {
 
 	public const RECENT_MESSAGE_MAX_AGE = 'P14D';
+	public const SUMMARY_BODY_MAX_BYTES = 60_000;
 
 	public function __construct(
 		private LoggerInterface $logger,
@@ -66,12 +74,41 @@ class AiIntegrationsService {
 	}
 
 	/**
+	 * @return IMAPMessage|null null if the message is gone or cannot be decrypted
+	 *
+	 * @throws ServiceException
+	 */
+	private function loadMessageForSummary(Horde_Imap_Client_Socket $client, Account $account, Message $entry): ?IMAPMessage {
+		try {
+			$mailbox = $this->mailManager->getMailbox($account->getUserId(), $entry->getMailboxId());
+			return $this->mailManager->getImapMessage(
+				$client,
+				$account,
+				$mailbox,
+				$entry->getUid(),
+				true
+			);
+		} catch (ClientException|SmimeDecryptException $e) {
+			$this->logger->info('Skipped message summary: message could not be loaded', ['exception' => $e, 'messageId' => $entry->getId()]);
+			return null;
+		} catch (ServiceException $e) {
+			if ($e->getPrevious() instanceof DoesNotExistException) {
+				$this->logger->info('Skipped message summary: message could not be loaded', ['exception' => $e, 'messageId' => $entry->getId()]);
+				return null;
+			}
+			throw $e;
+		}
+	}
+
+	/**
 	 * generates summary for each message
 	 *
 	 * @param Account $account
 	 * @param array<Message> $messages
 	 *
 	 * @return void
+	 *
+	 * @throws ServiceException
 	 */
 	public function summarizeMessages(Account $account, array $messages): void {
 		$availableTaskTypes = $this->taskProcessingManager->getAvailableTaskTypes();
@@ -88,23 +125,17 @@ class AiIntegrationsService {
 					continue;
 				}
 				// retrieve full message from server
+				$message = $this->loadMessageForSummary($client, $account, $entry);
+				if ($message === null) {
+					continue;
+				}
 				$userId = $account->getUserId();
-				$mailboxId = $entry->getMailboxId();
 				$messageLocalId = $entry->getId();
-				$messageRemoteId = $entry->getUid();
-				$mailbox = $this->mailManager->getMailbox($userId, $mailboxId);
-				$message = $this->mailManager->getImapMessage(
-					$client,
-					$account,
-					$mailbox,
-					$messageRemoteId,
-					true
-				);
 				// skip message if it is encrypted or empty
 				if ($message->isEncrypted() || empty(trim($message->getPlainBody()))) {
 					continue;
 				}
-				$messageBody = $message->getPlainBody();
+				$messageBody = mb_strcut(mb_scrub($message->getPlainBody(), 'UTF-8'), 0, self::SUMMARY_BODY_MAX_BYTES, 'UTF-8');
 				try {
 					self::assertNoPromptInjection($messageBody);
 				} catch (PotentialPromptInjectionException $e) {
@@ -123,7 +154,13 @@ class AiIntegrationsService {
 					$userId,
 					'message:' . (string)$messageLocalId
 				);
-				$this->taskProcessingManager->scheduleTask($task);
+				try {
+					$this->taskProcessingManager->scheduleTask($task);
+				} catch (ValidationException|JsonException $e) {
+					$this->logger->info('Skipped message summary: task input was rejected', ['exception' => $e, 'messageId' => $messageLocalId]);
+				} catch (TaskProcessingException $e) {
+					throw new ServiceException('Could not schedule message summary task', previous: $e);
+				}
 			}
 		} finally {
 			$client->logout();
