@@ -663,7 +663,7 @@ export default {
 				// TODO: there might be a nicer way to handle this
 				window.location.reload(false)
 			} finally {
-				this.clearCache = false
+				this.clearingCache = false
 			}
 		},
 
