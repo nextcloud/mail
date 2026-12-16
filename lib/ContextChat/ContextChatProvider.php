@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Mail\ContextChat;
 
 use OCA\Mail\AppInfo\Application;
+use OCA\Mail\BackgroundJob\ContextChat\ScheduleJob;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Events\MessageDeletedEvent;
@@ -21,10 +22,12 @@ use OCP\BackgroundJob\IJobList;
 use OCP\ContextChat\Events\ContentProviderRegisterEvent;
 use OCP\ContextChat\IContentManager;
 use OCP\ContextChat\IContentProvider;
+use OCP\DB\Exception;
 use OCP\EventDispatcher\Event;
 use OCP\EventDispatcher\IEventListener;
 use OCP\IURLGenerator;
 use OCP\IUserManager;
+use Psr\Log\LoggerInterface;
 
 /**
  * @implements IEventListener<Event>
@@ -44,6 +47,7 @@ class ContextChatProvider implements IContentProvider, IEventListener {
 		private IUserManager $userManager,
 		private IContentManager $contentManager,
 		private IJobList $jobList,
+		private LoggerInterface $logger,
 	) {
 	}
 
@@ -124,5 +128,14 @@ class ContextChatProvider implements IContentProvider, IEventListener {
 	 */
 	#[\Override]
 	public function triggerInitialImport(): void {
+		foreach ($this->accountService->getAllAcounts() as $account) {
+			try {
+				$this->taskService->resetImports($account->getId());
+			} catch (Exception $e) {
+				$this->logger->warning("Could not reset the context chat import of account <{$account->getId()}>", ['exception' => $e]);
+				continue;
+			}
+			$this->jobList->add(ScheduleJob::class, ['accountId' => $account->getId()]);
+		}
 	}
 }
