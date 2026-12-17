@@ -196,6 +196,34 @@ final class TransformStyleURLsTest extends TestCase {
 		$this->assertStringNotContainsString('http://example.com/1.png', (string)$result['style']);
 	}
 
+	public function testDeclarationWithoutColonPreserved(): void {
+		$attr = ['style' => 'color; background-image: url(http://example.com/bg.png); margin: 5px;'];
+		$config = HTMLPurifier_Config::createDefault();
+		$context = new HTMLPurifier_Context();
+
+		$this->urlGenerator->expects($this->once())
+			->method('imagePath')
+			->with('mail', 'blocked-image.png')
+			->willReturn('/apps/mail/img/blocked-image.png');
+
+		$result = $this->transform->transform($attr, $config, $context);
+
+		$this->assertStringContainsString('color;', (string)$result['style']);
+		$this->assertStringContainsString('margin: 5px', (string)$result['style']);
+		$this->assertStringContainsString('/apps/mail/img/blocked-image.png', (string)$result['style']);
+		$this->assertSame('color; background-image: url(http://example.com/bg.png); margin: 5px;', $result['data-original-style']);
+	}
+
+	public function testQuotedDataUrlSurvivesSemicolonSplit(): void {
+		$attr = ['style' => 'background-image: url("data:image/png;base64,iVBORw0KGgo=");'];
+		$config = HTMLPurifier_Config::createDefault();
+		$context = new HTMLPurifier_Context();
+
+		$result = $this->transform->transform($attr, $config, $context);
+
+		$this->assertSame($attr, $result);
+	}
+
 	public function testExistingOriginalStyleBackupKept(): void {
 		$attr = [
 			'style' => 'background-image: url(http://example.com/image.jpg); display: none !important;',

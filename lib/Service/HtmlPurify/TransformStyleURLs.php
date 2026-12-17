@@ -45,6 +45,11 @@ class TransformStyleURLs extends HTMLPurifier_AttrTransform {
 				// empty or whitespace
 				return '';
 			}
+			if (!str_contains($cssAttribute, ':')) {
+				// Not a name:value pair — keep it verbatim: dropping it
+				// would truncate values split on ';' (e.g. data: URLs).
+				return $cssAttribute;
+			}
 
 			[$name, $value] = explode(':', $cssAttribute, 2);
 			if (str_contains($value, 'url(')) {
