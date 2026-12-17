@@ -52,7 +52,7 @@ final class NextcloudGroupServiceTest extends TestCase {
 		return $mockGroup;
 	}
 
-	private function createTestUser($id, $name, $email): IUser&MockObject {
+	private function createTestUser($id, $name, $email, bool $enabled = true): IUser&MockObject {
 		$mockUser = $this->createMock(IUser::class);
 		$mockUser->expects($this->any())
 			->method('getUID')
@@ -63,6 +63,9 @@ final class NextcloudGroupServiceTest extends TestCase {
 		$mockUser->expects($this->any())
 			->method('getEMailAddress')
 			->willReturn($email);
+		$mockUser->expects($this->any())
+			->method('isEnabled')
+			->willReturn($enabled);
 		return $mockUser;
 	}
 
@@ -114,6 +117,46 @@ final class NextcloudGroupServiceTest extends TestCase {
 	public function testGetUsers(): void {
 		$users = [
 			$this->createTestUser('bob', 'Bobby', 'bob@smith.net'),
+			$this->createTestUser('alice', 'Alice', 'alice@smith.net')
+		];
+		$group = $this->createTestGroup('testgroup', 'first test group', $users);
+
+		$this->groupsManager->expects($this->once())
+			->method('groupExists')
+			->willReturn(true);
+
+		$this->groupsManager->expects($this->once())
+			->method('get')
+			->with('testgroup')
+			->willReturn($group);
+
+		$this->sharingRestrictionService->expects($this->once())
+			->method('canShareWithGroup')
+			->with('sender', 'testgroup')
+			->willReturn(true);
+
+		$actual = $this->groupService->getUsers('testgroup', 'sender');
+
+		$expected = [
+			[
+				'id' => 'bob',
+				'name' => 'Bobby',
+				'email' => 'bob@smith.net'
+			],
+			[
+				'id' => 'alice',
+				'name' => 'Alice',
+				'email' => 'alice@smith.net'
+			]
+		];
+
+		$this->assertEquals($expected, $actual);
+	}
+
+	public function testGetUsersSkipsDisabledAccounts(): void {
+		$users = [
+			$this->createTestUser('bob', 'Bobby', 'bob@smith.net'),
+			$this->createTestUser('carol', 'Carol', 'carol@smith.net', false),
 			$this->createTestUser('alice', 'Alice', 'alice@smith.net')
 		];
 		$group = $this->createTestGroup('testgroup', 'first test group', $users);
