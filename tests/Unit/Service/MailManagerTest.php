@@ -610,6 +610,51 @@ class MailManagerTest extends TestCase {
 		$this->manager->tagMessage($account, 'INBOX', $message, $tag, true);
 	}
 
+	public function testFlagMessageKeepsCacheWhenTheRemoteFails(): void {
+		$client = $this->createStub(Horde_Imap_Client_Socket::class);
+		$account = $this->createStub(Account::class);
+		$this->imapClientFactory->method('getClient')
+			->willReturn($client);
+		$this->mailboxMapper->method('find')
+			->willReturn(new Mailbox());
+		$this->imapMessageMapper->method('addFlag')
+			->willThrowException(new Horde_Imap_Client_Exception('remote failed'));
+		$this->dbMessageMapper->expects(self::never())
+			->method('findByUids');
+		$this->eventDispatcher->expects(self::never())
+			->method('dispatch');
+
+		$this->expectException(ServiceException::class);
+
+		$this->manager->flagMessage($account, 'INBOX', 123, 'seen', true);
+	}
+
+	public function testTagMessageKeepsCacheWhenTheRemoteFails(): void {
+		$client = $this->createStub(Horde_Imap_Client_Socket::class);
+		$client->method('status')
+			->willReturn(['permflags' => ['11' => "\*"]]);
+		$account = $this->createStub(Account::class);
+		$tag = new Tag();
+		$tag->setImapLabel(Tag::LABEL_IMPORTANT);
+		$message = new Message();
+		$message->setUid(123);
+		$message->setMessageId('<jhfjkhdsjkfhdsjkhfjkdsh@test.com>');
+		$this->imapClientFactory->method('getClient')
+			->willReturn($client);
+		$mb = new Mailbox();
+		$mb->setName('INBOX');
+		$this->mailboxMapper->method('find')
+			->willReturn($mb);
+		$this->imapMessageMapper->method('addFlag')
+			->willThrowException(new Horde_Imap_Client_Exception('remote failed'));
+		$this->tagMapper->expects(self::never())
+			->method('tagMessage');
+
+		$this->expectException(ServiceException::class);
+
+		$this->manager->tagMessage($account, 'INBOX', $message, $tag, true);
+	}
+
 	public function testUntagMessage(): void {
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);
 		$account = $this->createMock(Account::class);
