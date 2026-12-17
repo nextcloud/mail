@@ -46,7 +46,7 @@
 			</NcActionText>
 
 			<NcActionButton
-				v-if="hasMessageActions && hasSeenAcl"
+				v-if="canMarkAllAsRead"
 				:name="t('mail', 'Mark all as read')"
 				:disabled="loadingMarkAsRead"
 				@click="markAsRead">
@@ -324,6 +324,13 @@ export default {
 
 		hasMessageActions() {
 			return this.notVirtual && this.isSelectable
+		},
+
+		canMarkAllAsRead() {
+			if (this.mailbox.isUnified) {
+				return this.mailbox.specialRole === 'inbox'
+			}
+			return this.hasMessageActions && this.hasSeenAcl
 		},
 
 		hasMessageStats() {
