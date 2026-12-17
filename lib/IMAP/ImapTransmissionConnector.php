@@ -305,6 +305,10 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 		if ($message->isAiGenerated()) {
 			$headers->addHeader(LocalMessage::HEADER_AI_GENERATED, '1');
 		}
+		$draftHeader = $this->governanceLabelService->buildDraftHeaderValue($message, $account->getUserId());
+		if ($draftHeader !== null) {
+			$headers->addHeader(GovernanceLabelService::DRAFT_HEADER, $draftHeader);
+		}
 
 		$mimePart = $this->buildMimePart($account, $message, $attachments, false);
 		$perfLogger->step('build MIME message');

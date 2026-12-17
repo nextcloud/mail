@@ -117,11 +117,12 @@ class OutboxController extends Controller {
 			$this->aliasesService->findForAccount($aliasId, $accountId);
 		}
 
+		$message = new LocalMessage();
 		if ($draftId !== null) {
+			$this->governanceLabelService->restoreDraftSourceRefs($account, $message, $draftId);
 			$this->service->handleDraft($account, $draftId);
 		}
 
-		$message = new LocalMessage();
 		$message->setType(LocalMessage::TYPE_OUTGOING);
 		$message->setAccountId($accountId);
 		$message->setAliasId($aliasId);

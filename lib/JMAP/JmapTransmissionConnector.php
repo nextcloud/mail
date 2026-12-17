@@ -135,6 +135,11 @@ class JmapTransmissionConnector implements ITransmissionConnector {
 		$attachments = $this->collectAttachments($account, $message);
 		$jMessage = $this->convertLocalMessage($from, $to, $cc, $bcc, $message);
 		$jMessage->draft(true)->seen(true);
+		$draftHeader = $this->governanceLabelService->buildDraftHeaderValue($message, $account->getUserId());
+		if ($draftHeader !== null) {
+			// asRaw values start right after the header colon
+			$jMessage->headers([GovernanceLabelService::DRAFT_HEADER => ' ' . $draftHeader]);
+		}
 
 		$keywords = [];
 		foreach ($flags as $flag) {

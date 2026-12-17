@@ -41,6 +41,7 @@ final class DraftsControllerTest extends TestCase {
 	private DraftsController $controller;
 	private SmimeService&MockObject $smimeService;
 	private DelegationService&MockObject $delegationService;
+	private GovernanceLabelService&MockObject $governanceLabelService;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -57,6 +58,7 @@ final class DraftsControllerTest extends TestCase {
 			->willReturn($this->userId);
 		$this->delegationService->method('resolveLocalMessageUserId')
 			->willReturn($this->userId);
+		$this->governanceLabelService = $this->createMock(GovernanceLabelService::class);
 
 		$this->controller = new DraftsController(
 			$this->appName,
@@ -68,7 +70,7 @@ final class DraftsControllerTest extends TestCase {
 			$this->smimeService,
 			$this->delegationService,
 			$this->createMock(AliasesService::class),
-			$this->createMock(GovernanceLabelService::class),
+			$this->governanceLabelService,
 		);
 	}
 
@@ -330,6 +332,33 @@ final class DraftsControllerTest extends TestCase {
 
 		$this->assertEquals($expected, $actual);
 		$this->assertSame(['saveMessage', 'handleDraft'], $calls);
+	}
+
+	public function testCreateFromImapDraftRestoresLabelBeforeDeletingTheDraft(): void {
+		$account = new Account(new MailAccount());
+		$this->accountService->method('find')
+			->willReturn($account);
+		$calls = [];
+		$this->governanceLabelService->expects(self::once())
+			->method('restoreDraftSourceRefs')
+			->with($account, self::isInstanceOf(LocalMessage::class), 7)
+			->willReturnCallback(static function (Account $account, LocalMessage $message) use (&$calls): void {
+				$calls[] = 'restoreDraftSourceRefs';
+				$message->setGovernanceSourceRefs('ref');
+			});
+		$this->governanceLabelService->expects(self::once())
+			->method('setRequestedLabel')
+			->with($this->userId, self::callback(static fn (LocalMessage $message): bool => $message->getGovernanceSourceRefs() === 'ref'), '42', null, null);
+		$this->service->expects(self::once())
+			->method('handleDraft')
+			->with($account, 7)
+			->willReturnCallback(static function () use (&$calls): void {
+				$calls[] = 'handleDraft';
+			});
+
+		$this->controller->create(1, 'subject', 'body', null, null, false, null, null, draftId: 7, governanceLabelId: '42');
+
+		$this->assertSame(['restoreDraftSourceRefs', 'handleDraft'], $calls);
 	}
 
 	public function testCreateWithEmptyRecipients(): void {

@@ -698,6 +698,11 @@ export default function mainStoreActions() {
 						isAiGenerated: data.isAiGenerated ?? message.hasAiGeneratedHeader ?? false,
 						attachments: this.prepareAttachments(message, true),
 					}
+					if (data.draftId !== undefined && message.governanceDraftLabel) {
+						data.governanceLabelId = message.governanceDraftLabel.id
+						data.governanceLabelReason = message.governanceDraftLabel.reason
+						data.governanceLabelLocked = message.governanceDraftLabel.locked
+					}
 
 					// Fetch and transform the body into a rich text object
 					if (message.hasHtmlBody) {

@@ -119,6 +119,9 @@ class DraftsController extends Controller {
 		$message->setRequestMdn($requestMdn);
 		$message->setPgpMime($isPgpMime);
 		$message->setAiGenerated($isAiGenerated);
+		if ($draftId !== null) {
+			$this->governanceLabelService->restoreDraftSourceRefs($account, $message, $draftId);
+		}
 		$this->governanceLabelService->setRequestedLabel($effectiveUserId, $message, $governanceLabelId, $governanceLabelReason, $forwardedMessageIds);
 
 		if (!empty($smimeCertificateId)) {

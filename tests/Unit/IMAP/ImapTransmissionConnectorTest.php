@@ -849,6 +849,43 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$this->assertStringContainsString(LocalMessage::HEADER_AI_GENERATED . ': 1', (string)$capturedRaw);
 	}
 
+	public function testSaveMessageAddsGovernanceDraftHeader(): void {
+		[$account, $mailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$this->governanceLabelService->expects(self::once())
+			->method('buildDraftHeaderValue')
+			->with($localMessage, 'bob')
+			->willReturn('label=42; reason=; sources=; by=bob; sig=00');
+		$capturedRaw = null;
+		$this->messageMapper->expects(self::once())
+			->method('save')
+			->willReturnCallback(function ($client, $mailboxArg, string $raw) use (&$capturedRaw) {
+				$capturedRaw = $raw;
+				return 1;
+			});
+
+		$this->connector->saveMessage($account, $mailbox, $localMessage);
+
+		$unfolded = preg_replace('/\r?\n(?=[ \t])/', '', (string)$capturedRaw);
+		$this->assertStringContainsString(GovernanceLabelService::DRAFT_HEADER . ': label=42; reason=; sources=; by=bob; sig=00', (string)$unfolded);
+	}
+
+	public function testSaveMessageWithoutGovernanceLabel(): void {
+		[$account, $mailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$this->governanceLabelService->method('buildDraftHeaderValue')
+			->willReturn(null);
+		$capturedRaw = null;
+		$this->messageMapper->expects(self::once())
+			->method('save')
+			->willReturnCallback(function ($client, $mailboxArg, string $raw) use (&$capturedRaw) {
+				$capturedRaw = $raw;
+				return 1;
+			});
+
+		$this->connector->saveMessage($account, $mailbox, $localMessage);
+
+		$this->assertStringNotContainsString(GovernanceLabelService::DRAFT_HEADER, (string)$capturedRaw);
+	}
+
 	public function testSaveMessageKeepsBcc(): void {
 		$mailAccount = new MailAccount();
 		$mailAccount->setUserId('bob');

@@ -237,6 +237,12 @@ class MessagesController extends Controller {
 		$json['accountId'] = $account->getId();
 		$json['mailboxId'] = $mailbox->getId();
 		$json['databaseId'] = $message->getId();
+		$draftLabel = $this->governanceLabelService->parseDraftHeader($imapMessage->getGovernanceDraftHeader(), $effectiveUserId);
+		$json['governanceDraftLabel'] = $draftLabel === null ? null : [
+			'id' => $draftLabel['labelId'],
+			'reason' => $draftLabel['labelReason'],
+			'locked' => $draftLabel['sourceRefs'] !== [],
+		];
 
 		$smimeData = new SmimeData();
 		$smimeData->setIsEncrypted($message->isEncrypted() || $imapMessage->isEncrypted());

@@ -17,13 +17,18 @@ use NCU\Governance\LabelModification;
 use NCU\Governance\LabelType;
 use NCU\Governance\ResourceLabel;
 use NCU\Resource\ResourceReference;
+use OCA\Mail\Account;
 use OCA\Mail\Db\LocalMessage;
+use OCA\Mail\Db\MailAccount;
+use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Exception\GovernanceLabelNotInheritableException;
 use OCA\Mail\Exception\ServiceException;
+use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Resource\MessageResourceType;
 use OCA\Mail\Service\GovernanceLabelService;
+use OCA\Mail\Service\MailManager;
 use OCP\Actor\Actor;
 use OCP\Actor\Principal;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -47,6 +52,7 @@ final class GovernanceLabelServiceTest extends TestCase {
 	private ILabelManager&MockObject $labelManager;
 	private ISecureRandom&MockObject $secureRandom;
 	private MessageMapper&MockObject $messageMapper;
+	private MailManager&MockObject $mailManager;
 	private GovernanceLabelService $service;
 
 	protected function setUp(): void {
@@ -66,6 +72,7 @@ final class GovernanceLabelServiceTest extends TestCase {
 			->willReturnCallback(static fn (string $message): string => hash_hmac('sha512', $message, 'secret', true));
 		$this->secureRandom = $this->createMock(ISecureRandom::class);
 		$this->messageMapper = $this->createMock(MessageMapper::class);
+		$this->mailManager = $this->createMock(MailManager::class);
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')
 			->willReturnArgument(0);
@@ -75,6 +82,7 @@ final class GovernanceLabelServiceTest extends TestCase {
 			$this->secureRandom,
 			$this->createMock(LoggerInterface::class),
 			$this->messageMapper,
+			$this->mailManager,
 			$l10n,
 		);
 	}
@@ -480,6 +488,118 @@ final class GovernanceLabelServiceTest extends TestCase {
 	public function testParseHeaderWithGarbage(): void {
 		self::assertNull($this->service->parseHeader('id=42; origin=abc123'));
 		self::assertNull($this->service->parseHeader(null));
+	}
+
+	public function testParseSignedDraftHeader(): void {
+		$message = new LocalMessage();
+		$message->setGovernanceLabelId('confidential; v2');
+		$message->setGovernanceLabelReason('Board meeting; Q4 numbers');
+		$message->setGovernanceSourceRefs(self::SOURCE_REF . ',' . self::OTHER_SOURCE_REF);
+		$header = $this->service->buildDraftHeaderValue($message, 'alice smith@example.com');
+
+		$parsed = $this->service->parseDraftHeader(' ' . $header, 'alice smith@example.com');
+
+		self::assertSame([
+			'labelId' => 'confidential; v2',
+			'labelReason' => 'Board meeting; Q4 numbers',
+			'sourceRefs' => [self::SOURCE_REF, self::OTHER_SOURCE_REF],
+		], $parsed);
+	}
+
+	public function testParseDraftHeaderWithoutReasonAndSources(): void {
+		$message = new LocalMessage();
+		$message->setGovernanceLabelId('42');
+		$header = $this->service->buildDraftHeaderValue($message, 'alice');
+
+		$parsed = $this->service->parseDraftHeader($header, 'alice');
+
+		self::assertSame(['labelId' => '42', 'labelReason' => null, 'sourceRefs' => []], $parsed);
+	}
+
+	public function testBuildDraftHeaderWithoutLabel(): void {
+		self::assertNull($this->service->buildDraftHeaderValue(new LocalMessage(), 'alice'));
+	}
+
+	public function testParseDraftHeaderOfOtherUser(): void {
+		$message = new LocalMessage();
+		$message->setGovernanceLabelId('42');
+		$header = $this->service->buildDraftHeaderValue($message, 'bob');
+
+		self::assertNull($this->service->parseDraftHeader($header, 'alice'));
+		self::assertNull($this->service->parseDraftHeader(str_replace('by=bob', 'by=alice', $header), 'alice'));
+	}
+
+	public function testParseDraftHeaderWithRemovedSources(): void {
+		$message = new LocalMessage();
+		$message->setGovernanceLabelId('42');
+		$message->setGovernanceSourceRefs(self::SOURCE_REF);
+		$header = $this->service->buildDraftHeaderValue($message, 'alice');
+
+		$parsed = $this->service->parseDraftHeader(str_replace('sources=' . self::SOURCE_REF, 'sources=', $header), 'alice');
+
+		self::assertNull($parsed);
+	}
+
+	public function testParseDraftHeaderWithGarbage(): void {
+		self::assertNull($this->service->parseDraftHeader('label=42', 'alice'));
+		self::assertNull($this->service->parseDraftHeader(null, 'alice'));
+	}
+
+	public function testRestoreDraftSourceRefs(): void {
+		$this->mockGovernance([], []);
+		$labelled = new LocalMessage();
+		$labelled->setGovernanceLabelId('42');
+		$labelled->setGovernanceSourceRefs(self::SOURCE_REF);
+		$this->mockImapDraft(7, $this->service->buildDraftHeaderValue($labelled, 'alice'));
+		$message = new LocalMessage();
+
+		$this->service->restoreDraftSourceRefs($this->createAccount('alice'), $message, 7);
+
+		self::assertSame(self::SOURCE_REF, $message->getGovernanceSourceRefs());
+	}
+
+	public function testRestoreDraftSourceRefsOfUnlockedDraft(): void {
+		$this->mockGovernance([], []);
+		$this->mockImapDraft(7, null);
+		$message = new LocalMessage();
+		$message->setGovernanceSourceRefs(self::SOURCE_REF);
+
+		$this->service->restoreDraftSourceRefs($this->createAccount('alice'), $message, 7);
+
+		self::assertNull($message->getGovernanceSourceRefs());
+	}
+
+	public function testRestoreDraftSourceRefsWithoutGovernance(): void {
+		$this->labelManager->method('isAvailable')
+			->willReturn(false);
+		$this->mailManager->expects(self::never())
+			->method('getImapMessage');
+
+		$this->service->restoreDraftSourceRefs($this->createAccount('alice'), new LocalMessage(), 7);
+	}
+
+	private function createAccount(string $userId): Account {
+		$mailAccount = new MailAccount();
+		$mailAccount->setUserId($userId);
+		return new Account($mailAccount);
+	}
+
+	private function mockImapDraft(int $draftId, ?string $draftHeader): void {
+		$draft = new Message();
+		$draft->setMailboxId(3);
+		$mailbox = new Mailbox();
+		$this->mailManager->method('getMessage')
+			->with('alice', $draftId)
+			->willReturn($draft);
+		$this->mailManager->method('getMailbox')
+			->with('alice', 3)
+			->willReturn($mailbox);
+		$imapMessage = $this->createMock(IMAPMessage::class);
+		$imapMessage->method('getGovernanceDraftHeader')
+			->willReturn($draftHeader);
+		$this->mailManager->method('getImapMessage')
+			->with(self::isInstanceOf(Account::class), $mailbox, $draft)
+			->willReturn($imapMessage);
 	}
 
 	public function testApplyAssignedLabels(): void {

@@ -140,6 +140,7 @@ class JmapMessageAdapter {
 			false,
 			$this->htmlService,
 			$isPgpMimeEncrypted,
+			$this->firstHeaderValue($source, GovernanceLabelService::DRAFT_HEADER),
 		);
 	}
 

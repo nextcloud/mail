@@ -17,11 +17,14 @@ use NCU\Governance\LabelModification;
 use NCU\Governance\LabelType;
 use NCU\Governance\ResourceLabel;
 use NCU\Resource\ResourceReference;
+use OCA\Mail\Account;
 use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
+use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\GovernanceLabelNotInheritableException;
 use OCA\Mail\Exception\ServiceException;
+use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Resource\MessageResourceType;
 use OCP\Actor\Actor;
 use OCP\Actor\Principal;
@@ -57,9 +60,11 @@ use function sprintf;
  *
  * @psalm-type MailGovernanceLabel = array{id: string, name: string, description: ?string, color: ?string, priority: int, reasonRequired: bool}
  * @psalm-type MailAssignedGovernanceLabel = array{id: string, name: string, description: ?string, color: ?string}
+ * @psalm-type MailGovernanceDraftLabel = array{labelId: string, labelReason: ?string, sourceRefs: list<non-empty-string>}
  */
 class GovernanceLabelService {
 	public const HEADER = 'X-NC-Governance-Resource';
+	public const DRAFT_HEADER = 'X-NC-Governance-Draft';
 	public const REF_LENGTH = 32;
 
 	public function __construct(
@@ -68,6 +73,7 @@ class GovernanceLabelService {
 		private ISecureRandom $secureRandom,
 		private LoggerInterface $logger,
 		private MessageMapper $messageMapper,
+		private MailManager $mailManager,
 		private IL10N $l10n,
 	) {
 	}
@@ -229,6 +235,76 @@ class GovernanceLabelService {
 	}
 
 	/**
+	 * Header that keeps the label of a draft saved to the drafts mailbox, null if the draft has no label.
+	 */
+	public function buildDraftHeaderValue(LocalMessage $message, string $userId): ?string {
+		$labelId = $message->getGovernanceLabelId();
+		if ($labelId === null || $labelId === '') {
+			return null;
+		}
+
+		$reason = $message->getGovernanceLabelReason() ?? '';
+		$sourceRefs = implode(',', $this->getSourceRefs($message));
+		return sprintf(
+			'label=%s; reason=%s; sources=%s; by=%s; sig=%s',
+			rawurlencode($labelId),
+			rawurlencode($reason),
+			$sourceRefs,
+			rawurlencode($userId),
+			$this->signDraft($labelId, $reason, $sourceRefs, $userId),
+		);
+	}
+
+	/**
+	 * Read the label of a draft from a header this instance signed for the user.
+	 *
+	 * @return MailGovernanceDraftLabel|null null if the header is missing, malformed or not signed for the user
+	 */
+	public function parseDraftHeader(?string $headerValue, string $userId): ?array {
+		if ($headerValue === null
+			|| preg_match('/^\s*label=([^;\s]+)\s*;\s*reason=([^;\s]*)\s*;\s*sources=([A-Za-z0-9,]*)\s*;\s*by=([^;\s]+)\s*;\s*sig=([0-9a-f]+)\s*$/', $headerValue, $matches) !== 1) {
+			return null;
+		}
+		[, $encodedLabelId, $encodedReason, $sourceRefs, $encodedSender, $signature] = $matches;
+
+		$labelId = rawurldecode($encodedLabelId);
+		$reason = rawurldecode($encodedReason);
+		if (rawurldecode($encodedSender) !== $userId
+			|| !hash_equals($this->signDraft($labelId, $reason, $sourceRefs, $userId), $signature)) {
+			return null;
+		}
+
+		return [
+			'labelId' => $labelId,
+			'labelReason' => $reason === '' ? null : $reason,
+			'sourceRefs' => array_values(array_filter(explode(',', $sourceRefs))),
+		];
+	}
+
+	/**
+	 * Restore the forwarded mails a draft from the drafts mailbox inherited its label from.
+	 *
+	 * @throws ClientException
+	 * @throws DoesNotExistException
+	 * @throws ServiceException
+	 * @throws SmimeDecryptException
+	 */
+	public function restoreDraftSourceRefs(Account $account, LocalMessage $message, int $draftId): void {
+		if (!$this->isGovernanceAvailable()) {
+			return;
+		}
+
+		$userId = $account->getUserId();
+		$draft = $this->mailManager->getMessage($userId, $draftId);
+		$mailbox = $this->mailManager->getMailbox($userId, $draft->getMailboxId());
+		$draftLabel = $this->parseDraftHeader(
+			$this->mailManager->getImapMessage($account, $mailbox, $draft)->getGovernanceDraftHeader(),
+			$userId,
+		);
+		$message->setGovernanceSourceRefs($draftLabel === null || $draftLabel['sourceRefs'] === [] ? null : implode(',', $draftLabel['sourceRefs']));
+	}
+
+	/**
 	 * Read the reference and the sender from a header this instance signed.
 	 *
 	 * @return array{ref: string, sender: string}|null null if the header is missing, malformed or not signed by this instance
@@ -379,6 +455,10 @@ class GovernanceLabelService {
 
 	private function sign(string $ref, string $senderUserId): string {
 		return bin2hex($this->crypto->calculateHMAC(self::HEADER . "\n" . $ref . "\n" . $senderUserId));
+	}
+
+	private function signDraft(string $labelId, string $reason, string $sourceRefs, string $userId): string {
+		return bin2hex($this->crypto->calculateHMAC(self::DRAFT_HEADER . "\n" . $labelId . "\n" . $reason . "\n" . $sourceRefs . "\n" . $userId));
 	}
 
 	private function getLabelManager(): ?ILabelManager {

@@ -113,6 +113,38 @@ final class JmapTransmissionConnectorTest extends TestCase {
 		$this->assertEquals([$attachmentContent], $savedAttachments);
 	}
 
+	public function testSaveMessageAddsGovernanceDraftHeader(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setUserId('bob');
+		$mailAccount->setName('Bob');
+		$mailAccount->setEmail('bob@example.com');
+		$account = new Account($mailAccount);
+		$mailbox = new Mailbox();
+		$mailbox->setRemoteId('mbox-remote-1');
+		$message = new LocalMessage();
+		$message->setSubject('Test');
+		$message->setBodyPlain('body');
+		$message->setRecipients([]);
+		$this->transmissionService->method('getAddressList')->willReturn(new AddressList([]));
+		$this->transmissionService->method('getAttachments')->willReturn([]);
+		$this->governanceLabelService->expects(self::once())
+			->method('buildDraftHeaderValue')
+			->with($message, 'bob')
+			->willReturn('label=42; reason=; sources=; by=bob; sig=00');
+		$savedParameters = null;
+		$this->jmapOperationsService->expects(self::once())
+			->method('entitySave')
+			->willReturnCallback(function (MailParametersRequest $parameters) use (&$savedParameters) {
+				$savedParameters = $parameters;
+				return 'remote-id';
+			});
+
+		$this->connector->saveMessage($account, $mailbox, $message, ['$draft']);
+
+		$savedParameters->bind($wire);
+		$this->assertSame(' label=42; reason=; sources=; by=bob; sig=00', $wire->{'header:' . GovernanceLabelService::DRAFT_HEADER . ':asRaw'} ?? null);
+	}
+
 	public function testSaveMessageSkipsMissingAttachment(): void {
 		$mailAccount = new MailAccount();
 		$mailAccount->setUserId('bob');
