@@ -253,6 +253,44 @@ final class MailManagerTest extends TestCase {
 		$this->manager->flagMessages($account, $mailbox, 'seen', true, $message);
 	}
 
+	public function testFlagMessagesKeepsCacheWhenTheRemoteFails(): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = new Mailbox();
+		$message = new Message();
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
+		$messageConnector->method('flagMessages')
+			->willThrowException(new ServiceException('remote failed'));
+		$this->dbMessageMapper->expects(self::never())
+			->method('updateBulk');
+		$this->eventDispatcher->expects(self::never())
+			->method('dispatchTyped');
+
+		$this->expectException(ServiceException::class);
+
+		$this->manager->flagMessages($account, $mailbox, 'seen', true, $message);
+	}
+
+	public function testTagMessagesKeepsCacheWhenTheRemoteFails(): void {
+		$account = $this->createStub(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = new Mailbox();
+		$tag = new Tag();
+		$message = new Message();
+		$this->tagMapper->method('getAllTagsForMessages')
+			->willReturn([]);
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
+		$messageConnector->method('tagMessages')
+			->willThrowException(new ServiceException('remote failed'));
+		$this->dbMessageMapper->expects(self::never())
+			->method('updateBulk');
+
+		$this->expectException(ServiceException::class);
+
+		$this->manager->tagMessages($account, $mailbox, $tag, true, $message);
+	}
+
 	public function testMarkFolderAsReadUpdatesCacheUpToTheHighestIdBeforeTheRemote(): void {
 		$account = $this->createStub(Account::class);
 		$mailbox = new Mailbox();

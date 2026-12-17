@@ -11,6 +11,8 @@ namespace OCA\Mail\IMAP;
 
 use Horde_Imap_Client_Exception;
 use Horde_Imap_Client_Exception_NoSupportExtension;
+use Horde_Imap_Client_Exception_ServerResponse;
+use Horde_Imap_Client_Interaction_Server;
 use Horde_Imap_Client_Socket;
 use OCA\Mail\Exception\LoginRateLimitedException;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -131,5 +133,34 @@ class HordeImapClient extends Horde_Imap_Client_Socket {
 		// Refusals of logins that are already running don't count, they stay in the previous generation
 		$this->rateLimiterCache->set($generationKey, bin2hex(random_bytes(8)), self::RATE_LIMIT_WINDOW);
 		return $result;
+	}
+
+	/**
+	 * Horde reports a STORE the server answered with NO or BAD as success, so callers cache flags the server never set.
+	 *
+	 * @link https://github.com/nextcloud/mail/issues/14355
+	 */
+	#[\Override]
+	protected function _store($options) {
+		$pipeline = $this->_storeCmd($options);
+		$pipeline->data['modified'] = $this->getIdsOb();
+
+		try {
+			$response = $this->_sendCmd($pipeline);
+		} catch (Horde_Imap_Client_Exception_ServerResponse $e) {
+			if (empty($pipeline->data['store_silent'])
+				&& !empty($options['sequence'])
+				&& $e->status === Horde_Imap_Client_Interaction_Server::NO) {
+				$this->noop();
+				return $pipeline->data['modified'];
+			}
+			throw $e;
+		}
+
+		if (!empty($response->data['expungeissued'])) {
+			$this->noop();
+		}
+
+		return $response->data['modified'];
 	}
 }

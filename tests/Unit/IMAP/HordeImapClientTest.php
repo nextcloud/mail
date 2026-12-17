@@ -13,9 +13,14 @@ use ChristophWurst\Nextcloud\Testing\TestCase;
 use Closure;
 use Horde_Imap_Client_Data_Capability_Imap;
 use Horde_Imap_Client_Exception;
+use Horde_Imap_Client_Exception_ServerResponse;
+use Horde_Imap_Client_Ids;
+use Horde_Imap_Client_Interaction_Server;
+use Horde_Imap_Client_Tokenize;
 use OC\Memcache\ArrayCache;
 use OCA\Mail\Exception\LoginRateLimitedException;
 use OCA\Mail\IMAP\HordeImapClient;
+use OCA\Mail\IMAP\IMAPClientFactory;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IMemcache;
 use OCP\IMemcacheTTL;
@@ -69,6 +74,47 @@ class TestableHordeImapClient extends HordeImapClient {
 			$this->errorMessage,
 			$this->errorCode,
 		);
+	}
+}
+
+/**
+ * Keeps Horde's real STORE command building and replaces the connection.
+ */
+class StoreTestHordeImapClient extends HordeImapClient {
+	public ?string $serverAnswer = null;
+	public bool $expungeIssued = false;
+	/** @var string[] */
+	public array $commands = [];
+	public int $noops = 0;
+
+	#[\Override]
+	public function openMailbox($mailbox, $mode = 1) {
+	}
+
+	#[\Override]
+	public function logout() {
+	}
+
+	#[\Override]
+	public function noop() {
+		$this->noops++;
+	}
+
+	#[\Override]
+	protected function _sendCmd($pipeline) {
+		foreach ($pipeline as $command) {
+			$this->commands[] = (string)$command->getCommand();
+		}
+		if ($this->serverAnswer !== null) {
+			throw new Horde_Imap_Client_Exception_ServerResponse(
+				'IMAP error reported by server.',
+				0,
+				Horde_Imap_Client_Interaction_Server::create(new Horde_Imap_Client_Tokenize($this->serverAnswer)),
+				$pipeline,
+			);
+		}
+		$pipeline->data['expungeissued'] = $this->expungeIssued;
+		return $pipeline;
 	}
 }
 
@@ -254,6 +300,98 @@ final class HordeImapClientTest extends TestCase {
 		$second = $this->failingLogin($client);
 
 		$this->assertSame('A second login', $second->getMessage());
+	}
+
+	public function rejectedStoreData(): \Iterator {
+		yield 'NO' => ['1 NO [CANNOT] Keyword length too long'];
+		yield 'BAD' => ['1 BAD Error in IMAP command UID STORE: Too long argument'];
+	}
+
+	/**
+	 * @dataProvider rejectedStoreData
+	 */
+	public function testStoreFailsWhenTheServerRejectsIt(string $answer): void {
+		$client = $this->storeClient();
+		$client->serverAnswer = $answer;
+
+		try {
+			$client->store('INBOX', ['ids' => new Horde_Imap_Client_Ids([1]), 'add' => ['$toolong']]);
+			$this->fail('A rejected STORE should cause an exception');
+		} catch (Horde_Imap_Client_Exception_ServerResponse) {
+		}
+
+		$this->assertSame(['UID STORE'], $client->commands);
+		$this->assertSame(0, $client->noops);
+	}
+
+	public function testStoreReturnsTheModifiedIdsOnSuccess(): void {
+		$client = $this->storeClient();
+
+		$modified = $client->store('INBOX', ['ids' => new Horde_Imap_Client_Ids([1]), 'add' => ['\\seen']]);
+
+		$this->assertInstanceOf(Horde_Imap_Client_Ids::class, $modified);
+		$this->assertTrue($modified->isEmpty());
+		$this->assertSame(['UID STORE'], $client->commands);
+		$this->assertSame(0, $client->noops);
+	}
+
+	public function testStoreSyncsAfterExpungeIssued(): void {
+		$client = $this->storeClient();
+		$client->expungeIssued = true;
+
+		$client->store('INBOX', ['ids' => new Horde_Imap_Client_Ids([1]), 'add' => ['\\seen']]);
+
+		$this->assertSame(1, $client->noops);
+	}
+
+	public function testStoreToleratesNoForANonSilentSequenceStore(): void {
+		$client = $this->storeClient(['debug' => fopen('php://memory', 'w')]);
+		$client->serverAnswer = '1 NO Some of the messages no longer exist';
+
+		$modified = $client->store('INBOX', [
+			'ids' => new Horde_Imap_Client_Ids([1], true),
+			'add' => ['\\seen'],
+			'sequence' => true,
+		]);
+
+		$this->assertTrue($modified->isEmpty());
+		$this->assertSame(['STORE'], $client->commands);
+		$this->assertSame(1, $client->noops);
+	}
+
+	public function testStoreFailsForNoToASilentSequenceStore(): void {
+		$client = $this->storeClient();
+		$client->serverAnswer = '1 NO Some of the messages no longer exist';
+
+		$this->expectException(Horde_Imap_Client_Exception_ServerResponse::class);
+		try {
+			$client->store('INBOX', [
+				'ids' => new Horde_Imap_Client_Ids([1], true),
+				'add' => ['\\seen'],
+				'sequence' => true,
+			]);
+		} finally {
+			$this->assertSame(0, $client->noops);
+		}
+	}
+
+	public function testStoreFailsForBadToANonSilentSequenceStore(): void {
+		$client = $this->storeClient(['debug' => fopen('php://memory', 'w')]);
+		$client->serverAnswer = '1 BAD Invalid sequence set';
+
+		$this->expectException(Horde_Imap_Client_Exception_ServerResponse::class);
+		$client->store('INBOX', [
+			'ids' => new Horde_Imap_Client_Ids([1], true),
+			'add' => ['\\seen'],
+			'sequence' => true,
+		]);
+	}
+
+	private function storeClient(array $params = []): StoreTestHordeImapClient {
+		return new StoreTestHordeImapClient(
+			['username' => 'user', 'password' => 'secret', 'hostspec' => 'localhost'] + $params,
+			$this->createMock(IMAPClientFactory::class),
+		);
 	}
 
 	private function refusedLogins(int $count): void {
