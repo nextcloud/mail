@@ -110,7 +110,7 @@ final class PageControllerTest extends TestCase {
 	private ClassificationSettingsService&MockObject $classificationSettingsService;
 
 	private OidcIntegration&MockObject $oidcIntegration;
-	private GovernanceLabelService|MockObject $governanceLabelService;
+	private \PHPUnit\Framework\MockObject\MockObject $governanceLabelService;
 
 	private MicrosoftIntegration&MockObject $microsoftIntegration;
 	private ProvisioningManager&MockObject $provisioningManager;
