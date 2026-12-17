@@ -319,7 +319,7 @@ describe('Composer', () => {
 	})
 
 	it('should S/MIME sign messages if there are certs', () => {
-		store.smimeCertificates = [{ id: 1, emailAddress: 'test@example.com' }]
+		store.smimeCertificates = [{ id: 1, emailAddress: 'test@example.com', info: { emailAddress: 'test@example.com' } }]
 
 		const view = shallowMount(Composer, {
 			props: {
@@ -378,7 +378,7 @@ describe('Composer', () => {
 	})
 
 	it('should not S/MIME encrypt messages if there are missing recipient certs', () => {
-		store.smimeCertificates = [{ id: 1, emailAddress: 'test@example.com' }]
+		store.smimeCertificates = [{ id: 1, emailAddress: 'test@example.com', info: { emailAddress: 'test@example.com' } }]
 
 		const view = shallowMount(Composer, {
 			props: {
@@ -415,7 +415,7 @@ describe('Composer', () => {
 	})
 
 	it('should S/MIME sign messages if there are certs', () => {
-		store.smimeCertificates = [{ id: 1, emailAddress: 'test@example.com' }]
+		store.smimeCertificates = [{ id: 1, emailAddress: 'test@example.com', info: { emailAddress: 'test@example.com' } }]
 
 		const view = shallowMount(Composer, {
 			props: {
