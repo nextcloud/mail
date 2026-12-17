@@ -465,7 +465,7 @@ final class PageControllerTest extends TestCase {
 		$this->preferences->method('getPreference')->willReturnArgument(2);
 		$ownLabel = ['id' => '42', 'name' => 'Secret', 'description' => null, 'color' => null, 'priority' => 1, 'reasonRequired' => false];
 		$ownerLabel = ['id' => '43', 'name' => 'Internal', 'description' => null, 'color' => null, 'priority' => 1, 'reasonRequired' => false];
-		$this->governanceLabelService->method('getAssignableLabels')
+		$this->governanceLabelService->expects($this->atLeast(2))->method('getAssignableLabels')
 			->willReturnMap([
 				[$this->userId, [$ownLabel]],
 				['amy', [$ownerLabel]],
