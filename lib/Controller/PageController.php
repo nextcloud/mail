@@ -137,10 +137,10 @@ class PageController extends Controller {
 			$this->config->getSystemValue('debug', false)
 		);
 
-		$this->initialStateService->provideInitialState(
-			'governance-labels-available',
-			$this->governanceLabelService->isGovernanceAvailable(),
-		);
+		// A delegate labels a mail with the labels of the account owner, never their own, so they can do
+		// exactly what the owner can. The label is assigned as the owner when the mail is sent.
+		$labelsByOwner = [$this->userId => $this->governanceLabelService->getAssignableLabels($this->userId)];
+		$governanceLabels = [];
 
 		$mailAccounts = $this->accountService->findByUserId($this->userId);
 		$accountsJson = [];
@@ -148,6 +148,7 @@ class PageController extends Controller {
 			$json = $mailAccount->jsonSerialize();
 			$json['isDelegated'] = false;
 			$json['isDisabled'] = $this->provisioningManager->isMissingPassword($mailAccount);
+			$governanceLabels[$mailAccount->getId()] = $labelsByOwner[$this->userId];
 			$json['aliases'] = $this->aliasesService->findAll($mailAccount->getId(),
 				$this->userId);
 			try {
@@ -168,6 +169,9 @@ class PageController extends Controller {
 		foreach ($delegatedAccounts as $delegatedAccount) {
 			$json = $delegatedAccount->jsonSerialize();
 			$json['isDelegated'] = true;
+			$ownerId = $delegatedAccount->getUserId();
+			$labelsByOwner[$ownerId] ??= $this->governanceLabelService->getAssignableLabels($ownerId);
+			$governanceLabels[$delegatedAccount->getId()] = $labelsByOwner[$ownerId];
 			$json['aliases'] = $this->aliasesService->findAll($delegatedAccount->getId(),
 				$delegatedAccount->getUserId());
 			try {
@@ -187,6 +191,10 @@ class PageController extends Controller {
 		$this->initialStateService->provideInitialState(
 			'accounts',
 			$accountsJson
+		);
+		$this->initialStateService->provideInitialState(
+			'governance-labels',
+			$governanceLabels,
 		);
 		$this->initialStateService->provideInitialState(
 			'account-settings',

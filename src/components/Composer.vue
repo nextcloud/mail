@@ -872,7 +872,6 @@ export default {
 			isAiGeneratedVal: this.isAiGenerated,
 			governanceLabelIdVal: this.governanceLabelId,
 			governanceLabelReasonVal: this.governanceLabelReason ?? '',
-			governanceLabels: [],
 			changeSignature: false,
 			loadingIndicatorTo: false,
 			loadingIndicatorCc: false,
@@ -911,12 +910,20 @@ export default {
 		...mapStores(useMainStore),
 		...mapState(useMainStore, ['isScheduledSendingDisabled']),
 
+		governanceLabels() {
+			return getGovernanceLabels(this.selectedAlias.id)
+		},
+
+		selectedGovernanceLabel() {
+			return this.governanceLabels.find((label) => label.id === this.governanceLabelIdVal)
+		},
+
 		governanceLabelReasonRequired() {
-			return this.governanceLabels.some((label) => label.id === this.governanceLabelIdVal && label.reasonRequired)
+			return this.selectedGovernanceLabel?.reasonRequired ?? false
 		},
 
 		lockedGovernanceLabel() {
-			return this.governanceLabel ?? this.governanceLabels.find((label) => label.id === this.governanceLabelIdVal)
+			return this.governanceLabel ?? this.selectedGovernanceLabel
 		},
 
 		forwardedMessageIds() {
@@ -1243,23 +1250,21 @@ export default {
 
 			immediate: true,
 		},
+
+		'selectedAlias.id': function(accountId, previousAccountId) {
+			// The labels are those of the owner of the From account, so a label picked for another owner is dropped
+			if (previousAccountId === undefined || this.governanceLabelLocked || !this.governanceLabelIdVal || this.selectedGovernanceLabel) {
+				return
+			}
+			this.governanceLabelIdVal = null
+			showWarning(t('mail', 'The sensitivity label was removed because it cannot be used for messages sent from this account'))
+		},
 	},
 
 	async beforeMount() {
 		this.setAlias()
 		this.initBody()
 		await this.onMailvelopeLoaded(await getMailvelope())
-	},
-
-	async created() {
-		try {
-			this.governanceLabels = await getGovernanceLabels()
-		} catch (error) {
-			logger.error('Could not fetch governance labels', { error })
-		}
-		if (!this.governanceLabelLocked && this.governanceLabelIdVal && !this.governanceLabels.some((label) => label.id === this.governanceLabelIdVal)) {
-			this.governanceLabelIdVal = null
-		}
 	},
 
 	mounted() {
@@ -1445,7 +1450,7 @@ export default {
 				requestMdn: this.requestMdnVal,
 				isAiGenerated: this.isAiGeneratedVal,
 				governanceLabelId: this.governanceLabelIdVal ?? undefined,
-				governanceLabelReason: this.governanceLabelReasonRequired ? this.governanceLabelReasonVal : undefined,
+				governanceLabelReason: this.governanceLabelIdVal && this.selectedGovernanceLabel?.reasonRequired !== false ? this.governanceLabelReasonVal : undefined,
 				forwardedMessageIds: this.forwardedMessageIds,
 				sendAt: this.sendAtVal !== 0 ? Math.floor(this.sendAtVal / 1000) : undefined,
 				smimeSign: this.shouldSmimeSign,

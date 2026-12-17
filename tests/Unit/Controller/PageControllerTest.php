@@ -249,16 +249,14 @@ final class PageControllerTest extends TestCase {
 			->willReturn([
 				'accountId' => 1,
 			]);
-		$account1->expects($this->once())
-			->method('getId')
+		$account1->method('getId')
 			->willReturn(1);
 		$account2->expects($this->once())
 			->method('jsonSerialize')
 			->willReturn([
 				'accountId' => 2,
 			]);
-		$account2->expects($this->once())
-			->method('getId')
+		$account2->method('getId')
 			->willReturn(2);
 		$this->aliasesService->expects($this->exactly(2))
 			->method('findAll')
@@ -350,14 +348,15 @@ final class PageControllerTest extends TestCase {
 			->method(('isClassificationEnabledByDefault'))
 			->willReturn(true);
 		$this->governanceLabelService->expects($this->once())
-			->method('isGovernanceAvailable')
-			->willReturn(false);
+			->method('getAssignableLabels')
+			->with($this->userId)
+			->willReturn([]);
 		$this->initialState->expects($this->exactly(26))
 			->method('provideInitialState')
 			->withConsecutive(
 				['debug', true],
-				['governance-labels-available', false],
 				['accounts', $accountsJson],
+				['governance-labels', [1 => [], 2 => []]],
 				['account-settings', []],
 				['tags', []],
 				['internal-addresses-list', []],
@@ -450,6 +449,36 @@ final class PageControllerTest extends TestCase {
 		$this->assertIsString($url);
 		$this->assertStringStartsWith('https://login.microsoftonline.com/my-tenant/oauth2/v2.0/authorize?', $url);
 		$this->assertStringContainsString('client_id=client-id', $url);
+	}
+
+	public function testIndexProvidesGovernanceLabelsOfAccountOwners(): void {
+		$own = $this->createAccount(1);
+		$delegated = $this->createMock(Account::class);
+		$delegated->method('getId')->willReturn(2);
+		$delegated->method('getUserId')->willReturn('amy');
+		$delegated->method('jsonSerialize')->willReturn(['accountId' => 2]);
+		$this->accountService->method('findByUserId')->willReturn([$own]);
+		$this->accountService->method('findDelegatedAccounts')->willReturn([$delegated]);
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn($this->userId);
+		$this->userSession->method('getUser')->willReturn($user);
+		$this->preferences->method('getPreference')->willReturnArgument(2);
+		$ownLabel = ['id' => '42', 'name' => 'Secret', 'description' => null, 'color' => null, 'priority' => 1, 'reasonRequired' => false];
+		$ownerLabel = ['id' => '43', 'name' => 'Internal', 'description' => null, 'color' => null, 'priority' => 1, 'reasonRequired' => false];
+		$this->governanceLabelService->method('getAssignableLabels')
+			->willReturnMap([
+				[$this->userId, [$ownLabel]],
+				['amy', [$ownerLabel]],
+			]);
+		$initialState = [];
+		$this->initialState->method('provideInitialState')
+			->willReturnCallback(static function (string $key, mixed $data) use (&$initialState): void {
+				$initialState[$key] = $data;
+			});
+
+		$this->controller->index();
+
+		$this->assertSame([1 => [$ownLabel], 2 => [$ownerLabel]], $initialState['governance-labels']);
 	}
 
 	public function testIndexNamesWhyAnAccountCannotConnect(): void {

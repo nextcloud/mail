@@ -22,6 +22,7 @@ use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Exception\ClientException;
+use OCA\Mail\Exception\GovernanceLabelNotAssignableException;
 use OCA\Mail\Exception\GovernanceLabelNotInheritableException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeDecryptException;
@@ -83,23 +84,40 @@ class GovernanceLabelService {
 	}
 
 	/**
-	 * Sensitivity labels the user may assign to a new mail.
+	 * Sensitivity labels the user may assign to a new mail, empty while governance is unavailable.
 	 *
 	 * @return list<MailGovernanceLabel>
 	 */
 	public function getAssignableLabels(string $userId): array {
+		return $this->findAssignableLabels($userId) ?? [];
+	}
+
+	/**
+	 * @return list<MailGovernanceLabel>|null null while governance is unavailable
+	 */
+	private function findAssignableLabels(string $userId): ?array {
 		$labelManager = $this->getLabelManager();
 		if ($labelManager === null) {
-			return [];
+			return null;
+		}
+
+		$actor = $this->getActor($userId);
+		try {
+			$resourceLabels = $labelManager->getAssignableLabelsForResourceType(
+				$actor,
+				MessageResourceType::ID,
+				null,
+				LabelType::Sensitivity,
+			);
+		} catch (GovernanceUnavailableException $e) {
+			$this->logger->info('Governance became unavailable while reading assignable mail labels', ['exception' => $e]);
+			return null;
+		} catch (InvalidArgumentException $e) {
+			$this->logger->warning('Mail messages are not registered as a governance resource type', ['exception' => $e]);
+			return null;
 		}
 
 		$labels = [];
-		$resourceLabels = $labelManager->getAssignableLabelsForResourceType(
-			$this->getActor($userId),
-			MessageResourceType::ID,
-			null,
-			LabelType::Sensitivity,
-		);
 		foreach ($resourceLabels as $label) {
 			if ($label->canAssign !== LabelModification::Yes && $label->canAssign !== LabelModification::WithReason) {
 				continue;
@@ -149,11 +167,15 @@ class GovernanceLabelService {
 	 * - governance is unavailable, so the labels of the forwarded mails cannot be read
 	 *
 	 * Only labelled mails carry a governance reference. Without such forwarded mails the user picks the
-	 * label like for a new mail.
+	 * label like for a new mail, and a newly picked label must be assignable by the user.
+	 *
+	 * The user is the owner of the account the mail is sent from, also when a delegate composes it. A
+	 * delegate gets the labels of the owner, never their own, so they can do exactly what the owner can.
 	 *
 	 * @param list<int>|null $forwardedMessageIds database IDs of the forwarded mails, null to keep the mails the label was inherited from before
 	 *
 	 * @throws GovernanceLabelNotInheritableException
+	 * @throws GovernanceLabelNotAssignableException
 	 */
 	public function setRequestedLabel(string $userId, LocalMessage $message, ?string $labelId, ?string $reason, ?array $forwardedMessageIds): void {
 		$sourceRefs = $forwardedMessageIds === null || $forwardedMessageIds === []
@@ -162,6 +184,7 @@ class GovernanceLabelService {
 
 		if ($sourceRefs === []) {
 			$message->setGovernanceSourceRefs(null);
+			$this->assertLabelAssignable($userId, $message, $labelId);
 			$this->setLabel($message, $labelId, $reason);
 			return;
 		}
@@ -282,14 +305,14 @@ class GovernanceLabelService {
 	}
 
 	/**
-	 * Restore the forwarded mails a draft from the drafts mailbox inherited its label from.
+	 * Restore the label of a draft from the drafts mailbox and the forwarded mails it inherited the label from.
 	 *
 	 * @throws ClientException
 	 * @throws DoesNotExistException
 	 * @throws ServiceException
 	 * @throws SmimeDecryptException
 	 */
-	public function restoreDraftSourceRefs(Account $account, LocalMessage $message, int $draftId): void {
+	public function restoreDraftLabel(Account $account, LocalMessage $message, int $draftId): void {
 		if (!$this->isGovernanceAvailable()) {
 			return;
 		}
@@ -301,6 +324,7 @@ class GovernanceLabelService {
 			$this->mailManager->getImapMessage($account, $mailbox, $draft)->getGovernanceDraftHeader(),
 			$userId,
 		);
+		$message->setGovernanceLabelId($draftLabel['labelId'] ?? null);
 		$message->setGovernanceSourceRefs($draftLabel === null || $draftLabel['sourceRefs'] === [] ? null : implode(',', $draftLabel['sourceRefs']));
 	}
 
@@ -361,6 +385,24 @@ class GovernanceLabelService {
 					break;
 				}
 			}
+		}
+	}
+
+	/**
+	 * A label kept from an earlier save or from the draft in the drafts mailbox is not checked again, so a draft
+	 * whose label was unpublished since can still be saved. Neither is a label while governance is unavailable.
+	 * Both are checked when the mail is sent.
+	 *
+	 * @throws GovernanceLabelNotAssignableException
+	 */
+	private function assertLabelAssignable(string $userId, LocalMessage $message, ?string $labelId): void {
+		if ($labelId === null || $labelId === '' || $labelId === $message->getGovernanceLabelId()) {
+			return;
+		}
+
+		$assignableLabels = $this->findAssignableLabels($userId);
+		if ($assignableLabels !== null && !in_array($labelId, array_column($assignableLabels, 'id'), true)) {
+			throw new GovernanceLabelNotAssignableException($this->l10n->t('This sensitivity label cannot be used for messages sent from this account.'));
 		}
 	}
 

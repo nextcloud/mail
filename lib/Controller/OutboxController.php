@@ -119,7 +119,7 @@ class OutboxController extends Controller {
 
 		$message = new LocalMessage();
 		if ($draftId !== null) {
-			$this->governanceLabelService->restoreDraftSourceRefs($account, $message, $draftId);
+			$this->governanceLabelService->restoreDraftLabel($account, $message, $draftId);
 			$this->service->handleDraft($account, $draftId);
 		}
 

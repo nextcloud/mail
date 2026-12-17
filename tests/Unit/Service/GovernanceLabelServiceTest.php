@@ -23,6 +23,7 @@ use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
+use OCA\Mail\Exception\GovernanceLabelNotAssignableException;
 use OCA\Mail\Exception\GovernanceLabelNotInheritableException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Model\IMAPMessage;
@@ -203,6 +204,28 @@ final class GovernanceLabelServiceTest extends TestCase {
 		self::assertSame([], $labels);
 	}
 
+	public function testGetAssignableLabelsWhenGovernanceFails(): void {
+		$this->labelManager->method('isAvailable')
+			->willReturn(true);
+		$this->labelManager->method('getAssignableLabelsForResourceType')
+			->willThrowException(new GovernanceUnavailableException('down'));
+
+		$labels = $this->service->getAssignableLabels('alice');
+
+		self::assertSame([], $labels);
+	}
+
+	public function testGetAssignableLabelsWhenResourceTypeIsNotRegistered(): void {
+		$this->labelManager->method('isAvailable')
+			->willReturn(true);
+		$this->labelManager->method('getAssignableLabelsForResourceType')
+			->willThrowException(new \InvalidArgumentException('mail:message is not registered'));
+
+		$labels = $this->service->getAssignableLabels('alice');
+
+		self::assertSame([], $labels);
+	}
+
 	public function testSetLabelCreatesReference(): void {
 		$message = new LocalMessage();
 		$this->secureRandom->expects(self::once())
@@ -271,9 +294,79 @@ final class GovernanceLabelServiceTest extends TestCase {
 		self::assertSame(self::SOURCE_REF, $message->getGovernanceSourceRefs());
 	}
 
+	public function testSetRequestedLabelChecksLabelsOfAccountOwner(): void {
+		$message = new LocalMessage();
+		$this->labelManager->method('isAvailable')
+			->willReturn(true);
+		$this->labelManager->expects(self::once())
+			->method('getAssignableLabelsForResourceType')
+			->with(self::callback(static fn (Actor $actor): bool => $actor->principal->equals(Principal::user('amy'))))
+			->willReturn([$this->createLabel('43', null, LabelModification::Yes)]);
+		$this->secureRandom->method('generate')
+			->willReturn(self::REF);
+
+		$this->service->setRequestedLabel('amy', $message, '43', null, null);
+
+		self::assertSame('43', $message->getGovernanceLabelId());
+	}
+
+	public function testSetRequestedLabelRejectsLabelNotAssignableByAccountOwner(): void {
+		$message = new LocalMessage();
+		$this->mockGovernance([], ['42']);
+
+		$this->expectException(GovernanceLabelNotAssignableException::class);
+		$this->expectExceptionMessage('This sensitivity label cannot be used for messages sent from this account.');
+
+		$this->service->setRequestedLabel('alice', $message, '43', null, null);
+	}
+
+	public function testSetRequestedLabelKeepsLabelWhileGovernanceIsUnavailable(): void {
+		$message = new LocalMessage();
+		$this->labelManager->method('isAvailable')
+			->willReturn(false);
+		$this->secureRandom->method('generate')
+			->willReturn(self::REF);
+
+		$this->service->setRequestedLabel('alice', $message, '43', null, null);
+
+		self::assertSame('43', $message->getGovernanceLabelId());
+	}
+
+	public function testSetRequestedLabelKeepsUnpublishedLabelOfImapDraft(): void {
+		$this->mockGovernance([], []);
+		$labelled = new LocalMessage();
+		$labelled->setGovernanceLabelId('43');
+		$this->mockImapDraft(7, $this->service->buildDraftHeaderValue($labelled, 'alice'));
+		$this->secureRandom->method('generate')
+			->willReturn(self::REF);
+		$message = new LocalMessage();
+		$this->service->restoreDraftLabel($this->createAccount('alice'), $message, 7);
+
+		$this->service->setRequestedLabel('alice', $message, '43', null, null);
+
+		self::assertSame('43', $message->getGovernanceLabelId());
+	}
+
+	public function testSetRequestedLabelKeepsSavedLabelWithoutCheck(): void {
+		$message = new LocalMessage();
+		$message->setGovernanceLabelId('43');
+		$message->setGovernanceRef(self::REF);
+		$this->labelManager->expects(self::never())
+			->method('getAssignableLabelsForResourceType');
+
+		$this->service->setRequestedLabel('alice', $message, '43', 'reason', null);
+
+		self::assertSame('43', $message->getGovernanceLabelId());
+		self::assertSame('reason', $message->getGovernanceLabelReason());
+	}
+
 	public function testSetRequestedLabelLetsUserPickForUnlabelledForwardedMessage(): void {
 		$message = new LocalMessage();
 		$this->mockForwardedMessages([1 => null]);
+		$this->labelManager->method('isAvailable')
+			->willReturn(true);
+		$this->labelManager->method('getAssignableLabelsForResourceType')
+			->willReturn([$this->createLabel('43', null, LabelModification::Yes)]);
 		$this->labelManager->expects(self::never())
 			->method('getAssignedLabelsForResources');
 		$this->secureRandom->method('generate')
@@ -545,7 +638,7 @@ final class GovernanceLabelServiceTest extends TestCase {
 		self::assertNull($this->service->parseDraftHeader(null, 'alice'));
 	}
 
-	public function testRestoreDraftSourceRefs(): void {
+	public function testRestoreDraftLabel(): void {
 		$this->mockGovernance([], []);
 		$labelled = new LocalMessage();
 		$labelled->setGovernanceLabelId('42');
@@ -553,29 +646,31 @@ final class GovernanceLabelServiceTest extends TestCase {
 		$this->mockImapDraft(7, $this->service->buildDraftHeaderValue($labelled, 'alice'));
 		$message = new LocalMessage();
 
-		$this->service->restoreDraftSourceRefs($this->createAccount('alice'), $message, 7);
+		$this->service->restoreDraftLabel($this->createAccount('alice'), $message, 7);
 
+		self::assertSame('42', $message->getGovernanceLabelId());
 		self::assertSame(self::SOURCE_REF, $message->getGovernanceSourceRefs());
 	}
 
-	public function testRestoreDraftSourceRefsOfUnlockedDraft(): void {
+	public function testRestoreDraftLabelOfUnlabelledDraft(): void {
 		$this->mockGovernance([], []);
 		$this->mockImapDraft(7, null);
 		$message = new LocalMessage();
 		$message->setGovernanceSourceRefs(self::SOURCE_REF);
 
-		$this->service->restoreDraftSourceRefs($this->createAccount('alice'), $message, 7);
+		$this->service->restoreDraftLabel($this->createAccount('alice'), $message, 7);
 
+		self::assertNull($message->getGovernanceLabelId());
 		self::assertNull($message->getGovernanceSourceRefs());
 	}
 
-	public function testRestoreDraftSourceRefsWithoutGovernance(): void {
+	public function testRestoreDraftLabelWithoutGovernance(): void {
 		$this->labelManager->method('isAvailable')
 			->willReturn(false);
 		$this->mailManager->expects(self::never())
 			->method('getImapMessage');
 
-		$this->service->restoreDraftSourceRefs($this->createAccount('alice'), new LocalMessage(), 7);
+		$this->service->restoreDraftLabel($this->createAccount('alice'), new LocalMessage(), 7);
 	}
 
 	private function createAccount(string $userId): Account {

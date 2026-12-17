@@ -4,17 +4,18 @@
  */
 
 /**
- * The sensitivity label of the forwarded messages cannot be carried over to the forward.
+ * The sensitivity label of the message cannot be assigned, or the label of the forwarded messages
+ * cannot be carried over to the forward.
  * The message is translated by the server.
  */
-export default class GovernanceLabelNotInheritableError extends Error {
+export default class GovernanceLabelError extends Error {
 	constructor(message) {
 		super(message)
-		this.name = GovernanceLabelNotInheritableError.getName()
+		this.name = GovernanceLabelError.getName()
 		this.message = message
 	}
 
 	static getName() {
-		return 'GovernanceLabelNotInheritableError'
+		return 'GovernanceLabelError'
 	}
 }

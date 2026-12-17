@@ -398,10 +398,10 @@ final class OutboxControllerTest extends TestCase {
 			->willReturn($account);
 		$calls = [];
 		$this->governanceLabelService->expects(self::once())
-			->method('restoreDraftSourceRefs')
+			->method('restoreDraftLabel')
 			->with($account, self::isInstanceOf(LocalMessage::class), 7)
 			->willReturnCallback(static function (Account $account, LocalMessage $message) use (&$calls): void {
-				$calls[] = 'restoreDraftSourceRefs';
+				$calls[] = 'restoreDraftLabel';
 				$message->setGovernanceSourceRefs('ref');
 			});
 		$this->service->expects(self::once())
@@ -416,7 +416,7 @@ final class OutboxControllerTest extends TestCase {
 
 		$this->controller->create(1, 'subject', 'body', null, null, false, false, false, draftId: 7, governanceLabelId: '42');
 
-		$this->assertSame(['restoreDraftSourceRefs', 'handleDraft'], $calls);
+		$this->assertSame(['restoreDraftLabel', 'handleDraft'], $calls);
 	}
 
 	public function testCreateAccountNotFound(): void {

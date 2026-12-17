@@ -1,37 +1,23 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
 import type { GovernanceLabel } from '../models/governanceLabel.ts'
 
-import axios from '@nextcloud/axios'
 import { loadState } from '@nextcloud/initial-state'
-import { generateUrl } from '@nextcloud/router'
+
+let labelsByAccount: Record<number, GovernanceLabel[]> | undefined
 
 /**
- * Fetch the sensitivity labels the current user may assign to a new mail.
+ * Sensitivity labels that may be assigned to a new mail sent from the account, empty when governance is not available.
+ *
+ * These are the labels of the account owner, also for a delegate: a delegate can label a mail exactly like
+ * the owner, but not with labels only the delegate may use.
+ *
+ * @param accountId the account the mail is sent from
  */
-export async function fetchGovernanceLabels(): Promise<GovernanceLabel[]> {
-	const url = generateUrl('/apps/mail/api/governance/labels')
-
-	const response = await axios.get(url)
-	return response.data.data
-}
-
-let labelsPromise: Promise<GovernanceLabel[]> | null = null
-
-/**
- * Fetch the assignable labels once and cache them for the session.
- * Resolves to an empty list when the governance app is not available.
- */
-export function getGovernanceLabels(): Promise<GovernanceLabel[]> {
-	if (!loadState('mail', 'governance-labels-available', false)) {
-		return Promise.resolve([])
-	}
-
-	if (labelsPromise === null) {
-		labelsPromise = fetchGovernanceLabels()
-	}
-	return labelsPromise
+export function getGovernanceLabels(accountId: number): GovernanceLabel[] {
+	labelsByAccount ??= loadState('mail', 'governance-labels', {})
+	return labelsByAccount[accountId] ?? []
 }

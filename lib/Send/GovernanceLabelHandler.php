@@ -21,6 +21,9 @@ use function in_array;
  *
  * A forward is only sent while it still carries the label of the forwarded mails and that label is
  * assignable by the user, otherwise it fails with STATUS_GOVERNANCE_LABEL_FAIL.
+ *
+ * The label is assigned as the owner of the account, also for a mail a delegate composed: a delegate acts
+ * with the labels of the owner, never their own.
  */
 class GovernanceLabelHandler extends AHandler {
 	public function __construct(

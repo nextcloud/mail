@@ -5,12 +5,12 @@
 
 <template>
 	<span
-		v-if="labels.length"
+		v-if="labels.length || modelValue"
 		class="governance-label-picker"
 		:class="{ 'governance-label-picker--labelled': selectedLabel }"
 		:style="{ '--governance-label-color': selectedLabel?.color ?? 'var(--color-main-text)' }">
 		<NcActions
-			:menuName="selectedLabel?.name ?? t('mail', 'No label')"
+			:menuName="menuName"
 			:aria-label="t('mail', 'Sensitivity label')"
 			variant="tertiary">
 			<template #icon>
@@ -32,7 +32,7 @@
 			</NcActionButton>
 			<NcActionButton
 				type="radio"
-				:modelValue="selectedLabel === undefined"
+				:modelValue="!modelValue"
 				closeAfterClick
 				@update:modelValue="selectLabel(null)">
 				<template #icon>
@@ -77,6 +77,13 @@ export default {
 	computed: {
 		selectedLabel() {
 			return this.labels.find((label) => label.id === this.modelValue)
+		},
+
+		menuName() {
+			if (!this.modelValue) {
+				return t('mail', 'No label')
+			}
+			return this.selectedLabel?.name ?? t('mail', 'Unknown label')
 		},
 	},
 
