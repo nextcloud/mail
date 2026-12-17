@@ -119,6 +119,36 @@ final class MessageMapperTest extends TestCase {
 		}
 	}
 
+	public function testAddFlagFailsWhenTheServerRejectsTheKeyword(): void {
+		$this->resetImapAccount();
+		$account = $this->createTestAccount();
+		/** @var ImapMessageMapper $imapMessageMapper */
+		$imapMessageMapper = Server::get(ImapMessageMapper::class);
+		/** @var MailManager $mailManager */
+		$mailManager = Server::get(MailManager::class);
+		$mailBoxes = $mailManager->getMailboxes(new Account($account));
+		$inbox = null;
+		foreach ($mailBoxes as $mailBox) {
+			if ($mailBox->getName() === 'INBOX') {
+				$inbox = $mailBox;
+				break;
+			}
+		}
+		$message = $this->getMessageBuilder()
+			->from('buffington@domain.tld')
+			->to('user@domain.tld')
+			->finish();
+		$newUid = $this->saveMessage($inbox->getName(), $message, $account);
+		$client = $this->getClient($account);
+
+		$this->expectException(Horde_Imap_Client_Exception::class);
+		try {
+			$imapMessageMapper->addFlag($client, $inbox, [$newUid], '$' . str_repeat('a', 60));
+		} finally {
+			$client->logout();
+		}
+	}
+
 	public function testGetFlagged(): void {
 		// First, set up account and retrieve sync token
 		$this->resetImapAccount();
