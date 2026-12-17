@@ -2340,4 +2340,24 @@ describe('Vuex store actions', () => {
 			expect(OutboxService.updateMessage).not.toHaveBeenCalled()
 		})
 	})
+
+	describe('S/MIME certificate lookups', () => {
+		it('skips unreadable certificates when looking up by email', () => {
+			store.smimeCertificates = [
+				{ id: 1, emailAddress: 'broken@example.com', info: null, error: 'Cannot parse certificate' },
+				{ id: 2, emailAddress: 'valid@example.com', info: { emailAddress: 'valid@example.com' } },
+			]
+
+			expect(store.getSmimeCertificateByEmail('broken@example.com')).toBeUndefined()
+			expect(store.getSmimeCertificateByEmail('valid@example.com')).toEqual(store.smimeCertificates[1])
+		})
+
+		it('skips unreadable certificates when looking up by id', () => {
+			store.smimeCertificates = [
+				{ id: 1, emailAddress: 'broken@example.com', info: null, error: 'Cannot parse certificate' },
+			]
+
+			expect(store.getSmimeCertificate(1)).toBeUndefined()
+		})
+	})
 })
