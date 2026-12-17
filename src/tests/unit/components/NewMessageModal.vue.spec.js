@@ -72,6 +72,30 @@ describe('NewMessageModal', () => {
 		expect(view.vm.outboxStore.sendMessageWithUndo).toHaveBeenCalledWith({ id: 42 })
 	})
 
+	describe('smart reply', () => {
+		it('clears the smart reply once the composer inserted it', async () => {
+			const pinia = createPinia()
+			setActivePinia(pinia)
+			const store = useMainStore()
+			store.newMessage = { type: 'imap', data: { isHtml: true, smartReply: 'SMARTTEXT' }, options: {} }
+			store.showMessageComposer = true
+			const view = shallowMount(NewMessageModal, {
+				propsData: { accounts: [] },
+				mocks: { $route: { params: {} } },
+				stubs: { Composer: { ...ComposerStub, name: 'Composer' } },
+				localVue,
+				pinia,
+			})
+			view.vm.mainStore.patchComposerData = vi.fn().mockResolvedValue()
+			await flushPromises()
+
+			view.findComponent({ name: 'Composer' }).vm.$emit('update:smart-reply', null)
+			await flushPromises()
+
+			expect(view.vm.mainStore.patchComposerData).toHaveBeenCalledWith({ smartReply: null, isHtml: true }, { edited: false })
+		})
+	})
+
 	describe('composer size', () => {
 		let pinia
 

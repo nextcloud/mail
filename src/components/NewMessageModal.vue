@@ -150,6 +150,7 @@
 						@update:smime-encrypt="patchComposerData({ smimeSign: $event })"
 						@update:request-mdn="patchComposerData({ requestMdn: $event })"
 						@update:is-ai-generated="patchComposerData({ isAiGenerated: $event })"
+						@update:smart-reply="patchComposerData({ smartReply: $event }, { edited: false })"
 						@draft="onDraft"
 						@discard-draft="discardDraft"
 						@upload-attachment="onAttachmentUploading"

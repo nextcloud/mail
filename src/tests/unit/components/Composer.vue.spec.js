@@ -778,4 +778,66 @@ describe('Composer', () => {
 			expect(editorExecute).not.toHaveBeenCalledWith('moveCursorBelowQuote')
 		})
 	})
+
+	describe('smart reply', () => {
+		const mountWithSmartReply = (smartReply) => {
+			const view = shallowMount(Composer, {
+				propsData: {
+					isFirstOpen: true,
+					smartReply,
+					accounts: [
+						{
+							id: 123,
+							editorMode: 'plaintext',
+							isUnified: false,
+							aliases: [],
+						},
+					],
+				},
+				mocks: {
+					$route,
+				},
+				localVue,
+				pinia,
+			})
+			vi.spyOn(view.vm, 'insertSignature').mockImplementation(() => {})
+			return view
+		}
+
+		it('inserts the smart reply and marks it as consumed', () => {
+			const view = mountWithSmartReply('SMARTTEXT')
+			const emit = vi.spyOn(view.vm.bus, 'emit')
+
+			view.vm.onEditorReady({ getData: () => '' })
+
+			expect(emit).toHaveBeenCalledWith('append-to-body-at-cursor', 'SMARTTEXT')
+			expect(view.vm.isAiGeneratedVal).toBe(true)
+			expect(view.emitted('update:smart-reply')).toEqual([[null]])
+		})
+
+		it('does not insert the smart reply again once it was consumed', async () => {
+			const view = mountWithSmartReply('SMARTTEXT')
+			const emit = vi.spyOn(view.vm.bus, 'emit')
+			view.vm.onEditorReady({ getData: () => '' })
+			await view.setProps({ smartReply: null })
+			view.vm.isAiGeneratedVal = false
+
+			view.vm.onEditorReady({ getData: () => '' })
+
+			expect(emit.mock.calls.filter(([name]) => name === 'append-to-body-at-cursor')).toEqual([['append-to-body-at-cursor', 'SMARTTEXT']])
+			expect(view.vm.isAiGeneratedVal).toBe(false)
+			expect(view.emitted('update:smart-reply')).toHaveLength(1)
+		})
+
+		it('does not touch the body without a smart reply', () => {
+			const view = mountWithSmartReply(undefined)
+			const emit = vi.spyOn(view.vm.bus, 'emit')
+
+			view.vm.onEditorReady({ getData: () => '' })
+
+			expect(emit).not.toHaveBeenCalledWith('append-to-body-at-cursor', expect.anything())
+			expect(view.vm.isAiGeneratedVal).toBe(false)
+			expect(view.emitted('update:smart-reply')).toBeUndefined()
+		})
+	})
 })
