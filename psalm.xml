@@ -84,6 +84,7 @@
 				<referencedClass name="NCU\Resource\IResourceType" />
 				<referencedClass name="NCU\Resource\Permission\AccessEntry" />
 				<referencedClass name="NCU\Resource\Permission\CorePermission" />
+				<referencedClass name="NCU\Resource\Permission\EffectivePermissions" />
 				<referencedClass name="NCU\Resource\Permission\IPermissionManager" />
 				<referencedClass name="NCU\Resource\Permission\ResourceAccess" />
 				<referencedClass name="NCU\Resource\ResourceReference" />
@@ -99,6 +100,7 @@
 				<referencedClass name="Doctrine\DBAL\Schema\Schema" />
 				<referencedClass name="Doctrine\DBAL\Schema\SchemaException" />
 				<referencedClass name="Doctrine\DBAL\Schema\Table" />
+				<referencedClass name="NCU\Resource\Permission\EffectivePermissions" />
 				<referencedClass name="OCP\DB\Schema\ITable" />
 				<referencedClass name="OC\Security\CSP\ContentSecurityPolicyNonceManager" />
 				<referencedClass name="Symfony\Component\Console\Output\OutputInterface" />

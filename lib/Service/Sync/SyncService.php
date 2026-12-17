@@ -209,7 +209,7 @@ class SyncService {
 		$new = $this->previewEnhancer->process($account, $mailbox, $new);
 		$accountUserId = $account->getUserId();
 		$this->governanceLabelService->applyAssignedLabels($accountUserId, [...$new, ...$changed]);
-		$this->messagePermissionService->applyDownloadAllowed($accountUserId, [...$new, ...$changed]);
+		$this->messagePermissionService->applyPermissions($accountUserId, [...$new, ...$changed]);
 
 		return new Response(
 			$new,

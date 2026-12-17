@@ -366,7 +366,7 @@ class MessagesController extends Controller {
 
 		$thread = $this->mailManager->getThread($account, (string)$message->getThreadRootId());
 		$this->governanceLabelService->applyAssignedLabels($effectiveUserId, $thread);
-		$this->messagePermissionService->applyDownloadAllowed($effectiveUserId, $thread);
+		$this->messagePermissionService->applyPermissions($effectiveUserId, $thread);
 
 		return new JSONResponse($thread);
 	}
