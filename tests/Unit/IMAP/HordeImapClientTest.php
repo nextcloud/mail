@@ -16,6 +16,7 @@ use Horde_Imap_Client_Exception;
 use Horde_Imap_Client_Exception_ServerResponse;
 use Horde_Imap_Client_Ids;
 use Horde_Imap_Client_Interaction_Server;
+use Horde_Imap_Client_Socket;
 use Horde_Imap_Client_Tokenize;
 use OC\Memcache\ArrayCache;
 use OCA\Mail\Exception\LoginRateLimitedException;
@@ -86,6 +87,7 @@ class StoreTestHordeImapClient extends HordeImapClient {
 	/** @var string[] */
 	public array $commands = [];
 	public int $noops = 0;
+	public bool $noopFails = false;
 
 	#[\Override]
 	public function openMailbox($mailbox, $mode = 1) {
@@ -98,6 +100,14 @@ class StoreTestHordeImapClient extends HordeImapClient {
 	#[\Override]
 	public function noop() {
 		$this->noops++;
+		if ($this->noopFails) {
+			throw new Horde_Imap_Client_Exception_ServerResponse(
+				'IMAP error reported by server.',
+				0,
+				Horde_Imap_Client_Interaction_Server::create(new Horde_Imap_Client_Tokenize('1 NO Not now')),
+				$this->_pipeline(),
+			);
+		}
 	}
 
 	#[\Override]
@@ -342,6 +352,27 @@ final class HordeImapClientTest extends TestCase {
 		$client->store('INBOX', ['ids' => new Horde_Imap_Client_Ids([1]), 'add' => ['\\seen']]);
 
 		$this->assertSame(1, $client->noops);
+	}
+
+	public function testStoreSucceedsWhenTheSyncAfterExpungeIssuedFails(): void {
+		$client = $this->storeClient();
+		$client->expungeIssued = true;
+		$client->noopFails = true;
+
+		$modified = $client->store('INBOX', ['ids' => new Horde_Imap_Client_Ids([1]), 'add' => ['\\seen']]);
+
+		$this->assertTrue($modified->isEmpty());
+		$this->assertSame(1, $client->noops);
+	}
+
+	public function testStoreOverridesTheSignatureOfHorde(): void {
+		$parent = new \ReflectionMethod(Horde_Imap_Client_Socket::class, '_store');
+		$override = new \ReflectionMethod(HordeImapClient::class, '_store');
+
+		$this->assertSame(HordeImapClient::class, $override->getDeclaringClass()->getName());
+		$this->assertTrue($parent->isProtected());
+		$this->assertSame(['options'], array_map(static fn ($parameter) => $parameter->getName(), $parent->getParameters()));
+		$this->assertFalse($parent->hasReturnType());
 	}
 
 	public function testStoreToleratesNoForANonSilentSequenceStore(): void {

@@ -158,7 +158,11 @@ class HordeImapClient extends Horde_Imap_Client_Socket {
 		}
 
 		if (!empty($response->data['expungeissued'])) {
-			$this->noop();
+			try {
+				$this->noop();
+			} catch (Horde_Imap_Client_Exception_ServerResponse) {
+				// The STORE itself succeeded
+			}
 		}
 
 		return $response->data['modified'];

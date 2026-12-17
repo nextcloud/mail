@@ -1181,4 +1181,36 @@ final class MailManagerTest extends TestCase {
 		self::assertEquals([$messageInInbox], $tagCalls[1]);
 		self::assertEquals([$messageInArchive], $tagCalls[2]);
 	}
+
+	public function testDeleteTagDeletesTheTagWhenTheServerRejectsTheKeywordRemoval(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$tag = new Tag();
+		$tag->setImapLabel('$toolong');
+		$this->tagMapper->method('getTagForUser')->willReturn($tag);
+		$messageTag = new MessageTags();
+		$messageTag->setImapMessageId('<msg@id>');
+		$this->messageTagsMapper->method('getMessagesByTag')->willReturn([$messageTag]);
+		$message = new Message();
+		$message->setMessageId('<msg@id>');
+		$message->setMailboxId(1);
+		$this->dbMessageMapper->method('findByMessageId')->willReturn([$message]);
+		$this->tagMapper->method('getAllTagsForMessages')->willReturn([]);
+		$this->mailboxMapper->method('findById')->willReturn(new Mailbox());
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
+		$messageConnector->method('tagMessages')
+			->willThrowException(new ServiceException('store rejected'));
+		$this->dbMessageMapper->expects(self::never())
+			->method('updateBulk');
+		$this->messageTagsMapper->expects(self::once())
+			->method('delete')
+			->with($messageTag);
+		$this->tagMapper->expects(self::once())
+			->method('delete')
+			->with($tag)
+			->willReturn($tag);
+
+		$this->manager->deleteTag(5, 'user', [$account]);
+	}
 }
