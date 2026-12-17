@@ -322,7 +322,12 @@ class SnoozeService {
 			}
 			$srcMailbox ??= $this->mailboxMapper->find($account, $srcMailboxName);
 
-			$this->mailManager->flagMessages($account, $snoozeMailbox, 'seen', false, $message);
+			try {
+				$this->mailManager->flagMessages($account, $snoozeMailbox, 'seen', false, $message);
+			} catch (ServiceException $e) {
+				// Waking must not depend on the unread flag, a rejection would block every later message too
+				$this->logger->info('Could not mark woken message as unread', ['exception' => $e]);
+			}
 
 			$this->mailManager->moveMessage(
 				$account,

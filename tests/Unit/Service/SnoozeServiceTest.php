@@ -57,6 +57,18 @@ final class SnoozeServiceTest extends TestCase {
 		$this->assertSame(['move 1', 'release 1', 'move 2', 'release 2'], $calls);
 	}
 
+	public function testWakesAMessageWhoseUnreadFlagTheServerRejects(): void {
+		$this->serviceMock->getParameter('mailManager')->method('flagMessages')
+			->willThrowException(new ServiceException('store rejected'));
+		$this->serviceMock->getParameter('mailManager')->expects($this->exactly(2))
+			->method('moveMessage');
+		$this->serviceMock->getParameter('messageSnoozeMapper')->expects($this->exactly(2))
+			->method('deleteByMailboxIdAndUid')
+			->with(10, 100);
+
+		$this->service->wakeMessages();
+	}
+
 	public function testReleasesTheClientsAfterAnUnexpectedError(): void {
 		$this->serviceMock->getParameter('mailManager')->method('moveMessage')
 			->willThrowException(new RuntimeException());
