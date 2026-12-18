@@ -902,6 +902,10 @@ export default {
 			return this.replyTo !== undefined
 		},
 
+		replyOnTop() {
+			return this.mainStore.getPreference('reply-mode', 'top') === 'top'
+		},
+
 		canSend() {
 			if (this.wantsSmimeEncrypt && (!this.smimeCertificateForCurrentAlias || this.missingSmimeCertificatesForRecipients.length)) {
 				return false
@@ -1294,14 +1298,14 @@ export default {
 					this.editorPlainText ? toPlain(this.body) : toHtml(this.body),
 					this.replyTo.from[0],
 					this.replyTo.dateInt,
-					this.mainStore.getPreference('reply-mode', 'top') === 'top',
+					this.replyOnTop,
 				).value
 			} else if (this.forwardFrom && this.isFirstOpen) {
 				body = buildReplyBody(
 					this.editorPlainText ? toPlain(this.body) : toHtml(this.body),
 					this.forwardFrom.from[0],
 					this.forwardFrom.dateInt,
-					this.mainStore.getPreference('reply-mode', 'top') === 'top',
+					this.replyOnTop,
 				).value
 			} else {
 				body = this.bodyVal
@@ -1419,6 +1423,9 @@ export default {
 			// Otherwise leads to unwanted or even duplicate signatures.
 			if (!this.isDraft || this.changeSignature) {
 				this.insertSignature()
+			}
+			if ((this.isReply || this.isForward) && !this.replyOnTop) {
+				this.$refs.editor.editorExecute('moveCursorBelowQuote')
 			}
 			// TODO: the editor is recreated on editorMode change, so this re-appends the
 			// smart reply and re-arms isAiGeneratedVal even after the user unchecked it.
