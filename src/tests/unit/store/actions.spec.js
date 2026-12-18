@@ -4,9 +4,11 @@
  */
 
 import { showError, TOAST_DEFAULT_TIMEOUT } from '@nextcloud/dialogs'
+import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { curry, range, reverse } from 'ramda'
 import CouldNotConnectError from '../../../errors/CouldNotConnectError.js'
+import SyncIncompleteError from '../../../errors/SyncIncompleteError.js'
 import * as AccountService from '../../../service/AccountService.js'
 import * as DraftService from '../../../service/DraftService.js'
 import * as InternalAddressService from '../../../service/InternalAddressService.js'
@@ -15,7 +17,7 @@ import * as MessageService from '../../../service/MessageService.js'
 import * as NotificationService from '../../../service/NotificationService.js'
 import * as OutboxService from '../../../service/OutboxService.js'
 import * as PreferenceService from '../../../service/PreferenceService.js'
-import { PAGE_SIZE, PRIORITY_INBOX_ID, UNIFIED_ACCOUNT_ID, UNIFIED_INBOX_ID } from '../../../store/constants.js'
+import { FOLLOW_UP_MAILBOX_ID, PAGE_SIZE, PRIORITY_INBOX_ID, UNIFIED_ACCOUNT_ID, UNIFIED_INBOX_ID } from '../../../store/constants.js'
 import useMainStore from '../../../store/mainStore.js'
 import useOutboxStore from '../../../store/outboxStore.js'
 import { normalizedEnvelopeListId } from '../../../util/normalization.js'
@@ -1106,6 +1108,124 @@ describe('Vuex store actions', () => {
 			await store.syncEnvelopes({ mailboxId: 27, query: 'is:unread' })
 
 			expect(MessageService.syncEnvelopes).toHaveBeenCalledWith(13, 27, expect.anything(), undefined, 'is:unread', false, undefined, 'singleton')
+		})
+	})
+
+	describe('initial sync', () => {
+		const syncData = { newMessages: [], changedMessages: [], vanishedMessages: [], stats: {} }
+
+		beforeEach(() => {
+			store.addAccountMutation({ id: 13 })
+			store.mailboxes[27] = { databaseId: 27, accountId: 13, unread: 0, envelopeLists: {} }
+		})
+
+		it('initializes a mailbox once for all lists that wait for it', async () => {
+			const sync = Promise.withResolvers()
+			MessageService.syncEnvelopes.mockReturnValue(sync.promise)
+
+			const important = store.syncEnvelopes({ mailboxId: 27, query: 'is:pi-important', init: true })
+			const other = store.syncEnvelopes({ mailboxId: 27, query: 'is:pi-other', init: true })
+			sync.resolve(syncData)
+
+			await expect(important).resolves.toEqual([])
+			await expect(other).resolves.toEqual([])
+			expect(MessageService.syncEnvelopes).toHaveBeenCalledTimes(1)
+		})
+
+		it('passes a failed initialization on to all lists that wait for it', async () => {
+			const sync = Promise.withResolvers()
+			const error = new Error('server error')
+			MessageService.syncEnvelopes.mockReturnValue(sync.promise)
+
+			const important = store.syncEnvelopes({ mailboxId: 27, query: 'is:pi-important', init: true })
+			const other = store.syncEnvelopes({ mailboxId: 27, query: 'is:pi-other', init: true })
+			sync.reject(error)
+
+			await expect(important).rejects.toBe(error)
+			await expect(other).rejects.toBe(error)
+		})
+
+		it('initializes a mailbox again after its previous initialization finished', async () => {
+			MessageService.syncEnvelopes.mockResolvedValue(syncData)
+
+			await store.syncEnvelopes({ mailboxId: 27, init: true })
+			await store.syncEnvelopes({ mailboxId: 27, init: true })
+
+			expect(MessageService.syncEnvelopes).toHaveBeenCalledTimes(2)
+		})
+
+		it.each([
+			{ running: true, next: false },
+			{ running: false, next: true },
+		])('does not join a sync with init=$next to a running sync with init=$running', async ({ running, next }) => {
+			MessageService.syncEnvelopes.mockReturnValue(new Promise(() => {}))
+
+			store.syncEnvelopes({ mailboxId: 27, init: running })
+			store.syncEnvelopes({ mailboxId: 27, init: next })
+			await flushPromises()
+
+			expect(MessageService.syncEnvelopes).toHaveBeenCalledTimes(2)
+		})
+
+		it('keeps a running initialization joinable when a regular sync of the mailbox is incomplete', async () => {
+			let regularSyncIsComplete = false
+			MessageService.syncEnvelopes.mockImplementation((accountId, mailboxId, ids, lastTimestamp, query, init) => {
+				if (init) {
+					return new Promise(() => {})
+				}
+				if (!regularSyncIsComplete) {
+					regularSyncIsComplete = true
+					return Promise.reject(new SyncIncompleteError('incomplete'))
+				}
+				return Promise.resolve(syncData)
+			})
+
+			store.syncEnvelopes({ mailboxId: 27, init: true })
+			await store.syncEnvelopes({ mailboxId: 27 })
+			store.syncEnvelopes({ mailboxId: 27, init: true })
+			await flushPromises()
+
+			expect(MessageService.syncEnvelopes).toHaveBeenCalledTimes(3)
+		})
+
+		it.each([
+			{ init: true, list: 28, found: 1 },
+			{ init: true, list: UNIFIED_INBOX_ID, found: 1 },
+			{ init: true, list: FOLLOW_UP_MAILBOX_ID, found: 0 },
+			{ init: true, list: 27, found: 0 },
+			{ init: false, list: 28, found: 0 },
+		])('finds $found running initialization(s) for list $list while a sync of an inbox with init=$init runs', async ({ init, list, found }) => {
+			store.addMailboxMutation({
+				account: store.getAccount(13),
+				mailbox: { name: 'INBOX', databaseId: 28, specialRole: 'inbox' },
+			})
+			MessageService.syncEnvelopes.mockReturnValue(new Promise(() => {}))
+
+			store.syncEnvelopes({ mailboxId: 28, init })
+			await flushPromises()
+
+			expect(store.getRunningInitialSyncs(list)).toHaveLength(found)
+		})
+
+		it('lets lists join an initialization that continues after an incomplete sync', async () => {
+			const rest = Promise.withResolvers()
+			let firstPartSynced = false
+			MessageService.syncEnvelopes.mockImplementation(() => {
+				if (!firstPartSynced) {
+					firstPartSynced = true
+					return Promise.reject(new SyncIncompleteError('incomplete'))
+				}
+				return rest.promise
+			})
+
+			const first = store.syncEnvelopes({ mailboxId: 27, init: true })
+			await flushPromises()
+			const second = store.syncEnvelopes({ mailboxId: 27, init: true })
+			rest.resolve(syncData)
+
+			await expect(first).resolves.toEqual([])
+			await expect(second).resolves.toEqual([])
+			expect(MessageService.syncEnvelopes).toHaveBeenCalledTimes(2)
 		})
 	})
 
