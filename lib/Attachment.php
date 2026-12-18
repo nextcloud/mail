@@ -49,12 +49,12 @@ class Attachment {
 	}
 
 	/**
-	 * Whether the part is displayed within the HTML body, e.g. an image referenced by its Content-ID.
+	 * Whether the part is an image the HTML body can display by its Content-ID.
 	 */
-	public function isInline(): bool {
+	public function isInlineImage(): bool {
 		return $this->contentId !== null
 			&& $this->disposition !== 'attachment'
-			&& $this->type !== 'message/rfc822';
+			&& str_starts_with($this->type, 'image/');
 	}
 
 	public function getId(): ?string {

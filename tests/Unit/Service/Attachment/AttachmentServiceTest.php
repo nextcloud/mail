@@ -393,8 +393,10 @@ final class AttachmentServiceTest extends TestCase {
 		$account = $this->createConfiguredMock(Account::class, [
 			'getUserId' => 'linus',
 		]);
+		$mailbox = new Mailbox();
+		$mailbox->setAccountId(2);
 		$this->mailManager->method('getMailbox')
-			->willReturn(new Mailbox());
+			->willReturn($mailbox);
 		$this->mailManager->method('getMessageIdForUid')
 			->willReturn(50);
 		$this->mailManager->method('getMessage')

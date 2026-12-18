@@ -46,7 +46,7 @@ class MessagePermissionService {
 	 * HTML body can always be fetched, as they are displayed with the message.
 	 */
 	public function canDownloadAttachment(string $userId, Message $message, Attachment $attachment): bool {
-		return $attachment->isInline() || $this->canDownload($userId, $message);
+		return $attachment->isInlineImage() || $this->canDownload($userId, $message);
 	}
 
 	/**
