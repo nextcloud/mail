@@ -12,6 +12,7 @@ namespace OCA\Mail\Tests\Integration\IMAP;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use Horde_Imap_Client;
 use Horde_Imap_Client_Exception;
+use Horde_Imap_Client_Exception_ServerResponse;
 use OCA\Mail\Account;
 use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\IMAP\MessageMapper as ImapMessageMapper;
@@ -141,7 +142,7 @@ final class MessageMapperTest extends TestCase {
 		$newUid = $this->saveMessage($inbox->getName(), $message, $account);
 		$client = $this->getClient($account);
 
-		$this->expectException(Horde_Imap_Client_Exception::class);
+		$this->expectException(Horde_Imap_Client_Exception_ServerResponse::class);
 		try {
 			$imapMessageMapper->addFlag($client, $inbox, [$newUid], '$' . str_repeat('a', 60));
 		} finally {
