@@ -157,6 +157,27 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		self::assertEqualsCanonicalizing([$uid1, $uid2, $uid3], $dbMessageMapper->findAllUids($inbox));
 	}
 
+	public function testInitialSyncRequestForACachedMailboxRemovesVanishedMessages(): void {
+		$message = $this->getMessageBuilder()
+			->from('ralph@buffington@domain.tld')
+			->to('user@domain.tld')
+			->subject('Message 1')
+			->finish();
+		$uid = $this->saveMessage('INBOX', $message, $this->account);
+		$account = new Account($this->account);
+		Server::get(MailManager::class)->getMailboxes($account);
+		$mailboxMapper = Server::get(MailboxMapper::class);
+		$inbox = $mailboxMapper->find($account, 'INBOX');
+		$criteria = Horde_Imap_Client::SYNC_NEWMSGSUIDS | Horde_Imap_Client::SYNC_FLAGSUIDS | Horde_Imap_Client::SYNC_VANISHEDUIDS;
+		$syncService = Server::get(SyncService::class);
+		$syncService->syncMailbox($account, $inbox, $criteria, false, null, []);
+		$this->deleteMessagesExternally('INBOX', [$uid]);
+
+		$syncService->syncMailbox($account, $mailboxMapper->findById($inbox->getId()), $criteria, false, null, []);
+
+		self::assertSame([], Server::get(DbMessageMapper::class)->findAllUids($inbox));
+	}
+
 	public function testPartialSyncStoresNewMessagesAcrossChunks(): void {
 		$message = $this->getMessageBuilder()
 			->from('ralph@buffington@domain.tld')

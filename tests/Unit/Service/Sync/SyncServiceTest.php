@@ -147,7 +147,7 @@ final class SyncServiceTest extends TestCase {
 			->with($account, $mailbox);
 		$this->messageConnector->expects($this->once())
 			->method('syncMailbox')
-			->with($account, $mailbox, $this->isInstanceOf(\Psr\Log\LoggerInterface::class), 0, null, true)
+			->with($account, $mailbox, $this->isInstanceOf(\Psr\Log\LoggerInterface::class), 0, null)
 			->willReturn(new \OCA\Mail\Protocol\SyncResult());
 
 		$this->syncService->syncMailbox($account, $mailbox, 0, false, null);
@@ -179,8 +179,7 @@ final class SyncServiceTest extends TestCase {
 				$mailbox,
 				$this->isInstanceOf(\Psr\Log\LoggerInterface::class),
 				0,
-				[],
-				true
+				[]
 			)
 			->willReturn(new \OCA\Mail\Protocol\SyncResult());
 
