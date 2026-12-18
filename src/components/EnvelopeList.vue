@@ -107,7 +107,7 @@
 						{{ n('mail', 'Move {number} thread', 'Move {number} threads', selection.length, { number: selection.length }) }}
 					</NcActionButton>
 					<NcActionButton
-						v-if="isSelectionDownloadAllowed"
+						v-if="isSelectionForwardAllowed"
 						:closeAfterClick="true"
 						@click.prevent="forwardSelectedAsAttachment">
 						<template #icon>
@@ -323,8 +323,8 @@ export default {
 			return this.selectedEnvelopes.some((env) => this.mainStore.isEnvelopeUnread(env))
 		},
 
-		isSelectionDownloadAllowed() {
-			return this.selectedEnvelopes.every((env) => env.downloadAllowed !== false)
+		isSelectionForwardAllowed() {
+			return this.selectedEnvelopes.every((env) => env.downloadAllowed !== false && env.forwardAllowed !== false)
 		},
 
 		isAtLeastOneSelectedImportant() {

@@ -312,8 +312,8 @@ class AttachmentService implements IAttachmentService {
 	 */
 	private function handleForwardedMessageAttachment(Account $account, array $attachment): ?int {
 		$attachmentMessage = $this->mailManager->getMessage($account->getUserId(), (int)$attachment['id']);
-		if (!$this->messagePermissionService->canDownload($account->getUserId(), $attachmentMessage)) {
-			$this->logger->info('Could not forward message as attachment, downloading it is not allowed', ['messageId' => $attachmentMessage->getId()]);
+		if (!$this->messagePermissionService->canForwardAsAttachment($account->getUserId(), $attachmentMessage)) {
+			$this->logger->info('Could not forward message as attachment, downloading or forwarding it is not allowed', ['messageId' => $attachmentMessage->getId()]);
 			return null;
 		}
 		$mailbox = $this->mailManager->getMailbox($account->getUserId(), $attachmentMessage->getMailboxId());
@@ -361,8 +361,8 @@ class AttachmentService implements IAttachmentService {
 			$message,
 			$attachment['id'],
 		);
-		if (!$this->messagePermissionService->canDownloadAttachment($account->getUserId(), $message, $imapAttachment)) {
-			$this->logger->info('Could not forward attachment, downloading it is not allowed', ['messageId' => $message->getId()]);
+		if (!$this->messagePermissionService->canForwardAttachment($account->getUserId(), $message, $imapAttachment)) {
+			$this->logger->info('Could not forward attachment, downloading or forwarding it is not allowed', ['messageId' => $message->getId()]);
 			return null;
 		}
 
