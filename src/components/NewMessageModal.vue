@@ -705,6 +705,8 @@ export default {
 $composer-width: 600px;
 $recipient-pane-width: 400px;
 $composer-height: 500px;
+$fullscreen-x-margin: 10vw;
+$fullscreen-y-margin: 10vw;
 $header-height: calc(var(--default-clickable-area) + calc(var(--default-grid-baseline) * 2));
 $bottom-offset: calc(var(--body-container-margin, 0px) + var(--default-grid-baseline));
 $panel-max-height: calc(100vh - (var(--body-container-margin, 0px) + var(--default-grid-baseline) * 3) - 40px);
@@ -731,19 +733,19 @@ $panel-max-height: calc(100vh - (var(--body-container-margin, 0px) + var(--defau
 	box-shadow: 0 4px 24px rgba(0, 0, 0, 0.15);
 
 	&--maximized {
-		inset-inline-end: 10vw;
-		bottom: 10vh;
-		width: 80vw;
-		max-width: 80vw;
-		height: 80vh;
-		max-height: 80vh;
+		inset-inline-end: $fullscreen-x-margin;
+		bottom: $fullscreen-y-margin;
+		width: calc(100vw - #{$fullscreen-x-margin} * 2);
+		max-width: calc(100vw - #{$fullscreen-x-margin} * 2);
+		height: calc(100vh - #{$fullscreen-y-margin} * 2);
+		max-height: calc(100vh - #{$fullscreen-y-margin} * 2);
 	}
 
 	&--with-recipient {
 		width: calc(#{$composer-width} + #{$recipient-pane-width});
 	}
 
-	@media (max-width: #{$composer-width}) {
+	@media (max-width: calc(#{$composer-width} + #{$fullscreen-x-margin} * 2)) {
 		inset-inline-end: 0;
 		inset-inline-start: 0;
 		top: var(--header-height, 44px);
