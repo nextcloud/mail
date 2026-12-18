@@ -36,7 +36,6 @@ class SmimeCertificatesController extends Controller {
 
 	/**
 	 * @throws ServiceException
-	 * @throws SmimeCertificateParserException
 	 */
 	#[NoAdminRequired]
 	#[TrapError]
@@ -46,7 +45,10 @@ class SmimeCertificatesController extends Controller {
 		}
 
 		$certificates = $this->certificateService->findAllCertificates($this->userId);
-		$certificates = array_map(fn (SmimeCertificate $certificate) => $this->certificateService->enrichCertificate($certificate), $certificates);
+		$certificates = array_map(
+			fn (SmimeCertificate $certificate) => $this->certificateService->enrichCertificateOrError($certificate),
+			$certificates,
+		);
 		return JsonResponse::success($certificates);
 	}
 
@@ -125,7 +127,7 @@ class SmimeCertificatesController extends Controller {
 			$certificateData,
 			$privateKeyData,
 		);
-		$enrichedCertificate = $this->certificateService->enrichCertificate($certificate);
+		$enrichedCertificate = $this->certificateService->enrichCertificateOrError($certificate);
 		return JsonResponse::success($enrichedCertificate);
 	}
 }

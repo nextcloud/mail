@@ -64,6 +64,7 @@ import { moveDraft } from '../../service/DraftService.js'
 import * as FollowUpService from '../../service/FollowUpService.js'
 import {
 	addInternalAddress,
+	fetchInternalAddresses,
 	removeInternalAddress,
 } from '../../service/InternalAddressService.js'
 import {
@@ -117,6 +118,7 @@ import {
 	updateTextBlock,
 } from '../../service/TextBlockService.js'
 import * as ThreadService from '../../service/ThreadService.js'
+import { mailboxHasRights } from '../../util/acl.js'
 import { sortAliases } from '../../util/emailAddress.js'
 import { normalizedEnvelopeListId } from '../../util/normalization.js'
 import {
@@ -470,8 +472,8 @@ export default function mainStoreActions() {
 
 				if (mailbox.isUnified) {
 					const findIndividual = findIndividualMailboxes(this.getMailboxes, mailbox.specialRole)
-					const individualMailboxes = findIndividual(this.getAccounts)
-					return Promise.all(individualMailboxes.map((mb) => this.markMailboxReadMutation({
+					const individualMailboxes = findIndividual(this.getAccounts).filter((mb) => mailboxHasRights(mb, 's'))
+					return Promise.all(individualMailboxes.map((mb) => this.markMailboxRead({
 						accountId: mb.accountId,
 						mailboxId: mb.databaseId,
 					})))
@@ -1454,12 +1456,24 @@ export default function mainStoreActions() {
 				}
 			})
 		},
+		async refreshInternalAddresses() {
+			const request = ++this.latestInternalAddressesRequest
+			try {
+				const addresses = await handleHttpAuthErrors(fetchInternalAddresses)
+				if (request === this.latestInternalAddressesRequest && Array.isArray(addresses)) {
+					this.setInternalAddressesMutation(addresses)
+				}
+			} catch (error) {
+				logger.warn('Could not refresh the internal addresses', { error })
+			}
+		},
 		async addInternalAddress({
 			address,
 			type,
 		}) {
 			return handleHttpAuthErrors(async () => {
 				const internalAddress = await addInternalAddress(address, type)
+				this.refreshInternalAddresses()
 				if (internalAddress === null) {
 					logger.debug('internal address is already internal')
 					return
@@ -1470,14 +1484,14 @@ export default function mainStoreActions() {
 			})
 		},
 		async removeInternalAddress({
-			id,
 			address,
 			type,
 		}) {
 			return handleHttpAuthErrors(async () => {
 				try {
 					await removeInternalAddress(address, type)
-					this.removeInternalAddressMutation({ addressId: id })
+					this.removeInternalAddressMutation({ address, type })
+					this.refreshInternalAddresses()
 					logger.debug('internal address removed')
 				} catch (error) {
 					logger.error('could not delete internal address', { error })
@@ -2359,10 +2373,13 @@ export default function mainStoreActions() {
 			this.tagList.push(tag.id)
 		},
 		addInternalAddressMutation(address) {
-			this.internalAddress[address.id] = address
+			this.internalAddress = [...this.internalAddress.filter((entry) => entry.address !== address.address || entry.type !== address.type), address]
 		},
-		removeInternalAddressMutation({ addressId }) {
-			this.internalAddress = this.internalAddress.filter((address) => address.id !== addressId)
+		setInternalAddressesMutation(addresses) {
+			this.internalAddress = addresses
+		},
+		removeInternalAddressMutation({ address, type }) {
+			this.internalAddress = this.internalAddress.filter((entry) => entry.address !== address || entry.type !== type)
 		},
 		deleteTagMutation({ tagId }) {
 			this.tagList = this.tagList.filter((id) => id !== tagId)
@@ -2745,10 +2762,10 @@ export default function mainStoreActions() {
 			return this.sieveScript[accountId]
 		},
 		getSmimeCertificate(id) {
-			return this.smimeCertificates.find((cert) => cert.id === id)
+			return this.smimeCertificates.find((cert) => cert.id === id && cert.info)
 		},
 		getSmimeCertificateByEmail(email) {
-			return this.smimeCertificates.find((cert) => cert.emailAddress === email)
+			return this.smimeCertificates.find((cert) => cert.info && cert.emailAddress === email)
 		},
 		findMailboxBySpecialRole(accountId, specialRole) {
 			return this.getMailboxes(accountId).find((mailbox) => mailbox.specialRole === specialRole)

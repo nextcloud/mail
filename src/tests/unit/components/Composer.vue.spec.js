@@ -93,6 +93,43 @@ describe('Composer', () => {
 		])
 	})
 
+	describe('internal addresses', () => {
+		afterEach(() => {
+			vi.restoreAllMocks()
+			store.savePreferenceMutation({ key: 'internal-addresses', value: 'false' })
+		})
+
+		it.each([
+			['true', 1],
+			['false', 0],
+		])('are refreshed if external ones are highlighted: %s', (highlight, refreshes) => {
+			const refresh = vi.spyOn(store, 'refreshInternalAddresses').mockResolvedValue()
+			store.savePreferenceMutation({ key: 'internal-addresses', value: highlight })
+
+			shallowMount(Composer, {
+				props: {
+					isFirstOpen: true,
+					accounts: [
+						{
+							id: 123,
+							editorMode: 'plaintext',
+							isUnified: false,
+							aliases: [],
+						},
+					],
+				},
+				global: {
+					mixins: [Nextcloud],
+					mocks: {
+						$route,
+					},
+				},
+			})
+
+			expect(refresh).toHaveBeenCalledTimes(refreshes)
+		})
+	})
+
 	it('does not allow clearing the sender', () => {
 		const view = shallowMount(Composer, {
 			props: {
@@ -319,7 +356,7 @@ describe('Composer', () => {
 	})
 
 	it('should S/MIME sign messages if there are certs', () => {
-		store.smimeCertificates = [{ id: 1, emailAddress: 'test@example.com' }]
+		store.smimeCertificates = [{ id: 1, emailAddress: 'test@example.com', info: { emailAddress: 'test@example.com' } }]
 
 		const view = shallowMount(Composer, {
 			props: {
@@ -378,7 +415,7 @@ describe('Composer', () => {
 	})
 
 	it('should not S/MIME encrypt messages if there are missing recipient certs', () => {
-		store.smimeCertificates = [{ id: 1, emailAddress: 'test@example.com' }]
+		store.smimeCertificates = [{ id: 1, emailAddress: 'test@example.com', info: { emailAddress: 'test@example.com' } }]
 
 		const view = shallowMount(Composer, {
 			props: {
@@ -415,7 +452,7 @@ describe('Composer', () => {
 	})
 
 	it('should S/MIME sign messages if there are certs', () => {
-		store.smimeCertificates = [{ id: 1, emailAddress: 'test@example.com' }]
+		store.smimeCertificates = [{ id: 1, emailAddress: 'test@example.com', info: { emailAddress: 'test@example.com' } }]
 
 		const view = shallowMount(Composer, {
 			props: {
@@ -859,6 +896,87 @@ describe('Composer', () => {
 
 		expect(view.vm.editorMode).toEqual('plaintext')
 		expect(editorExecute).toHaveBeenCalled()
+	})
+
+	describe('reply position', () => {
+		const original = {
+			from: [{ label: 'Dan', email: 'dan@example.com' }],
+			dateInt: 1765000000,
+		}
+
+		function mountComposer(props, editorExecute) {
+			return shallowMount(Composer, {
+				props: {
+					...props,
+					accounts: [
+						{
+							id: 123,
+							editorMode: 'plaintext',
+							isUnified: false,
+							aliases: [],
+						},
+					],
+				},
+				global: {
+					mixins: [Nextcloud],
+					mocks: {
+						$route,
+					},
+					stubs: {
+						TextEditor: {
+							template: '<div />',
+							methods: { editorExecute },
+						},
+					},
+				},
+			})
+		}
+
+		afterEach(() => {
+			store.savePreferenceMutation({ key: 'reply-mode', value: 'top' })
+		})
+
+		it.each([
+			['a reply', { replyTo: original, isFirstOpen: true }],
+			['a forward', { forwardFrom: original, isFirstOpen: true }],
+			['a reopened reply', { replyTo: original, isFirstOpen: false }],
+			['a reopened forward', { forwardFrom: original, isFirstOpen: false }],
+		])('moves the cursor below the quote of %s at the bottom', (kind, props) => {
+			const editorExecute = vi.fn()
+			store.savePreferenceMutation({ key: 'reply-mode', value: 'bottom' })
+			const view = mountComposer(props, editorExecute)
+
+			view.vm.onEditorReady({ getData: () => '' })
+
+			expect(editorExecute).toHaveBeenCalledWith('moveCursorBelowQuote')
+		})
+
+		it('moves the cursor before it appends the smart reply', () => {
+			const editorExecute = vi.fn()
+			store.savePreferenceMutation({ key: 'reply-mode', value: 'bottom' })
+			const view = mountComposer({ replyTo: original, isFirstOpen: true, smartReply: 'Sounds good' }, editorExecute)
+			const emit = vi.spyOn(view.vm.bus, 'emit')
+
+			view.vm.onEditorReady({ getData: () => '' })
+
+			const moved = editorExecute.mock.calls.findIndex(([command]) => command === 'moveCursorBelowQuote')
+			expect(emit).toHaveBeenCalledWith('append-to-body-at-cursor', 'Sounds good')
+			expect(editorExecute.mock.invocationCallOrder[moved]).toBeLessThan(emit.mock.invocationCallOrder[0])
+		})
+
+		it.each([
+			['a reply at the top', 'top', { replyTo: original, isFirstOpen: true }],
+			['a forward at the top', 'top', { forwardFrom: original, isFirstOpen: true }],
+			['a new message', 'bottom', { isFirstOpen: true }],
+		])('leaves the cursor of %s', (kind, replyMode, props) => {
+			const editorExecute = vi.fn()
+			store.savePreferenceMutation({ key: 'reply-mode', value: replyMode })
+			const view = mountComposer(props, editorExecute)
+
+			view.vm.onEditorReady({ getData: () => '' })
+
+			expect(editorExecute).not.toHaveBeenCalledWith('moveCursorBelowQuote')
+		})
 	})
 
 	describe('smart reply', () => {

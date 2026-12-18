@@ -4,6 +4,7 @@
  */
 
 import { showError, TOAST_DEFAULT_TIMEOUT } from '@nextcloud/dialogs'
+import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { curry, range, reverse } from 'ramda'
 import CouldNotConnectError from '../../../errors/CouldNotConnectError.js'
@@ -15,7 +16,7 @@ import * as MessageService from '../../../service/MessageService.js'
 import * as NotificationService from '../../../service/NotificationService.js'
 import * as OutboxService from '../../../service/OutboxService.js'
 import * as PreferenceService from '../../../service/PreferenceService.js'
-import { PAGE_SIZE, PRIORITY_INBOX_ID, UNIFIED_INBOX_ID } from '../../../store/constants.js'
+import { PAGE_SIZE, PRIORITY_INBOX_ID, UNIFIED_ACCOUNT_ID, UNIFIED_INBOX_ID } from '../../../store/constants.js'
 import useMainStore from '../../../store/mainStore.js'
 import useOutboxStore from '../../../store/outboxStore.js'
 import { normalizedEnvelopeListId } from '../../../util/normalization.js'
@@ -1977,6 +1978,9 @@ describe('Vuex store actions', () => {
 		})
 	})
 
+	const exampleDomain = { id: 3, address: 'example.test', type: 'domain' }
+	const bob = { id: 7, address: 'bob@other.test', type: 'individual' }
+
 	describe('addInternalAddress', () => {
 		it('adds the created internal address', async () => {
 			const internalAddress = { id: 3, address: 'example.test', type: 'domain' }
@@ -1996,6 +2000,124 @@ describe('Vuex store actions', () => {
 			await store.addInternalAddress({ address: 'example.test', type: 'domain' })
 
 			expect(store.getInternalAddresses).toEqual([internalAddress])
+		})
+
+		it('lists an address another device added already', async () => {
+			InternalAddressService.addInternalAddress.mockResolvedValueOnce(null)
+			InternalAddressService.fetchInternalAddresses.mockResolvedValueOnce([exampleDomain])
+
+			await store.addInternalAddress({ address: 'example.test', type: 'domain' })
+			await flushPromises()
+
+			expect(store.getInternalAddresses).toEqual([exampleDomain])
+		})
+
+		it('applies changes from other devices after adding', async () => {
+			InternalAddressService.addInternalAddress.mockResolvedValueOnce(exampleDomain)
+			InternalAddressService.fetchInternalAddresses.mockResolvedValueOnce([bob, exampleDomain])
+
+			await store.addInternalAddress({ address: 'example.test', type: 'domain' })
+			await flushPromises()
+
+			expect(store.getInternalAddresses).toEqual([bob, exampleDomain])
+		})
+
+		it('lists an address once if it is already listed under another id', async () => {
+			store.addInternalAddressMutation({ ...exampleDomain, id: 9 })
+			InternalAddressService.addInternalAddress.mockResolvedValueOnce(exampleDomain)
+
+			await store.addInternalAddress({ address: 'example.test', type: 'domain' })
+
+			expect(store.getInternalAddresses).toEqual([exampleDomain])
+		})
+	})
+
+	describe('removeInternalAddress', () => {
+		it('applies changes from other devices after removing', async () => {
+			store.addInternalAddressMutation(exampleDomain)
+			InternalAddressService.fetchInternalAddresses.mockResolvedValueOnce([bob])
+
+			await store.removeInternalAddress(exampleDomain)
+			await flushPromises()
+
+			expect(InternalAddressService.removeInternalAddress).toHaveBeenCalledWith('example.test', 'domain')
+			expect(store.getInternalAddresses).toEqual([bob])
+		})
+
+		it('removes an address listed under another id', async () => {
+			store.addInternalAddressMutation({ ...exampleDomain, id: 9 })
+
+			await store.removeInternalAddress(exampleDomain)
+
+			expect(store.getInternalAddresses).toEqual([])
+		})
+	})
+
+	describe('refreshInternalAddresses', () => {
+		it('applies changes from other devices', async () => {
+			store.addInternalAddressMutation(bob)
+			InternalAddressService.fetchInternalAddresses.mockResolvedValueOnce([exampleDomain])
+
+			await store.refreshInternalAddresses()
+
+			expect(store.getInternalAddresses).toEqual([exampleDomain])
+			expect(store.isInternalAddress('bob@other.test')).toBe(false)
+		})
+
+		it('keeps an address added while the response was on its way', async () => {
+			InternalAddressService.addInternalAddress.mockResolvedValueOnce(exampleDomain)
+			InternalAddressService.fetchInternalAddresses.mockImplementationOnce(async () => {
+				await store.addInternalAddress({ address: 'example.test', type: 'domain' })
+				return []
+			})
+
+			await store.refreshInternalAddresses()
+
+			expect(store.getInternalAddresses).toEqual([exampleDomain])
+		})
+
+		it('keeps an address removed while the response was on its way', async () => {
+			store.addInternalAddressMutation(exampleDomain)
+			InternalAddressService.fetchInternalAddresses.mockImplementationOnce(async () => {
+				await store.removeInternalAddress(exampleDomain)
+				return [exampleDomain]
+			})
+
+			await store.refreshInternalAddresses()
+
+			expect(store.getInternalAddresses).toEqual([])
+		})
+
+		it('ignores a response that arrives after a newer one', async () => {
+			const { promise, resolve: answerEarlier } = Promise.withResolvers()
+			InternalAddressService.fetchInternalAddresses
+				.mockReturnValueOnce(promise)
+				.mockResolvedValueOnce([bob])
+
+			const earlier = store.refreshInternalAddresses()
+			await store.refreshInternalAddresses()
+			answerEarlier([exampleDomain])
+			await earlier
+
+			expect(store.getInternalAddresses).toEqual([bob])
+		})
+
+		it('keeps the known addresses if the response is not a list', async () => {
+			store.addInternalAddressMutation(exampleDomain)
+			InternalAddressService.fetchInternalAddresses.mockResolvedValueOnce(undefined)
+
+			await store.refreshInternalAddresses()
+
+			expect(store.getInternalAddresses).toEqual([exampleDomain])
+		})
+
+		it('keeps the known addresses if the refresh fails', async () => {
+			store.addInternalAddressMutation(exampleDomain)
+			InternalAddressService.fetchInternalAddresses.mockRejectedValueOnce(new Error('Network Error'))
+
+			await store.refreshInternalAddresses()
+
+			expect(store.getInternalAddresses).toEqual([exampleDomain])
 		})
 	})
 
@@ -2338,6 +2460,95 @@ describe('Vuex store actions', () => {
 
 			expect(DraftService.moveDraft).toHaveBeenCalledWith(7)
 			expect(OutboxService.updateMessage).not.toHaveBeenCalled()
+		})
+	})
+
+	describe('markMailboxRead', () => {
+		let accounts
+
+		beforeEach(() => {
+			accounts = [{ id: 13 }, { id: 26 }]
+			store.syncEnvelopes = vi.fn(async () => {})
+			MailboxService.markMailboxRead.mockResolvedValue(undefined)
+			for (const account of accounts) {
+				store.addAccountMutation(account)
+			}
+			store.addMailboxMutation({
+				account: accounts[0],
+				mailbox: { name: 'INBOX', databaseId: 11, specialRole: 'inbox', unread: 5 },
+			})
+			store.addMailboxMutation({
+				account: accounts[0],
+				mailbox: { name: 'Drafts', databaseId: 12, specialRole: 'draft', unread: 2 },
+			})
+			store.addMailboxMutation({
+				account: accounts[1],
+				mailbox: { name: 'INBOX', databaseId: 21, specialRole: 'inbox', unread: 5 },
+			})
+		})
+
+		it('marks a mailbox as read', async () => {
+			await store.markMailboxRead({ accountId: 13, mailboxId: 11 })
+
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledTimes(1)
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledWith(11)
+			expect(store.getMailbox(11).unread).toBe(0)
+			expect(store.syncEnvelopes).toHaveBeenCalledWith({ accountId: 13, mailboxId: 11 })
+		})
+
+		it('marks the inbox of every account as read for the unified inbox', async () => {
+			await store.markMailboxRead({ accountId: UNIFIED_ACCOUNT_ID, mailboxId: UNIFIED_INBOX_ID })
+
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledTimes(2)
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledWith(11)
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledWith(21)
+			expect(store.getMailbox(11).unread).toBe(0)
+			expect(store.getMailbox(21).unread).toBe(0)
+			expect(store.getMailbox(12).unread).toBe(2)
+			expect(store.syncEnvelopes).toHaveBeenCalledWith({ accountId: 13, mailboxId: 11 })
+			expect(store.syncEnvelopes).toHaveBeenCalledWith({ accountId: 26, mailboxId: 21 })
+		})
+
+		it('skips an inbox without the seen right for the unified inbox', async () => {
+			store.updateMailboxMutation({ mailbox: { ...store.getMailbox(21), myAcls: 'lr' } })
+
+			await store.markMailboxRead({ accountId: UNIFIED_ACCOUNT_ID, mailboxId: UNIFIED_INBOX_ID })
+
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledTimes(1)
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledWith(11)
+			expect(store.getMailbox(21).unread).toBe(5)
+		})
+
+		it('rejects for the unified inbox when one inbox fails', async () => {
+			MailboxService.markMailboxRead.mockImplementation((id) => (id === 21
+				? Promise.reject(new Error('boom'))
+				: Promise.resolve()))
+
+			await expect(store.markMailboxRead({ accountId: UNIFIED_ACCOUNT_ID, mailboxId: UNIFIED_INBOX_ID }))
+				.rejects.toThrow('boom')
+
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledWith(11)
+			expect(store.getMailbox(21).unread).toBe(5)
+		})
+	})
+
+	describe('S/MIME certificate lookups', () => {
+		it('skips unreadable certificates when looking up by email', () => {
+			store.smimeCertificates = [
+				{ id: 1, emailAddress: 'broken@example.com', info: null, error: 'Cannot parse certificate' },
+				{ id: 2, emailAddress: 'valid@example.com', info: { emailAddress: 'valid@example.com' } },
+			]
+
+			expect(store.getSmimeCertificateByEmail('broken@example.com')).toBeUndefined()
+			expect(store.getSmimeCertificateByEmail('valid@example.com')).toEqual(store.smimeCertificates[1])
+		})
+
+		it('skips unreadable certificates when looking up by id', () => {
+			store.smimeCertificates = [
+				{ id: 1, emailAddress: 'broken@example.com', info: null, error: 'Cannot parse certificate' },
+			]
+
+			expect(store.getSmimeCertificate(1)).toBeUndefined()
 		})
 	})
 })

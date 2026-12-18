@@ -568,6 +568,7 @@ OC.L10N.register(
     "Certificate name" : "Varmenteen nimi",
     "E-mail address" : "Sähköpostiosoite",
     "Valid until" : "Kelvollinen",
+    "Invalid certificate" : "Virheellinen varmenne",
     "No certificate imported yet" : "Varmennetta ei ole vielä tuotu",
     "Import certificate" : "Tuo varmenne",
     "PKCS #12 Certificate" : "PKCS #12 -varmenne",

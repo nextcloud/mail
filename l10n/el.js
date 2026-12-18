@@ -857,6 +857,7 @@ OC.L10N.register(
     "Certificate name" : "Όνομα πιστοποιητικού",
     "E-mail address" : "E-mail διεύθυνση",
     "Valid until" : "Έγκυρο έως",
+    "Invalid certificate" : "Μη έγκυρο πιστοποιητικό",
     "No certificate imported yet" : "Δεν έχει εισαχθεί ακόμα πιστοποιητικό",
     "Import certificate" : "Εισαγωγή πιστοποιητικού",
     "PKCS #12 Certificate" : "Πιστοποιητικό PKCS #12",
