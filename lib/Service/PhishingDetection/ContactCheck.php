@@ -31,7 +31,8 @@ class ContactCheck {
 				continue;
 			}
 			$label = $contact['label'] ?? null;
-			$isNameMatch = $normalizedFn !== '' && is_string($label) && mb_strtolower(trim($label)) === $normalizedFn;
+			$normalizedLabel = is_string($label) ? mb_strtolower(trim($label)) : '';
+			$isNameMatch = $normalizedLabel !== '' && $normalizedLabel === $normalizedFn;
 			foreach ($contact['email'] as $contactEmail) {
 				if (strcasecmp($contactEmail, $email) == 0) {
 					return new PhishingDetectionResult(PhishingDetectionResult::CONTACTS_CHECK, false);
