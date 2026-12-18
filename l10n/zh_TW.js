@@ -1046,6 +1046,7 @@ OC.L10N.register(
     "Certificate name" : "憑證名稱",
     "E-mail address" : "電子郵件地址",
     "Valid until" : "到期日",
+    "Invalid certificate" : "無效憑證",
     "No certificate imported yet" : "尚未匯入憑證",
     "Import certificate" : "匯入憑證",
     "PKCS #12 Certificate" : "PKCS #12 憑證",

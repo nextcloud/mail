@@ -1047,6 +1047,7 @@
     "Certificate name" : "證書名稱",
     "E-mail address" : "電郵地址",
     "Valid until" : "到期日",
+    "Invalid certificate" : "證書無效",
     "No certificate imported yet" : "尚未導入證書",
     "Import certificate" : "導入證書",
     "PKCS #12 Certificate" : "PKCS #12 證書",

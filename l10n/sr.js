@@ -786,6 +786,7 @@ OC.L10N.register(
     "Certificate name" : "Име сертификата",
     "E-mail address" : "Адреса е-поште",
     "Valid until" : "Важи до",
+    "Invalid certificate" : "Неисправан сертификат",
     "No certificate imported yet" : "Још увек није увезен ниједан сертификат",
     "Import certificate" : "Увези сертификат",
     "PKCS #12 Certificate" : "PKCS #12 сертификат",

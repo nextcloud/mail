@@ -1046,6 +1046,7 @@ OC.L10N.register(
     "Certificate name" : "Ainm an teastais",
     "E-mail address" : "Seoladh ríomhphoist",
     "Valid until" : "Bailí go dtí",
+    "Invalid certificate" : "Teastas neamhbhailí",
     "No certificate imported yet" : "Níor iompórtáladh aon teastas fós",
     "Import certificate" : "Teastas iompórtála",
     "PKCS #12 Certificate" : "Teastas PKCS #12",
