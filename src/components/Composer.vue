@@ -595,7 +595,7 @@ import logger from '../logger.js'
 import { buildReplyBody } from '../ReplyBuilder.js'
 import { findRecipient } from '../service/AutocompleteService.js'
 import { savePreference } from '../service/PreferenceService.js'
-import { EDITOR_MODE_HTML, EDITOR_MODE_TEXT } from '../store/constants.js'
+import { DRAFT_KEEP_ALIVE_INTERVAL, EDITOR_MODE_HTML, EDITOR_MODE_TEXT } from '../store/constants.js'
 import useMainStore from '../store/mainStore.js'
 import { parseEmailList } from '../util/emailAddress.js'
 import { formatDateTime } from '../util/formatDateTime.js'
@@ -814,6 +814,7 @@ export default {
 			attachments: this.attachmentsData,
 			noReply: this.to.some((to) => to.email?.startsWith('noreply@') || to.email?.startsWith('no-reply@')),
 			saveDraftDebounced: debounce(5 * 1000, this.saveDraft),
+			keepAliveDraft: null,
 			selectTo: this.to,
 			selectCc: this.cc,
 			selectBcc: this.bcc,
@@ -1223,10 +1224,13 @@ export default {
 			this.mainStore.fetchSharedTextBlocks()
 			this.mainStore.fetchMyTextBlocks()
 		}
+
+		this.refreshKeepAliveDraft()
 	},
 
 	beforeUnmount() {
 		window.removeEventListener('mailvelope', this.onMailvelopeLoaded)
+		this.resetKeepAliveDraft()
 	},
 
 	methods: {
@@ -1382,7 +1386,24 @@ export default {
 			return data
 		},
 
+		refreshKeepAliveDraft() {
+			this.resetKeepAliveDraft()
+
+			this.keepAliveDraft = setTimeout(() => {
+				this.saveDraft()
+			}, DRAFT_KEEP_ALIVE_INTERVAL)
+		},
+
+		resetKeepAliveDraft() {
+			if (this.keepAliveDraft) {
+				clearTimeout(this.keepAliveDraft)
+				this.keepAliveDraft = null
+			}
+		},
+
 		saveDraft() {
+			this.resetKeepAliveDraft()
+
 			const draftData = this.getMessageData()
 			if (draftData.subject === ''
 				&& draftData.body?.value === ''
@@ -1398,6 +1419,8 @@ export default {
 			}
 
 			this.$emit('draft', draftData)
+
+			this.refreshKeepAliveDraft()
 		},
 
 		insertSignature() {
@@ -1676,6 +1699,8 @@ export default {
 				return
 			}
 
+			this.saveDraftDebounced.cancel()
+
 			if (this.encrypt) {
 				logger.debug('get encrypted message from mailvelope')
 				await this.$refs.mailvelopeEditor.pull()
@@ -1685,6 +1710,8 @@ export default {
 				...this.getMessageData(),
 				force: false,
 			})
+
+			this.resetKeepAliveDraft()
 		},
 
 		reset() {

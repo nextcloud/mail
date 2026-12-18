@@ -8,6 +8,7 @@ import { createPinia } from 'pinia'
 import { vi } from 'vitest'
 import Composer from '../../../components/Composer.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
+import { DRAFT_KEEP_ALIVE_INTERVAL } from '../../../store/constants.js'
 import useMainStore from '../../../store/mainStore.js'
 
 const pinia = createPinia()
@@ -859,5 +860,89 @@ describe('Composer', () => {
 
 		expect(view.vm.editorMode).toEqual('plaintext')
 		expect(editorExecute).toHaveBeenCalled()
+	})
+
+	describe('draft keep-alive', () => {
+		const mountComposer = (props = {}) => shallowMount(Composer, {
+			props: {
+				isFirstOpen: true,
+				subject: 'Hello',
+				accounts: [
+					{
+						id: 123,
+						editorMode: 'plaintext',
+						isUnified: false,
+						aliases: [],
+					},
+				],
+				...props,
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route,
+				},
+			},
+		})
+		const draftEmits = (view) => view.emitted('draft') ?? []
+
+		beforeEach(() => {
+			vi.useFakeTimers()
+		})
+
+		afterEach(() => {
+			vi.useRealTimers()
+		})
+
+		it('saves the draft again once the interval has passed since the last save', () => {
+			const view = mountComposer()
+
+			view.vm.saveDraft()
+			vi.advanceTimersByTime(DRAFT_KEEP_ALIVE_INTERVAL - 1)
+
+			expect(draftEmits(view)).toHaveLength(1)
+
+			vi.advanceTimersByTime(1)
+
+			expect(draftEmits(view)).toHaveLength(2)
+			expect(draftEmits(view)[1][0].subject).toBe('Hello')
+		})
+
+		it('saves an opened draft once the interval has passed without changes', () => {
+			const view = mountComposer({ isDraft: true })
+
+			vi.advanceTimersByTime(DRAFT_KEEP_ALIVE_INTERVAL - 1)
+
+			expect(draftEmits(view)).toHaveLength(0)
+
+			vi.advanceTimersByTime(1)
+
+			expect(draftEmits(view)).toHaveLength(1)
+			expect(draftEmits(view)[0][0].subject).toBe('Hello')
+		})
+
+		it('restarts the interval when the draft is saved because of a change', () => {
+			const view = mountComposer()
+			view.vm.saveDraft()
+			vi.advanceTimersByTime(DRAFT_KEEP_ALIVE_INTERVAL / 2)
+
+			view.vm.saveDraft()
+			vi.advanceTimersByTime(DRAFT_KEEP_ALIVE_INTERVAL - 1)
+
+			expect(draftEmits(view)).toHaveLength(2)
+
+			vi.advanceTimersByTime(1)
+
+			expect(draftEmits(view)).toHaveLength(3)
+		})
+
+		it('stops saving once the composer is closed', () => {
+			const view = mountComposer()
+			view.vm.saveDraft()
+
+			view.unmount()
+
+			expect(vi.getTimerCount()).toBe(0)
+		})
 	})
 })
