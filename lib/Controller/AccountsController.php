@@ -177,6 +177,7 @@ class AccountsController extends Controller {
 				'service' => $e->getService(),
 				'host' => $e->getHost(),
 				'port' => $e->getPort(),
+				'rateLimited' => $e->isRateLimited(),
 			];
 
 			$this->logger->info('Creating account failed: ' . $e->getMessage(), $data);
@@ -393,6 +394,7 @@ class AccountsController extends Controller {
 				'service' => $e->getService(),
 				'host' => $e->getHost(),
 				'port' => $e->getPort(),
+				'rateLimited' => $e->isRateLimited(),
 			];
 
 			$this->logger->info('Creating account failed: ' . $e->getMessage(), $data);

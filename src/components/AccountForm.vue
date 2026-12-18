@@ -273,6 +273,9 @@
 		</div>
 		<div v-if="feedback" class="account-form--feedback">
 			{{ feedback }}
+			<p v-if="rateLimited">
+				{{ t('mail', 'Too many failed login attempts with these credentials. Please check them or try again later.') }}
+			</p>
 		</div>
 	</form>
 </template>
@@ -360,6 +363,7 @@ export default {
 			},
 
 			feedback: null,
+			rateLimited: false,
 			password: '',
 		}
 	},
@@ -511,6 +515,7 @@ export default {
 
 		clearFeedback() {
 			this.feedback = null
+			this.rateLimited = false
 		},
 
 		optionalPasswordPlaceholder(fallback) {
@@ -736,6 +741,7 @@ export default {
 			} catch (error) {
 				logger.error('could not save account details', { error })
 
+				this.rateLimited = error.data?.rateLimited === true
 				if (error.data?.error === 'ACCOUNT_EXISTS') {
 					this.feedback = t('mail', 'Account already exists')
 				} else if (['IMAP', 'SMTP'].includes(error.data?.service)) {
