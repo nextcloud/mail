@@ -86,6 +86,7 @@ import Logger from '../logger.js'
 import AttachmentMixin from '../mixins/AttachmentMixin.js'
 import { saveAttachmentsToFiles } from '../service/AttachmentService.js'
 import { pickFolder } from '../util/filePicker.js'
+import { buildSavedMessage, folderLocationUrl } from '../util/savedAttachmentMessage.js'
 
 export default {
 	name: 'MessageAttachments',
@@ -172,9 +173,19 @@ export default {
 			const id = this.envelope.databaseId
 
 			try {
-				await saveAttachmentsToFiles(id, path)
+				const saved = await saveAttachmentsToFiles(id, path)
 				Logger.info('saved')
-				showSuccess(t('mail', 'Attachments saved to Files'))
+
+				const savedText = t('mail', 'Attachments saved to Files')
+				const savedFiles = Array.isArray(saved) ? saved.filter((file) => file?.fileId !== null && file?.fileId !== undefined) : []
+				if (savedFiles.length === 0) {
+					showSuccess(savedText)
+					return
+				}
+
+				showSuccess(buildSavedMessage(savedText, t('mail', 'Go to Files'), [folderLocationUrl(savedFiles[0].path ?? path)]), {
+					isHTML: true,
+				})
 			} catch (error) {
 				Logger.error('not saved', error)
 				showError(t('mail', 'Error while saving attachments'))

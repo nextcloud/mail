@@ -91,6 +91,7 @@ import { downloadAttachment, saveAttachmentToFiles } from '../service/Attachment
 import { importCalendarEvent } from '../service/DAVService.js'
 import useMainStore from '../store/mainStore.js'
 import { pickFolder } from '../util/filePicker.js'
+import { buildSavedMessage, fileLocationUrl } from '../util/savedAttachmentMessage.js'
 
 /**
  * RFC 4791 section 5.3.2.1, answered by Nextcloud 33.0.7, 34.0.2 and later.
@@ -246,9 +247,20 @@ export default {
 
 			this.savingToCloud = true
 			try {
-				await saveAttachmentToFiles(this.messageId, this.id, path)
+				const saved = await saveAttachmentToFiles(this.messageId, this.id, path)
 				Logger.info('saved')
-				showSuccess(t('mail', 'Attachment saved to Files'))
+
+				const savedText = t('mail', 'Attachment saved to Files')
+				const savedFiles = Array.isArray(saved) ? saved.filter((file) => file?.fileId !== null && file?.fileId !== undefined) : []
+				if (savedFiles.length === 0) {
+					showSuccess(savedText)
+					return
+				}
+
+				const urls = savedFiles.map((file) => fileLocationUrl(file.fileId, file.path))
+				showSuccess(buildSavedMessage(savedText, t('mail', 'Go to Files'), urls), {
+					isHTML: true,
+				})
 			} catch (e) {
 				Logger.error('not saved', { error: e })
 				showError(t('mail', 'Attachment could not be saved'))
