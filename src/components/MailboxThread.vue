@@ -71,7 +71,7 @@
 							:searchQuery="query"
 							:bus="bus"
 							:openFirst="mailbox.specialRole !== 'drafts'"
-							:groupEnvelopes="groupEnvelopes"
+							:groupByDate="true"
 							:initialPageSize="messagesOrderBydate"
 							:collapsible="true" />
 					</template>
@@ -229,7 +229,6 @@ import {
 } from '../store/constants.js'
 import useMainStore from '../store/mainStore.js'
 import { parseEmailList } from '../util/emailAddress.js'
-import { groupEnvelopesByDate } from '../util/groupedEnvelopes.js'
 import {
 	priorityImportantQuery,
 	priorityOtherQuery,
@@ -429,15 +428,6 @@ export default {
 		isThreadShown() {
 			return !!this.$route.params.threadId
 		},
-
-		groupEnvelopes() {
-			const allEnvelopes = this.mainStore.getEnvelopes(this.mailbox.databaseId, this.query)
-			return this.getGroupedEnvelopes(allEnvelopes, this.mainStore.syncTimestamp, this.sortOrder)
-		},
-
-		sortOrder() {
-			return this.mainStore.getPreference('sort-order', 'newest')
-		},
 	},
 
 	watch: {
@@ -491,10 +481,6 @@ export default {
 	},
 
 	methods: {
-		getGroupedEnvelopes(envelopes, syncTimestamp) {
-			return groupEnvelopesByDate(envelopes, syncTimestamp, this.sortOrder)
-		},
-
 		async fetchEnvelopes() {
 			const existingEnvelopes = this.mainStore.getEnvelopes(this.mailbox.databaseId, this.query)
 			if (!existingEnvelopes.length) {
