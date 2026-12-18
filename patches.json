@@ -19,6 +19,13 @@
 					"upstream-fix-url": "https://github.com/PHPMailer/DKIMValidator/pull/21"
 				}
 			}
+		],
+		"bytestream/horde-imap-client": [
+			{
+				"description": "Throw when the server rejects a STORE instead of reporting success",
+				"url": ".patches/horde-imap-client-store-rejection.patch",
+				"sha256": "848a19d096ebba24b531d3cdab401b50da97d50325c4e565a971d3ffb439d979"
+			}
 		]
 	}
 }

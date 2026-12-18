@@ -1,5 +1,5 @@
 {
-    "_hash": "6053b3121d6c1645269ff3498cce80b35864f85ff75b039cc6c5889e28706293",
+    "_hash": "4be725e1b703f57b72ad6eec859071da88ee1ae6755e41ee9b66e23838b6e6e4",
     "patches": {
         "glenscott/url-normalizer": [
             {
@@ -23,6 +23,18 @@
                 "depth": 1,
                 "extra": {
                     "upstream-fix-url": "https://github.com/PHPMailer/DKIMValidator/pull/21",
+                    "provenance": "patches-file:patches.json"
+                }
+            }
+        ],
+        "bytestream/horde-imap-client": [
+            {
+                "package": "bytestream/horde-imap-client",
+                "description": "Throw when the server rejects a STORE instead of reporting success",
+                "url": ".patches/horde-imap-client-store-rejection.patch",
+                "sha256": "848a19d096ebba24b531d3cdab401b50da97d50325c4e565a971d3ffb439d979",
+                "depth": 1,
+                "extra": {
                     "provenance": "patches-file:patches.json"
                 }
             }
