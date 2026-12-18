@@ -43,7 +43,6 @@
 		".github/workflows/block-unconventional-commits.yml",
 		".github/workflows/fixup.yml",
 		".github/workflows/lint-eslint.yml",
-		".github/workflows/lint-eslint-when-unrelated.yml",
 		".github/workflows/lint-info-xml.yml",
 		".github/workflows/lint-php.yml",
 		".github/workflows/lint-php-cs.yml",
