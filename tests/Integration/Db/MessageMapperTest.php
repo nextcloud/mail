@@ -896,10 +896,25 @@ final class MessageMapperTest extends TestCase {
 		$query = new SearchQuery();
 		$query->addSubject('TEST');
 		$query->addBody('TEST');
+		$query->setMatch('anyof');
 
 		$ids = $this->mapper->findIdsByQuery($mailbox, $query, IMailSearch::ORDER_NEWEST_FIRST, null, []);
 
 		self::assertSame([$id], $ids);
+	}
+
+	public function testAllOfRequiresBothSubjectAndBody(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$id = $this->insertThreadMessage(1, 'thread', 1, true);
+		$query = new SearchQuery();
+		$query->addSubject('TEST');
+		$query->addBody('needle');
+		$query->setMatch('allof');
+
+		self::assertSame([], $this->mapper->findIdsByQuery($mailbox, $query, IMailSearch::ORDER_NEWEST_FIRST, null, []));
+		self::assertSame([], $this->mapper->findIdsByQuery($mailbox, $query, IMailSearch::ORDER_NEWEST_FIRST, null, [2]));
+		self::assertSame([$id], $this->mapper->findIdsByQuery($mailbox, $query, IMailSearch::ORDER_NEWEST_FIRST, null, [1]));
 	}
 
 	public function testFindIdsByQueryAcrossSeveralChunksReturnsOnePage(): void {

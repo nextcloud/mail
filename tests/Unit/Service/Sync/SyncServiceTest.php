@@ -419,8 +419,9 @@ final class SyncServiceTest extends TestCase {
 		$parser->method('parse')->willReturn($query);
 		$this->messageConnector->method('syncMailbox')->willReturn(new \OCA\Mail\Protocol\SyncResult());
 		$this->messageConnector->expects($this->once())->method('findMessages')
-			->with($account, $mailbox, $query)->willReturn([10, 30]);
-		$this->messageMapper->method('findUidsForIds')->willReturn([10, 20]);
+			->with($account, $mailbox, $query)->willReturn([10, 30, 50]);
+		$this->messageMapper->method('findUidsForIds')
+			->willReturnCallback(static fn (Mailbox $mailbox, array $ids) => array_map(static fn (int $id) => $id * 10, $ids));
 		$this->messageMapper->method('findNewIds')->willReturn([3, 4]);
 		$this->messageMapper->expects($this->once())->method('findIdsByQuery')
 			->with($mailbox, $query, IMailSearch::ORDER_NEWEST_FIRST, null, [10, 30])

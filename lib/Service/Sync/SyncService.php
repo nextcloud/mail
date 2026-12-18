@@ -167,8 +167,6 @@ class SyncService {
 	 * @param SearchQuery $query
 	 *
 	 * @return Response
-	 * @todo does not work with text token search queries
-	 *
 	 */
 	private function getDatabaseSyncChanges(Account $account,
 		Mailbox $mailbox,
@@ -180,7 +178,9 @@ class SyncService {
 		$newIds = $this->messageMapper->findNewIds($mailbox, $knownIds, $lastMessageTimestamp, $sortOrder);
 		$order = $sortOrder === 'oldest' ? IMailSearch::ORDER_OLDEST_FIRST : IMailSearch::ORDER_NEWEST_FIRST;
 		if ($query !== null && $query->getBodies() !== []) {
-			$uids = $this->protocolFactory->messageConnector($account)->findMessages($account, $mailbox, $query);
+			$bodyUids = $this->protocolFactory->messageConnector($account)->findMessages($account, $mailbox, $query);
+			$syncUids = $this->messageMapper->findUidsForIds($mailbox, [...$knownIds, ...$newIds]);
+			$uids = array_values(array_intersect($syncUids, $bodyUids));
 			$matches = $this->messageMapper->findIdsByQuery($mailbox, $query, $order, null, $uids, matchUnreadThreads: $threaded);
 			$newIds = array_values(array_intersect($newIds, $matches));
 			$changedIds = array_values(array_intersect($knownIds, $matches));
