@@ -39,6 +39,7 @@ use function array_column;
 use function array_filter;
 use function array_key_first;
 use function array_keys;
+use function array_unique;
 use function array_values;
 use function bin2hex;
 use function count;
@@ -166,6 +167,8 @@ class GovernanceLabelService {
 	 *   cannot assign, even if the sender removed the label since
 	 * - governance is unavailable, so the labels of the forwarded mails cannot be read
 	 *
+	 * Mails attached as messages are forwarded mails as well, whether the client lists them or not.
+	 *
 	 * Only labelled mails carry a governance reference. Without such forwarded mails the user picks the
 	 * label like for a new mail, and a newly picked label must be assignable by the user.
 	 *
@@ -173,14 +176,19 @@ class GovernanceLabelService {
 	 * delegate gets the labels of the owner, never their own, so they can do exactly what the owner can.
 	 *
 	 * @param list<int>|null $forwardedMessageIds database IDs of the forwarded mails, null to keep the mails the label was inherited from before
+	 * @param array $attachments attachments of the request
 	 *
 	 * @throws GovernanceLabelNotInheritableException
 	 * @throws GovernanceLabelNotAssignableException
 	 */
-	public function setRequestedLabel(string $userId, LocalMessage $message, ?string $labelId, ?string $reason, ?array $forwardedMessageIds): void {
+	public function setRequestedLabel(string $userId, LocalMessage $message, ?string $labelId, ?string $reason, ?array $forwardedMessageIds, array $attachments): void {
 		$sourceRefs = $forwardedMessageIds === null || $forwardedMessageIds === []
 			? $this->getSourceRefs($message)
 			: $this->findForwardedRefs($userId, $forwardedMessageIds);
+		$attachedMessageIds = $this->getAttachedMessageIds($attachments);
+		if ($attachedMessageIds !== []) {
+			$sourceRefs = array_values(array_unique([...$sourceRefs, ...$this->findForwardedRefs($userId, $attachedMessageIds)]));
+		}
 
 		if ($sourceRefs === []) {
 			$message->setGovernanceSourceRefs(null);
@@ -412,6 +420,19 @@ class GovernanceLabelService {
 	private function getSourceRefs(LocalMessage $message): array {
 		$sourceRefs = $message->getGovernanceSourceRefs();
 		return $sourceRefs === null || $sourceRefs === '' ? [] : array_values(array_filter(explode(',', $sourceRefs)));
+	}
+
+	/**
+	 * @return list<int> database IDs of the mails attached as messages
+	 */
+	private function getAttachedMessageIds(array $attachments): array {
+		$messageIds = [];
+		foreach ($attachments as $attachment) {
+			if (isset($attachment['id']) && in_array($attachment['type'] ?? null, ['message', 'message/rfc822'], true)) {
+				$messageIds[] = (int)$attachment['id'];
+			}
+		}
+		return $messageIds;
 	}
 
 	/**

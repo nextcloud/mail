@@ -273,11 +273,64 @@ final class GovernanceLabelServiceTest extends TestCase {
 		$this->secureRandom->method('generate')
 			->willReturn(self::REF);
 
-		$this->service->setRequestedLabel('alice', $message, '43', null, [1]);
+		$this->service->setRequestedLabel('alice', $message, '43', null, [1], []);
 
 		self::assertSame('42', $message->getGovernanceLabelId());
 		self::assertSame(self::REF, $message->getGovernanceRef());
 		self::assertSame(self::SOURCE_REF, $message->getGovernanceSourceRefs());
+	}
+
+	public function testSetRequestedLabelInheritsLabelOfMessageAttachment(): void {
+		$message = new LocalMessage();
+		$this->mockForwardedMessages([1 => self::SOURCE_REF]);
+		$this->mockGovernance([self::SOURCE_REF => '42'], ['42', '43']);
+		$this->secureRandom->method('generate')
+			->willReturn(self::REF);
+
+		$this->service->setRequestedLabel('alice', $message, null, null, null, [['type' => 'message', 'id' => '1']]);
+
+		self::assertSame('42', $message->getGovernanceLabelId());
+		self::assertSame(self::SOURCE_REF, $message->getGovernanceSourceRefs());
+	}
+
+	public function testSetRequestedLabelInheritsLabelOfMessageAttachmentAndForwardedMessages(): void {
+		$message = new LocalMessage();
+		$this->mockForwardedMessages([1 => self::SOURCE_REF, 2 => self::OTHER_SOURCE_REF]);
+		$this->mockGovernance([self::SOURCE_REF => '42', self::OTHER_SOURCE_REF => '42'], ['42']);
+		$this->secureRandom->method('generate')
+			->willReturn(self::REF);
+
+		$this->service->setRequestedLabel('alice', $message, null, null, [1], [['type' => 'message/rfc822', 'id' => 2], ['type' => 'message', 'id' => 1]]);
+
+		self::assertSame('42', $message->getGovernanceLabelId());
+		self::assertSame(self::SOURCE_REF . ',' . self::OTHER_SOURCE_REF, $message->getGovernanceSourceRefs());
+	}
+
+	public function testSetRequestedLabelRejectsMessageAttachmentWithDifferentLabel(): void {
+		$message = new LocalMessage();
+		$this->mockForwardedMessages([1 => self::SOURCE_REF, 2 => self::OTHER_SOURCE_REF]);
+		$this->mockGovernance([self::SOURCE_REF => '42', self::OTHER_SOURCE_REF => '43'], ['42', '43']);
+
+		$this->expectException(GovernanceLabelNotInheritableException::class);
+
+		$this->service->setRequestedLabel('alice', $message, null, null, [1], [['type' => 'message', 'id' => 2]]);
+	}
+
+	public function testSetRequestedLabelIgnoresOtherAttachments(): void {
+		$message = new LocalMessage();
+		$this->messageMapper->expects(self::never())
+			->method('findByUserId');
+		$this->labelManager->method('isAvailable')
+			->willReturn(true);
+		$this->labelManager->method('getAssignableLabelsForResourceType')
+			->willReturn([$this->createLabel('43', null, LabelModification::Yes)]);
+		$this->secureRandom->method('generate')
+			->willReturn(self::REF);
+
+		$this->service->setRequestedLabel('alice', $message, '43', null, null, [['type' => 'local', 'id' => 1], ['type' => 'message-attachment', 'id' => 1, 'messageId' => 1]]);
+
+		self::assertSame('43', $message->getGovernanceLabelId());
+		self::assertNull($message->getGovernanceSourceRefs());
 	}
 
 	public function testSetRequestedLabelKeepsInheritedLabelOnUpdate(): void {
@@ -287,7 +340,7 @@ final class GovernanceLabelServiceTest extends TestCase {
 		$message->setGovernanceSourceRefs(self::SOURCE_REF);
 		$this->mockGovernance([self::SOURCE_REF => '42'], ['42']);
 
-		$this->service->setRequestedLabel('alice', $message, null, null, null);
+		$this->service->setRequestedLabel('alice', $message, null, null, null, []);
 
 		self::assertSame('42', $message->getGovernanceLabelId());
 		self::assertSame(self::REF, $message->getGovernanceRef());
@@ -305,7 +358,7 @@ final class GovernanceLabelServiceTest extends TestCase {
 		$this->secureRandom->method('generate')
 			->willReturn(self::REF);
 
-		$this->service->setRequestedLabel('amy', $message, '43', null, null);
+		$this->service->setRequestedLabel('amy', $message, '43', null, null, []);
 
 		self::assertSame('43', $message->getGovernanceLabelId());
 	}
@@ -317,7 +370,7 @@ final class GovernanceLabelServiceTest extends TestCase {
 		$this->expectException(GovernanceLabelNotAssignableException::class);
 		$this->expectExceptionMessage('This sensitivity label cannot be used for messages sent from this account.');
 
-		$this->service->setRequestedLabel('alice', $message, '43', null, null);
+		$this->service->setRequestedLabel('alice', $message, '43', null, null, []);
 	}
 
 	public function testSetRequestedLabelKeepsLabelWhileGovernanceIsUnavailable(): void {
@@ -327,7 +380,7 @@ final class GovernanceLabelServiceTest extends TestCase {
 		$this->secureRandom->method('generate')
 			->willReturn(self::REF);
 
-		$this->service->setRequestedLabel('alice', $message, '43', null, null);
+		$this->service->setRequestedLabel('alice', $message, '43', null, null, []);
 
 		self::assertSame('43', $message->getGovernanceLabelId());
 	}
@@ -342,7 +395,7 @@ final class GovernanceLabelServiceTest extends TestCase {
 		$message = new LocalMessage();
 		$this->service->restoreDraftLabel($this->createAccount('alice'), $message, 7);
 
-		$this->service->setRequestedLabel('alice', $message, '43', null, null);
+		$this->service->setRequestedLabel('alice', $message, '43', null, null, []);
 
 		self::assertSame('43', $message->getGovernanceLabelId());
 	}
@@ -354,7 +407,7 @@ final class GovernanceLabelServiceTest extends TestCase {
 		$this->labelManager->expects(self::never())
 			->method('getAssignableLabelsForResourceType');
 
-		$this->service->setRequestedLabel('alice', $message, '43', 'reason', null);
+		$this->service->setRequestedLabel('alice', $message, '43', 'reason', null, []);
 
 		self::assertSame('43', $message->getGovernanceLabelId());
 		self::assertSame('reason', $message->getGovernanceLabelReason());
@@ -372,7 +425,7 @@ final class GovernanceLabelServiceTest extends TestCase {
 		$this->secureRandom->method('generate')
 			->willReturn(self::REF);
 
-		$this->service->setRequestedLabel('alice', $message, '43', null, [1]);
+		$this->service->setRequestedLabel('alice', $message, '43', null, [1], []);
 
 		self::assertSame('43', $message->getGovernanceLabelId());
 		self::assertNull($message->getGovernanceSourceRefs());
@@ -385,7 +438,7 @@ final class GovernanceLabelServiceTest extends TestCase {
 		$this->secureRandom->method('generate')
 			->willReturn(self::REF);
 
-		$this->service->setRequestedLabel('alice', $message, null, null, [1, 2, 3]);
+		$this->service->setRequestedLabel('alice', $message, null, null, [1, 2, 3], []);
 
 		self::assertSame('42', $message->getGovernanceLabelId());
 		self::assertSame(self::SOURCE_REF . ',' . self::OTHER_SOURCE_REF, $message->getGovernanceSourceRefs());
@@ -399,7 +452,7 @@ final class GovernanceLabelServiceTest extends TestCase {
 		$this->expectException(GovernanceLabelNotInheritableException::class);
 		$this->expectExceptionMessage('The messages have different sensitivity labels and cannot be forwarded together.');
 
-		$this->service->setRequestedLabel('alice', $message, null, null, [1, 2]);
+		$this->service->setRequestedLabel('alice', $message, null, null, [1, 2], []);
 	}
 
 	public function testSetRequestedLabelRejectsUnpublishedLabel(): void {
@@ -410,7 +463,7 @@ final class GovernanceLabelServiceTest extends TestCase {
 		$this->expectException(GovernanceLabelNotInheritableException::class);
 		$this->expectExceptionMessage('The sensitivity label of the forwarded message is not available to you, so it cannot be forwarded.');
 
-		$this->service->setRequestedLabel('alice', $message, null, null, [1]);
+		$this->service->setRequestedLabel('alice', $message, null, null, [1], []);
 	}
 
 	public function testSetRequestedLabelRejectsLabelHiddenFromUser(): void {
@@ -421,7 +474,7 @@ final class GovernanceLabelServiceTest extends TestCase {
 		$this->expectException(GovernanceLabelNotInheritableException::class);
 		$this->expectExceptionMessage('The sensitivity label of the forwarded message is not available to you, so it cannot be forwarded.');
 
-		$this->service->setRequestedLabel('alice', $message, null, null, [1, 2]);
+		$this->service->setRequestedLabel('alice', $message, null, null, [1, 2], []);
 	}
 
 	public function testSetRequestedLabelRejectsForeignMessage(): void {
@@ -431,7 +484,7 @@ final class GovernanceLabelServiceTest extends TestCase {
 		$this->expectException(GovernanceLabelNotInheritableException::class);
 		$this->expectExceptionMessage('A forwarded message could not be found.');
 
-		$this->service->setRequestedLabel('bob', $message, null, null, [1]);
+		$this->service->setRequestedLabel('bob', $message, null, null, [1], []);
 	}
 
 	public function testSetRequestedLabelRejectsWithoutGovernance(): void {
@@ -443,7 +496,7 @@ final class GovernanceLabelServiceTest extends TestCase {
 		$this->expectException(GovernanceLabelNotInheritableException::class);
 		$this->expectExceptionMessage('The sensitivity label of the forwarded message cannot be read right now. Please try again later.');
 
-		$this->service->setRequestedLabel('alice', $message, null, null, [1]);
+		$this->service->setRequestedLabel('alice', $message, null, null, [1], []);
 	}
 
 	public function testSetRequestedLabelRejectsWhenGovernanceFails(): void {
@@ -456,7 +509,7 @@ final class GovernanceLabelServiceTest extends TestCase {
 
 		$this->expectException(GovernanceLabelNotInheritableException::class);
 
-		$this->service->setRequestedLabel('alice', $message, null, null, [1]);
+		$this->service->setRequestedLabel('alice', $message, null, null, [1], []);
 	}
 
 	public function testVerifyInheritedLabelFailsWhenTheLabelChanged(): void {

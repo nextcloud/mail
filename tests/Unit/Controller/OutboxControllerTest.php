@@ -412,7 +412,7 @@ final class OutboxControllerTest extends TestCase {
 			});
 		$this->governanceLabelService->expects(self::once())
 			->method('setRequestedLabel')
-			->with($this->userId, self::callback(static fn (LocalMessage $message): bool => $message->getGovernanceSourceRefs() === 'ref'), '42', null, null);
+			->with($this->userId, self::callback(static fn (LocalMessage $message): bool => $message->getGovernanceSourceRefs() === 'ref'), '42', null, null, []);
 
 		$this->controller->create(1, 'subject', 'body', null, null, false, false, false, draftId: 7, governanceLabelId: '42');
 

@@ -348,7 +348,7 @@ final class DraftsControllerTest extends TestCase {
 			});
 		$this->governanceLabelService->expects(self::once())
 			->method('setRequestedLabel')
-			->with($this->userId, self::callback(static fn (LocalMessage $message): bool => $message->getGovernanceSourceRefs() === 'ref'), '42', null, null);
+			->with($this->userId, self::callback(static fn (LocalMessage $message): bool => $message->getGovernanceSourceRefs() === 'ref'), '42', null, null, []);
 		$this->service->expects(self::once())
 			->method('handleDraft')
 			->with($account, 7)
