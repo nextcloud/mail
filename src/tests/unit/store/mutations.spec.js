@@ -1553,6 +1553,20 @@ describe('Pinia store mutations', () => {
 		expect(store.envelopes[123].tags).toEqual([2])
 	})
 
+	it.each([true, false])('updates the download permission of an updated envelope to %s', (downloadAllowed) => {
+		store.$patch({
+			envelopes: {
+				123: { databaseId: 123, flags: {}, tags: [], downloadAllowed: !downloadAllowed },
+			},
+		})
+
+		store.updateEnvelopeMutation({
+			envelope: { databaseId: 123, flags: {}, tags: [], downloadAllowed },
+		})
+
+		expect(store.envelopes[123].downloadAllowed).toBe(downloadAllowed)
+	})
+
 	it('keeps the flags reference when only the tags of an updated envelope changed', () => {
 		const flags = { seen: true }
 		store.$patch({
