@@ -2711,6 +2711,15 @@ export default function mainStoreActions() {
 				.map((id) => this.mailboxes[id])
 				.filter((mailbox) => mailbox.specialRole === specialRole))
 		},
+		getRunningInitialSyncs(mailboxId) {
+			const mailbox = this.getMailbox(mailboxId)
+			const mailboxes = mailbox.isUnified
+				? findIndividualMailboxes(this.getMailboxes, mailbox.specialRole)(this.getAccounts)
+				: [mailbox]
+			return mailboxes
+				.map((mb) => this.runningInitialSyncs.get(mb.databaseId))
+				.filter((sync) => sync !== undefined)
+		},
 		getEnvelope(id) {
 			return this.envelopes[id]
 		},

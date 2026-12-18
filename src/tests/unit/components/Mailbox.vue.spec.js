@@ -10,6 +10,7 @@ import Mailbox from '../../../components/Mailbox.vue'
 import MailboxLockedError from '../../../errors/MailboxLockedError.js'
 import MailboxNotCachedError from '../../../errors/MailboxNotCachedError.js'
 import Nextcloud from '../../../mixins/Nextcloud.js'
+import { UNIFIED_ACCOUNT_ID, UNIFIED_INBOX_ID } from '../../../store/constants.js'
 import useMainStore from '../../../store/mainStore.js'
 
 vi.mock('../../../directives/drag-and-drop/util/dragEventBus.js', () => ({
@@ -39,6 +40,8 @@ describe('Mailbox', () => {
 			.mockRejectedValueOnce(new MailboxNotCachedError('22 is not cached'))
 			.mockResolvedValue([])
 		store.syncEnvelopes = vi.fn()
+		store.mailboxes[22] = { databaseId: 22, accountId: 4 }
+		store.mailboxes[23] = { databaseId: 23, accountId: 4 }
 		store.updateSyncTimestamp = vi.fn()
 		store.fetchNextEnvelopes = vi.fn()
 	})
@@ -191,6 +194,47 @@ describe('Mailbox', () => {
 		expect(store.fetchEnvelopes).toHaveBeenCalledTimes(2)
 		expect(view.vm.loadingCacheInitialization).toBe(false)
 		expect(view.vm.error).toBe(false)
+	})
+
+	it('loads a unified list right after the running initialization of one of its folders', async () => {
+		const initialization = Promise.withResolvers()
+		const account = { id: 4 }
+		store.addAccountMutation(account)
+		store.addMailboxMutation({ account, mailbox: { name: 'INBOX', databaseId: 24, specialRole: 'inbox' } })
+		store.runningInitialSyncs.set(24, initialization.promise)
+		store.fetchEnvelopes = vi.fn()
+			.mockRejectedValueOnce(new MailboxLockedError('24 is locked'))
+			.mockResolvedValue([])
+		const view = mountMailbox({ account: store.getAccount(UNIFIED_ACCOUNT_ID), mailbox: store.getMailbox(UNIFIED_INBOX_ID) })
+
+		view.vm.loadEnvelopes()
+		await flushPromises()
+		const loadingDuringInitialization = view.vm.loadingCacheInitialization
+		initialization.resolve([])
+		await flushPromises()
+
+		expect(loadingDuringInitialization).toBe(true)
+		expect(store.fetchEnvelopes).toHaveBeenCalledTimes(2)
+		expect(store.syncEnvelopes).not.toHaveBeenCalled()
+		expect(view.vm.loadingCacheInitialization).toBe(false)
+	})
+
+	it('shows the error of a running initialization it waited for without initializing the folder again', async () => {
+		const error = new Error('server error')
+		const initialization = Promise.withResolvers()
+		store.runningInitialSyncs.set(22, initialization.promise)
+		store.fetchEnvelopes = vi.fn().mockRejectedValue(new MailboxLockedError('22 is locked'))
+		const view = mountMailbox()
+
+		view.vm.loadEnvelopes()
+		await flushPromises()
+		initialization.reject(error)
+		await flushPromises()
+
+		expect(view.vm.error).toBe(error)
+		expect(store.fetchEnvelopes).toHaveBeenCalledTimes(1)
+		expect(store.syncEnvelopes).not.toHaveBeenCalled()
+		expect(view.vm.loadingCacheInitialization).toBe(false)
 	})
 
 	it('shows an error when the initialization fails otherwise', async () => {
@@ -521,6 +565,7 @@ describe('Mailbox', () => {
 
 			expect(loadingDuringInitialization).toBe(true)
 			expect(store.fetchEnvelopes).toHaveBeenCalledTimes(2)
+			expect(store.syncEnvelopes).toHaveBeenCalledTimes(1)
 			expect(view.vm.error).toBe(false)
 			expect(view.vm.loadingEnvelopes).toBe(false)
 			expect(view.vm.loadingCacheInitialization).toBe(false)
@@ -607,6 +652,19 @@ describe('Mailbox', () => {
 			await vi.advanceTimersByTimeAsync(50000)
 
 			expect(store.fetchEnvelopes.mock.calls.length).toBeLessThanOrEqual(1)
+		})
+
+		it('shows the list of a loaded folder right away when the load of the previous folder is cancelled', async () => {
+			store.getEnvelopes = vi.fn().mockReturnValue([])
+			const view = mountMailbox()
+			await flushPromises()
+			store.fetchEnvelopes.mockReturnValue(new Promise(() => {}))
+
+			await view.setProps({ mailbox: { databaseId: 23, accountId: 4 } })
+			await view.setProps({ mailbox: { databaseId: 22, accountId: 4 } })
+			await flushPromises()
+
+			expect(view.vm.loadingEnvelopes).toBe(false)
 		})
 
 		it('keeps the skeleton of the next folder when a later-mounted load finishes first', async () => {

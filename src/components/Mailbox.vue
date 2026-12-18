@@ -141,7 +141,7 @@ export default {
 	data() {
 		return {
 			error: false,
-			runningSyncs: new Map(),
+			refreshing: new Map(),
 			loadingMore: false,
 			loadingEnvelopes: false,
 			loadingCacheInitialization: false,
@@ -242,14 +242,18 @@ export default {
 	},
 
 	methods: {
-		async initializeCache(signal, quiet) {
+		async initializeCache(signal, quiet, runningInitialSyncs = []) {
 			const key = this.mailboxKey
 			logger.info(`Initializing folder ${this.mailbox.databaseId} (${this.searchQuery})`)
 			this.loadingEnvelopes = false
 			this.loadingCacheInitialization = true
 
 			try {
-				await this.sync(true)
+				if (runningInitialSyncs.length > 0) {
+					await Promise.all(runningInitialSyncs)
+				} else {
+					await this.sync(true)
+				}
 				this.syncedMailboxes.add(key)
 			} catch (error) {
 				if (signal.aborted) {
@@ -314,10 +318,9 @@ export default {
 			const key = this.mailboxKey
 			logger.debug(`Fetching envelopes for folder ${this.mailbox.databaseId} (${this.searchQuery})`, this.mailbox)
 			this.endReached = false
-			if (!this.syncedMailboxes.has(key)) {
-				// Only trigger skeleton if we didn't sync envelopes yet
-				this.loadingEnvelopes = true
-			} else {
+			// Only trigger skeleton if we didn't sync envelopes yet
+			this.loadingEnvelopes = !this.syncedMailboxes.has(key)
+			if (!this.loadingEnvelopes) {
 				this.skipListTransition = true
 				this.$nextTick(() => {
 					this.skipListTransition = false
@@ -346,10 +349,10 @@ export default {
 					return
 				}
 
-				// Another list of this folder may be initializing it, which locks it
-				const isBeingInitialized = error instanceof MailboxLockedError && this.mainStore.runningInitialSyncs.has(this.mailbox.databaseId)
-				if (error instanceof MailboxNotCachedError || isBeingInitialized) {
-					await this.initializeCache(signal, quiet)
+				// Another list may be initializing the folder, which locks it
+				const runningInitialSyncs = error instanceof MailboxLockedError ? this.mainStore.getRunningInitialSyncs(this.mailbox.databaseId) : []
+				if (error instanceof MailboxNotCachedError || runningInitialSyncs.length > 0) {
+					await this.initializeCache(signal, quiet, runningInitialSyncs)
 					return
 				}
 
@@ -600,7 +603,7 @@ export default {
 		async sync(init = false) {
 			const key = this.mailboxKey
 			// A skipped initialization would leave the folder uncached, so the next load would start it again
-			if (!init && this.runningSyncs.has(key)) {
+			if (!init && this.refreshing.has(key)) {
 				logger.debug(`already sync'ing folder ${this.mailbox.databaseId} (${this.searchQuery}), aborting`, { init })
 				return
 			}
@@ -610,7 +613,7 @@ export default {
 				query: this.searchQuery,
 				init,
 			})
-			this.runningSyncs.set(key, sync)
+			this.refreshing.set(key, sync)
 			try {
 				const newMessages = await sync
 				// A sync can replace the list with its first page, which only loadMore can complete
@@ -634,8 +637,8 @@ export default {
 				})
 				throw error
 			} finally {
-				if (this.runningSyncs.get(key) === sync) {
-					this.runningSyncs.delete(key)
+				if (this.refreshing.get(key) === sync) {
+					this.refreshing.delete(key)
 				}
 				logger.debug(`finished sync'ing folder ${this.mailbox.databaseId} (${this.searchQuery})`, { init })
 

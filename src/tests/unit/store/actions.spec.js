@@ -17,7 +17,7 @@ import * as MessageService from '../../../service/MessageService.js'
 import * as NotificationService from '../../../service/NotificationService.js'
 import * as OutboxService from '../../../service/OutboxService.js'
 import * as PreferenceService from '../../../service/PreferenceService.js'
-import { PAGE_SIZE, PRIORITY_INBOX_ID, UNIFIED_ACCOUNT_ID, UNIFIED_INBOX_ID } from '../../../store/constants.js'
+import { FOLLOW_UP_MAILBOX_ID, PAGE_SIZE, PRIORITY_INBOX_ID, UNIFIED_ACCOUNT_ID, UNIFIED_INBOX_ID } from '../../../store/constants.js'
 import useMainStore from '../../../store/mainStore.js'
 import useOutboxStore from '../../../store/outboxStore.js'
 import { normalizedEnvelopeListId } from '../../../util/normalization.js'
@@ -1186,6 +1186,25 @@ describe('Vuex store actions', () => {
 			await flushPromises()
 
 			expect(MessageService.syncEnvelopes).toHaveBeenCalledTimes(3)
+		})
+
+		it.each([
+			{ init: true, list: 28, found: 1 },
+			{ init: true, list: UNIFIED_INBOX_ID, found: 1 },
+			{ init: true, list: FOLLOW_UP_MAILBOX_ID, found: 0 },
+			{ init: true, list: 27, found: 0 },
+			{ init: false, list: 28, found: 0 },
+		])('finds $found running initialization(s) for list $list while a sync of an inbox with init=$init runs', async ({ init, list, found }) => {
+			store.addMailboxMutation({
+				account: store.getAccount(13),
+				mailbox: { name: 'INBOX', databaseId: 28, specialRole: 'inbox' },
+			})
+			MessageService.syncEnvelopes.mockReturnValue(new Promise(() => {}))
+
+			store.syncEnvelopes({ mailboxId: 28, init })
+			await flushPromises()
+
+			expect(store.getRunningInitialSyncs(list)).toHaveLength(found)
 		})
 
 		it('lets lists join an initialization that continues after an incomplete sync', async () => {
