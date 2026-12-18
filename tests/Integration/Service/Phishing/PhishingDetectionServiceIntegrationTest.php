@@ -52,7 +52,7 @@ final class PhishingDetectionServiceIntegrationTest extends TestCase {
 		$this->contactsIntegration->expects(self::once())
 			->method('getContactsWithName')
 			->with('batman', 'John Doe')
-			->willReturn([['id' => 1, 'fn' => 'John Doe', 'email' => ['jhon@example.org','Doe@example.org']]]);
+			->willReturn([['id' => 1, 'label' => 'John Doe', 'email' => ['jhon@example.org','Doe@example.org']]]);
 
 		$result = $this->contactCheck->run('batman', 'John Doe', 'jhon.doe@example.org');
 		$this->assertTrue($result->isPhishing());
