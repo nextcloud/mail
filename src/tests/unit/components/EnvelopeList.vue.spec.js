@@ -207,3 +207,45 @@ describe('EnvelopeList junk selection', () => {
 		})
 	})
 })
+
+describe('EnvelopeList date groups', () => {
+	const now = new Date('2025-10-07T12:00:00Z').getTime()
+	const envelopes = [
+		{ databaseId: 1, dateInt: Math.floor(new Date('2024-12-25T12:00:00Z').getTime() / 1000) },
+		{ databaseId: 2, dateInt: Math.floor(new Date('2025-10-07T11:30:00Z').getTime() / 1000) },
+		{ databaseId: 3, dateInt: Math.floor(new Date('2025-10-07T11:45:00Z').getTime() / 1000) },
+	]
+	const contextFor = (groupByDate, sortOrder = 'newest') => {
+		const context = { groupByDate, envelopes, sortOrder, mainStore: { syncTimestamp: now } }
+		context.dateGroups = EnvelopeList.computed.dateGroups.call(context)
+		return context
+	}
+
+	it('lists the envelopes group after group', () => {
+		const ids = EnvelopeList.computed.sortedEnvelops.call(contextFor(true)).map((env) => env.databaseId)
+
+		expect(ids).toEqual([3, 2, 1])
+	})
+
+	const summarize = (sections) => sections.map(({ title, envelopes, offset }) => [title, envelopes.map((env) => env.databaseId), offset])
+
+	it('splits the envelopes in titled sections with their position in the list', () => {
+		const sections = EnvelopeList.computed.sections.call(contextFor(true))
+
+		expect(summarize(sections)).toEqual([['Last hour', [3, 2], 0], ['2024', [1], 2]])
+	})
+
+	it('follows the sort order across groups', () => {
+		const context = contextFor(true, 'oldest')
+
+		expect(EnvelopeList.computed.sortedEnvelops.call(context).map((env) => env.databaseId)).toEqual([1, 2, 3])
+		expect(summarize(EnvelopeList.computed.sections.call(context))).toEqual([['2024', [1], 0], ['Last hour', [2, 3], 1]])
+	})
+
+	it('keeps a flat list without date grouping', () => {
+		const context = contextFor(false)
+
+		expect(EnvelopeList.computed.sortedEnvelops.call(context).map((env) => env.databaseId)).toEqual([1, 2, 3])
+		expect(EnvelopeList.computed.sections.call(context)).toEqual([])
+	})
+})

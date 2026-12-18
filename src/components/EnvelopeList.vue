@@ -117,22 +117,44 @@
 		</transition>
 
 		<transition-group :name="listTransitionName">
-			<Envelope
-				v-for="(env, index) in sortedEnvelops"
-				:key="env.databaseId"
-				:data="env"
-				:mailbox="mailbox"
-				:selected="selection.includes(env.databaseId)"
-				:selectMode="selectMode"
-				:hasMultipleAccounts="hasMultipleAccounts"
-				:selectedEnvelopes="selectedEnvelopes"
-				:compactMode="compactMode"
-				:dateGrouped="dateGrouped"
-				@delete="$emit('delete', env.databaseId)"
-				@move="(ids) => $emit('move', ids)"
-				@update:selected="onEnvelopeSelectToggle(env, index, $event)"
-				@selectMultiple="onEnvelopeSelectMultiple(env, index)"
-				@open:quickActionsSettings="showQuickActionsSettings = true" />
+			<template v-if="groupByDate">
+				<template v-for="section in sections" :key="section.label">
+					<SectionTitle :name="section.title" />
+					<Envelope
+						v-for="(env, index) in section.envelopes"
+						:key="env.databaseId"
+						:data="env"
+						:mailbox="mailbox"
+						:selected="selection.includes(env.databaseId)"
+						:selectMode="selectMode"
+						:hasMultipleAccounts="hasMultipleAccounts"
+						:selectedEnvelopes="selectedEnvelopes"
+						:compactMode="compactMode"
+						:dateGrouped="true"
+						@delete="$emit('delete', env.databaseId)"
+						@move="(ids) => $emit('move', ids)"
+						@update:selected="onEnvelopeSelectToggle(env, section.offset + index, $event)"
+						@selectMultiple="onEnvelopeSelectMultiple(env, section.offset + index)"
+						@open:quickActionsSettings="showQuickActionsSettings = true" />
+				</template>
+			</template>
+			<template v-else>
+				<Envelope
+					v-for="(env, index) in sortedEnvelops"
+					:key="env.databaseId"
+					:data="env"
+					:mailbox="mailbox"
+					:selected="selection.includes(env.databaseId)"
+					:selectMode="selectMode"
+					:hasMultipleAccounts="hasMultipleAccounts"
+					:selectedEnvelopes="selectedEnvelopes"
+					:compactMode="compactMode"
+					@delete="$emit('delete', env.databaseId)"
+					@move="(ids) => $emit('move', ids)"
+					@update:selected="onEnvelopeSelectToggle(env, index, $event)"
+					@selectMultiple="onEnvelopeSelectMultiple(env, index)"
+					@open:quickActionsSettings="showQuickActionsSettings = true" />
+			</template>
 			<div
 				v-if="loadMoreButton && !loadingMore"
 				:key="'list-collapse-' + searchQuery"
@@ -191,6 +213,7 @@ import IconDelete from 'vue-material-design-icons/TrashCanOutline.vue'
 import Settings from '../components/quickActions/Settings.vue'
 import Envelope from './Envelope.vue'
 import MoveModal from './MoveModal.vue'
+import SectionTitle from './SectionTitle.vue'
 import TagModal from './TagModal.vue'
 import dragEventBus from '../directives/drag-and-drop/util/dragEventBus.js'
 import { matchError } from '../errors/match.js'
@@ -198,6 +221,7 @@ import NoTrashMailboxConfiguredError
 	from '../errors/NoTrashMailboxConfiguredError.js'
 import logger from '../logger.js'
 import useMainStore from '../store/mainStore.js'
+import { getGroupLabel, groupEnvelopesByDate } from '../util/groupedEnvelopes.js'
 
 export default {
 	name: 'EnvelopeList',
@@ -222,6 +246,7 @@ export default {
 		AlertOctagonIcon,
 		TagIcon,
 		TagModal,
+		SectionTitle,
 		Settings,
 	},
 
@@ -244,6 +269,14 @@ export default {
 		envelopes: {
 			type: Array,
 			required: true,
+		},
+
+		/**
+		 * Split the envelopes in sections by date, each with its own title
+		 */
+		groupByDate: {
+			type: Boolean,
+			default: false,
 		},
 
 		searchQuery: {
@@ -272,11 +305,6 @@ export default {
 			type: Boolean,
 			default: false,
 		},
-
-		dateGrouped: {
-			type: Boolean,
-			default: false,
-		},
 	},
 
 	emits: ['delete', 'loadMore', 'move'],
@@ -298,13 +326,32 @@ export default {
 			return this.mainStore.getPreference('sort-order', 'newest')
 		},
 
+		dateGroups() {
+			if (!this.groupByDate) {
+				return []
+			}
+			return groupEnvelopesByDate(this.envelopes, this.mainStore.syncTimestamp, this.sortOrder)
+		},
+
 		sortedEnvelops() {
+			if (this.groupByDate) {
+				return this.dateGroups.flatMap(([, group]) => group)
+			}
 			if (this.sortOrder === 'oldest') {
 				return [...this.envelopes].sort((a, b) => {
 					return a.dateInt < b.dateInt ? -1 : 1
 				})
 			}
 			return [...this.envelopes]
+		},
+
+		sections() {
+			let offset = 0
+			return this.dateGroups.map(([label, envelopes]) => {
+				const section = { label, title: getGroupLabel(label), envelopes, offset }
+				offset += envelopes.length
+				return section
+			})
 		},
 
 		selectMode() {
