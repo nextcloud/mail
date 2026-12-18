@@ -221,4 +221,54 @@ describe('AccountForm', () => {
 		expect(store.deleteAccount).toHaveBeenCalledWith(account)
 		expect(view.vm.feedback).toBe('Authorization pop-up blocked. Allow pop-ups for this site and try again.')
 	})
+
+	describe('rate limited login', () => {
+		const hint = 'Too many failed login attempts with these credentials. Please check them or try again later.'
+
+		beforeEach(() => {
+			view.vm.mode = 'manual'
+			Object.assign(view.vm.manualConfig, {
+				imapHost: 'imap.tom.turbo',
+				imapPort: 993,
+				imapUser: 'tom',
+				imapPassword: 'secret',
+				smtpHost: 'smtp.tom.turbo',
+				smtpPort: 465,
+				smtpUser: 'tom',
+				smtpPassword: 'secret',
+			})
+		})
+
+		it.each([
+			[true, true],
+			[undefined, false],
+		])('adds a hint to a refused login that was rate limited (rateLimited: %s)', async (rateLimited, hinted) => {
+			vi.spyOn(store, 'startAccountSetup')
+				.mockRejectedValue({ data: { error: 'AUTHENTICATION_WRONG_PASSWORD', service: 'IMAP', rateLimited } })
+
+			await view.vm.onSubmit()
+			await view.vm.$nextTick()
+
+			expect(view.vm.feedback).toBe('IMAP username or password is wrong')
+			expect(view.text().includes(hint)).toBe(hinted)
+		})
+
+		it('drops the hint with the next attempt', async () => {
+			vi.spyOn(store, 'startAccountSetup')
+				.mockRejectedValue({ data: { error: 'AUTHENTICATION_WRONG_PASSWORD', service: 'IMAP', rateLimited: true } })
+			await view.vm.onSubmit()
+			await view.vm.$nextTick()
+			expect(view.text()).toContain(hint)
+			queryIspdb.mockResolvedValueOnce(undefined)
+			queryMx.mockResolvedValueOnce([])
+			view.vm.mode = 'auto'
+			view.vm.autoConfig.password = 'secret'
+
+			await view.vm.onSubmit()
+			await view.vm.$nextTick()
+
+			expect(view.vm.feedback).toBe('Configuration discovery failed. Please use the manual settings')
+			expect(view.text()).not.toContain(hint)
+		})
+	})
 })

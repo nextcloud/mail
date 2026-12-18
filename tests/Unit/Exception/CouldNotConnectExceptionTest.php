@@ -12,10 +12,14 @@ namespace OCA\Mail\Tests\Unit\Exception;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use Horde_Imap_Client_Exception;
 use OCA\Mail\Exception\CouldNotConnectException;
+use OCA\Mail\Exception\LoginRateLimitedException;
 
 final class CouldNotConnectExceptionTest extends TestCase {
 	public function reasonsData(): \Iterator {
 		yield 'wrong password' => [new Horde_Imap_Client_Exception('Authentication failed.', Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED), 'AUTHENTICATION_WRONG_PASSWORD'];
+		yield 'rate limited after a wrong password' => [new LoginRateLimitedException('Authentication failed.'), 'AUTHENTICATION_WRONG_PASSWORD'];
+		yield 'rate limited after a denial' => [new LoginRateLimitedException('Mail server denied authentication.'), 'AUTHENTICATION_DENIED'];
+		yield 'rate limited after an unknown refusal' => [new LoginRateLimitedException(null), 'AUTHENTICATION'];
 		yield 'denied' => [new Horde_Imap_Client_Exception('Mail server denied authentication.', Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED), 'AUTHENTICATION_DENIED'];
 		yield 'unknown refusal' => [new Horde_Imap_Client_Exception('', Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED), 'AUTHENTICATION'];
 		yield 'expired password' => [new Horde_Imap_Client_Exception('', Horde_Imap_Client_Exception::LOGIN_EXPIRED), 'AUTHENTICATION'];
@@ -36,5 +40,13 @@ final class CouldNotConnectExceptionTest extends TestCase {
 		$exception = new CouldNotConnectException($previous, 'IMAP', 'imap.domain.test', 993);
 
 		$this->assertSame($reason, $exception->getReason());
+	}
+
+	public function testIsRateLimited(): void {
+		$limited = new CouldNotConnectException(new LoginRateLimitedException('Authentication failed.'), 'IMAP', 'imap.domain.test', 993);
+		$refused = new CouldNotConnectException(new Horde_Imap_Client_Exception('Authentication failed.', Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED), 'IMAP', 'imap.domain.test', 993);
+
+		$this->assertTrue($limited->isRateLimited());
+		$this->assertFalse($refused->isRateLimited());
 	}
 }
