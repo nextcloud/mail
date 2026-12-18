@@ -787,6 +787,7 @@ OC.L10N.register(
     "Certificate name" : "Certificate name",
     "E-mail address" : "E-mail address",
     "Valid until" : "Valid until",
+    "Invalid certificate" : "ໃບຢັ້ງຢືນບໍ່ຖືກຕ້ອງ",
     "No certificate imported yet" : "No certificate imported yet",
     "Import certificate" : "Import certificate",
     "PKCS #12 Certificate" : "PKCS #12 Certificate",

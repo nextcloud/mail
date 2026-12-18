@@ -795,6 +795,7 @@ OC.L10N.register(
     "Email was not able to be opened" : "Die E-Mail konnte nicht geöffnet werden",
     "Could not print message" : "Nachricht konnte nicht gedruckt werden",
     "Loading thread" : "Unterhaltung wird geladen",
+    "Close message" : "Nachricht schließen",
     "Encrypted & verified " : "Verschlüsselt und überprüft",
     "Signature verified" : "Signatur überprüft",
     "Signature unverified " : "Signatur nicht überprüft",

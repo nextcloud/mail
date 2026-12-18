@@ -1049,6 +1049,7 @@ OC.L10N.register(
     "Certificate name" : "Nome do certificado",
     "E-mail address" : "Endereço de e-mail",
     "Valid until" : "Válido até",
+    "Invalid certificate" : "Certificado inválido",
     "No certificate imported yet" : "Nenhum certificado importado ainda",
     "Import certificate" : "Importar certificado",
     "PKCS #12 Certificate" : "Certificado PKCS #12",

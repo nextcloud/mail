@@ -696,6 +696,7 @@ OC.L10N.register(
     "S/MIME certificates" : "Certificados S/MIME",
     "Certificate name" : "Nome do certificado",
     "Valid until" : "Válido até",
+    "Invalid certificate" : "Certificado inválido",
     "No certificate imported yet" : "Nenhum certificado importado ainda",
     "PKCS #12 Certificate" : "Certificado PKCS #12",
     "PEM Certificate" : "Certificado PEM",

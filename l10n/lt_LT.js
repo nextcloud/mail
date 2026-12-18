@@ -864,6 +864,7 @@ OC.L10N.register(
     "Certificate name" : "Sertifikato pavadinimas",
     "E-mail address" : "El. pašto adresas",
     "Valid until" : "Galioja iki",
+    "Invalid certificate" : "Negaliojantis sertifikatas",
     "No certificate imported yet" : "Dar neimportuotas joks sertifikatas",
     "Import certificate" : "Importuoti sertifikatą",
     "PKCS #12 Certificate" : "PKCS #12 sertifikatas",
