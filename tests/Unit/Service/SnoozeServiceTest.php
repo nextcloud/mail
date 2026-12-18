@@ -11,6 +11,12 @@ namespace OCA\Mail\Tests\Unit\Service;
 
 use ChristophWurst\Nextcloud\Testing\ServiceMockObject;
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use Horde_Imap_Client_Exception;
+use Horde_Imap_Client_Exception_ServerResponse;
+use Horde_Imap_Client_Fetch_Results;
+use Horde_Imap_Client_Interaction_Pipeline;
+use Horde_Imap_Client_Interaction_Server;
+use Horde_Imap_Client_Tokenize;
 use OCA\Mail\Account;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Message;
@@ -59,12 +65,34 @@ final class SnoozeServiceTest extends TestCase {
 
 	public function testWakesAMessageWhoseUnreadFlagTheServerRejects(): void {
 		$this->serviceMock->getParameter('mailManager')->method('flagMessages')
-			->willThrowException(new ServiceException('store rejected'));
+			->willThrowException(new ServiceException('store rejected', 0, new Horde_Imap_Client_Exception_ServerResponse(
+				'IMAP error reported by server.',
+				0,
+				Horde_Imap_Client_Interaction_Server::create(new Horde_Imap_Client_Tokenize('1 NO [CANNOT] Flag not allowed')),
+				new Horde_Imap_Client_Interaction_Pipeline(new Horde_Imap_Client_Fetch_Results()),
+			)));
 		$this->serviceMock->getParameter('mailManager')->expects($this->exactly(2))
 			->method('moveMessage');
 		$this->serviceMock->getParameter('messageSnoozeMapper')->expects($this->exactly(2))
 			->method('deleteByMailboxIdAndUid')
 			->with(10, 100);
+
+		$this->service->wakeMessages();
+	}
+
+	public function testDoesNotWakeAMessageWhenTheServerIsUnreachable(): void {
+		$this->serviceMock->getParameter('mailManager')->method('flagMessages')
+			->willThrowException(new ServiceException(
+				'Could not set message flag on remote IMAP server: Error connecting to mail server.',
+				0,
+				new Horde_Imap_Client_Exception('Error connecting to mail server.', Horde_Imap_Client_Exception::SERVER_CONNECT),
+			));
+		$this->serviceMock->getParameter('mailManager')->expects($this->never())
+			->method('moveMessage');
+		$this->serviceMock->getParameter('messageSnoozeMapper')->expects($this->never())
+			->method('deleteByMailboxIdAndUid');
+		$this->serviceMock->getParameter('logger')->expects($this->exactly(2))
+			->method('error');
 
 		$this->service->wakeMessages();
 	}
