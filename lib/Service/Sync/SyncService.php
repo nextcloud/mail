@@ -114,7 +114,7 @@ class SyncService {
 				$mailbox,
 				$this->logger,
 				$criteria,
-				$knownIds === null ? null : $this->messageMapper->findUidsForIds($mailbox, $knownIds),
+				$knownIds === null ? null : $this->uidsToCheckForChanges($mailbox, $knownIds),
 				!$partialOnly,
 			);
 
@@ -208,6 +208,20 @@ class SyncService {
 			$vanished,
 			$mailbox->getStats()
 		);
+	}
+
+	/**
+	 * Cached \Deleted messages are not listed by the client, so they are checked here too.
+	 * Otherwise a message undeleted on the server would stay hidden until a background sync.
+	 *
+	 * @param int[] $knownIds
+	 * @return int[]
+	 */
+	private function uidsToCheckForChanges(Mailbox $mailbox, array $knownIds): array {
+		return array_values(array_unique(array_merge(
+			$this->messageMapper->findUidsForIds($mailbox, $knownIds),
+			$this->messageMapper->findDeletedUids($mailbox),
+		)));
 	}
 
 	/**

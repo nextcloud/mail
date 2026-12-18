@@ -222,6 +222,28 @@ final class SyncServiceTest extends TestCase {
 		$this->assertEquals(new Response([], [], [], new MailboxStats(33000, 24000, null)), $response);
 	}
 
+	public function testPartialSyncChecksCachedDeletedMessagesForFlagChanges(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = $this->createCachedMailbox();
+		$this->messageMapper->method('findUidsForIds')
+			->with($mailbox, [1])
+			->willReturn([10]);
+		$this->messageMapper->method('findDeletedUids')
+			->with($mailbox)
+			->willReturn([30, 10]);
+		$this->messageMapper->method('findNewIds')
+			->willReturn([]);
+		$this->messageMapper->method('findByMailboxAndIds')
+			->willReturn([]);
+		$this->messageConnector->expects($this->once())
+			->method('syncMailbox')
+			->with($account, $mailbox, $this->isInstanceOf(\Psr\Log\LoggerInterface::class), 0, [10, 30], true)
+			->willReturn(new \OCA\Mail\Protocol\SyncResult());
+
+		$this->syncService->syncMailbox($account, $mailbox, 0, true, null, [1]);
+	}
+
 	public function testPartialSyncReadsTheCache(): void {
 		$account = $this->createMock(Account::class);
 		$account->method('getUserId')->willReturn('user');
