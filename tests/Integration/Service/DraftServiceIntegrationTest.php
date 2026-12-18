@@ -98,6 +98,7 @@ final class DraftServiceIntegrationTest extends TestCase {
 			new NullLogger(),
 			Server::get(ITimeFactory::class),
 			Server::get(MessagePermissionService::class),
+			Server::get(AccountService::class),
 		);
 		$this->client = $this->getClient($this->account);
 		$this->mapper = Server::get(LocalMessageMapper::class);
