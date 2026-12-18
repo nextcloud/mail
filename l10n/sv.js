@@ -1046,6 +1046,7 @@ OC.L10N.register(
     "Certificate name" : "Certifikatets namn",
     "E-mail address" : "E-postadress",
     "Valid until" : "Giltigt till",
+    "Invalid certificate" : "Ogiltigt certifikat",
     "No certificate imported yet" : "Certifikat saknas",
     "Import certificate" : "Importera certifikat",
     "PKCS #12 Certificate" : "PKCS #12-certifikat",

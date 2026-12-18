@@ -1008,6 +1008,7 @@ OC.L10N.register(
     "Certificate name" : "Sertifika adı",
     "E-mail address" : "E-posta adresi",
     "Valid until" : "Geçerlilik",
+    "Invalid certificate" : "Sertifika geçersiz",
     "No certificate imported yet" : "henüz bir sertifika içe aktarılmamış",
     "Import certificate" : "Sertifikayı içe aktar",
     "PKCS #12 Certificate" : "PKCS #12 sertifikası",

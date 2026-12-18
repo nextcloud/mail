@@ -838,6 +838,7 @@ OC.L10N.register(
     "Certificate name" : "نام گواهی",
     "E-mail address" : "آدرس ایمیل",
     "Valid until" : "معتبر تا",
+    "Invalid certificate" : "گواهی نامعتبر",
     "No certificate imported yet" : "هنوز گواهی‌ای وارد نشده است",
     "Import certificate" : "وارد کردن گواهی",
     "PKCS #12 Certificate" : "گواهی PKCS #12",

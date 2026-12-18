@@ -849,6 +849,7 @@
     "Certificate name" : "Název certifikátu",
     "E-mail address" : "E-mailová adresa",
     "Valid until" : "Platný do",
+    "Invalid certificate" : "Neplatný certifikát",
     "No certificate imported yet" : "Zatím nenaimportovány žádné certifikáty",
     "Import certificate" : "Naimportovat certifikát",
     "PKCS #12 Certificate" : "PKCS #12 certifkát",

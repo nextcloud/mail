@@ -187,6 +187,7 @@ OC.L10N.register(
     "User" : "Mtumiaji",
     "Delete certificate" : "Delete certificate",
     "Valid until" : "Halali mpaka",
+    "Invalid certificate" : "Invalid certificate",
     "Certificate" : "Cheti",
     "Submit" : "Wasilisha",
     "Guest" : "Mgeni",

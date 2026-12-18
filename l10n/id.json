@@ -992,6 +992,7 @@
     "Certificate name" : "Nama sertifikat",
     "E-mail address" : "Alamat email",
     "Valid until" : "Berlaku hingga",
+    "Invalid certificate" : "Sertifikat tidak valid",
     "No certificate imported yet" : "Belum ada sertifikat yang diimpor",
     "Import certificate" : "Impor sertifikat",
     "PKCS #12 Certificate" : "Sertifikat PKCS #12",
