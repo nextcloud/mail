@@ -20,6 +20,7 @@ use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper as DatabaseMessageMapper;
 use OCA\Mail\Db\Tag;
 use OCA\Mail\Db\TagMapper;
+use OCA\Mail\Events\MailboxCacheClearedEvent;
 use OCA\Mail\Events\NewMessagesSynchronized;
 use OCA\Mail\Events\SynchronizationEvent;
 use OCA\Mail\Exception\ClientException;
@@ -172,13 +173,13 @@ class ImapToDbSynchronizer {
 	 */
 	private function resetCache(Account $account, Mailbox $mailbox): void {
 		$id = $account->getId() . ':' . $mailbox->getName();
-		$this->atomicRetry(function () use ($mailbox): void {
+		$this->atomicRetry(function () use ($account, $mailbox): void {
 			$this->dbMapper->deleteAll($mailbox);
 			$mailbox->setSyncNewToken(null);
 			$mailbox->setSyncChangedToken(null);
 			$mailbox->setSyncVanishedToken(null);
-			$mailbox->setContextChatImportScheduled(false);
 			$this->mailboxMapper->update($mailbox);
+			$this->dispatcher->dispatchTyped(new MailboxCacheClearedEvent($account, $mailbox));
 		}, $this->db);
 		$this->logger->debug("All messages of $id cleared");
 	}

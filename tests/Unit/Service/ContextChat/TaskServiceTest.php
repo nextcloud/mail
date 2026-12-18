@@ -20,6 +20,7 @@ use OCA\Mail\Service\ContextChat\TaskService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
+use OCP\IDBConnection;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class TaskServiceTest extends TestCase {
@@ -28,6 +29,7 @@ final class TaskServiceTest extends TestCase {
 	private TaskMapper&MockObject $taskMapper;
 	private MailboxMapper&MockObject $mailboxMapper;
 	private MessageMapper&MockObject $messageMapper;
+	private IDBConnection&MockObject $db;
 	private TaskService $taskService;
 
 	protected function setUp(): void {
@@ -36,6 +38,7 @@ final class TaskServiceTest extends TestCase {
 		$this->taskMapper = $this->createMock(TaskMapper::class);
 		$this->mailboxMapper = $this->createMock(MailboxMapper::class);
 		$this->messageMapper = $this->createMock(MessageMapper::class);
+		$this->db = $this->createMock(IDBConnection::class);
 		$timeFactory = $this->createMock(ITimeFactory::class);
 		$timeFactory->method('getTime')
 			->willReturn(self::NOW);
@@ -45,6 +48,7 @@ final class TaskServiceTest extends TestCase {
 			$this->mailboxMapper,
 			$this->messageMapper,
 			$timeFactory,
+			$this->db,
 		);
 	}
 
@@ -64,12 +68,11 @@ final class TaskServiceTest extends TestCase {
 			->willReturn($ids);
 	}
 
-	private function expectMarkedMailbox(Mailbox $mailbox): void {
+	private function mockMarking(bool $marked): void {
 		$this->mailboxMapper->expects(self::once())
-			->method('update')
-			->with($this->callback(static fn (Mailbox $updated): bool => $updated === $mailbox
-				&& $updated->getContextChatImportScheduled() === true))
-			->willReturnArgument(0);
+			->method('markContextChatImportScheduled')
+			->with(7)
+			->willReturn($marked);
 	}
 
 	public function testScheduleImportQueuesTheMailboxFromTheStart(): void {
@@ -83,7 +86,9 @@ final class TaskServiceTest extends TestCase {
 			->with($this->callback(static fn (Task $task): bool => $task->getMailboxId() === 7
 				&& $task->getLastMessageId() === 0))
 			->willReturnArgument(0);
-		$this->expectMarkedMailbox($mailbox);
+		$this->mockMarking(true);
+		$this->db->expects(self::once())
+			->method('commit');
 
 		$this->taskService->scheduleImport($mailbox);
 	}
@@ -101,7 +106,7 @@ final class TaskServiceTest extends TestCase {
 			->method('update')
 			->with($this->callback(static fn (Task $task): bool => $task->getLastMessageId() === 0))
 			->willReturnArgument(0);
-		$this->expectMarkedMailbox($mailbox);
+		$this->mockMarking(true);
 
 		$this->taskService->scheduleImport($mailbox);
 	}
@@ -113,7 +118,18 @@ final class TaskServiceTest extends TestCase {
 			->method('insert');
 		$this->taskMapper->expects(self::never())
 			->method('update');
-		$this->expectMarkedMailbox($mailbox);
+		$this->mockMarking(true);
+
+		$this->taskService->scheduleImport($mailbox);
+	}
+
+	public function testScheduleImportQueuesNothingWhenTheMailboxWasResetOrMarkedMeanwhile(): void {
+		$mailbox = $this->createCachedMailbox();
+		$this->mockMarking(false);
+		$this->messageMapper->expects(self::never())
+			->method('findIdsAfter');
+		$this->taskMapper->expects(self::never())
+			->method('insert');
 
 		$this->taskService->scheduleImport($mailbox);
 	}
@@ -135,7 +151,7 @@ final class TaskServiceTest extends TestCase {
 		$this->taskMapper->expects(self::never())
 			->method('insert');
 		$this->mailboxMapper->expects(self::never())
-			->method('update');
+			->method('markContextChatImportScheduled');
 
 		$this->taskService->scheduleImport($mailbox);
 	}
@@ -147,8 +163,11 @@ final class TaskServiceTest extends TestCase {
 			->willThrowException(new DoesNotExistException(''));
 		$this->taskMapper->method('insert')
 			->willThrowException(new Exception('insert failed'));
-		$this->mailboxMapper->expects(self::never())
-			->method('update');
+		$this->mockMarking(true);
+		$this->db->expects(self::once())
+			->method('rollBack');
+		$this->db->expects(self::never())
+			->method('commit');
 		$this->expectException(Exception::class);
 
 		$this->taskService->scheduleImport($mailbox);
