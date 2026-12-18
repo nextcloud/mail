@@ -18,6 +18,7 @@ use OCA\Mail\Db\LocalAttachmentMapper;
 use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
+use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Exception\UploadException;
@@ -795,7 +796,15 @@ final class AttachmentServiceTest extends TestCase {
 		$this->assertSame([], $result);
 	}
 
-	public function testGetAttachmentNamesServiceException(): void {
+	public function attachmentNamesLoadFailureProvider(): \Iterator {
+		yield 'service exception' => [new ServiceException()];
+		yield 'message gone from server' => [new ClientException('Message not found on remote server')];
+	}
+
+	/**
+	 * @dataProvider attachmentNamesLoadFailureProvider
+	 */
+	public function testGetAttachmentNamesLoadFailure(\Exception $exception): void {
 		// Arrange
 		$account = $this->createConfiguredMock(Account::class, ['getUserId' => 'user1', 'getId' => 1]);
 		$mailbox = new Mailbox();
@@ -805,7 +814,7 @@ final class AttachmentServiceTest extends TestCase {
 		$this->cache->expects(self::once())->method('get')->willReturn(null);
 		$this->mailManager->expects(self::once())
 			->method('getImapMessage')
-			->willThrowException(new ServiceException());
+			->willThrowException($exception);
 		$this->logger->expects(self::once())->method('warning');
 		$this->cache->expects(self::once())->method('set')->with(self::anything(), []);
 
