@@ -648,6 +648,30 @@ final class MessageMapperTest extends TestCase {
 		self::assertEquals([$matching], $result);
 	}
 
+	public function testFindMessageIdsByUidsReturnsTheStoredIdsOfTheMailbox(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$this->insertMessage(10, 1);
+		$this->insertMessage(11, 1);
+		$this->insertMessage(10, 2);
+
+		$messageIds = $this->mapper->findMessageIdsByUids($mailbox, [10, 11, 12]);
+
+		ksort($messageIds);
+		$this->assertSame([
+			10 => '<abc101@123.com>',
+			11 => '<abc111@123.com>',
+		], $messageIds);
+	}
+
+	public function testFindMessageIdsByUidsWithoutUids(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$this->insertMessage(10, 1);
+
+		$this->assertSame([], $this->mapper->findMessageIdsByUids($mailbox, []));
+	}
+
 	public function testResetInReplyTo() : void {
 		$account = $this->createMock(Account::class);
 		$account->method('getId')->willReturn(13);

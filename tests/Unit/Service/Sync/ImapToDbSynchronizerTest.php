@@ -633,6 +633,71 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->assertSame([range(1, $chunkSize), range($chunkSize + 1, 2 * $chunkSize), [2 * $chunkSize + 1]], $this->fetchedChunks);
 	}
 
+	public function testPartialSyncComparesTagsOfChangedMessagesWithTheStoredMessageId(): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		$this->mockImapSync([], [5, 6]);
+		$this->imapMapper->method('findByIds')
+			->willReturn([
+				$this->stubImapMessage(5, '<generated-on-this-fetch@nextcloud-mail-generated>'),
+				$this->stubImapMessage(6, '<header@example.com>'),
+			]);
+		$this->dbMapper->expects($this->once())
+			->method('findMessageIdsByUids')
+			->with($mailbox, [5, 6])
+			->willReturn([
+				5 => '<generated-on-first-sync@nextcloud-mail-generated>',
+				6 => '<header@example.com>',
+			]);
+		$updatedMessageIds = [];
+		$this->dbMapper->expects($this->once())
+			->method('updateBulk')
+			->willReturnCallback(function (Account $account, bool $permflagsEnabled, Message ...$messages) use (&$updatedMessageIds): array {
+				foreach ($messages as $message) {
+					$updatedMessageIds[$message->getUid()] = $message->getMessageId();
+				}
+				return $messages;
+			});
+
+		$this->synchronizer->sync(
+			$account,
+			$client,
+			$mailbox,
+			$this->createStub(LoggerInterface::class),
+		);
+
+		$this->assertSame([
+			5 => '<generated-on-first-sync@nextcloud-mail-generated>',
+			6 => '<header@example.com>',
+		], $updatedMessageIds);
+	}
+
+	public function testPartialSyncKeepsTheFetchedMessageIdWhenNoneIsStored(): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		$this->mockImapSync([], [7]);
+		$this->imapMapper->method('findByIds')
+			->willReturn([$this->stubImapMessage(7, '<fetched@example.com>')]);
+		$this->dbMapper->method('findMessageIdsByUids')
+			->willReturn([]);
+		$updatedMessageIds = [];
+		$this->dbMapper->expects($this->once())
+			->method('updateBulk')
+			->willReturnCallback(function (Account $account, bool $permflagsEnabled, Message ...$messages) use (&$updatedMessageIds): array {
+				foreach ($messages as $message) {
+					$updatedMessageIds[$message->getUid()] = $message->getMessageId();
+				}
+				return $messages;
+			});
+
+		$this->synchronizer->sync(
+			$account,
+			$client,
+			$mailbox,
+			$this->createStub(LoggerInterface::class),
+		);
+
+		$this->assertSame([7 => '<fetched@example.com>'], $updatedMessageIds);
+	}
+
 	public function testPartialSyncSkipsChangedChunksWithoutMessages(): void {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
 		$chunkSize = ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE;
@@ -920,6 +985,15 @@ final class ImapToDbSynchronizerTest extends TestCase {
 				$this->fetchedChunks[] = $uids;
 				return $this->stubImapMessages($uids);
 			});
+	}
+
+	private function stubImapMessage(int $uid, string $messageId): IMAPMessage {
+		$message = new Message();
+		$message->setUid($uid);
+		$message->setMessageId($messageId);
+		$imapMessage = $this->createStub(IMAPMessage::class);
+		$imapMessage->method('toDbMessage')->willReturn($message);
+		return $imapMessage;
 	}
 
 	/**

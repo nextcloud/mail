@@ -1365,6 +1365,36 @@ class MessageMapper extends QBMapper {
 	}
 
 	/**
+	 * Load the stored Message-ID of each given UID
+	 *
+	 * @param int[] $uids
+	 * @return array<int, string> Message-IDs keyed by UID; UIDs without a stored Message-ID are left out
+	 */
+	public function findMessageIdsByUids(Mailbox $mailbox, array $uids): array {
+		$qb = $this->db->getQueryBuilder();
+		$select = $qb
+			->select('uid', 'message_id')
+			->from($this->getTableName())
+			->where(
+				$qb->expr()->eq('mailbox_id', $qb->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
+				$qb->expr()->in('uid', $qb->createParameter('uids'), IQueryBuilder::PARAM_INT_ARRAY),
+			);
+
+		$messageIds = [];
+		foreach (array_chunk($uids, 1000) as $chunk) {
+			$select->setParameter('uids', $chunk, IQueryBuilder::PARAM_INT_ARRAY);
+			$result = $select->executeQuery();
+			while (($row = $result->fetch()) !== false) {
+				if ($row['message_id'] !== null && $row['message_id'] !== '') {
+					$messageIds[(int)$row['uid']] = (string)$row['message_id'];
+				}
+			}
+			$result->closeCursor();
+		}
+		return $messageIds;
+	}
+
+	/**
 	 * @param Mailbox $mailbox
 	 * @param string $userId
 	 * @param int[] $ids
