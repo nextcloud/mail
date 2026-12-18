@@ -188,4 +188,31 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		self::assertEqualsCanonicalizing([$uid, ...$newUids], Server::get(DbMessageMapper::class)->findAllUids($inbox));
 		self::assertNotSame($tokenAfterInitialSync, $mailboxMapper->findById($inbox->getId())->getSyncNewToken());
 	}
+
+	public function testForcedSyncOfACachedMailboxSyncsChangedAndVanishedMessages(): void {
+		$uids = [];
+		foreach (['Message 1', 'Message 2'] as $subject) {
+			$message = $this->getMessageBuilder()
+				->from('ralph@buffington@domain.tld')
+				->to('user@domain.tld')
+				->subject($subject)
+				->finish();
+			$uids[] = $this->saveMessage('INBOX', $message, $this->account);
+		}
+		[$flaggedUid, $deletedUid] = $uids;
+		$account = new Account($this->account);
+		Server::get(MailManager::class)->getMailboxes($account);
+		$inbox = Server::get(MailboxMapper::class)->find($account, 'INBOX');
+		$this->synchronizer->syncAccount($account, Server::get(LoggerInterface::class));
+		$dbMessageMapper = Server::get(DbMessageMapper::class);
+		self::assertEqualsCanonicalizing($uids, $dbMessageMapper->findAllUids($inbox));
+		self::assertFalse($dbMessageMapper->findByUids($inbox, [$flaggedUid])[0]->getFlagFlagged());
+		$this->deleteMessagesExternally('INBOX', [$deletedUid]);
+		$this->flagMessage('INBOX', $flaggedUid);
+
+		$this->synchronizer->syncAccount($account, Server::get(LoggerInterface::class), true);
+
+		self::assertEqualsCanonicalizing([$flaggedUid], $dbMessageMapper->findAllUids($inbox));
+		self::assertTrue($dbMessageMapper->findByUids($inbox, [$flaggedUid])[0]->getFlagFlagged());
+	}
 }
