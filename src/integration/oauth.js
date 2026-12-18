@@ -9,14 +9,26 @@ import logger from '../logger.js'
 export const CONSENT_BLOCKED = 'OAUTH_CONSENT_BLOCKED'
 export const CONSENT_ABORTED = 'OAUTH_CONSENT_ABORTED'
 
-export async function getUserConsent(redirectUrl) {
+export function openConsentWindow(url = '') {
 	const ssoWindow = window.open(
-		redirectUrl,
+		url,
 		t('mail', 'Connect OAUTH2 account'),
 		'toolbar=no, menubar=no, width=600, height=700',
 	)
 	if (!ssoWindow) {
 		throw new Error(CONSENT_BLOCKED)
+	}
+	return ssoWindow
+}
+
+export async function getUserConsent(redirectUrl, openedWindow = null) {
+	let ssoWindow = openedWindow
+	if (!ssoWindow) {
+		ssoWindow = openConsentWindow(redirectUrl)
+	} else if (ssoWindow.closed) {
+		throw new Error(CONSENT_ABORTED)
+	} else {
+		ssoWindow.location.href = redirectUrl
 	}
 	ssoWindow.focus()
 	await new Promise((resolve, reject) => {
