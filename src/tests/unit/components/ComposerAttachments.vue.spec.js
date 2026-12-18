@@ -8,6 +8,7 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import mitt from 'mitt'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ComposerAttachments from '../../../components/ComposerAttachments.vue'
+import { getClient } from '../../../dav/client.js'
 import Nextcloud from '../../../mixins/Nextcloud.js'
 import { uploadLocalAttachment } from '../../../service/AttachmentService.js'
 import { shareFile } from '../../../service/FileSharingService.js'
@@ -16,6 +17,7 @@ vi.mock('@nextcloud/dialogs', async (importOriginal) => ({
 	...await importOriginal(),
 	showError: vi.fn(),
 }))
+vi.mock('../../../dav/client.js')
 vi.mock('../../../service/AttachmentService.js')
 vi.mock('../../../service/FileSharingService.js')
 
@@ -191,5 +193,98 @@ describe('ComposerAttachments', () => {
 		await view.vm.onAddCloudAttachmentLink([{ path: '/a.txt' }])
 
 		expect(view.vm.sharingLinks).toBe(false)
+	})
+
+	it('uploads a new file and inserts its share link', async () => {
+		const putFileContents = vi.fn().mockResolvedValue(true)
+		getClient.mockReturnValue({ createDirectory: vi.fn().mockResolvedValue(undefined), putFileContents })
+		shareFile.mockResolvedValue('https://cloud.example.com/s/a.txt')
+		const appendToBody = vi.fn()
+		view.props('bus').on('append-to-body-at-cursor', appendToBody)
+
+		const file = new File(['a'], 'a.txt')
+		const target = { files: [file], value: 'a.txt' }
+		await view.vm.onCloudUploadSelected({ target })
+
+		expect(getClient).toHaveBeenCalledWith('files')
+		expect(putFileContents).toHaveBeenCalledWith('/Email Attachments/a.txt', expect.any(ArrayBuffer), { contentLength: file.size })
+		expect(shareFile).toHaveBeenCalledTimes(1)
+		expect(shareFile.mock.calls[0][0]).toBe('/Email Attachments/a.txt')
+		expect(appendToBody).toHaveBeenCalledWith('<a href="https://cloud.example.com/s/a.txt">https://cloud.example.com/s/a.txt</a>')
+		expect(target.value).toBe('')
+	})
+
+	it('reuses the attachments folder when it already exists', async () => {
+		const exists = new Error('Method Not Allowed')
+		exists.status = 405
+		const createDirectory = vi.fn().mockRejectedValue(exists)
+		const putFileContents = vi.fn().mockResolvedValue(true)
+		getClient.mockReturnValue({ createDirectory, putFileContents })
+		shareFile.mockResolvedValue('https://cloud.example.com/s/a.txt')
+
+		await view.vm.onCloudUploadSelected({ target: { files: [new File(['a'], 'a.txt')], value: '' } })
+
+		expect(createDirectory).toHaveBeenCalledWith('/Email Attachments')
+		expect(putFileContents).toHaveBeenCalled()
+		expect(showError).not.toHaveBeenCalled()
+	})
+
+	it('reports a failure to create the attachments folder', async () => {
+		const failure = new Error('Forbidden')
+		failure.status = 403
+		const putFileContents = vi.fn()
+		getClient.mockReturnValue({ createDirectory: vi.fn().mockRejectedValue(failure), putFileContents })
+
+		await view.vm.onCloudUploadSelected({ target: { files: [new File(['a'], 'a.txt')], value: '' } })
+
+		expect(showError).toHaveBeenCalledWith('Could not upload the file')
+		expect(putFileContents).not.toHaveBeenCalled()
+	})
+
+	it('reports a failed upload and inserts no link', async () => {
+		const putFileContents = vi.fn().mockRejectedValue(new Error('upload failed'))
+		getClient.mockReturnValue({ createDirectory: vi.fn().mockResolvedValue(undefined), putFileContents })
+		const appendToBody = vi.fn()
+		view.props('bus').on('append-to-body-at-cursor', appendToBody)
+
+		await view.vm.onCloudUploadSelected({ target: { files: [new File(['a'], 'a.txt')], value: '' } })
+
+		expect(showError).toHaveBeenCalledWith('Could not upload a.txt')
+		expect(appendToBody).not.toHaveBeenCalled()
+	})
+
+	it('inserts no link when sharing an uploaded file fails', async () => {
+		const putFileContents = vi.fn().mockResolvedValue(true)
+		getClient.mockReturnValue({ createDirectory: vi.fn().mockResolvedValue(undefined), putFileContents })
+		shareFile.mockRejectedValue(new Error('share failed'))
+		const appendToBody = vi.fn()
+		view.props('bus').on('append-to-body-at-cursor', appendToBody)
+
+		await view.vm.onCloudUploadSelected({ target: { files: [new File(['a'], 'a.txt')], value: '' } })
+
+		expect(putFileContents).toHaveBeenCalled()
+		expect(appendToBody).not.toHaveBeenCalled()
+		expect(view.vm.sharingLinks).toBe(false)
+	})
+
+	it('uploads and shares every selected file', async () => {
+		const putFileContents = vi.fn().mockResolvedValue(true)
+		getClient.mockReturnValue({ createDirectory: vi.fn().mockResolvedValue(undefined), putFileContents })
+		shareFile.mockImplementation((path) => Promise.resolve(`https://cloud.example.com/s${path}`))
+		const appendToBody = vi.fn()
+		view.props('bus').on('append-to-body-at-cursor', appendToBody)
+
+		await view.vm.onCloudUploadSelected({
+			target: { files: [new File(['a'], 'a.txt'), new File(['b'], 'b.txt')], value: '' },
+		})
+
+		expect(putFileContents).toHaveBeenCalledTimes(2)
+		expect(appendToBody).toHaveBeenCalledWith('<a href="https://cloud.example.com/s/Email Attachments/a.txt">https://cloud.example.com/s/Email Attachments/a.txt</a><br><a href="https://cloud.example.com/s/Email Attachments/b.txt">https://cloud.example.com/s/Email Attachments/b.txt</a>')
+	})
+
+	it('does nothing when no file was selected', async () => {
+		await view.vm.onCloudUploadSelected({ target: { files: [], value: '' } })
+
+		expect(getClient).not.toHaveBeenCalled()
 	})
 })
