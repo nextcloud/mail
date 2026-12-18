@@ -103,7 +103,7 @@ export default {
     box-sizing: border-box;
     display: flex;
     justify-content: space-between;
-    align-items: flex-start;
+    align-items: center;
     margin: 10px;
     flex-wrap: wrap;
 
@@ -153,7 +153,6 @@ export default {
 		padding: 0;
 		background: transparent;
 		border: none;
-		margin: 6px -2px 0 0;
 	}
 }
 
@@ -189,7 +188,6 @@ export default {
 	text-overflow: ellipsis;
 	overflow: hidden;
 	white-space:nowrap;
-	margin-bottom: 3px;
 }
 
 .new-message-attachment-size {
