@@ -52,7 +52,6 @@
 		".github/workflows/npm-audit-fix.yml",
 		".github/workflows/npm-audit-fix-selective.yml",
 		".github/workflows/openapi.yml",
-		".github/workflows/pr-feedback.yml",
 		".github/workflows/psalm-matrix.yml",
 		".github/workflows/reuse.yml"
 	],
