@@ -96,6 +96,8 @@ class JmapOperationsService {
 		'header:List-Unsubscribe:asURLs',
 		'header:List-Unsubscribe-Post:asText',
 		'header:X-AI-Generated:asText',
+		'header:X-NC-Governance-Resource:asText',
+		'header:X-NC-Governance-Draft:asText',
 	];
 
 	protected array $entityBodyPropertiesDefault = [
