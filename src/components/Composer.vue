@@ -787,6 +787,7 @@ export default {
 		'update:smimeEncrypt',
 		'update:requestMdn',
 		'update:isAiGenerated',
+		'update:smartReply',
 		'draft',
 		'update:fromAccount',
 		'update:fromAlias',
@@ -1471,11 +1472,10 @@ export default {
 			if ((this.isReply || this.isForward) && !this.replyOnTop) {
 				this.$refs.editor.editorExecute('moveCursorBelowQuote')
 			}
-			// TODO: the editor is recreated on editorMode change, so this re-appends the
-			// smart reply and re-arms isAiGeneratedVal even after the user unchecked it.
 			if (this.smartReply) {
 				this.bus.emit('append-to-body-at-cursor', this.smartReply)
 				this.isAiGeneratedVal = true
+				this.$emit('update:smartReply', null)
 			}
 		},
 
