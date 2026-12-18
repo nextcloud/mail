@@ -96,7 +96,8 @@ class SyncService {
 		?string $filter = null,
 		bool $threaded = false,
 	): Response {
-		if ($partialOnly && !$mailbox->isCached()) {
+		$isCached = $mailbox->isCached();
+		if ($partialOnly && !$isCached) {
 			throw MailboxNotCachedException::from($mailbox);
 		}
 		// Web syncs need all three locks, which the synchronizer only tries to take after logging in to the mail server
@@ -113,7 +114,6 @@ class SyncService {
 			$this->logger,
 			$criteria,
 			$knownIds === null ? null : $this->messageMapper->findUidsForIds($mailbox, $knownIds),
-			!$partialOnly
 		);
 
 		if ($mailbox->getSelectable() !== false) {
@@ -122,7 +122,7 @@ class SyncService {
 
 		$client->logout();
 
-		if (!$partialOnly) {
+		if (!$isCached) {
 			// The initial sync fills the cache of a mailbox the client has not
 			// loaded yet; the client loads the first page from the message list
 			// right after. Returning the cache as new messages here would send
