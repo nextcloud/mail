@@ -27,6 +27,7 @@ use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\IMAP\Charset\Converter;
 use OCA\Mail\Model\IMAPMessage;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\Html;
 use OCA\Mail\Service\PhishingDetection\PhishingDetectionService;
 use OCA\Mail\Service\SmimeService;
@@ -59,6 +60,7 @@ class ImapMessageFetcher {
 	private string $dispositionNotificationTo = '';
 	private bool $hasDkimSignature = false;
 	private bool $hasAiGeneratedHeader = false;
+	private ?string $governanceDraftHeader = null;
 	private array $phishingDetails = [];
 	private ?string $unsubscribeUrl = null;
 	private bool $isOneClickUnsubscribe = false;
@@ -284,6 +286,7 @@ class ImapMessageFetcher {
 			$signatureIsValid,
 			$this->htmlService, // TODO: drop the html service dependency
 			$this->isPgpMimeEncrypted,
+			$this->governanceDraftHeader,
 		);
 	}
 
@@ -579,6 +582,7 @@ class ImapMessageFetcher {
 
 		$aiGeneratedHeader = $parsedHeaders->getHeader(LocalMessage::HEADER_AI_GENERATED);
 		$this->hasAiGeneratedHeader = $aiGeneratedHeader !== null && trim($aiGeneratedHeader->value_single) === '1';
+		$this->governanceDraftHeader = $parsedHeaders->getHeader(GovernanceLabelService::DRAFT_HEADER)?->value_single;
 
 		if ($this->runPhishingCheck) {
 			$this->phishingDetails = $this->phishingDetectionService->checkHeadersForPhishing($this->userId, $parsedHeaders, $fetch->getFlags(), $this->hasHtmlMessage, $this->htmlMessage);

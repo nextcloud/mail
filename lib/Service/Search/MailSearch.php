@@ -20,6 +20,7 @@ use OCA\Mail\Exception\MailboxLockedException;
 use OCA\Mail\Exception\MailboxNotCachedException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\IMAP\PreviewEnhancer;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\MailManager;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -35,6 +36,7 @@ class MailSearch implements IMailSearch {
 		private MessageMapper $messageMapper,
 		private PreviewEnhancer $previewEnhancer,
 		ITimeFactory $timeFactory,
+		private GovernanceLabelService $governanceLabelService,
 	) {
 		$this->timeFactory = $timeFactory;
 	}
@@ -51,6 +53,7 @@ class MailSearch implements IMailSearch {
 		if ($processed === []) {
 			throw new DoesNotExistException('Message does not exist');
 		}
+		$this->governanceLabelService->applyAssignedLabels($account->getUserId(), $processed);
 		return $processed[0];
 	}
 
@@ -101,7 +104,8 @@ class MailSearch implements IMailSearch {
 			$query->addFlag(Flag::not(Flag::DELETED));
 		}
 
-		$messages = $this->messageMapper->findByIds($account->getUserId(),
+		$accountUserId = $account->getUserId();
+		$messages = $this->messageMapper->findByIds($accountUserId,
 			$this->getIdsLocally($account, $mailbox, $query, $sortOrder, $limit, $matchUnreadThreads),
 			$sortOrder,
 		);
@@ -109,13 +113,16 @@ class MailSearch implements IMailSearch {
 			$messages = $this->messageMapper->findThreadUnreadState($messages);
 		}
 
-		return $this->previewEnhancer->process(
+		$messages = $this->previewEnhancer->process(
 			$account,
 			$mailbox,
 			$messages,
 			true,
 			$userId
 		);
+		$this->governanceLabelService->applyAssignedLabels($accountUserId, $messages);
+
+		return $messages;
 	}
 
 	/**
