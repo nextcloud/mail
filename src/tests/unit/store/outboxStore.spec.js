@@ -39,7 +39,7 @@ describe('outboxStore', () => {
 		const sent = store.sendMessageWithUndo({ id: 7 })
 
 		expect(showUndo).toHaveBeenCalledWith(
-			'Message will be sent in 10 seconds',
+			'Message will be sent in 15 seconds',
 			expect.any(Function),
 			expect.objectContaining({ timeout: UNDO_DELAY }),
 		)
