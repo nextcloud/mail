@@ -117,6 +117,7 @@ import {
 	updateTextBlock,
 } from '../../service/TextBlockService.js'
 import * as ThreadService from '../../service/ThreadService.js'
+import { mailboxHasRights } from '../../util/acl.js'
 import { sortAliases } from '../../util/emailAddress.js'
 import { normalizedEnvelopeListId } from '../../util/normalization.js'
 import {
@@ -470,8 +471,8 @@ export default function mainStoreActions() {
 
 				if (mailbox.isUnified) {
 					const findIndividual = findIndividualMailboxes(this.getMailboxes, mailbox.specialRole)
-					const individualMailboxes = findIndividual(this.getAccounts)
-					return Promise.all(individualMailboxes.map((mb) => this.markMailboxReadMutation({
+					const individualMailboxes = findIndividual(this.getAccounts).filter((mb) => mailboxHasRights(mb, 's'))
+					return Promise.all(individualMailboxes.map((mb) => this.markMailboxRead({
 						accountId: mb.accountId,
 						mailboxId: mb.databaseId,
 					})))

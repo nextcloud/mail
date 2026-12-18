@@ -15,7 +15,7 @@ import * as MessageService from '../../../service/MessageService.js'
 import * as NotificationService from '../../../service/NotificationService.js'
 import * as OutboxService from '../../../service/OutboxService.js'
 import * as PreferenceService from '../../../service/PreferenceService.js'
-import { PAGE_SIZE, PRIORITY_INBOX_ID, UNIFIED_INBOX_ID } from '../../../store/constants.js'
+import { PAGE_SIZE, PRIORITY_INBOX_ID, UNIFIED_ACCOUNT_ID, UNIFIED_INBOX_ID } from '../../../store/constants.js'
 import useMainStore from '../../../store/mainStore.js'
 import useOutboxStore from '../../../store/outboxStore.js'
 import { normalizedEnvelopeListId } from '../../../util/normalization.js'
@@ -2338,6 +2338,75 @@ describe('Vuex store actions', () => {
 
 			expect(DraftService.moveDraft).toHaveBeenCalledWith(7)
 			expect(OutboxService.updateMessage).not.toHaveBeenCalled()
+		})
+	})
+
+	describe('markMailboxRead', () => {
+		let accounts
+
+		beforeEach(() => {
+			accounts = [{ id: 13 }, { id: 26 }]
+			store.syncEnvelopes = vi.fn(async () => {})
+			MailboxService.markMailboxRead.mockResolvedValue(undefined)
+			for (const account of accounts) {
+				store.addAccountMutation(account)
+			}
+			store.addMailboxMutation({
+				account: accounts[0],
+				mailbox: { name: 'INBOX', databaseId: 11, specialRole: 'inbox', unread: 5 },
+			})
+			store.addMailboxMutation({
+				account: accounts[0],
+				mailbox: { name: 'Drafts', databaseId: 12, specialRole: 'draft', unread: 2 },
+			})
+			store.addMailboxMutation({
+				account: accounts[1],
+				mailbox: { name: 'INBOX', databaseId: 21, specialRole: 'inbox', unread: 5 },
+			})
+		})
+
+		it('marks a mailbox as read', async () => {
+			await store.markMailboxRead({ accountId: 13, mailboxId: 11 })
+
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledTimes(1)
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledWith(11)
+			expect(store.getMailbox(11).unread).toBe(0)
+			expect(store.syncEnvelopes).toHaveBeenCalledWith({ accountId: 13, mailboxId: 11 })
+		})
+
+		it('marks the inbox of every account as read for the unified inbox', async () => {
+			await store.markMailboxRead({ accountId: UNIFIED_ACCOUNT_ID, mailboxId: UNIFIED_INBOX_ID })
+
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledTimes(2)
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledWith(11)
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledWith(21)
+			expect(store.getMailbox(11).unread).toBe(0)
+			expect(store.getMailbox(21).unread).toBe(0)
+			expect(store.getMailbox(12).unread).toBe(2)
+			expect(store.syncEnvelopes).toHaveBeenCalledWith({ accountId: 13, mailboxId: 11 })
+			expect(store.syncEnvelopes).toHaveBeenCalledWith({ accountId: 26, mailboxId: 21 })
+		})
+
+		it('skips an inbox without the seen right for the unified inbox', async () => {
+			store.updateMailboxMutation({ mailbox: { ...store.getMailbox(21), myAcls: 'lr' } })
+
+			await store.markMailboxRead({ accountId: UNIFIED_ACCOUNT_ID, mailboxId: UNIFIED_INBOX_ID })
+
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledTimes(1)
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledWith(11)
+			expect(store.getMailbox(21).unread).toBe(5)
+		})
+
+		it('rejects for the unified inbox when one inbox fails', async () => {
+			MailboxService.markMailboxRead.mockImplementation((id) => (id === 21
+				? Promise.reject(new Error('boom'))
+				: Promise.resolve()))
+
+			await expect(store.markMailboxRead({ accountId: UNIFIED_ACCOUNT_ID, mailboxId: UNIFIED_INBOX_ID }))
+				.rejects.toThrow('boom')
+
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledWith(11)
+			expect(store.getMailbox(21).unread).toBe(5)
 		})
 	})
 
