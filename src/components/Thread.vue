@@ -383,8 +383,8 @@ export default {
 		},
 
 		/**
-		 * Print every message of the thread, expanding the ones that are still
-		 * collapsed so that there is something to print of them.
+		 * Print every message of the thread the user may download, expanding the
+		 * ones that are still collapsed so that there is something to print of them.
 		 *
 		 * @return {Promise<void>}
 		 */
@@ -396,16 +396,21 @@ export default {
 				return
 			}
 
-			this.thread.forEach((envelope) => {
-				if (!this.expandedThreads.includes(envelope.databaseId)) {
-					this.expandedThreads.push(envelope.databaseId)
+			const envelopes = this.thread.filter((envelope) => envelope.downloadAllowed !== false)
+			if (envelopes.length === 0) {
+				return
+			}
+			const databaseIds = envelopes.map((envelope) => envelope.databaseId)
+			databaseIds.forEach((databaseId) => {
+				if (!this.expandedThreads.includes(databaseId)) {
+					this.expandedThreads.push(databaseId)
 				}
 			})
 
 			// Expanding a message loads it from the backend, and only a rendered
 			// message can be printed.
-			if (await this.waitInThread(() => this.threadPrintable())) {
-				await this.printMessages(this.expandedIndices)
+			if (await this.waitInThread(() => this.envelopesPrintable(databaseIds))) {
+				await this.printMessages(this.expandedIndices.filter((index) => databaseIds.includes(this.thread[index].databaseId)))
 			}
 		},
 
@@ -427,18 +432,17 @@ export default {
 		},
 
 		/**
-		 * Whether every message of the thread is rendered and can be printed.
+		 * Whether every given message is rendered and can be printed.
 		 *
 		 * The messages are asked themselves rather than counted as they report
 		 * being loaded: a message emits `loaded` whenever its loading state
 		 * settles, which is neither once per message nor once per thread.
 		 *
+		 * @param {number[]} databaseIds the messages to print
 		 * @return {boolean}
 		 */
-		threadPrintable() {
-			const envelopes = this.$refs.envelopeRefs
-			return envelopes?.length === this.thread.length
-				&& envelopes.every((component) => component.printable)
+		envelopesPrintable(databaseIds) {
+			return databaseIds.every((databaseId) => this.findEnvelopeComponent(databaseId)?.printable)
 		},
 
 		async print(threadIndex) {

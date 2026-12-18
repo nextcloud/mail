@@ -452,6 +452,39 @@ final class DraftsControllerTest extends TestCase {
 		);
 	}
 
+	public function testCreateWithAttachmentOfNotDelegatedAccount(): void {
+		$attachments = [['type' => 'message-attachment', 'mailboxId' => 42, 'uid' => 7, 'id' => '2']];
+		$this->delegationService->expects(self::once())
+			->method('assertAttachmentSourceAccess')
+			->with($attachments, $this->userId)
+			->willThrowException(new DelegationForbiddenException('no access'));
+		$this->service->expects(self::never())
+			->method('saveMessage');
+
+		$this->expectException(DelegationForbiddenException::class);
+
+		$this->controller->create(1, 'subject', 'body', null, null, false, null, null, attachments: $attachments);
+	}
+
+	public function testUpdateWithAttachmentOfNotDelegatedAccount(): void {
+		$message = new LocalMessage();
+		$message->setId(1);
+		$message->setAccountId(1);
+		$attachments = [['type' => 'message', 'id' => 99]];
+		$this->service->method('getMessage')
+			->willReturn($message);
+		$this->delegationService->expects(self::once())
+			->method('assertAttachmentSourceAccess')
+			->with($attachments, $this->userId)
+			->willThrowException(new DelegationForbiddenException('no access'));
+		$this->service->expects(self::never())
+			->method('updateMessage');
+
+		$this->expectException(DelegationForbiddenException::class);
+
+		$this->controller->update(1, 1, 'subject', 'body', null, null, false, null, null, attachments: $attachments);
+	}
+
 	public function testCreateDbException(): void {
 		$message = new LocalMessage();
 		$message->setAccountId(1);

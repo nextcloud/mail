@@ -22,10 +22,12 @@ use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Exception\UploadException;
 use OCA\Mail\Model\IMAPMessage;
+use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\Attachment\AttachmentService;
 use OCA\Mail\Service\Attachment\AttachmentStorage;
 use OCA\Mail\Service\Attachment\UploadedFile;
 use OCA\Mail\Service\MailManager;
+use OCA\Mail\Service\MessagePermissionService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\Folder;
@@ -51,6 +53,9 @@ final class AttachmentServiceTest extends TestCase {
 	private IMimeTypeDetector&MockObject $mimeTypeDetector;
 	private LoggerInterface&MockObject $logger;
 	private ITimeFactory&MockObject $timeFactory;
+	private MessagePermissionService&MockObject $messagePermissionService;
+	private bool $downloadAllowed = true;
+	private AccountService&MockObject $accountService;
 	private AttachmentService $service;
 
 	protected function setUp(): void {
@@ -67,7 +72,11 @@ final class AttachmentServiceTest extends TestCase {
 		$this->mimeTypeDetector = $this->createMock(IMimeTypeDetector::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->timeFactory = $this->createMock(ITimeFactory::class);
+		$this->messagePermissionService = $this->createMock(MessagePermissionService::class);
+		$this->messagePermissionService->method('canDownload')->willReturnCallback(fn (): bool => $this->downloadAllowed);
+		$this->messagePermissionService->method('canDownloadAttachment')->willReturnCallback(fn (): bool => $this->downloadAllowed);
 		$this->timeFactory->method('getTime')->willReturn(123456);
+		$this->accountService = $this->createMock(AccountService::class);
 
 		$this->service = new AttachmentService(
 			$this->userFolder,
@@ -79,6 +88,8 @@ final class AttachmentServiceTest extends TestCase {
 			$this->mimeTypeDetector,
 			$this->logger,
 			$this->timeFactory,
+			$this->messagePermissionService,
+			$this->accountService,
 		);
 	}
 
@@ -324,6 +335,10 @@ final class AttachmentServiceTest extends TestCase {
 		$message->setMailboxId(1);
 		$mailbox = new Mailbox();
 		$mailbox->setName('INBOX');
+		$mailbox->setAccountId(2);
+		$sourceAccount = $this->createConfiguredMock(Account::class, [
+			'getUserId' => $userId,
+		]);
 		$attachments = [
 			'type' => 'message',
 			'id' => 123,
@@ -339,9 +354,13 @@ final class AttachmentServiceTest extends TestCase {
 			->method('getMailbox')
 			->with($account->getUserId())
 			->willReturn($mailbox);
+		$this->accountService->expects(self::once())
+			->method('find')
+			->with($userId, 2)
+			->willReturn($sourceAccount);
 		$this->mailManager->expects(self::once())
 			->method('getSource')
-			->with($account, $mailbox, $message, true)
+			->with(self::identicalTo($sourceAccount), $mailbox, $message, true)
 			->willReturn('Lorem ipsum dolor sit amet');
 		$this->mapper->expects($this->once())
 			->method('insert')
@@ -351,6 +370,51 @@ final class AttachmentServiceTest extends TestCase {
 			->method('saveContent')
 			->with($userId, 123, 'Lorem ipsum dolor sit amet');
 		$this->service->handleAttachments($account, [$attachments]);
+	}
+
+	public function testHandleAttachmentsForwardedMessageAttachmentWithoutDownloadPermission(): void {
+		$account = $this->createConfiguredMock(Account::class, [
+			'getUserId' => 'linus',
+		]);
+		$this->mailManager->method('getMessage')
+			->willReturn(new Message());
+		$this->downloadAllowed = false;
+		$this->mailManager->expects(self::never())
+			->method('getSource');
+		$this->mapper->expects(self::never())
+			->method('insert');
+
+		$result = $this->service->handleAttachments($account, [['type' => 'message', 'id' => 123]]);
+
+		self::assertSame([], $result);
+	}
+
+	public function testHandleAttachmentsForwardedAttachmentWithoutDownloadPermission(): void {
+		$account = $this->createConfiguredMock(Account::class, [
+			'getUserId' => 'linus',
+		]);
+		$mailbox = new Mailbox();
+		$mailbox->setAccountId(2);
+		$this->mailManager->method('getMailbox')
+			->willReturn($mailbox);
+		$this->mailManager->method('getMessageIdForUid')
+			->willReturn(50);
+		$this->mailManager->method('getMessage')
+			->willReturn(new Message());
+		$this->mailManager->method('getMailAttachment')
+			->willReturn(new \OCA\Mail\Attachment('2', 'cat.jpg', 'image/jpeg', 'bytes', 5, null, 'attachment'));
+		$this->downloadAllowed = false;
+		$this->mapper->expects(self::never())
+			->method('insert');
+
+		$result = $this->service->handleAttachments($account, [[
+			'type' => 'message-attachment',
+			'mailboxId' => 9,
+			'uid' => 999,
+			'id' => '2',
+		]]);
+
+		self::assertSame([], $result);
 	}
 
 	public function testHandleAttachmentsForwardedAttachment(): void {
@@ -376,6 +440,10 @@ final class AttachmentServiceTest extends TestCase {
 		$mailbox = new Mailbox();
 		$mailbox->setId(9);
 		$mailbox->setName('INBOX');
+		$mailbox->setAccountId(2);
+		$sourceAccount = $this->createConfiguredMock(Account::class, [
+			'getUserId' => $userId,
+		]);
 		$attachments = [
 			'type' => 'message-attachment',
 			'mailboxId' => $mailbox->getId(),
@@ -408,9 +476,13 @@ final class AttachmentServiceTest extends TestCase {
 			->method('getMessage')
 			->with($userId, 50)
 			->willReturn($message);
+		$this->accountService->expects(self::once())
+			->method('find')
+			->with($userId, 2)
+			->willReturn($sourceAccount);
 		$this->mailManager->expects(self::once())
 			->method('getMailAttachment')
-			->with($account, $mailbox, $message, '2')
+			->with(self::identicalTo($sourceAccount), $mailbox, $message, '2')
 			->willReturn($imapAttachment);
 		$this->mapper->expects($this->once())
 			->method('insert')
@@ -438,6 +510,7 @@ final class AttachmentServiceTest extends TestCase {
 		$account = $this->createConfiguredMock(Account::class, ['getUserId' => 'linus']);
 		$mailbox = new Mailbox();
 		$mailbox->setId(9);
+		$mailbox->setAccountId(2);
 		$message = new Message();
 		$message->setUid(999);
 		$this->mailManager->method('getMailbox')->willReturn($mailbox);
@@ -481,6 +554,7 @@ final class AttachmentServiceTest extends TestCase {
 		$mailbox = new Mailbox();
 		$mailbox->setId(9);
 		$mailbox->setName('INBOX');
+		$mailbox->setAccountId(1);
 		$attachments = [
 			'type' => 'message-attachment-inline',
 			'mailboxId' => $mailbox->getId(),
@@ -513,6 +587,9 @@ final class AttachmentServiceTest extends TestCase {
 			->method('getMessage')
 			->with($userId, 51)
 			->willReturn($message);
+		$this->accountService->method('find')
+			->with($userId, 1)
+			->willReturn($account);
 		$this->mailManager->expects(self::once())
 			->method('getMailAttachment')
 			->with($account, $mailbox, $message, '3')
