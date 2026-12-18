@@ -23,6 +23,7 @@ use OCA\Mail\Exception\AttachmentNotFoundException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Exception\UploadException;
+use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\IMipService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\MessagePermissionService;
@@ -59,6 +60,7 @@ class AttachmentService implements IAttachmentService {
 		private LoggerInterface $logger,
 		private ITimeFactory $timeFactory,
 		private MessagePermissionService $messagePermissionService,
+		private AccountService $accountService,
 	) {
 		$this->userFolder = $userFolder;
 	}
@@ -317,7 +319,8 @@ class AttachmentService implements IAttachmentService {
 			return null;
 		}
 		$mailbox = $this->mailManager->getMailbox($account->getUserId(), $attachmentMessage->getMailboxId());
-		$fullText = $this->mailManager->getSource($account, $mailbox, $attachmentMessage, true);
+		$sourceAccount = $this->accountService->find($account->getUserId(), $mailbox->getAccountId());
+		$fullText = $this->mailManager->getSource($sourceAccount, $mailbox, $attachmentMessage, true);
 
 		// detect mime type
 		$mime = 'application/octet-stream';
@@ -354,9 +357,10 @@ class AttachmentService implements IAttachmentService {
 			throw new DoesNotExistException('Unable to load the attachment.');
 		}
 		$message = $this->mailManager->getMessage($account->getUserId(), $messageId);
+		$sourceAccount = $this->accountService->find($account->getUserId(), $mailbox->getAccountId());
 
 		$imapAttachment = $this->mailManager->getMailAttachment(
-			$account,
+			$sourceAccount,
 			$mailbox,
 			$message,
 			$attachment['id'],
