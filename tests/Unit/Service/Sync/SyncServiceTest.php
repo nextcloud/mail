@@ -144,7 +144,7 @@ final class SyncServiceTest extends TestCase {
 			->with($account, $mailbox);
 		$this->messageConnector->expects($this->once())
 			->method('syncMailbox')
-			->with($account, $mailbox, $this->isInstanceOf(\Psr\Log\LoggerInterface::class), 0, null, true)
+			->with($account, $mailbox, $this->isInstanceOf(\Psr\Log\LoggerInterface::class), 0, null)
 			->willReturn(new \OCA\Mail\Protocol\SyncResult());
 
 		$this->syncService->syncMailbox($account, $mailbox, 0, false, null);
@@ -176,8 +176,7 @@ final class SyncServiceTest extends TestCase {
 				$mailbox,
 				$this->isInstanceOf(\Psr\Log\LoggerInterface::class),
 				0,
-				[],
-				true
+				[]
 			)
 			->willReturn(new \OCA\Mail\Protocol\SyncResult());
 
@@ -220,6 +219,30 @@ final class SyncServiceTest extends TestCase {
 		);
 
 		$this->assertEquals(new Response([], [], [], new MailboxStats(33000, 24000, null)), $response);
+	}
+
+	public function testInitialSyncRequestForACachedMailboxReadsTheCache(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = $this->createCachedMailbox();
+		$cached = [new Message()];
+		$this->messageConnector->expects($this->once())
+			->method('syncMailbox')
+			->willReturn(new \OCA\Mail\Protocol\SyncResult());
+		$this->mailSearch->expects($this->once())
+			->method('findMessages')
+			->willReturn($cached);
+
+		$response = $this->syncService->syncMailbox(
+			$account,
+			$mailbox,
+			0,
+			false,
+			null,
+			[]
+		);
+
+		$this->assertEquals(new Response($cached, [], [], new MailboxStats(20000, 3, null)), $response);
 	}
 
 	public function testPartialSyncReadsTheCache(): void {
