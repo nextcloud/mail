@@ -181,6 +181,85 @@ describe('AccountForm', () => {
 			expect(view.text()).not.toContain(hint)
 		})
 	})
+
+	describe('OAuth reconnect', () => {
+		const oauthAccount = {
+			id: 7,
+			name: 'Tom Turbo',
+			imapHost: 'imap.gmail.com',
+			imapPort: 993,
+			imapSslMode: 'ssl',
+			imapUser: 'tom@tom.turbo',
+			smtpHost: 'smtp.gmail.com',
+			smtpPort: 465,
+			smtpSslMode: 'ssl',
+			smtpUser: 'tom@tom.turbo',
+			authMethod: 'xoauth2',
+		}
+
+		const mountExisting = () => {
+			store.addAccountMutation({ ...oauthAccount, mailboxes: [] })
+			return shallowMount(AccountForm, {
+				props: {
+					displayName: 'Tom Turbo',
+					email: 'tom@tom.turbo',
+					account: { ...oauthAccount },
+				},
+				global: {
+					mixins: [Nextcloud],
+					plugins: [pinia],
+				},
+			})
+		}
+
+		it('requests consent before syncing mailboxes', async () => {
+			const form = mountExisting()
+			vi.spyOn(store, 'updateAccount').mockResolvedValue(oauthAccount)
+			vi.spyOn(store, 'syncMailboxesForAccount').mockResolvedValue()
+			vi.spyOn(form.vm, 'requestOauthConsent').mockResolvedValue()
+			form.vm.mode = 'manual'
+
+			await form.vm.onSubmit()
+
+			expect(store.updateAccount).toHaveBeenCalledWith(expect.objectContaining({
+				accountId: 7,
+				sync: false,
+			}))
+			expect(form.vm.requestOauthConsent).toHaveBeenCalledWith(oauthAccount, true)
+			const consentOrder = form.vm.requestOauthConsent.mock.invocationCallOrder[0]
+			const syncOrder = store.syncMailboxesForAccount.mock.invocationCallOrder[0]
+			expect(consentOrder).toBeLessThan(syncOrder)
+		})
+
+		it('does not report a failed reconnect when the post-consent sync fails', async () => {
+			const form = mountExisting()
+			vi.spyOn(store, 'updateAccount').mockResolvedValue(oauthAccount)
+			vi.spyOn(store, 'syncMailboxesForAccount').mockRejectedValue(new Error('sync failed'))
+			vi.spyOn(form.vm, 'requestOauthConsent').mockResolvedValue()
+			form.vm.mode = 'manual'
+
+			await form.vm.onSubmit()
+
+			expect(form.vm.feedback).toBe('Account updated')
+		})
+
+		it('rolls back without syncing when consent fails', async () => {
+			const form = mountExisting()
+			vi.spyOn(store, 'updateAccount').mockResolvedValue(oauthAccount)
+			vi.spyOn(store, 'syncMailboxesForAccount').mockResolvedValue()
+			vi.spyOn(form.vm, 'requestOauthConsent').mockRejectedValue(new Error('boom'))
+			form.vm.mode = 'manual'
+
+			await form.vm.onSubmit()
+
+			expect(store.updateAccount).toHaveBeenLastCalledWith(expect.objectContaining({
+				accountId: 7,
+				accountName: 'Tom Turbo',
+				sync: false,
+			}))
+			expect(store.syncMailboxesForAccount).not.toHaveBeenCalled()
+		})
+	})
 })
 
 describe('AccountForm with JMAP', () => {

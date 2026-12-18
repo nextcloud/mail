@@ -1971,6 +1971,17 @@ describe('Vuex store actions', () => {
 			expect(store.accountsUnmapped[7].error).toBe(true)
 			expect(store.accountsUnmapped[7].errorReason).toBe('AUTHENTICATION_WRONG_PASSWORD')
 		})
+
+		it('skips the mailbox sync when sync is false', async () => {
+			const account = { id: 7, personalNamespace: '', mailboxes: [] }
+			store.addAccountMutation(account)
+			AccountService.update.mockResolvedValue(account)
+
+			await store.updateAccount({ accountId: 7, sync: false })
+
+			expect(AccountService.update).toHaveBeenCalledWith({ accountId: 7 })
+			expect(MailboxService.fetchAll).not.toHaveBeenCalled()
+		})
 	})
 
 	describe('sendMdn', () => {

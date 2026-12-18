@@ -292,10 +292,13 @@ export default function mainStoreActions() {
 		},
 		async updateAccount(config) {
 			return handleHttpAuthErrors(async () => {
-				const account = await updateAccount(config)
+				const { sync = true, ...payload } = config
+				const account = await updateAccount(payload)
 				logger.debug('account updated', { account })
 				this.editAccountMutation(account)
-				await this.syncMailboxesForAccount(this.accountsUnmapped[account.id])
+				if (sync) {
+					await this.syncMailboxesForAccount(this.accountsUnmapped[account.id])
+				}
 				return account
 			})
 		},
