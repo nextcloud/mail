@@ -66,6 +66,7 @@ class ContactCheckTest extends TestCase {
 		$email = 'jhon@example.com' ;
 		$contacts = [
 			[
+				'label' => 'John Doe',
 				'email' => ['jhonDoe@example.com']
 			]
 		];
