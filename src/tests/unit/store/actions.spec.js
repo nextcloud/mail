@@ -1796,6 +1796,52 @@ describe('Vuex store actions', () => {
 				data: expect.objectContaining({ attachments: [] }),
 			}))
 		})
+
+		it('restores the sensitivity label of a draft', async () => {
+			MessageService.fetchMessage.mockResolvedValue({
+				databaseId: 44,
+				mailboxId: 1,
+				hasHtmlBody: false,
+				body: 'Draft body',
+				attachments: [],
+				inlineAttachments: [],
+				governanceDraftLabel: { id: '7', reason: 'Customer data', locked: true },
+			})
+
+			await store.startComposerSession({
+				data: { draftId: 44 },
+				templateMessageId: 44,
+			})
+
+			expect(store.startComposerSessionMutation).toHaveBeenCalledWith(expect.objectContaining({
+				data: expect.objectContaining({
+					governanceLabelId: '7',
+					governanceLabelReason: 'Customer data',
+					governanceLabelLocked: true,
+				}),
+			}))
+		})
+
+		it('does not copy the sensitivity label when editing a message as new', async () => {
+			MessageService.fetchMessage.mockResolvedValue({
+				databaseId: 45,
+				mailboxId: 1,
+				hasHtmlBody: false,
+				body: 'Sent body',
+				attachments: [],
+				inlineAttachments: [],
+				governanceDraftLabel: { id: '7', reason: null, locked: false },
+			})
+
+			await store.startComposerSession({
+				data: {},
+				templateMessageId: 45,
+			})
+
+			const { data } = store.startComposerSessionMutation.mock.calls[0][0]
+			expect(data).not.toHaveProperty('governanceLabelId')
+			expect(data).not.toHaveProperty('governanceLabelLocked')
+		})
 	})
 
 	describe('folders below a level without a mailbox of its own', () => {

@@ -595,10 +595,13 @@ export default {
 				try {
 					logger.debug(`loading "${candidate}" translations for CKEditor`)
 
+					/* eslint-disable @stylistic/comma-dangle */
 					const { default: coreTranslations } = await import(
 						/* webpackMode: "lazy" */
 						/* webpackExclude: /\.umd\.js$/ */
-						`../../node_modules/ckeditor5/dist/translations/${candidate}.js`)
+						`../../node_modules/ckeditor5/dist/translations/${candidate}.js`
+					)
+					/* eslint-enable @stylistic/comma-dangle */
 
 					if (!coreTranslations) {
 						throw new Error(`CKEditor translations for "${candidate}" have no default export`)

@@ -3,12 +3,23 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { showWarning } from '@nextcloud/dialogs'
 import { shallowMount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { vi } from 'vitest'
 import Composer from '../../../components/Composer.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
 import useMainStore from '../../../store/mainStore.js'
+
+vi.mock('@nextcloud/dialogs', async (importOriginal) => ({
+	...(await importOriginal()),
+	showWarning: vi.fn(),
+}))
+
+const governanceLabelsByAccount = {}
+vi.mock('../../../service/GovernanceLabelService.ts', () => ({
+	getGovernanceLabels: (accountId) => governanceLabelsByAccount[accountId] ?? [],
+}))
 
 const pinia = createPinia()
 
@@ -859,5 +870,81 @@ describe('Composer', () => {
 
 		expect(view.vm.editorMode).toEqual('plaintext')
 		expect(editorExecute).toHaveBeenCalled()
+	})
+
+	describe('sensitivity label when the From account changes', () => {
+		const label = { id: '7', name: 'Confidential', color: null, description: null, priority: 1, reasonRequired: false }
+		const mountComposer = (props = {}) => shallowMount(Composer, {
+			props: {
+				isFirstOpen: true,
+				governanceLabelId: '7',
+				accounts: [
+					{ id: 123, editorMode: 'plaintext', isUnified: false, aliases: [], emailAddress: 'a@example.com' },
+					{ id: 456, editorMode: 'plaintext', isUnified: false, aliases: [], emailAddress: 'b@example.com' },
+				],
+				...props,
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route,
+				},
+			},
+		})
+		const selectAccount = async (view, accountId) => {
+			view.vm.selectedAlias = view.vm.aliases.find((alias) => alias.id === accountId)
+			await view.vm.$nextTick()
+		}
+
+		beforeEach(() => {
+			governanceLabelsByAccount[123] = [label]
+			showWarning.mockClear()
+		})
+
+		afterEach(() => {
+			delete governanceLabelsByAccount[123]
+			delete governanceLabelsByAccount[456]
+		})
+
+		it('drops a label the new account cannot use', async () => {
+			const view = mountComposer()
+			await view.vm.$nextTick()
+
+			await selectAccount(view, 456)
+
+			expect(view.vm.governanceLabelIdVal).toBeNull()
+			expect(view.emitted('update:governanceLabelId').at(-1)).toEqual([null])
+			expect(showWarning).toHaveBeenCalledOnce()
+		})
+
+		it('keeps a label the new account can use', async () => {
+			governanceLabelsByAccount[456] = [label]
+			const view = mountComposer()
+			await view.vm.$nextTick()
+
+			await selectAccount(view, 456)
+
+			expect(view.vm.governanceLabelIdVal).toBe('7')
+			expect(showWarning).not.toHaveBeenCalled()
+		})
+
+		it('keeps a label inherited from a forwarded message', async () => {
+			const view = mountComposer({ governanceLabelLocked: true })
+			await view.vm.$nextTick()
+
+			await selectAccount(view, 456)
+
+			expect(view.vm.governanceLabelIdVal).toBe('7')
+			expect(showWarning).not.toHaveBeenCalled()
+		})
+
+		it('keeps an unknown stored label when the composer opens', async () => {
+			delete governanceLabelsByAccount[123]
+			const view = mountComposer()
+			await view.vm.$nextTick()
+
+			expect(view.vm.governanceLabelIdVal).toBe('7')
+			expect(showWarning).not.toHaveBeenCalled()
+		})
 	})
 })
