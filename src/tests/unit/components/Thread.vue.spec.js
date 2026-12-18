@@ -627,6 +627,29 @@ describe('Thread', () => {
 			expect(printMessages).toHaveBeenCalledWith([0, 1, 2])
 		})
 
+		it('leaves out the messages that may not be downloaded', async () => {
+			const view = mountThread()
+			view.vm.thread[1].downloadAllowed = false
+			const printMessages = vi.spyOn(view.vm, 'printMessages').mockResolvedValue()
+
+			await view.vm.printThread()
+
+			expect(printMessages).toHaveBeenCalledExactlyOnceWith([0, 2])
+			expect(view.vm.expandedThreads).not.toContain(1002)
+		})
+
+		it('prints nothing when no message may be downloaded', async () => {
+			const view = mountThread()
+			view.vm.thread.forEach((envelope) => {
+				envelope.downloadAllowed = false
+			})
+			const printMessages = vi.spyOn(view.vm, 'printMessages').mockResolvedValue()
+
+			await view.vm.printThread()
+
+			expect(printMessages).not.toHaveBeenCalled()
+		})
+
 		it('expands the collapsed messages so there is something to print of them', async () => {
 			const view = mountThread()
 			vi.spyOn(view.vm, 'printMessages').mockResolvedValue()
