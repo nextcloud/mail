@@ -13,6 +13,7 @@ use ChristophWurst\Nextcloud\Testing\ServiceMockObject;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use Exception;
 use OCA\Mail\Account;
+use OCA\Mail\Db\Alias;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Provisioning;
 use OCA\Mail\Service\Provisioning\Manager;
@@ -757,6 +758,134 @@ final class ManagerTest extends TestCase {
 			->willReturn($mailAccount);
 
 		$result = $this->manager->provisionSingleUser($configs, $user);
+
+		$this->assertTrue($result);
+	}
+
+	public function testProvisionSingleUserSkipsAliasMatchingAccountEmailIgnoringCase(): void {
+		/** @var IUser|MockObject $user */
+		$user = $this->createConfiguredMock(IUser::class, [
+			'getEmailAddress' => 'bruce.wayne@batman.com',
+			'getUID' => 'bruce',
+			'getBackendClassName' => 'LDAP',
+		]);
+		$config = new Provisioning();
+		$config->setId(1);
+		$config->setProvisioningDomain('batman.com');
+		$config->setEmailTemplate('%EMAIL%');
+		$config->setLdapAliasesProvisioning(true);
+		$config->setLdapAliasesAttribute('mailLocalAddress');
+		$configs = [$config];
+		$mailAccount = new MailAccount();
+		$mailAccount->setId(1000);
+		$mailAccount->setEmail('bruce.wayne@batman.com');
+		$ldapProvider = $this->createMock(ILDAPProvider::class);
+		$ldapProvider->expects($this->once())
+			->method('getMultiValueUserAttribute')
+			->with('bruce', 'mailLocalAddress')
+			->willReturn(['Bruce.Wayne@batman.com', 'bruce@batman.com']);
+		$this->mock->getParameter('ldapProviderFactory')
+			->method('isAvailable')
+			->willReturn(true);
+		$this->mock->getParameter('ldapProviderFactory')
+			->method('getLDAPProvider')
+			->willReturn($ldapProvider);
+		$this->mock->getParameter('appManager')
+			->expects($this->once())
+			->method('isEnabledForUser')
+			->willReturn(true);
+		$this->mock->getParameter('mailAccountMapper')
+			->expects($this->once())
+			->method('findProvisionedAccount')
+			->willReturn($mailAccount);
+		$this->mock->getParameter('mailAccountMapper')
+			->expects($this->once())
+			->method('update')
+			->willReturn($mailAccount);
+		$this->mock->getParameter('userManager')
+			->method('getDisplayName')
+			->with('bruce')
+			->willReturn('Bruce Wayne');
+		$this->mock->getParameter('aliasMapper')
+			->method('findAll')
+			->willReturn([]);
+		$this->mock->getParameter('aliasMapper')
+			->expects($this->never())
+			->method('delete');
+		$this->mock->getParameter('aliasMapper')
+			->method('findByAlias')
+			->willThrowException(new DoesNotExistException(''));
+		// The account address must not be provisioned as alias, whatever its casing.
+		$this->mock->getParameter('aliasMapper')
+			->expects($this->once())
+			->method('insert')
+			->with($this->callback(static fn (Alias $alias) => $alias->getAlias() === 'bruce@batman.com'));
+
+		$result = $this->manager->provisionSingleUser($configs, $user);
+
+		$this->assertTrue($result);
+	}
+
+	public function testProvisionSingleUserRemovesAliasOfAccountAddress(): void {
+		/** @var IUser|MockObject $user */
+		$user = $this->createConfiguredMock(IUser::class, [
+			'getEmailAddress' => 'bruce.wayne@batman.com',
+			'getUID' => 'bruce',
+			'getBackendClassName' => 'LDAP',
+		]);
+		$config = new Provisioning();
+		$config->setId(1);
+		$config->setProvisioningDomain('batman.com');
+		$config->setEmailTemplate('%EMAIL%');
+		$config->setLdapAliasesProvisioning(true);
+		$config->setLdapAliasesAttribute('mailLocalAddress');
+		$mailAccount = new MailAccount();
+		$mailAccount->setId(1000);
+		$mailAccount->setEmail('bruce.wayne@batman.com');
+		$duplicate = new Alias();
+		$duplicate->setId(42);
+		$duplicate->setAccountId(1000);
+		$duplicate->setName('Bruce Wayne');
+		$duplicate->setAlias('Bruce.Wayne@batman.com');
+		$ldapProvider = $this->createMock(ILDAPProvider::class);
+		$ldapProvider->expects($this->once())
+			->method('getMultiValueUserAttribute')
+			->with('bruce', 'mailLocalAddress')
+			->willReturn(['Bruce.Wayne@batman.com']);
+		$this->mock->getParameter('ldapProviderFactory')
+			->method('isAvailable')
+			->willReturn(true);
+		$this->mock->getParameter('ldapProviderFactory')
+			->method('getLDAPProvider')
+			->willReturn($ldapProvider);
+		$this->mock->getParameter('appManager')
+			->expects($this->once())
+			->method('isEnabledForUser')
+			->willReturn(true);
+		$this->mock->getParameter('mailAccountMapper')
+			->expects($this->once())
+			->method('findProvisionedAccount')
+			->willReturn($mailAccount);
+		$this->mock->getParameter('mailAccountMapper')
+			->expects($this->once())
+			->method('update')
+			->willReturn($mailAccount);
+		$this->mock->getParameter('userManager')
+			->method('getDisplayName')
+			->with('bruce')
+			->willReturn('Bruce Wayne');
+		$this->mock->getParameter('aliasMapper')
+			->method('findAll')
+			->willReturn([$duplicate]);
+		$this->mock->getParameter('aliasMapper')
+			->expects($this->once())
+			->method('delete')
+			->with($duplicate);
+		$this->mock->getParameter('aliasMapper')
+			->expects($this->never())
+			->method('insert');
+
+		$result = $this->manager->provisionSingleUser([$config], $user);
 
 		$this->assertTrue($result);
 	}
