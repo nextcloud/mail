@@ -734,29 +734,37 @@ export default {
 
 }
 
-.list-item:hover {
-	.list-item__hoverable {
-		visibility: visible;
-		position: absolute;
-		display: flex;
-		background: var(--color-main-background);
-		border-radius: var(--border-radius-element);
-		box-shadow: 0 0 4px 0 var(--color-box-shadow);
-		height: var(--default-clickable-area);
-		inset-inline-end: var(--default-grid-baseline);
+@media (hover: hover) {
+	.list-item:hover {
+		.list-item__hoverable {
+			visibility: visible;
+			position: absolute;
+			display: flex;
+			background: var(--color-main-background);
+			border-radius: var(--border-radius-element);
+			box-shadow: 0 0 4px 0 var(--color-box-shadow);
+			height: var(--default-clickable-area);
+			inset-inline-end: var(--default-grid-baseline);
 
-		:deep(svg) {
-			fill: var(--color-main-text) !important; // needed to not inherit active styling
+			:deep(svg) {
+				fill: var(--color-main-text) !important; // needed to not inherit active styling
+			}
 		}
+	}
+
+	.list-item--multiline:hover .list-item-content__name {
+		display: flex;
+		justify-content: space-between;
+		width: 100%;
+		max-width: unset;
+		max-height: calc(var(--default-font-size) * var(--default-line-height));
 	}
 }
 
-.list-item--multiline:hover .list-item-content__name {
-	display: flex;
-	justify-content: space-between;
-	width: 100%;
-	max-width: unset;
-	max-height: calc(var(--default-font-size) * var(--default-line-height));
+@media (hover: none) {
+	.list-item__hoverable {
+		display: none;
+	}
 }
 
 .extra--hidden {
