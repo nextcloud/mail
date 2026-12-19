@@ -1,0 +1,13 @@
+diff --git a/node_modules/@nextcloud/dialogs/dist/chunks/toast-C9tSmBYj.js b/node_modules/@nextcloud/dialogs/dist/chunks/toast-C9tSmBYj.js
+index d3cfdca..b3aa6a7 100644
+--- a/node_modules/@nextcloud/dialogs/dist/chunks/toast-C9tSmBYj.js
++++ b/node_modules/@nextcloud/dialogs/dist/chunks/toast-C9tSmBYj.js
+@@ -14954,7 +14954,7 @@ function showUndo(text, onUndo, options) {
+ 		message: text,
+ 		isHTML: false,
+ 		type: "toast-undo",
+-		timeout: TOAST_UNDO_TIMEOUT,
++		timeout: options?.timeout ?? TOAST_UNDO_TIMEOUT,
+ 		close: options?.close ?? true,
+ 		role: ariaLive === ToastAriaLive.ASSERTIVE ? "alert" : "status",
+ 		selector: options?.selector,

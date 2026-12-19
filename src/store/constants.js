@@ -3,14 +3,12 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { TOAST_UNDO_TIMEOUT } from '@nextcloud/dialogs'
-
 export const UNIFIED_ACCOUNT_ID = 0
 export const UNIFIED_INBOX_ID = 'unified'
 export const PRIORITY_INBOX_ID = 'priority'
 export const FOLLOW_UP_MAILBOX_ID = 'follow-up'
 export const PAGE_SIZE = 20
-export const UNDO_DELAY = TOAST_UNDO_TIMEOUT
+export const UNDO_DELAY = 15000
 export const EDITOR_MODE_HTML = 'richtext'
 export const EDITOR_MODE_TEXT = 'plaintext'
 export const STATUS_RAW = 0
