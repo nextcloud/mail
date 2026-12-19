@@ -899,6 +899,7 @@ OC.L10N.register(
     "Certificate name" : "اسم الشهادة",
     "E-mail address" : "عنوان البريد الالكتروني",
     "Valid until" : "صالحٌ حتّى",
+    "Invalid certificate" : "شهادة غير صالحة",
     "No certificate imported yet" : "لم يتمّ استيراد أي شهادةٍ حتى الآن",
     "Import certificate" : "إستيراد شهادة",
     "PKCS #12 Certificate" : "شهادة PKCS ـ #12 ",

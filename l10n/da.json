@@ -1037,6 +1037,7 @@
     "With the settings above, the app will create account settings in the following way:" : "Med indstillingerne ovenfor opretter appen kontoindstillinger på følgende måde:",
     "Delete certificate" : "Slet certifikat",
     "The certificate {name} ({email}) will be deleted. Messages that require it can no longer be signed or decrypted." : "Certifikatet {name} ({email}) bliver slettet. Beskeder, der kræver det, kan ikke længere signeres eller dekrypteres.",
+    "The invalid certificate will be deleted. Messages that require it can no longer be signed or decrypted." : "Det ugyldige certifikat slettes. Beskeder, der kræver det, kan ikke længere signeres eller dekrypteres.",
     "Could not delete certificate" : "Certifikatet kunne ikke slettes",
     "The provided PKCS #12 certificate must contain at least one certificate and exactly one private key." : "PKCS #12-certifikatet skal indeholde mindst ét certifikat og præcis én privat nøgle.",
     "Failed to import the certificate. Please check the password." : "Certifikatet kunne ikke importeres. Tjek adgangskoden.",
