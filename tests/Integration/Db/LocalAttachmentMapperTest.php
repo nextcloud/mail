@@ -37,8 +37,7 @@ final class LocalAttachmentMapperTest extends TestCase {
 	/** @var LocalMessageMapper */
 	private $localMessageMapper;
 
-	/** @var ITimeFactory|MockObject */
-	private $timeFactory;
+	private ITimeFactory&MockObject $timeFactory;
 
 	/** @var array */
 	private $attachments;

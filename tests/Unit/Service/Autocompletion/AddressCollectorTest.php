@@ -15,12 +15,13 @@ use OCA\Mail\AddressList;
 use OCA\Mail\Db\CollectedAddress;
 use OCA\Mail\Db\CollectedAddressMapper;
 use OCA\Mail\Service\AutoCompletion\AddressCollector;
+use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
 final class AddressCollectorTest extends TestCase {
-	private $mapper;
+	private CollectedAddressMapper&MockObject $mapper;
 	private $userId = 'testuser';
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 	private $collector;
 
 	protected function setUp(): void {

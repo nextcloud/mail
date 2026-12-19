@@ -18,7 +18,9 @@ use OCA\Mail\ConfigLexicon;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
+use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\ServiceException;
+use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\AiIntegrations\Cache;
@@ -28,6 +30,7 @@ use OCP\IAppConfig;
 use OCP\IUser;
 use OCP\IUserManager;
 use OCP\L10N\IFactory;
+use OCP\TaskProcessing\Exception\PreConditionNotMetException;
 use OCP\TaskProcessing\Exception\ValidationException;
 use OCP\TaskProcessing\IManager as TaskProcessingManager;
 use OCP\TaskProcessing\IProvider as TaskProcessingProvider;
@@ -39,15 +42,16 @@ use Psr\Log\NullLogger;
 
 final class AiIntegrationsServiceTest extends TestCase {
 
-	private IAppConfig|MockObject $appConfig;
-	private NullLogger|MockObject $logger;
+	private IAppConfig&MockObject $appConfig;
+	private NullLogger&MockObject $logger;
 	private AiIntegrationsService $aiIntegrationsService;
-	private Cache|MockObject $cache;
-	private MailManager|MockObject $mailManager;
-	private TaskProcessingManager|MockObject $taskProcessingManager;
-	private TaskProcessingProvider|MockObject $taskProcessingProvider;
-	private IFactory|MockObject $l10nFactory;
-	private IUserManager|MockObject $userManager;
+	private Cache&MockObject $cache;
+	private MailManager&MockObject $mailManager;
+	private TaskProcessingManager&MockObject $taskProcessingManager;
+	private TaskProcessingProvider&MockObject $taskProcessingProvider;
+	private IFactory&MockObject $l10nFactory;
+	private IUserManager&MockObject $userManager;
+	private ?string $capturedTaskInput = null;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -715,6 +719,230 @@ final class AiIntegrationsServiceTest extends TestCase {
 		$this->aiIntegrationsService->summarizeMessages($account, [$message]);
 	}
 
+	private function createSummaryAccount(): Account {
+		$mailAccount = new MailAccount();
+		$mailAccount->setId(123);
+		$mailAccount->setUserId('user1');
+		$mailAccount->setEmail('user1@domain.tld');
+		$mailAccount->setInboundHost('127.0.0.1');
+		$mailAccount->setInboundPort(993);
+		$mailAccount->setInboundSslMode('ssl');
+		$mailAccount->setInboundUser('user1@domain.tld');
+		$mailAccount->setInboundPassword('encrypted');
+
+		return new Account($mailAccount);
+	}
+
+	private function createSummaryMessage(int $id): Message {
+		$message = new Message();
+		$message->setId($id);
+		$message->setUid(100 + $id);
+		$message->setMailboxId(1);
+
+		return $message;
+	}
+
+	private function createSummaryImapMessage(string $body): IMAPMessage&MockObject {
+		$imapMessage = $this->createMock(IMAPMessage::class);
+		$imapMessage->method('getPlainBody')->willReturn($body);
+		$imapMessage->method('isEncrypted')->willReturn(false);
+
+		return $imapMessage;
+	}
+
+	/**
+	 * @param array<int, IMAPMessage|\Throwable> $imapMessages keyed by local message id
+	 */
+	private function prepareSummaryMocks(array $imapMessages): void {
+		$this->userManager->method('get')->willReturn($this->createStub(IUser::class));
+		$this->l10nFactory->method('getUserLanguage')->willReturn('de_DE');
+		$this->taskProcessingManager->method('getAvailableTaskTypes')
+			->willReturn([TextToText::ID => $this->taskProcessingProvider]);
+		$this->mailManager->method('getMailbox')->willReturn(new Mailbox());
+		$this->mailManager->method('getImapMessage')
+			->willReturnCallback(static function (Account $account, Mailbox $mailbox, Message $message) use ($imapMessages): IMAPMessage {
+				$result = $imapMessages[$message->getId()];
+				if ($result instanceof \Throwable) {
+					throw $result;
+				}
+
+				return $result;
+			});
+	}
+
+	public function testSummarizeMessagesScrubsInvalidUtf8(): void {
+		$account = $this->createSummaryAccount();
+		$body = "Hello \xff\xfe world";
+		$this->prepareSummaryMocks([1 => $this->createSummaryImapMessage($body)]);
+		$scheduled = [];
+		$this->taskProcessingManager->expects(self::once())
+			->method('scheduleTask')
+			->willReturnCallback(function (TaskProcessingTask $task) use (&$scheduled): void {
+				$scheduled[] = $task->getInput()['input'];
+			});
+
+		$this->aiIntegrationsService->summarizeMessages($account, [$this->createSummaryMessage(1)]);
+
+		self::assertTrue(mb_check_encoding($scheduled[0], 'UTF-8'));
+		self::assertSame(
+			sprintf(DefaultPrompts::SUMMARIZE_MESSAGE, 'de', mb_scrub($body, 'UTF-8')),
+			$scheduled[0],
+		);
+	}
+
+	public function testSummarizeMessagesTruncatesLongBody(): void {
+		$account = $this->createSummaryAccount();
+		$body = str_repeat('a', AiIntegrationsService::SUMMARY_BODY_MAX_BYTES + 1000);
+		$this->prepareSummaryMocks([1 => $this->createSummaryImapMessage($body)]);
+		$scheduled = [];
+		$this->taskProcessingManager->expects(self::once())
+			->method('scheduleTask')
+			->willReturnCallback(function (TaskProcessingTask $task) use (&$scheduled): void {
+				$scheduled[] = $task->getInput()['input'];
+			});
+
+		$this->aiIntegrationsService->summarizeMessages($account, [$this->createSummaryMessage(1)]);
+
+		self::assertSame(
+			sprintf(DefaultPrompts::SUMMARIZE_MESSAGE, 'de', str_repeat('a', AiIntegrationsService::SUMMARY_BODY_MAX_BYTES)),
+			$scheduled[0],
+		);
+	}
+
+	public function testSummarizeMessagesTruncatesOnCharacterBoundary(): void {
+		$account = $this->createSummaryAccount();
+		$body = 'a' . str_repeat('ä', AiIntegrationsService::SUMMARY_BODY_MAX_BYTES);
+		$this->prepareSummaryMocks([1 => $this->createSummaryImapMessage($body)]);
+		$scheduled = [];
+		$this->taskProcessingManager->expects(self::once())
+			->method('scheduleTask')
+			->willReturnCallback(function (TaskProcessingTask $task) use (&$scheduled): void {
+				$scheduled[] = $task->getInput()['input'];
+			});
+
+		$this->aiIntegrationsService->summarizeMessages($account, [$this->createSummaryMessage(1)]);
+
+		self::assertTrue(mb_check_encoding($scheduled[0], 'UTF-8'));
+		self::assertSame(
+			sprintf(DefaultPrompts::SUMMARIZE_MESSAGE, 'de', mb_strcut($body, 0, AiIntegrationsService::SUMMARY_BODY_MAX_BYTES, 'UTF-8')),
+			$scheduled[0],
+		);
+		self::assertLessThanOrEqual(
+			AiIntegrationsService::SUMMARY_BODY_MAX_BYTES,
+			strlen($scheduled[0]) - strlen(sprintf(DefaultPrompts::SUMMARIZE_MESSAGE, 'de', '')),
+		);
+	}
+
+	public static function rejectedTaskInputProvider(): array {
+		return [
+			'too long' => [new ValidationException('Failed to validate input key "input": Text is too long')],
+			'malformed utf-8' => [new \JsonException('Malformed UTF-8 characters, possibly incorrectly encoded')],
+		];
+	}
+
+	/**
+	 * @dataProvider rejectedTaskInputProvider
+	 */
+	public function testSummarizeMessagesContinuesAfterRejectedInput(\Throwable $rejection): void {
+		$account = $this->createSummaryAccount();
+		$this->prepareSummaryMocks([
+			1 => $this->createSummaryImapMessage('first'),
+			2 => $this->createSummaryImapMessage('second'),
+		]);
+		$scheduled = [];
+		$this->taskProcessingManager->expects(self::exactly(2))
+			->method('scheduleTask')
+			->willReturnCallback(function (TaskProcessingTask $task) use (&$scheduled, $rejection): void {
+				if ($task->getCustomId() === 'message:1') {
+					throw $rejection;
+				}
+				$scheduled[] = $task->getCustomId();
+			});
+		$this->logger->expects(self::once())
+			->method('info')
+			->with(
+				self::anything(),
+				self::callback(static fn (array $context): bool => $context['messageId'] === 1 && $context['exception'] === $rejection),
+			);
+
+		$this->aiIntegrationsService->summarizeMessages($account, [
+			$this->createSummaryMessage(1),
+			$this->createSummaryMessage(2),
+		]);
+
+		self::assertSame(['message:2'], $scheduled);
+	}
+
+	public static function unloadableMessageProvider(): array {
+		return [
+			'not found' => [new ClientException('Message not found on remote server')],
+			'cannot decrypt' => [new SmimeDecryptException('Failed to decrypt MIME part text')],
+		];
+	}
+
+	/**
+	 * @dataProvider unloadableMessageProvider
+	 */
+	public function testSummarizeMessagesSkipsUnloadableMessage(\Throwable $failure): void {
+		$account = $this->createSummaryAccount();
+		$this->prepareSummaryMocks([
+			1 => $failure,
+			2 => $this->createSummaryImapMessage('second'),
+		]);
+		$scheduled = [];
+		$this->taskProcessingManager->expects(self::once())
+			->method('scheduleTask')
+			->willReturnCallback(function (TaskProcessingTask $task) use (&$scheduled): void {
+				$scheduled[] = $task->getCustomId();
+			});
+		$this->logger->expects(self::once())
+			->method('info')
+			->with(
+				self::anything(),
+				self::callback(static fn (array $context): bool => $context['messageId'] === 1 && $context['exception'] === $failure),
+			);
+
+		$this->aiIntegrationsService->summarizeMessages($account, [
+			$this->createSummaryMessage(1),
+			$this->createSummaryMessage(2),
+		]);
+
+		self::assertSame(['message:2'], $scheduled);
+	}
+
+	public function testSummarizeMessagesWrapsSchedulingFailure(): void {
+		$account = $this->createSummaryAccount();
+		$this->prepareSummaryMocks([
+			1 => $this->createSummaryImapMessage('first'),
+			2 => $this->createSummaryImapMessage('second'),
+		]);
+		$failure = new PreConditionNotMetException('Access to this resource is forbidden for guests.');
+		$this->taskProcessingManager->expects(self::once())
+			->method('scheduleTask')
+			->willThrowException($failure);
+
+		try {
+			$this->aiIntegrationsService->summarizeMessages($account, [
+				$this->createSummaryMessage(1),
+				$this->createSummaryMessage(2),
+			]);
+			self::fail('Expected a ServiceException');
+		} catch (ServiceException $e) {
+			self::assertSame($failure, $e->getPrevious());
+		}
+	}
+
+	public function testSummarizeMessagesPropagatesServiceException(): void {
+		$account = $this->createSummaryAccount();
+		$this->prepareSummaryMocks([1 => new ServiceException('IMAP connection failed')]);
+		$this->taskProcessingManager->expects(self::never())
+			->method('scheduleTask');
+
+		$this->expectException(ServiceException::class);
+
+		$this->aiIntegrationsService->summarizeMessages($account, [$this->createSummaryMessage(1)]);
+	}
+
 	public function testRequiresFollowUp(): void {
 		$account = new Account(new MailAccount());
 		$mailbox = new Mailbox();
@@ -941,6 +1169,141 @@ final class AiIntegrationsServiceTest extends TestCase {
 		$result = $this->aiIntegrationsService->summarizeThread($account, 'thread-id', [$message], 'user');
 
 		self::assertSame('a summary', $result);
+	}
+
+	/**
+	 * @param array<int, string|\Throwable> $byId plain body or the exception thrown while loading, by message id
+	 * @return list<Message>
+	 */
+	private function prepareThreadMocks(string $taskTypeId, array $byId): array {
+		$this->taskProcessingManager
+			->method('getAvailableTaskTypes')
+			->willReturn([$taskTypeId => $this->taskProcessingProvider]);
+		$this->cache->method('getValue')->willReturn(false);
+		$this->mailManager->method('getMailbox')->willReturn(new Mailbox());
+		$messages = [];
+		foreach (array_keys($byId) as $id) {
+			$messages[] = $this->createThreadMessage($id);
+		}
+		$this->mailManager->method('getImapMessage')
+			->willReturnCallback(function (Account $account, Mailbox $mailbox, Message $message) use ($byId) {
+				$loaded = $byId[$message->getId()];
+				if ($loaded instanceof \Throwable) {
+					throw $loaded;
+				}
+				$imapMessage = $this->createMock(IMAPMessage::class);
+				$imapMessage->method('getPlainBody')->willReturn($loaded);
+				return $imapMessage;
+			});
+
+		return $messages;
+	}
+
+	private function createThreadMessage(int $id): Message {
+		$message = new Message();
+		$message->setId($id);
+		$message->setUid($id);
+		$message->setMailboxId(123);
+
+		return $message;
+	}
+
+	private function captureTaskInput(string $output): \Closure {
+		return function (TaskProcessingTask $task) use ($output) {
+			$this->capturedTaskInput = $task->getInput()['input'];
+			$task->setOutput(['output' => $output]);
+			return $task;
+		};
+	}
+
+	public function testSummarizeThreadSkipsMissingMessage(): void {
+		$account = new Account(new MailAccount());
+		$messages = $this->prepareThreadMocks(TextToTextSummary::ID, [1 => 'one', 2 => new ClientException('Message not found on remote server'), 3 => 'three']);
+		$this->taskProcessingManager->method('runTask')->willReturnCallback($this->captureTaskInput('a summary'));
+		$this->logger->expects(self::once())
+			->method('info')
+			->with('Skipped thread message: message could not be loaded', self::callback(static fn (array $context) => $context['messageId'] === 2));
+		$this->cache->expects(self::once())->method('addValue');
+
+		$result = $this->aiIntegrationsService->summarizeThread($account, 'thread-id', $messages, 'user');
+
+		self::assertSame('a summary', $result);
+		self::assertSame("one\nthree", $this->capturedTaskInput);
+	}
+
+	public function testSummarizeThreadSkipsMissingFirstMessage(): void {
+		$account = new Account(new MailAccount());
+		$messages = $this->prepareThreadMocks(TextToTextSummary::ID, [1 => new ClientException('Message not found on remote server'), 2 => 'two', 3 => 'three']);
+		$this->taskProcessingManager->method('runTask')->willReturnCallback($this->captureTaskInput('a summary'));
+
+		$this->aiIntegrationsService->summarizeThread($account, 'thread-id', $messages, 'user');
+
+		self::assertSame("two\nthree", $this->capturedTaskInput);
+	}
+
+	public function testSummarizeThreadSkipsUndecryptableMessage(): void {
+		$account = new Account(new MailAccount());
+		$messages = $this->prepareThreadMocks(TextToTextSummary::ID, [1 => 'one', 2 => new SmimeDecryptException(), 3 => 'three']);
+		$this->taskProcessingManager->method('runTask')->willReturnCallback($this->captureTaskInput('a summary'));
+
+		$this->aiIntegrationsService->summarizeThread($account, 'thread-id', $messages, 'user');
+
+		self::assertSame("one\nthree", $this->capturedTaskInput);
+	}
+
+	public function testSummarizeThreadThrowsWhenNoMessageCanBeLoaded(): void {
+		$account = new Account(new MailAccount());
+		$last = new ClientException('Message not found on remote server');
+		$messages = $this->prepareThreadMocks(TextToTextSummary::ID, [1 => new ClientException('first'), 2 => new ClientException('second'), 3 => $last]);
+		$this->taskProcessingManager->expects(self::never())->method('runTask');
+		$this->cache->expects(self::never())->method('addFailure');
+
+		try {
+			$this->aiIntegrationsService->summarizeThread($account, 'thread-id', $messages, 'user');
+			self::fail('Expected a ClientException');
+		} catch (ClientException $e) {
+			self::assertSame('None of the thread messages could be loaded', $e->getMessage());
+			self::assertSame($last, $e->getPrevious());
+		}
+	}
+
+	public function testSummarizeThreadPropagatesServiceException(): void {
+		$account = new Account(new MailAccount());
+		$exception = new ServiceException('Could not load messages');
+		$messages = $this->prepareThreadMocks(TextToTextSummary::ID, [1 => 'one', 2 => $exception, 3 => 'three']);
+		$this->taskProcessingManager->expects(self::never())->method('runTask');
+
+		try {
+			$this->aiIntegrationsService->summarizeThread($account, 'thread-id', $messages, 'user');
+			self::fail('Expected a ServiceException');
+		} catch (ServiceException $e) {
+			self::assertSame($exception, $e);
+		}
+	}
+
+	public function testGenerateEventDataSkipsMissingMessage(): void {
+		$account = new Account(new MailAccount());
+		$messages = $this->prepareThreadMocks(TextToText::ID, [1 => new ClientException('Message not found on remote server'), 2 => 'two']);
+		$this->taskProcessingManager->method('runTask')
+			->willReturnCallback($this->captureTaskInput('{"title":"Meeting","agenda":"* Q&A"}'));
+
+		$result = $this->aiIntegrationsService->generateEventData($account, 'thread-id', $messages, 'user');
+
+		self::assertNotNull($result);
+		self::assertSame('Meeting', $result->getSummary());
+		self::assertSame('* Q&A', $result->getDescription());
+		self::assertSame(DefaultPrompts::EVENT_DATA_PREAMBLE . 'two', $this->capturedTaskInput);
+	}
+
+	public function testGenerateEventDataThrowsWhenNoMessageCanBeLoaded(): void {
+		$account = new Account(new MailAccount());
+		$messages = $this->prepareThreadMocks(TextToText::ID, [1 => new ClientException('first'), 2 => new ClientException('second')]);
+		$this->taskProcessingManager->expects(self::never())->method('runTask');
+
+		$this->expectException(ClientException::class);
+		$this->expectExceptionMessage('None of the thread messages could be loaded');
+
+		$this->aiIntegrationsService->generateEventData($account, 'thread-id', $messages, 'user');
 	}
 
 }

@@ -21,11 +21,9 @@ use PHPUnit\Framework\MockObject\MockObject;
 final class SieveServiceTest extends TestCase {
 	private SieveService $sieveService;
 
-	/** @var SieveClientFactory|MockObject */
-	private $sieveClientFactory;
+	private SieveClientFactory&MockObject $sieveClientFactory;
 
-	/** @var AccountService|MockObject */
-	private $accountService;
+	private AccountService&MockObject $accountService;
 
 	protected function setUp(): void {
 		parent::setUp();

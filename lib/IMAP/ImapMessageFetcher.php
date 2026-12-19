@@ -336,7 +336,7 @@ class ImapMessageFetcher {
 				return;
 			}
 
-			if (in_array(strtoupper($method), ['REQUEST', 'REPLY', 'CANCEL'])) {
+			if (in_array(strtoupper($method), ['REQUEST', 'REPLY', 'CANCEL'], true)) {
 				$this->scheduling[] = [
 					'id' => $p->getMimeId(),
 					'messageId' => $this->uid,

@@ -18,6 +18,7 @@ use HTMLPurifier_URISchemeRegistry;
 use OCA\Mail\Html\ProxyHmacGenerator;
 use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Service\HtmlPurify\CidURIScheme;
+use OCA\Mail\Service\HtmlPurify\CloseNestedLinks;
 use OCA\Mail\Service\HtmlPurify\TransformCidDataAttr;
 use OCA\Mail\Service\HtmlPurify\TransformHTMLLinks;
 use OCA\Mail\Service\HtmlPurify\TransformImageSrc;
@@ -159,6 +160,7 @@ class Html {
 		$config->set('CSS.AllowTricky', true);
 		$config->set('CSS.Proprietary', true);
 		$config->set('Attr.EnableID', true);
+		$config->set('AutoFormat.Custom', [new CloseNestedLinks()]);
 
 		// Disable the cache since ownCloud has no really appcache
 		// TODO: Fix this - requires https://github.com/owncloud/core/issues/10767 to be fixed

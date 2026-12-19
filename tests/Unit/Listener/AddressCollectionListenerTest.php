@@ -27,19 +27,16 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
 final class AddressCollectionListenerTest extends TestCase {
-	/** @var IUserPreferences|MockObject */
-	private $preferences;
+	private IUserPreferences&MockObject $preferences;
 
-	/** @var AddressCollector|MockObject */
-	private $addressCollector;
+	private AddressCollector&MockObject $addressCollector;
 
-	/** @var LoggerInterface|MockObject */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
 	/** @var IEventListener */
 	private $listener;
 
-	private MockObject|TransmissionService $transmission;
+	private TransmissionService&MockObject $transmission;
 
 	protected function setUp(): void {
 		parent::setUp();

@@ -196,9 +196,11 @@
 
 		<Thread
 			v-if="showThread"
+			:closable="!isMobile && layoutMode !== 'no-split'"
 			@delete="deleteMessage"
 			@archive="archiveMessage"
-			@move="moveMessage" />
+			@move="moveMessage"
+			@close="hideMessage" />
 		<NoMessageSelected v-else-if="hasEnvelopes" />
 	</NcAppContent>
 </template>
@@ -542,14 +544,22 @@ export default {
 			return this.searchQuery + ' ' + str
 		},
 
-		hideMessage() {
-			this.$router.replace({
+		async hideMessage() {
+			const threadId = this.$route.params.threadId
+			await this.$router.replace({
 				name: 'mailbox',
 				params: {
 					mailboxId: this.$route.params.mailboxId,
 					filter: this.$route.params?.filter,
 				},
 			})
+			if (!threadId) {
+				return
+			}
+			await this.$nextTick()
+			document
+				.querySelector(`[data-envelope-id="${threadId}"] .list-item__anchor`)
+				?.focus()
 		},
 
 		handleMailto() {

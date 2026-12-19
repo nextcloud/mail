@@ -31,13 +31,13 @@ use Psr\Log\LoggerInterface;
 
 final class AntiSpamServiceTest extends TestCase {
 	private AntiSpamService $service;
-	private IAppConfig|MockObject $appConfig;
-	private DbMessageMapper|MockObject $dbMessageMapper;
-	private ProtocolFactory|MockObject $protocolFactory;
-	private SmtpClientFactory|MockObject $smtpClientFactory;
-	private MockObject|ImapMessageMapper $imapMessageMapper;
-	private LoggerInterface|MockObject $logger;
-	private MailManager|MockObject $mailManager;
+	private IAppConfig&MockObject $appConfig;
+	private DbMessageMapper&MockObject $dbMessageMapper;
+	private ProtocolFactory&MockObject $protocolFactory;
+	private SmtpClientFactory&MockObject $smtpClientFactory;
+	private ImapMessageMapper&MockObject $imapMessageMapper;
+	private LoggerInterface&MockObject $logger;
+	private MailManager&MockObject $mailManager;
 
 	protected function setUp(): void {
 		parent::setUp();

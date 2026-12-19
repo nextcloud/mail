@@ -16,7 +16,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 
 final class CustomEmailCheckTest extends TestCase {
 
-	private IL10N|MockObject $l10n;
+	private IL10N&MockObject $l10n;
 	private CustomEmailCheck|MockObject $service;
 
 	protected function setUp(): void {

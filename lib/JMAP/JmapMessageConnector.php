@@ -24,13 +24,17 @@ use OCA\Mail\Protocol\SyncResult;
 use OCA\Mail\Service\JMAP\JmapOperationsService;
 use OCA\Mail\Service\Quota;
 use OCA\Mail\Service\Search\SearchQuery;
+use OCP\AppFramework\Db\TTransactional;
 use OCP\EventDispatcher\IEventDispatcher;
+use OCP\IDBConnection;
 use Psr\Log\LoggerInterface;
 
 /**
  * @psalm-import-type JmapEntityListFilter from JmapOperationsService
  */
 class JmapMessageConnector implements IMessageConnector {
+	use TTransactional;
+
 	public function __construct(
 		private readonly JmapOperationsService $jmapOperationsService,
 		private readonly JmapMessageAdapter $jmapMessageAdapter,
@@ -38,6 +42,7 @@ class JmapMessageConnector implements IMessageConnector {
 		private readonly MailboxMapper $mailboxMapper,
 		private readonly IEventDispatcher $eventDispatcher,
 		private readonly LoggerInterface $logger,
+		private readonly IDBConnection $db,
 	) {
 	}
 
@@ -265,7 +270,12 @@ class JmapMessageConnector implements IMessageConnector {
 
 		$mutatedMessages = [];
 		foreach ($messages as $remoteId => $message) {
-			if (($results[$remoteId] ?? false) !== true) {
+			$result = $results[$remoteId] ?? false;
+			// a message that no longer exists on the remote is removed by the next sync
+			if ($result === 'notFound') {
+				continue;
+			}
+			if ($result !== true) {
 				throw new ServiceException("Message {$message->getUid()} could not be flagged on remote");
 			}
 			$this->applyFlagValue($message, $flag, $value);
@@ -278,6 +288,35 @@ class JmapMessageConnector implements IMessageConnector {
 	#[\Override]
 	public function tagMessages(Account $account, Mailbox $mailbox, Tag $tag, bool $value, Message ...$messages): array {
 		return $this->flagMessages($account, $mailbox, $tag->getImapLabel(), $value, ...$messages);
+	}
+
+	#[\Override]
+	public function markFolderRead(Account $account, Mailbox $mailbox): void {
+		if ($mailbox->getRemoteId() === null) {
+			return;
+		}
+		$flag = $this->normalizeFlagForRemote('seen');
+
+		$this->jmapOperationsService->connect($account);
+		$unread = $this->jmapOperationsService->entityIdentifiers(
+			$mailbox->getRemoteId(),
+			[['attribute' => 'tagAbsent', 'value' => $flag]],
+		);
+		if ($unread['list'] === []) {
+			return;
+		}
+		$results = $this->jmapOperationsService->entityModifyFlags([$flag => true], ...$unread['list']);
+
+		foreach ($unread['list'] as $remoteId) {
+			$result = $results[$remoteId] ?? false;
+			// a message deleted since the query is removed by the next sync
+			if ($result === 'notFound') {
+				continue;
+			}
+			if ($result !== true) {
+				throw new ServiceException("Message $remoteId could not be marked as read on remote");
+			}
+		}
 	}
 
 	#[\Override]
@@ -306,9 +345,12 @@ class JmapMessageConnector implements IMessageConnector {
 
 	#[\Override]
 	public function clearCache(Account $account, Mailbox $mailbox): void {
-		$this->dbMessageMapper->deleteAll($mailbox);
-		$mailbox->setState(null);
-		$this->mailboxMapper->update($mailbox);
+		$this->atomicRetry(function () use ($mailbox): void {
+			$this->dbMessageMapper->deleteAll($mailbox);
+			$mailbox->setState(null);
+			$mailbox->setContextChatImportScheduled(false);
+			$this->mailboxMapper->update($mailbox);
+		}, $this->db);
 	}
 
 	#[\Override]

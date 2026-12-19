@@ -22,8 +22,7 @@ use PHPUnit\Framework\TestCase;
 
 final class TextBlockSharesControllerTest extends TestCase {
 
-	/** @var TextBlockService|MockObject */
-	private $textBlockService;
+	private TextBlockService&MockObject $textBlockService;
 
 	/** @var string */
 	private $userId;

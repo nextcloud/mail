@@ -119,6 +119,40 @@ class MessageMapper extends QBMapper {
 		return $max;
 	}
 
+	public function findHighestId(Mailbox $mailbox): ?int {
+		$query = $this->db->getQueryBuilder();
+
+		$query->select($query->func()->max('id'))
+			->from($this->getTableName())
+			->where($query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT));
+
+		$result = $query->executeQuery();
+		$max = (int)$result->fetchOne();
+		$result->closeCursor();
+
+		if ($max === 0) {
+			return null;
+		}
+		return $max;
+	}
+
+	/**
+	 * Mark the cached messages of a mailbox up to the given id as read
+	 */
+	public function markReadUpToId(Mailbox $mailbox, int $maxId): void {
+		$query = $this->db->getQueryBuilder();
+
+		$query->update($this->getTableName())
+			->set('flag_seen', $query->createNamedParameter(true, IQueryBuilder::PARAM_BOOL))
+			->set('updated_at', $query->createNamedParameter($this->timeFactory->getTime(), IQueryBuilder::PARAM_INT))
+			->where(
+				$query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
+				$query->expr()->lte('id', $query->createNamedParameter($maxId, IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
+				$query->expr()->eq('flag_seen', $query->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
+			);
+		$query->executeStatement();
+	}
+
 	public function findByUserId(string $userId, int $id): Message {
 		$query = $this->db->getQueryBuilder();
 
@@ -160,6 +194,16 @@ class MessageMapper extends QBMapper {
 			->where($query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT));
 
 		return $this->findUids($query);
+	}
+
+	public function findAllIds(Mailbox $mailbox): array {
+		$query = $this->db->getQueryBuilder();
+
+		$query->select('id')
+			->from($this->getTableName())
+			->where($query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT));
+
+		return $this->findIds($query);
 	}
 
 	/**
@@ -571,9 +615,7 @@ class MessageMapper extends QBMapper {
 	 * @return Message[]
 	 */
 	public function updatePreviewDataBulk(Message ...$messages): array {
-		$this->db->beginTransaction();
-
-		try {
+		$this->atomicRetry(function () use ($messages): void {
 			$query = $this->db->getQueryBuilder();
 			$query->update($this->getTableName())
 				->set('flag_attachments', $query->createParameter('flag_attachments'))
@@ -588,7 +630,7 @@ class MessageMapper extends QBMapper {
 					$query->expr()->eq('mailbox_id', $query->createParameter('mailbox_id'))
 				));
 
-			foreach ($messages as $message) {
+			foreach (self::inLockOrder($messages) as $message) {
 				if (empty($message->getUpdatedFields())) {
 					// Micro optimization
 					continue;
@@ -618,14 +660,7 @@ class MessageMapper extends QBMapper {
 
 				$query->executeStatement();
 			}
-
-			$this->db->commit();
-		} catch (Throwable $e) {
-			// Make sure to always roll back, otherwise the outer code runs in a failed transaction
-			$this->db->rollBack();
-
-			throw $e;
-		}
+		}, $this->db);
 
 		return $messages;
 	}
@@ -636,9 +671,7 @@ class MessageMapper extends QBMapper {
 	 * @return Message[]
 	 */
 	public function updateImipData(Message ...$messages): array {
-		$this->db->beginTransaction();
-
-		try {
+		$this->atomicRetry(function () use ($messages): void {
 			$query = $this->db->getQueryBuilder();
 			$query->update($this->getTableName())
 				->set('imip_message', $query->createParameter('imip_message'))
@@ -649,7 +682,7 @@ class MessageMapper extends QBMapper {
 					$query->expr()->eq('mailbox_id', $query->createParameter('mailbox_id'))
 				));
 
-			foreach ($messages as $message) {
+			foreach (self::inLockOrder($messages) as $message) {
 				if (empty($message->getUpdatedFields())) {
 					// Micro optimization
 					continue;
@@ -662,15 +695,19 @@ class MessageMapper extends QBMapper {
 				$query->setParameter('imip_processed', $message->isImipProcessed(), IQueryBuilder::PARAM_BOOL);
 				$query->executeStatement();
 			}
+		}, $this->db);
 
-			$this->db->commit();
-		} catch (Throwable $e) {
-			// Make sure to always roll back, otherwise the outer code runs in a failed transaction
-			$this->db->rollBack();
+		return $messages;
+	}
 
-			throw $e;
-		}
-
+	/**
+	 * Preview and iMIP writes lock their rows in this order, so they can't deadlock each other
+	 *
+	 * @param Message[] $messages
+	 * @return Message[]
+	 */
+	private static function inLockOrder(array $messages): array {
+		usort($messages, static fn (Message $a, Message $b): int => [$a->getMailboxId(), $a->getUid()] <=> [$b->getMailboxId(), $b->getUid()]);
 		return $messages;
 	}
 
@@ -1031,11 +1068,11 @@ class MessageMapper extends QBMapper {
 		}
 
 		if ($uids !== null) {
-			return $this->findIdsByChunkedParameter($select, self::PARAM_UIDS, $uids);
+			return $this->findIdsByChunkedParameter($select, self::PARAM_UIDS, $uids, $sortOrder);
 		}
 
 		if ($ids !== null) {
-			return $this->findIdsByChunkedParameter($select, self::PARAM_IDS, $ids);
+			return $this->findIdsByChunkedParameter($select, self::PARAM_IDS, $ids, $sortOrder);
 		}
 
 		$result = array_map(static fn (Message $message) => $message->getId(), $this->findEntities($select));
@@ -1043,17 +1080,30 @@ class MessageMapper extends QBMapper {
 	}
 
 	/**
-	 * Run $select once per chunk of $values, binding each chunk to $parameter.
+	 * Run $select once per chunk of $values bound to $parameter and merge the chunks into one page:
+	 * each message once, ordered by sent_at, cut to the builder's max results
 	 *
 	 * @param int[] $values
 	 *
 	 * @return int[]
 	 */
-	private function findIdsByChunkedParameter(IQueryBuilder $select, string $parameter, array $values): array {
-		return array_flat_map(function (array $chunk) use ($select, $parameter) {
+	private function findIdsByChunkedParameter(IQueryBuilder $select, string $parameter, array $values, string $sortOrder): array {
+		$sentAtById = [];
+		foreach (array_chunk($values, self::MAX_IN_PARAMETERS) as $chunk) {
 			$select->setParameter($parameter, $chunk, IQueryBuilder::PARAM_INT_ARRAY);
-			return array_map(static fn (Message $message) => $message->getId(), $this->findEntities($select));
-		}, array_chunk($values, self::MAX_IN_PARAMETERS));
+			$result = $select->executeQuery();
+			while ($row = $result->fetch()) {
+				$sentAtById[(int)$row['id']] = (int)$row['sent_at'];
+			}
+			$result->closeCursor();
+		}
+
+		if ($sortOrder === IMailSearch::ORDER_OLDEST_FIRST) {
+			asort($sentAtById);
+		} else {
+			arsort($sentAtById);
+		}
+		return array_keys(array_slice($sentAtById, 0, $select->getMaxResults(), true));
 	}
 
 	public function findIdsGloballyByQuery(IUser $user, SearchQuery $query, ?int $limit, ?array $uids = null): array {
@@ -1185,7 +1235,7 @@ class MessageMapper extends QBMapper {
 		}
 
 		if ($uids !== null) {
-			return $this->findIdsByChunkedParameter($select, self::PARAM_UIDS, $uids);
+			return $this->findIdsByChunkedParameter($select, self::PARAM_UIDS, $uids, IMailSearch::ORDER_NEWEST_FIRST);
 		}
 
 		return array_map(static fn (Message $message) => $message->getId(), $this->findEntities($select));
@@ -1318,10 +1368,11 @@ class MessageMapper extends QBMapper {
 	 * @param Mailbox $mailbox
 	 * @param string $userId
 	 * @param int[] $ids
+	 * @param bool $withRelatedData whether to load recipients and tags
 	 *
 	 * @return Message[]
 	 */
-	public function findByMailboxAndIds(Mailbox $mailbox, string $userId, array $ids): array {
+	public function findByMailboxAndIds(Mailbox $mailbox, string $userId, array $ids, bool $withRelatedData = false): array {
 		if ($ids === []) {
 			return [];
 		}
@@ -1338,7 +1389,11 @@ class MessageMapper extends QBMapper {
 		$results = [];
 		foreach (array_chunk($ids, 1000) as $chunk) {
 			$qb->setParameter('ids', $chunk, IQueryBuilder::PARAM_INT_ARRAY);
-			$results[] = $this->findRelatedData($this->findEntities($qb), $userId);
+			$messages = $this->findEntities($qb);
+			if ($withRelatedData) {
+				$messages = $this->findRelatedData($messages, $userId);
+			}
+			$results[] = $messages;
 		}
 		return array_merge([], ...$results);
 	}

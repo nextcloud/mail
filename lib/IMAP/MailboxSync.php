@@ -19,6 +19,7 @@ use OCA\Mail\Db\MailAccountMapper;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Events\MailboxesSynchronizedEvent;
+use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Folder;
 use OCA\Mail\Protocol\ProtocolFactory;
@@ -67,6 +68,7 @@ class MailboxSync {
 	}
 
 	/**
+	 * @throws CouldNotConnectException if the login fails
 	 * @throws ServiceException
 	 */
 	public function sync(Account $account,
@@ -79,6 +81,13 @@ class MailboxSync {
 		}
 
 		$client ??= $this->protocolFactory->imapClient($account);
+		try {
+			$client->login();
+		} catch (Horde_Imap_Client_Exception $e) {
+			$mailAccount = $account->getMailAccount();
+			throw new CouldNotConnectException($e, 'IMAP', $mailAccount->getInboundHost(), $mailAccount->getInboundPort());
+		}
+
 		try {
 			$namespaces = $client->getNamespaces([], [
 				'ob_return' => true,
@@ -238,7 +247,11 @@ class MailboxSync {
 			if ($namespace->name === '') {
 				continue;
 			}
-			if (in_array($namespace->type, self::NON_PERSONAL_NAMESPACE_TYPES, true) && str_starts_with($mailbox->getName(), $namespace->name)) {
+			if (!in_array($namespace->type, self::NON_PERSONAL_NAMESPACE_TYPES, true)) {
+				continue;
+			}
+			// The prefix ends with the delimiter, so the namespace's root itself only matches its base
+			if ($mailbox->getName() === $namespace->base || str_starts_with($mailbox->getName(), $namespace->name)) {
 				return true;
 			}
 		}
@@ -249,14 +262,15 @@ class MailboxSync {
 		/** @var array{0: Mailbox[], 1: Mailbox[]} */
 		[$sync, $doNotSync] = array_reduce($mailboxes, function (array $carry, Mailbox $mailbox) use ($personalNamespace): array {
 			[$sync, $doNotSync] = $carry;
+			if ($mailbox->getSelectable() === false) {
+				return [$sync, $doNotSync];
+			}
 			$inboxName = $personalNamespace === null ? 'INBOX' : ($personalNamespace . $mailbox->getDelimiter() . 'INBOX');
 			if ($inboxName === $mailbox->getName() || $mailbox->getSyncInBackground()) {
 				return [
 					array_merge($sync, [$mailbox]),
 					$doNotSync,
 				];
-			} elseif ($mailbox->getSelectable() === false) {
-				return [$sync, $doNotSync];
 			}
 			return [
 				$sync,

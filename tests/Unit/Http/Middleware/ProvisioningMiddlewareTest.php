@@ -23,14 +23,11 @@ use OCP\IUserSession;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class ProvisioningMiddlewareTest extends TestCase {
-	/** @var IUserSession|MockObject */
-	private $userSession;
+	private IUserSession&MockObject $userSession;
 
-	/** @var IStore|MockObject */
-	private $credentialStore;
+	private IStore&MockObject $credentialStore;
 
-	/** @var Manager|MockObject */
-	private $provisioningManager;
+	private Manager&MockObject $provisioningManager;
 
 	/** @var ProvisioningMiddleware */
 	private $middleware;
@@ -78,8 +75,9 @@ final class ProvisioningMiddlewareTest extends TestCase {
 		$this->credentialStore->expects($this->once())
 			->method('getLoginCredentials')
 			->willThrowException($this->createMock(CredentialsUnavailableException::class));
-		$this->provisioningManager->expects($this->never())
-			->method('updatePassword');
+		$this->provisioningManager->expects($this->once())
+			->method('updatePassword')
+			->with($user, null, $configs);
 
 		$this->middleware->beforeController(
 			$this->createMock(PageController::class),
@@ -108,8 +106,9 @@ final class ProvisioningMiddlewareTest extends TestCase {
 		$credentials->expects($this->once())
 			->method('getPassword')
 			->willThrowException($this->createMock(PasswordUnavailableException::class));
-		$this->provisioningManager->expects($this->never())
-			->method('updatePassword');
+		$this->provisioningManager->expects($this->once())
+			->method('updatePassword')
+			->with($user, null, $configs);
 
 		$this->middleware->beforeController(
 			$this->createMock(PageController::class),
@@ -138,6 +137,9 @@ final class ProvisioningMiddlewareTest extends TestCase {
 		$credentials->expects($this->once())
 			->method('getPassword')
 			->willReturn(null);
+		$this->provisioningManager->expects($this->once())
+			->method('updatePassword')
+			->with($user, null, $configs);
 
 		$this->middleware->beforeController(
 			$this->createMock(PageController::class),

@@ -130,6 +130,27 @@ final class DebugAccountTest extends TestCase {
 		$this->assertStringNotContainsString('not deleted automatically', (string)$display);
 	}
 
+	public function testPrintsJmapLogPathForJmapAccount(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setId(1);
+		$mailAccount->setUserId('bob');
+		$mailAccount->setDebug(true);
+		$mailAccount->setProtocol(MailAccount::PROTOCOL_JMAP);
+		$this->accountService->method('findById')
+			->with(1)
+			->willReturn(new Account($mailAccount));
+		$tester = new CommandTester($this->createCommand(false));
+
+		$exitCode = $tester->execute(['account-id' => '1']);
+
+		$this->assertSame(0, $exitCode);
+		$display = $tester->getDisplay();
+		$this->assertStringContainsString('JMAP: ' . $this->dataDirectory . '/mail-bob-1-jmap.log', (string)$display);
+		$this->assertStringNotContainsString('imap.log', (string)$display);
+		$this->assertStringNotContainsString('smtp.log', (string)$display);
+		$this->assertStringNotContainsString('sieve.log', (string)$display);
+	}
+
 	public function testShowsStatusWithoutChangingIt(): void {
 		$this->mockAccount(true);
 		$this->accountService->expects($this->never())->method('save');

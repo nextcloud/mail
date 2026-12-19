@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -72,6 +72,20 @@ describe('Mailbox', () => {
 		})
 	}
 
+	it('prefetches no envelopes of a non-selectable mailbox', async () => {
+		store.hasFetchedInitialEnvelopes = false
+		store.getRecursiveMailboxIterator = vi.fn().mockReturnValue([
+			{ databaseId: 23, isSubscribed: true, attributes: [] },
+			{ databaseId: 24, isSubscribed: true, attributes: ['\\noselect'] },
+		])
+
+		mountMailbox()
+		await flushPromises()
+
+		expect(store.fetchEnvelopes).toHaveBeenCalledWith(expect.objectContaining({ mailboxId: 23 }))
+		expect(store.fetchEnvelopes).not.toHaveBeenCalledWith(expect.objectContaining({ mailboxId: 24 }))
+	})
+
 	it('removes its bus handlers when unmounted', () => {
 		const view = mountMailbox()
 		const bus = view.props('bus')
@@ -79,6 +93,42 @@ describe('Mailbox', () => {
 		view.unmount()
 
 		expect(bus.off.mock.calls).toEqual(bus.on.mock.calls)
+	})
+
+	it.each([
+		[undefined, 1],
+		[true, 0],
+	])('prefetches the other folders only if the account can connect (error: %s)', async (error, calls) => {
+		const account = { id: 4, error, mailboxes: [22] }
+		store.hasFetchedInitialEnvelopes = false
+		store.fetchEnvelopes = vi.fn().mockResolvedValue([])
+		store.syncEnvelopes.mockResolvedValue([])
+		const view = mountMailbox({ account })
+		await flushPromises()
+
+		expect(store.getRecursiveMailboxIterator).toHaveBeenCalledTimes(calls)
+		expect(store.setHasFetchedInitialEnvelopesMutation).toHaveBeenCalledWith(true)
+		view.unmount()
+	})
+
+	it.each([
+		[undefined, 1],
+		[true, 0],
+	])('prefetches the other folders of the unified account only if every account can connect (error: %s)', async (error, calls) => {
+		store.hasFetchedInitialEnvelopes = false
+		store.fetchEnvelopes = vi.fn().mockResolvedValue([])
+		store.syncEnvelopes.mockResolvedValue([])
+		store.accountsUnmapped = {
+			1: { id: 1, error, mailboxes: [5] },
+			4: { id: 4, mailboxes: [6] },
+			7: { id: 7, error: true, mailboxes: [] },
+		}
+		store.accountList = [1, 4, 7]
+		const view = mountMailbox({ account: { id: 'unified', isUnified: true } })
+		await flushPromises()
+
+		expect(store.getRecursiveMailboxIterator).toHaveBeenCalledTimes(calls)
+		view.unmount()
 	})
 
 	it('initializes an uncached folder and then loads its messages', async () => {
@@ -431,6 +481,124 @@ describe('Mailbox', () => {
 
 			expect(store.fetchEnvelopes).toHaveBeenCalledWith({ mailboxId: 22, query: 'is:pi-important', limit: 20 })
 			expect(store.syncEnvelopes).not.toHaveBeenCalled()
+		})
+	})
+
+	describe('next and previous shortcuts', () => {
+		const mountWithRows = async (threadId, rowIds = [1, 2, 3, 4, 5]) => {
+			const view = mountMailbox({ threadId, envelopeList: envelopes })
+			await flushPromises()
+			const rows = {}
+			for (const id of rowIds) {
+				const row = document.createElement('li')
+				row.setAttribute('data-envelope-id', String(id))
+				row.scrollIntoView = vi.fn()
+				view.element.appendChild(row)
+				rows[id] = row
+			}
+
+			return { view, rows }
+		}
+		const scrolled = (rows) => Object.keys(rows).filter((id) => rows[id].scrollIntoView.mock.calls.length > 0)
+
+		it('opens the next envelope and scrolls its row into view', async () => {
+			const { view, rows } = await mountWithRows('2')
+
+			await view.vm.handleShortcut({ srcKey: 'next' })
+
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 3 }),
+			}))
+			expect(rows[3].scrollIntoView).toHaveBeenCalledTimes(1)
+			expect(rows[3].scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', container: 'nearest' })
+			expect(scrolled(rows)).toEqual(['3'])
+		})
+
+		it('opens the previous envelope and scrolls its row into view', async () => {
+			const { view, rows } = await mountWithRows('2')
+
+			await view.vm.handleShortcut({ srcKey: 'prev' })
+
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 1 }),
+			}))
+			expect(scrolled(rows)).toEqual(['1'])
+		})
+
+		it('does nothing at the tail of the list', async () => {
+			const { view, rows } = await mountWithRows('5')
+
+			await view.vm.handleShortcut({ srcKey: 'next' })
+
+			expect(view.vm.$router.push).not.toHaveBeenCalled()
+			expect(scrolled(rows)).toEqual([])
+		})
+
+		it('does nothing at the head of the list', async () => {
+			const { view, rows } = await mountWithRows('1')
+
+			await view.vm.handleShortcut({ srcKey: 'prev' })
+
+			expect(view.vm.$router.push).not.toHaveBeenCalled()
+			expect(scrolled(rows)).toEqual([])
+		})
+
+		it('still opens the envelope when its row is not rendered', async () => {
+			const { view, rows } = await mountWithRows('2', [1, 2, 4, 5])
+
+			await view.vm.handleShortcut({ srcKey: 'next' })
+
+			expect(view.vm.$router.push).toHaveBeenCalledTimes(1)
+			expect(scrolled(rows)).toEqual([])
+		})
+
+		it('ignores the shortcut when the current envelope is not in this list', async () => {
+			const { view, rows } = await mountWithRows('99')
+
+			await view.vm.handleShortcut({ srcKey: 'next' })
+
+			expect(view.vm.$router.push).not.toHaveBeenCalled()
+			expect(scrolled(rows)).toEqual([])
+		})
+	})
+
+	describe('loadMore', () => {
+		const mountForLoadMore = async () => {
+			const view = mountMailbox({ envelopeList: [{ databaseId: 1 }] })
+			await flushPromises()
+
+			return view
+		}
+
+		it('disables the list transition while the next page loads and restores it afterwards', async () => {
+			let resolveFetch
+			store.fetchNextEnvelopePage = vi.fn().mockReturnValue(new Promise((resolve) => {
+				resolveFetch = resolve
+			}))
+			const view = await mountForLoadMore()
+
+			const loading = view.vm.loadMore()
+
+			expect(store.fetchNextEnvelopePage).toHaveBeenCalledTimes(1)
+			expect(view.vm.skipListTransition).toBe(true)
+
+			resolveFetch([{ databaseId: 2 }])
+			await loading
+			await view.vm.$nextTick()
+
+			expect(view.vm.skipListTransition).toBe(false)
+			expect(view.vm.loadingMore).toBe(false)
+		})
+
+		it('restores the list transition when fetching the next page fails', async () => {
+			store.fetchNextEnvelopePage = vi.fn().mockRejectedValue(new Error('offline'))
+			const view = await mountForLoadMore()
+
+			await view.vm.loadMore()
+			await view.vm.$nextTick()
+
+			expect(view.vm.skipListTransition).toBe(false)
+			expect(view.vm.loadingMore).toBe(false)
 		})
 	})
 

@@ -18,8 +18,7 @@ use OCA\Mail\Service\TrustedSenderService;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class TrustedSenderServiceTest extends TestCase {
-	/** @var TrustedSenderMapper|MockObject */
-	private $mapper;
+	private TrustedSenderMapper&MockObject $mapper;
 
 	/** @var TrustedSenderService */
 	private $service;

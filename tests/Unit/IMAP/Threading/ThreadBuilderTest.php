@@ -19,8 +19,7 @@ use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
 final class ThreadBuilderTest extends TestCase {
-	/** @var PerformanceLogger|MockObject */
-	private $performanceLogger;
+	private PerformanceLogger&MockObject $performanceLogger;
 
 	/** @var LoggerInterface */
 	private $logger;

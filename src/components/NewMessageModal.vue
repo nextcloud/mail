@@ -315,7 +315,7 @@ export default {
 	methods: {
 		async openModalSize() {
 			try {
-				const sizePreference = this.mainStore.getPreference('modalSize')
+				const sizePreference = this.mainStore.getPreference('modal-size')
 				this.largerModal = sizePreference === 'large'
 			} catch (error) {
 				logger.error('Error getting modal size preference', { error })
@@ -326,7 +326,7 @@ export default {
 			this.largerModal = !this.largerModal
 			try {
 				await this.mainStore.savePreference({
-					key: 'modalSize',
+					key: 'modal-size',
 					value: this.largerModal ? 'large' : 'normal',
 				})
 			} catch (error) {
@@ -622,11 +622,11 @@ export default {
 			return composerData.bodyPlain
 		},
 
-		patchEditorBody(editorBody) {
+		patchEditorBody(editorBody, edited = true) {
 			if (this.composerData.isHtml) {
-				this.patchComposerData({ bodyHtml: editorBody })
+				this.patchComposerData({ bodyHtml: editorBody }, { edited })
 			} else {
-				this.patchComposerData({ bodyPlain: editorBody })
+				this.patchComposerData({ bodyPlain: editorBody }, { edited })
 			}
 		},
 
@@ -641,13 +641,15 @@ export default {
 			this.cookedComposerData = this.$refs.composer.getMessageData()
 		},
 
-		async patchComposerData(data) {
-			this.changed = true
+		async patchComposerData(data, { edited = true } = {}) {
+			if (edited) {
+				this.changed = true
+			}
 			this.updateCookedComposerData()
 			// The composer emits a last update while it is being torn down, when its
 			// ref is already gone and no cooked data can be extracted any more.
 			const isHtml = this.cookedComposerData?.isHtml ?? this.composerData.isHtml
-			await this.mainStore.patchComposerData({ ...data, isHtml })
+			await this.mainStore.patchComposerData({ ...data, isHtml }, { edited })
 		},
 
 		onBeforeUnload(e) {

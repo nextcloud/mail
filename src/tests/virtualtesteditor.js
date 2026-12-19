@@ -1,10 +1,11 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2003-2022, CKSource Holding sp. z o.o. All rights reserved.
  * SPDX-License-Identifier: GPL-2.0-or-later
  *
  * For licensing, see https://github.com/ckeditor/ckeditor5/blob/master/LICENSE.md
  * or https://ckeditor.com/legal/ckeditor-oss-license
  */
+
 import { Editor } from 'ckeditor5'
 
 /**

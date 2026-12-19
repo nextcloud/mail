@@ -17,8 +17,7 @@ use OCP\IRequest;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class PreferencesControllerTest extends TestCase {
-	/** @var IUserPreferences|MockObject */
-	private $preferences;
+	private IUserPreferences&MockObject $preferences;
 
 	/** @var PreferencesController */
 	private $controller;

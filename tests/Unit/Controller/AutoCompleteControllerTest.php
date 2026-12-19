@@ -12,18 +12,21 @@ namespace OCA\Mail\Tests\Unit\Controller;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Controller\AutoCompleteController;
+use OCA\Mail\Service\AutoCompletion\AutoCompleteService;
 use OCP\AppFramework\Http\JSONResponse;
+use OCP\IRequest;
+use PHPUnit\Framework\MockObject\MockObject;
 
 final class AutoCompleteControllerTest extends TestCase {
-	private $request;
-	private $service;
+	private IRequest&MockObject $request;
+	private AutoCompleteService&MockObject $service;
 	private $controller;
 
 	protected function setUp(): void {
 		parent::setUp();
 
-		$this->request = $this->getMockBuilder('OCP\IRequest')->getMock();
-		$this->service = $this->getMockBuilder(\OCA\Mail\Service\AutoCompletion\AutoCompleteService::class)
+		$this->request = $this->getMockBuilder(IRequest::class)->getMock();
+		$this->service = $this->getMockBuilder(AutoCompleteService::class)
 			->disableOriginalConstructor()
 			->getMock();
 		$this->controller = new AutoCompleteController(

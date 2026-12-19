@@ -65,6 +65,17 @@
 				@keydown.space.prevent="$emit('toggleExpand', $event)">
 				<div class="envelope__header__left__sender-subject-tags">
 					<div class="sender" :class="{ 'sender--expanded': expanded }">
+						<NcChip
+							v-if="mailbox"
+							:title="mailboxName"
+							:aria-label="mailboxName"
+							variant="tertiary"
+							:noClose="true">
+							<MailboxIcon
+								:account="account"
+								:mailbox="mailbox" />
+						</NcChip>
+
 						{{ envelope.from && envelope.from[0] ? envelope.from[0].label : '' }}
 						<span v-if="hasAiGeneratedContent" class="ai-generated-label">
 							<AiIcon :size="14" />
@@ -401,6 +412,7 @@ import NcActions from '@nextcloud/vue/components/NcActions'
 import NcActionText from '@nextcloud/vue/components/NcActionText'
 import AiIcon from '@nextcloud/vue/components/NcAssistantIcon'
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NcChip from '@nextcloud/vue/components/NcChip'
 import ArchiveIcon from 'vue-material-design-icons/ArchiveArrowDownOutline.vue'
 import ChevronDownIcon from 'vue-material-design-icons/ChevronDown.vue'
 import ChevronUpIcon from 'vue-material-design-icons/ChevronUp.vue'
@@ -419,6 +431,7 @@ import ConfirmModal from './ConfirmationModal.vue'
 import Error from './Error.vue'
 import EventModal from './EventModal.vue'
 import JunkIcon from './icons/JunkIcon.vue'
+import MailboxIcon from './icons/MailboxIcon.vue'
 import MailFilterFromEnvelope from './mailFilter/MailFilterFromEnvelope.vue'
 import MenuEnvelope from './MenuEnvelope.vue'
 import Message from './Message.vue'
@@ -434,6 +447,7 @@ import importantSvg from '../../img/important.svg'
 import { isPgpText } from '../crypto/pgp.js'
 import { matchError } from '../errors/match.js'
 import NoTrashMailboxConfiguredError from '../errors/NoTrashMailboxConfiguredError.js'
+import { translate as translateMailboxName } from '../i18n/MailboxTranslator.js'
 import logger from '../logger.js'
 import { buildRecipients as buildReplyRecipients } from '../ReplyBuilder.js'
 import { smartReply } from '../service/AiIntergrationsService.js'
@@ -444,7 +458,6 @@ import useOutboxStore from '../store/outboxStore.js'
 import { mailboxHasRights } from '../util/acl.js'
 import { tagTextColor, translateTagDisplayName } from '../util/tag.js'
 import { Text, toPlain } from '../util/text.js'
-import { hiddenTags } from './tags.js'
 
 // Ternary loading state
 const Loading = Object.seal({
@@ -468,8 +481,10 @@ export default {
 		RecipientBubble,
 		NcActionButton,
 		NcButton,
+		NcChip,
 		Error,
 		IconFavorite,
+		MailboxIcon,
 		JunkIcon,
 		MessageLoadingSkeleton,
 		MenuEnvelope,
@@ -496,16 +511,6 @@ export default {
 		envelope: {
 			required: true,
 			type: Object,
-		},
-
-		mailboxId: {
-			required: false,
-			type: [
-				String,
-				Number,
-			],
-
-			default: undefined,
 		},
 
 		expanded: {
@@ -629,7 +634,7 @@ export default {
 				return 'var(--color-text-maxcontrast)'
 			}
 
-			return parseInt(this.mainStore.getNcVersion) >= 32 ? 'var(--color-text-error)' : 'var(--color-error)'
+			return 'var(--color-text-error)'
 		},
 
 		from() {
@@ -671,7 +676,11 @@ export default {
 		},
 
 		tags() {
-			return this.mainStore.getEnvelopeTags(this.envelope.databaseId).filter((tag) => tag.imapLabel !== '$label1' && !(tag.displayName.toLowerCase() in hiddenTags))
+			return this.mainStore.getEnvelopeExposedTags(this.envelope.databaseId)
+		},
+
+		mailboxName() {
+			return translateMailboxName(this.mailbox)
 		},
 
 		hasChangedSubject() {
@@ -736,7 +745,7 @@ export default {
 		},
 
 		mailbox() {
-			return this.mainStore.getMailbox(this.mailboxId)
+			return this.mainStore.getMailbox(this.envelope.mailboxId)
 		},
 
 		archiveMailbox() {
@@ -837,7 +846,7 @@ export default {
 			// assume that this is the relevant envelope to be scrolled to.
 			this.$nextTick(() => this.handleThreadScrolling())
 		}
-		if (this.mainStore.getPreference('internal-addresses', 'false') === 'true') {
+		if (this.mainStore.highlightExternalAddresses) {
 			this.isInternal = this.mainStore.isInternalAddress(this.envelope.from[0].email)
 		}
 		this.$checkInterval = setInterval(() => {
@@ -1434,7 +1443,7 @@ export default {
 		}
 
 		.subline {
-			margin-inline-start: 8px;
+			margin-inline-start: calc(var(--default-grid-baseline) * 3);
 			color: var(--color-text-maxcontrast);
 			cursor: default;
 			overflow: hidden;

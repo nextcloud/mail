@@ -22,11 +22,11 @@ use PHPUnit\Framework\MockObject\MockObject;
 
 final class ChainTest extends TestCase {
 	private Chain $chain;
-	private MockObject|AntiAbuseHandler $antiAbuseHandler;
-	private SendHandler|MockObject $sendHandler;
-	private MockObject|FlagRepliedMessageHandler $flagRepliedMessageHandler;
-	private AttachmentService|MockObject $attachmentService;
-	private MockObject|LocalMessageMapper $localMessageMapper;
+	private AntiAbuseHandler&MockObject $antiAbuseHandler;
+	private SendHandler&MockObject $sendHandler;
+	private FlagRepliedMessageHandler&MockObject $flagRepliedMessageHandler;
+	private AttachmentService&MockObject $attachmentService;
+	private LocalMessageMapper&MockObject $localMessageMapper;
 
 	protected function setUp(): void {
 		$this->antiAbuseHandler = $this->createMock(AntiAbuseHandler::class);

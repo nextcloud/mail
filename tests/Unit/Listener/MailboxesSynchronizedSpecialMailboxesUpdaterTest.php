@@ -17,11 +17,12 @@ use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Events\MailboxesSynchronizedEvent;
 use OCA\Mail\Listener\MailboxesSynchronizedSpecialMailboxesUpdater;
+use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
 final class MailboxesSynchronizedSpecialMailboxesUpdaterTest extends TestCase {
-	private MailAccountMapper $mailAccountMapper;
-	private MailboxMapper $mailboxMapper;
+	private MailAccountMapper&MockObject $mailAccountMapper;
+	private MailboxMapper&MockObject $mailboxMapper;
 	private MailboxesSynchronizedSpecialMailboxesUpdater $listener;
 
 	protected function setUp(): void {
@@ -77,6 +78,49 @@ final class MailboxesSynchronizedSpecialMailboxesUpdaterTest extends TestCase {
 		$this->mailAccountMapper->expects($this->once())
 			->method('update')
 			->with($this->callback(fn (MailAccount $updated) => $updated->getDraftsMailboxId() === 200));
+
+		$this->listener->handle(new MailboxesSynchronizedEvent($account));
+	}
+
+	public function testIgnoresNonSelectableMailbox(): void {
+		$mailAccount = new MailAccount();
+		$account = new Account($mailAccount);
+		$placeholder = new Mailbox();
+		$placeholder->setId(100);
+		$placeholder->setName('Archive');
+		$placeholder->setSpecialUse('["archive"]');
+		$placeholder->setShared(false);
+		$placeholder->setSelectable(false);
+		$this->mailboxMapper->method('findAll')
+			->willReturn([$placeholder]);
+		$this->mailAccountMapper->expects($this->once())
+			->method('update')
+			->with($this->callback(fn (MailAccount $updated) => $updated->getArchiveMailboxId() === null));
+
+		$this->listener->handle(new MailboxesSynchronizedEvent($account));
+	}
+
+	public function testReplacesAssignmentOfMailboxThatBecameNonSelectable(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setArchiveMailboxId(100);
+		$account = new Account($mailAccount);
+		$placeholder = new Mailbox();
+		$placeholder->setId(100);
+		$placeholder->setName('Archive');
+		$placeholder->setSpecialUse('[]');
+		$placeholder->setShared(false);
+		$placeholder->setSelectable(false);
+		$archives = new Mailbox();
+		$archives->setId(200);
+		$archives->setName('Archives');
+		$archives->setSpecialUse('["archive"]');
+		$archives->setShared(false);
+		$archives->setSelectable(true);
+		$this->mailboxMapper->method('findAll')
+			->willReturn([$placeholder, $archives]);
+		$this->mailAccountMapper->expects($this->once())
+			->method('update')
+			->with($this->callback(fn (MailAccount $updated) => $updated->getArchiveMailboxId() === 200));
 
 		$this->listener->handle(new MailboxesSynchronizedEvent($account));
 	}

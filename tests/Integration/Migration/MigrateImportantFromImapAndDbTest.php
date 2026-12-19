@@ -24,12 +24,12 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
 final class MigrateImportantFromImapAndDbTest extends TestCase {
-	private Horde_Imap_Client_Socket|MockObject $client;
-	private MockObject|MessageMapper $messageMapper;
-	private MailboxMapper|MockObject $mailboxMapper;
-	private MockObject|LoggerInterface $logger;
+	private Horde_Imap_Client_Socket&MockObject $client;
+	private MessageMapper&MockObject $messageMapper;
+	private MailboxMapper&MockObject $mailboxMapper;
+	private LoggerInterface&MockObject $logger;
 	private MigrateImportantFromImapAndDb $migration;
-	private IMAPClientFactory|MockObject $clientFactory;
+	private IMAPClientFactory&MockObject $clientFactory;
 
 	protected function setUp(): void {
 		$this->clientFactory = $this->createMock(IMAPClientFactory::class);

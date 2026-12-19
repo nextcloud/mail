@@ -15,6 +15,7 @@ use OCA\Mail\Db\Provisioning;
 use OCA\Mail\Db\ProvisioningMapper;
 use OCA\Mail\Exception\ValidationException;
 use OCP\IDBConnection;
+use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -29,8 +30,7 @@ final class ProvisioningMapperTest extends TestCase {
 	/** @var IDBConnection */
 	private $db;
 
-	/** @var MockObject */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
 	/** @var Alias */
 	private $alias;

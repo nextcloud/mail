@@ -21,11 +21,9 @@ use PHPUnit\Framework\MockObject\MockObject;
 
 final class QuickActionsServiceTest extends TestCase {
 
-	/** @var ActionsMapper|MockObject */
-	private $actionsMapper;
+	private ActionsMapper&MockObject $actionsMapper;
 
-	/** @var ActionStepMapper|MockObject */
-	private $actionStepMapper;
+	private ActionStepMapper&MockObject $actionStepMapper;
 
 	private QuickActionsService $quickActionsService;
 
@@ -205,6 +203,24 @@ final class QuickActionsServiceTest extends TestCase {
 		$this->assertEquals($actionId, $result->getActionId());
 		$this->assertNull($result->getTagId());
 		$this->assertNull($result->getMailboxId());
+	}
+
+	public function testCreateRemoveTagsActionStepWithoutTagId(): void {
+		$name = 'removeTags';
+		$actionStep = new ActionStep();
+		$actionStep->setName($name);
+		$actionStep->setOrder(1);
+		$actionStep->setActionId(1);
+
+		$this->actionStepMapper->expects($this->once())
+			->method('insert')
+			->with($actionStep)
+			->willReturn($actionStep);
+
+		$result = $this->quickActionsService->createActionStep($name, 1, 1);
+
+		$this->assertEquals($name, $result->getName());
+		$this->assertNull($result->getTagId());
 	}
 
 	public function testUpdateActionStep(): void {

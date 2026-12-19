@@ -374,7 +374,7 @@ class AccountsController extends Controller {
 			]);
 			return MailJsonResponse::error('Could not create account');
 		}
-		if ($authMethod != 'xoauth2' && $protocol === MailAccount::PROTOCOL_IMAP) {
+		if ($authMethod !== 'xoauth2' && $protocol === MailAccount::PROTOCOL_IMAP) {
 			try {
 				$this->mailboxSync->sync($account, $this->logger);
 			} catch (ServiceException $e) {

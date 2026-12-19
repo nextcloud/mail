@@ -45,19 +45,19 @@ use Psr\Log\LoggerInterface;
 final class MessageApiControllerTest extends TestCase {
 	private string $appName = 'mail';
 	private string $userId = 'john';
-	private MockObject|IRequest $request;
-	private MockObject|AccountService $accountService;
-	private AliasesService|MockObject $aliasesService;
-	private AttachmentService|MockObject $attachmentService;
-	private OutboxService|MockObject $outboxService;
-	private MailManager|MockObject $mailManager;
-	private LoggerInterface|MockObject $logger;
-	private MockObject|ITimeFactory $time;
-	private MockObject|IURLGenerator $urlGenerator;
-	private DkimService|MockObject $dkimService;
-	private MockObject|ItineraryService $itineraryService;
-	private TrustedSenderService|MockObject $trustedSenderService;
-	private DelegationService|MockObject $delegationService;
+	private IRequest&MockObject $request;
+	private AccountService&MockObject $accountService;
+	private AliasesService&MockObject $aliasesService;
+	private AttachmentService&MockObject $attachmentService;
+	private OutboxService&MockObject $outboxService;
+	private MailManager&MockObject $mailManager;
+	private LoggerInterface&MockObject $logger;
+	private ITimeFactory&MockObject $time;
+	private IURLGenerator&MockObject $urlGenerator;
+	private DkimService&MockObject $dkimService;
+	private ItineraryService&MockObject $itineraryService;
+	private TrustedSenderService&MockObject $trustedSenderService;
+	private DelegationService&MockObject $delegationService;
 	private MessageApiController $controller;
 	private string $fromEmail = 'john@test.com';
 	private int $accountId = 1;
@@ -261,7 +261,7 @@ final class MessageApiControllerTest extends TestCase {
 			->willReturn($this->account);
 		$this->mailManager->expects(self::exactly(2))
 			->method('getImapMessage')
-			->willReturnCallback(function ($account, $mailbox, $message, $loadBody) use ($imapMessage) {
+			->willReturnCallback(function ($account, $mailbox, $message, bool $loadBody) use ($imapMessage) {
 				if ($loadBody) {
 					throw new SmimeDecryptException();
 				}
@@ -295,7 +295,21 @@ final class MessageApiControllerTest extends TestCase {
 		$this->assertEquals($expected, $actual);
 	}
 
-	public function testGetWithSmimeException(): void {
+	public function imapLoadFailureProvider(): \Iterator {
+		yield 'service exception' => [
+			new ServiceException(),
+			new DataResponse('Could not connect to IMAP server. Please check your logs.', Http::STATUS_INTERNAL_SERVER_ERROR),
+		];
+		yield 'message gone from server' => [
+			new ClientException('Message not found on remote server'),
+			new DataResponse('Message not found', Http::STATUS_NOT_FOUND),
+		];
+	}
+
+	/**
+	 * @dataProvider imapLoadFailureProvider
+	 */
+	public function testGetImapLoadFailure(\Exception $exception, DataResponse $expected): void {
 		$message = new Message();
 		$message->setId($this->messageId);
 		$message->setMailboxId($this->mailboxId);
@@ -322,7 +336,7 @@ final class MessageApiControllerTest extends TestCase {
 			->willReturn($this->account);
 		$this->mailManager->expects(self::once())
 			->method('getImapMessage')
-			->willThrowException(new ServiceException());
+			->willThrowException($exception);
 		$this->itineraryService->expects(self::never())
 			->method('getCached');
 		$this->trustedSenderService->expects(self::never())
@@ -332,10 +346,25 @@ final class MessageApiControllerTest extends TestCase {
 		$this->urlGenerator->expects(self::never())
 			->method('linkToOCSRouteAbsolute');
 
-		$expected = new DataResponse('Could not connect to IMAP server. Please check your logs.', Http::STATUS_INTERNAL_SERVER_ERROR);
 		$actual = $this->controller->get($this->messageId);
 
 		$this->assertEquals($expected, $actual);
+	}
+
+	public function testGetRawMessageGoneFromServer(): void {
+		$message = new Message();
+		$message->setMailboxId($this->mailboxId);
+		$mailbox = new Mailbox();
+		$mailbox->setAccountId($this->accountId);
+		$this->mailManager->method('getMessage')->willReturn($message);
+		$this->mailManager->method('getMailbox')->willReturn($mailbox);
+		$this->accountService->method('find')->willReturn($this->account);
+		$this->mailManager->method('getSource')
+			->willThrowException(new ClientException('Message not found on remote server'));
+
+		$actual = $this->controller->getRaw($this->messageId);
+
+		$this->assertEquals(new DataResponse('Message not found', Http::STATUS_NOT_FOUND), $actual);
 	}
 
 	public function testMailboxNotFound(): void {

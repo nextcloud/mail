@@ -25,11 +25,11 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
 final class SendHandlerTest extends TestCase {
-	private MockObject|ProtocolFactory $protocolFactory;
-	private MockObject|IEventDispatcher $eventDispatcher;
-	private MockObject|MailboxMapper $mailboxMapper;
-	private MockObject|LoggerInterface $logger;
-	private MockObject|FlagRepliedMessageHandler $nextHandler;
+	private ProtocolFactory&MockObject $protocolFactory;
+	private IEventDispatcher&MockObject $eventDispatcher;
+	private MailboxMapper&MockObject $mailboxMapper;
+	private LoggerInterface&MockObject $logger;
+	private FlagRepliedMessageHandler&MockObject $nextHandler;
 	private SendHandler $handler;
 
 	protected function setUp(): void {

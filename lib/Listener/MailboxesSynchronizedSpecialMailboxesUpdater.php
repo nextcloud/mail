@@ -43,9 +43,11 @@ class MailboxesSynchronizedSpecialMailboxesUpdater implements IEventListener {
 		/** @var MailboxesSynchronizedEvent $event */
 		$account = $event->getAccount();
 		$mailAccount = $account->getMailAccount();
-		$mailboxes = $this->indexMailboxes(
-			$this->mailboxMapper->findAll($account)
-		);
+		// A non-selectable mailbox, e.g. a level of the hierarchy named "Archive", holds no messages
+		$mailboxes = $this->indexMailboxes(array_filter(
+			$this->mailboxMapper->findAll($account),
+			static fn (Mailbox $mb): bool => $mb->getSelectable() !== false,
+		));
 		// Never auto-pick a shared mailbox; a shared "Sent" or "Drafts" folder
 		// belongs to someone else's account, not this one.
 		$personalMailboxes = array_filter($mailboxes, static fn (Mailbox $mb): bool => !$mb->isShared());

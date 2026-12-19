@@ -31,20 +31,14 @@ use Psr\Log\LoggerInterface;
 
 final class PreviewEnhancerTest extends TestCase {
 
-	/** @var ProtocolFactory|MockObject */
-	private $protocolFactory;
-	/** @var ImapMapper|MockObject */
-	private $imapMapper;
-	/** @var DbMapper|MockObject */
-	private $dbMapper;
-	/** @var LoggerInterface|MockObject */
-	private $logger;
-	/** @var AvatarService|MockObject */
-	private $avatarService;
+	private ProtocolFactory&MockObject $protocolFactory;
+	private ImapMapper&MockObject $imapMapper;
+	private DbMapper&MockObject $dbMapper;
+	private LoggerInterface&MockObject $logger;
+	private AvatarService&MockObject $avatarService;
 	/** @var PreviewEnhancer */
 	private $previewEnhancer;
-	/** @var AttachmentService|MockObject */
-	private $attachmentService;
+	private AttachmentService&MockObject $attachmentService;
 
 	protected function setUp(): void {
 		parent::setUp();

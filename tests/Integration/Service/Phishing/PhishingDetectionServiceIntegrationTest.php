@@ -24,8 +24,8 @@ use OCP\IL10N;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class PhishingDetectionServiceIntegrationTest extends TestCase {
-	private ContactsIntegration|MockObject $contactsIntegration;
-	private IL10N|MockObject $l10n;
+	private ContactsIntegration&MockObject $contactsIntegration;
+	private IL10N&MockObject $l10n;
 	private ITimeFactory $timeFactory;
 	private ContactCheck $contactCheck;
 	private CustomEmailCheck $customEmailCheck;
@@ -52,7 +52,7 @@ final class PhishingDetectionServiceIntegrationTest extends TestCase {
 		$this->contactsIntegration->expects(self::once())
 			->method('getContactsWithName')
 			->with('batman', 'John Doe')
-			->willReturn([['id' => 1, 'fn' => 'John Doe', 'email' => ['jhon@example.org','Doe@example.org']]]);
+			->willReturn([['id' => 1, 'label' => 'John Doe', 'email' => ['jhon@example.org','Doe@example.org']]]);
 
 		$result = $this->contactCheck->run('batman', 'John Doe', 'jhon.doe@example.org');
 		$this->assertTrue($result->isPhishing());

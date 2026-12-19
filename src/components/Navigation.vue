@@ -24,23 +24,35 @@
 					:account="group.account"
 					:firstMailbox="group.mailboxes[0]"
 					:isFirst="isFirst(group.account)"
-					:isLast="isLast(group.account)"
-					:isDisabled="isDisabled(group.account)" />
+					:isLast="isLast(group.account)" />
 				<div
-					v-if="group.account.error"
+					v-if="group.account.isDisabled"
+					:key="'disabled-' + group.account.id"
+					class="mail-navigation__error-message">
+					<IconAlertTriangle
+						:size="18"
+						:title="t('mail', 'Provisioned account is disabled')" />
+					<span>
+						{{ t('mail', 'Please login using a password to enable this account. The current session is using passwordless authentication, e.g. SSO or WebAuthn.') }}
+					</span>
+				</div>
+				<div
+					v-else-if="group.account.error"
 					:key="group.account.error"
 					class="mail-navigation__error-message">
 					<IconAlertTriangle
 						:size="18"
 						:title="t('mail', 'This account cannot connect')" />
-					<span @click="showAccountSettings(group.account.id, 'mail-server')">
-						{{ t('mail', 'Connection failed. Please verify your information and try again') }}
+					<span>
+						{{ accountErrorMessage(group.account) }}
 						<NcButton
+							v-if="hasServerSettings(group.account)"
 							:aria-label="accountFixLabel(group.account)"
-							variant="tertiary">{{ accountFixLabel(group.account) }}</NcButton>
+							variant="tertiary"
+							@click="showAccountSettings(group.account.id, 'mail-server')">{{ accountFixLabel(group.account) }}</NcButton>
 					</span>
 				</div>
-				<template v-else-if="!isDisabled(group.account) && !group.account.folded">
+				<template v-if="!group.account.isDisabled && !group.account.folded">
 					<template v-for="item in group.mailboxes" :key="item.databaseId">
 						<NavigationMailbox
 							v-show="
@@ -48,12 +60,10 @@
 									|| !group.account.collapsed
 									|| !isCollapsed(group.account, item)
 							"
-							class="navigation-account-mailboxes__item"
 							:account="group.account"
 							:mailbox="item" />
 						<NavigationMailbox
 							v-if="!group.account.isUnified && item.specialRole === 'inbox'"
-							class="navigation-account-mailboxes__item"
 							:account="group.account"
 							:mailbox="item"
 							filter="starred" />
@@ -61,7 +71,6 @@
 					<NavigationAccountExpandCollapse
 						v-if="!group.account.isUnified && group.isCollapsible"
 						:key="'collapse-' + group.account.id"
-						class="navigation-account-mailboxes__item"
 						:account="group.account" />
 				</template>
 			</template>
@@ -114,6 +123,9 @@ import NewMessageButtonHeader from './NewMessageButtonHeader.vue'
 import { UNIFIED_ACCOUNT_ID } from '../store/constants.js'
 import useMainStore from '../store/mainStore.js'
 import useOutboxStore from '../store/outboxStore.js'
+import { connectionErrorMessage, hasServerSettings } from '../util/account.js'
+
+const AUTHENTICATION_REASONS = ['AUTHENTICATION', 'AUTHENTICATION_WRONG_PASSWORD', 'AUTHENTICATION_DENIED']
 
 export default {
 	name: 'Navigation',
@@ -172,15 +184,6 @@ export default {
 			return this.mainStore.getMailboxes(UNIFIED_ACCOUNT_ID)
 		},
 
-		/**
-		 * Whether the current session is using passwordless authentication.
-		 *
-		 * @return {boolean}
-		 */
-		passwordIsUnavailable() {
-			return this.mainStore.getPreference('password-is-unavailable', false)
-		},
-
 		outboxMessages() {
 			return this.outboxStore.getAllMessages
 		},
@@ -200,17 +203,38 @@ export default {
 
 	methods: {
 		/**
-		 * A broken OAuth account has no password to change — it has to be reconnected
-		 * at the identity provider instead.
+		 * @param {object} account the account the error belongs to
+		 * @return {string}
+		 */
+		accountErrorMessage(account) {
+			// Only IMAP connection failures come with a reason
+			if (!account.errorReason) {
+				return t('mail', 'Connection failed. Please verify your information and try again')
+			}
+			// A broken OAuth login isn't a wrong password
+			const reason = account.authMethod === 'xoauth2' && account.errorReason === 'AUTHENTICATION_WRONG_PASSWORD'
+				? 'AUTHENTICATION'
+				: account.errorReason
+			return connectionErrorMessage(reason, 'IMAP')
+		},
+
+		/**
+		 * A new password only helps against a refused login, and a broken OAuth
+		 * account has to be reconnected instead.
 		 *
 		 * @param {object} account the account the error belongs to
 		 * @return {string}
 		 */
 		accountFixLabel(account) {
+			if (!AUTHENTICATION_REASONS.includes(account.errorReason)) {
+				return t('mail', 'Account settings')
+			}
 			return account.authMethod === 'xoauth2'
 				? t('mail', 'Reconnect to Mailbox')
 				: t('mail', 'Change password')
 		},
+
+		hasServerSettings,
 
 		onCloseAccountSettings() {
 			this.mainStore.showSettingsForAccountMutation(null)
@@ -249,17 +273,6 @@ export default {
 			const accounts = this.mainStore.getAccounts
 			return account === accounts[accounts.length - 1]
 		},
-
-		/**
-		 * Disable provisioned accounts when no password is available.
-		 * Loading messages of those accounts will fail and an endless spinner will be shown.
-		 *
-		 * @param {object} account Account object
-		 * @return {boolean} True if the account should be disabled
-		 */
-		isDisabled(account) {
-			return (this.passwordIsUnavailable && !!account.provisioningId) && !!this.mainStore.masterPasswordEnabled
-		},
 	},
 }
 </script>
@@ -283,16 +296,6 @@ export default {
 	width: auto;
 	&__border {
 		border-top: 1px solid var(--color-background-darker);
-	}
-}
-
-.navigation-account-mailboxes {
-	&__item {
-		// The item's root has an explicit width: 100%, so the inset has to come
-		// off that width too — a margin alone would push the right edge outside
-		// the list and misalign it with the account header's trailing icons.
-		width: calc(100% - calc(var(--default-clickable-area) / 2)) !important;
-		margin-inline-start: calc(var(--default-clickable-area) / 2);
 	}
 }
 

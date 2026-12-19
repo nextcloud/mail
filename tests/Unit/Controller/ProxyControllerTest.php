@@ -32,26 +32,20 @@ final class ProxyControllerTest extends TestCase {
 	/** @var string */
 	private $appName;
 
-	/** @var IRequest|MockObject */
-	private $request;
+	private IRequest&MockObject $request;
 
-	/** @var IURLGenerator|MockObject */
-	private $urlGenerator;
+	private IURLGenerator&MockObject $urlGenerator;
 
-	/** @var ISession|MockObject */
-	private $session;
+	private ISession&MockObject $session;
 
-	/** @var IClientService|MockObject */
-	private $clientService;
+	private IClientService&MockObject $clientService;
 
 	/** @var LoggerInterface */
 	private $logger;
 
-	/** @var ProxyHmacGenerator|MockObject */
-	private $hmacGenerator;
+	private ProxyHmacGenerator&MockObject $hmacGenerator;
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
 	private string $userId = 'user';
 

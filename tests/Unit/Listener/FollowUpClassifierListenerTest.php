@@ -23,15 +23,14 @@ use OCA\Mail\Listener\FollowUpClassifierListener;
 use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCP\BackgroundJob\IJobList;
 use OCP\TaskProcessing\TaskTypes\TextToText;
+use PHPUnit\Framework\MockObject\MockObject;
 
 final class FollowUpClassifierListenerTest extends TestCase {
 	private FollowUpClassifierListener $listener;
 
-	/** @var IJobList|MockObject */
-	private $jobList;
+	private IJobList&MockObject $jobList;
 
-	/** @var AiIntegrationsService|MockObject */
-	private $aiService;
+	private AiIntegrationsService&MockObject $aiService;
 
 	protected function setUp(): void {
 		parent::setUp();

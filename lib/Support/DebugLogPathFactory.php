@@ -16,6 +16,7 @@ class DebugLogPathFactory {
 	public const PROTOCOL_IMAP = 'imap';
 	public const PROTOCOL_SMTP = 'smtp';
 	public const PROTOCOL_SIEVE = 'sieve';
+	public const PROTOCOL_JMAP = 'jmap';
 
 	public function __construct(
 		private IConfig $config,

@@ -23,8 +23,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 final class AttachmentStorageTest extends TestCase {
 	private $tmpFilePath = '/tmp/nc_mail_attachment_test';
 
-	/** @var IAppData|MockObject */
-	private $appData;
+	private IAppData&MockObject $appData;
 
 	/** @var AttachmentStorage */
 	private $storage;

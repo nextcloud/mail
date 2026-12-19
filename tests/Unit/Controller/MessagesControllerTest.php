@@ -32,7 +32,6 @@ use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Http\AttachmentDownloadResponse;
 use OCA\Mail\Http\HtmlResponse;
 use OCA\Mail\Model\IMAPMessage;
-use OCA\Mail\Model\Message;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
@@ -64,77 +63,58 @@ final class MessagesControllerTest extends TestCase {
 	/** @var string */
 	private $appName;
 
-	/** @var MockObject|IRequest */
-	private $request;
+	private IRequest&MockObject $request;
 
-	/** @var MockObject|AccountService */
-	private $accountService;
+	private AccountService&MockObject $accountService;
 
-	/** @var MockObject|MailManager */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
-	/** @var MockObject|IMailSearch */
-	private $mailSearch;
+	private IMailSearch&MockObject $mailSearch;
 
-	/** @var ItineraryService|MockObject */
-	private $itineraryService;
+	private ItineraryService&MockObject $itineraryService;
 
 	/** @var string */
 	private $userId;
 
-	/** @var MockObject|Folder */
-	private $userFolder;
+	private Folder&MockObject $userFolder;
 
-	/** @var MockObject|LoggerInterface */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
-	/** @var MockObject|IL10N */
-	private $l10n;
+	private IL10N&MockObject $l10n;
 
 	/** @var MessagesController */
 	private $controller;
 
-	/** @var MockObject|Account */
-	private $account;
+	private Account&MockObject $account;
 
-	/** @var MockObject|Message */
-	private $message;
+	private IMAPMessage&MockObject $message;
 
-	/** @var MockObject|Attachment */
-	private $attachment;
+	private Attachment&MockObject $attachment;
 
-	/** @var MockObject|IMimeTypeDetector */
-	private $mimeTypeDetector;
+	private IMimeTypeDetector&MockObject $mimeTypeDetector;
 
-	/** @var MockObject|IURLGenerator */
-	private $urlGenerator;
+	private IURLGenerator&MockObject $urlGenerator;
 
-	/** @var MockObject|ContentSecurityPolicyNonceManager */
-	private $nonceManager;
+	private ContentSecurityPolicyNonceManager&MockObject $nonceManager;
 
-	/** @var MockObject|ITrustedSenderService */
-	private $trustedSenderService;
+	private ITrustedSenderService&MockObject $trustedSenderService;
 
-	/** @var MockObject|ProtocolFactory */
-	private $protocolFactory;
+	private ProtocolFactory&MockObject $protocolFactory;
 
-	/** @var MockObject|SmimeService */
-	private $smimeService;
+	private SmimeService&MockObject $smimeService;
 
-	private IDkimService $dkimService;
+	private IDkimService&MockObject $dkimService;
 
-	/** @var MockObject|IUserPreferences */
-	private $userPreferences;
-	private SnoozeService $snoozeService;
+	private IUserPreferences&MockObject $userPreferences;
+	private SnoozeService&MockObject $snoozeService;
 
-	/** @var MockObject|AiIntegrationsService */
-	private $aiIntegrationsService;
+	private AiIntegrationsService&MockObject $aiIntegrationsService;
 
 	private ICacheFactory&MockObject $cacheFactory;
 
 	private ICache $cache;
 
-	private DelegationService|MockObject $delegationService;
+	private DelegationService&MockObject $delegationService;
 
 	private IAppManager&MockObject $appManager;
 

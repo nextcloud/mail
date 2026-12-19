@@ -11,6 +11,7 @@ namespace OCA\Mail\BackgroundJob;
 
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Events\SynchronizationEvent;
+use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\Sync\SyncService;
@@ -105,6 +106,11 @@ class RepairSyncJob extends TimedJob {
 			$this->dispatcher->dispatchTyped(
 				new SynchronizationEvent($account, $this->logger, $rebuildThreads),
 			);
+		} catch (CouldNotConnectException $e) {
+			$this->logger->info('Repair sync could not reach or log in to the mail server of account {accountId}', [
+				'accountId' => $account->getId(),
+				'exception' => $e,
+			]);
 		} finally {
 			$this->protocolFactory->releaseClients($account);
 		}

@@ -27,23 +27,17 @@ use Psr\Log\LoggerInterface;
 
 final class PreviewEnhancementProcessingJobTest extends TestCase {
 	private ProtocolFactory&MockObject $protocolFactory;
-	/** @var ITimeFactory|ITimeFactory&MockObject|MockObject */
-	private $time;
+	private ITimeFactory&MockObject $time;
 
-	/** @var IUserManager|IUserManager&MockObject|MockObject */
-	private $manager;
+	private IUserManager&MockObject $manager;
 
-	/** @var AccountService|AccountService&MockObject|MockObject */
-	private $accountService;
+	private AccountService&MockObject $accountService;
 
-	/** @var PreprocessingService|PreprocessingService&MockObject|MockObject */
-	private $preprocessingService;
+	private PreprocessingService&MockObject $preprocessingService;
 
-	/** @var MockObject|LoggerInterface|LoggerInterface&MockObject */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
-	/** @var IJobList|IJobList&MockObject|MockObject */
-	private $jobList;
+	private IJobList&MockObject $jobList;
 	private PreviewEnhancementProcessingJob $job;
 
 	/** @var int[] */

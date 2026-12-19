@@ -160,6 +160,11 @@ export default {
 			return this.mainStore.getPreference('sort-order', 'newest')
 		},
 
+		hasConnectionError() {
+			const accounts = this.account.isUnified ? this.mainStore.getAccounts : [this.account]
+			return accounts.some((account) => account.error && account.mailboxes.length > 0)
+		},
+
 		envelopes() {
 			return this.mainStore.getEnvelopes(this.mailbox.databaseId, this.searchQuery)
 		},
@@ -227,7 +232,10 @@ export default {
 		logger.debug(`syncing folder ${this.mailbox.databaseId} (${this.searchQuery}) after mount`)
 		await this.sync(false)
 
-		await this.prefetchOtherMailboxes()
+		// The prefetch logs in for every folder
+		if (!this.hasConnectionError) {
+			await this.prefetchOtherMailboxes()
+		}
 
 		this.mainStore.setHasFetchedInitialEnvelopesMutation(true)
 	},
@@ -354,6 +362,7 @@ export default {
 
 			logger.debug('fetching next envelope page')
 			this.loadingMore = true
+			this.skipListTransition = true
 
 			try {
 				const envelopes = await this.mainStore.fetchNextEnvelopePage({
@@ -368,6 +377,9 @@ export default {
 				logger.error('could not fetch next envelope page', { error })
 			} finally {
 				this.loadingMore = false
+				this.$nextTick(() => {
+					this.skipListTransition = false
+				})
 			}
 		},
 
@@ -377,7 +389,7 @@ export default {
 					continue
 				}
 
-				if (!mailbox.isSubscribed) {
+				if (!mailbox.isSubscribed || mailbox.attributes?.includes('\\noselect')) {
 					continue
 				}
 
@@ -412,6 +424,11 @@ export default {
 
 		hasArchiveAcl() {
 			return mailboxHasRights(this.mailbox, 'te')
+		},
+
+		scrollEnvelopeIntoView(id) {
+			this.$el.querySelector(`[data-envelope-id="${id}"]`)
+				?.scrollIntoView({ block: 'nearest', container: 'nearest' })
 		},
 
 		async handleShortcut(e) {
@@ -457,6 +474,7 @@ export default {
 							threadId: next.databaseId,
 						},
 					})
+					this.scrollEnvelopeIntoView(next.databaseId)
 					break
 				case 'del':
 					if (!this.hasDeleteAcl()) {

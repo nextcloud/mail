@@ -215,8 +215,6 @@
   </file>
   <file src="lib/Service/Provisioning/Manager.php">
     <PossiblyNullArgument>
-      <code><![CDATA[$account->getInboundPassword()]]></code>
-      <code><![CDATA[$account->getOutboundPassword()]]></code>
       <code><![CDATA[$config->getSieveEnabled()]]></code>
       <code><![CDATA[$password]]></code>
       <code><![CDATA[$provisioning->getLdapAliasesAttribute()]]></code>

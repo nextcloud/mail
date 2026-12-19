@@ -17,6 +17,17 @@
 						{{ threadSubject }}
 					</h2>
 				</div>
+				<NcButton
+					v-if="closable"
+					class="mail-thread-header__close"
+					variant="tertiary"
+					:aria-label="t('mail', 'Close message')"
+					:title="t('mail', 'Close message')"
+					@click="$emit('close')">
+					<template #icon>
+						<IconClose :size="20" />
+					</template>
+				</NcButton>
 			</div>
 			<ThreadSummary v-if="showSummaryBox" :loading="summaryLoading" :summary="summaryText" />
 			<ThreadEnvelope
@@ -24,7 +35,6 @@
 				ref="envelopeRefs"
 				:key="env.databaseId"
 				:envelope="env"
-				:mailboxId="$route.params.mailboxId"
 				:threadSubject="threadSubject"
 				:expanded="expandedThreads.includes(env.databaseId)"
 				:fullHeight="thread.length === 1"
@@ -44,6 +54,8 @@ import { showError } from '@nextcloud/dialogs'
 import { loadState } from '@nextcloud/initial-state'
 import { mapStores } from 'pinia'
 import NcAppContentDetails from '@nextcloud/vue/components/NcAppContentDetails'
+import NcButton from '@nextcloud/vue/components/NcButton'
+import IconClose from 'vue-material-design-icons/Close.vue'
 import Error from './Error.vue'
 import Loading from './Loading.vue'
 import ThreadEnvelope from './ThreadEnvelope.vue'
@@ -86,12 +98,21 @@ export default {
 	components: {
 		ThreadSummary,
 		NcAppContentDetails,
+		NcButton,
+		IconClose,
 		Error,
 		Loading,
 		ThreadEnvelope,
 	},
 
-	emits: ['delete', 'archive', 'move'],
+	props: {
+		closable: {
+			type: Boolean,
+			default: false,
+		},
+	},
+
+	emits: ['delete', 'archive', 'move', 'close'],
 
 	data() {
 		return {
@@ -651,6 +672,11 @@ export default {
         // NcAppContent's back button takes this much space above the details
         top: var(--default-clickable-area) !important;
     }
+}
+
+.mail-thread-header__close {
+	flex: 0 0 auto;
+	margin-inline-end: calc(var(--default-grid-baseline) * 2);
 }
 
 #mail-thread-header-fields {

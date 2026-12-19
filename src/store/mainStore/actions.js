@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2019 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -32,6 +32,7 @@ import {
 	tap,
 	where,
 } from 'ramda'
+import CouldNotConnectError from '../../errors/CouldNotConnectError.js'
 import MailboxLockedError from '../../errors/MailboxLockedError.js'
 import { matchError } from '../../errors/match.js'
 import SyncIncompleteError from '../../errors/SyncIncompleteError.js'
@@ -63,6 +64,7 @@ import { moveDraft } from '../../service/DraftService.js'
 import * as FollowUpService from '../../service/FollowUpService.js'
 import {
 	addInternalAddress,
+	fetchInternalAddresses,
 	removeInternalAddress,
 } from '../../service/InternalAddressService.js'
 import {
@@ -116,6 +118,7 @@ import {
 	updateTextBlock,
 } from '../../service/TextBlockService.js'
 import * as ThreadService from '../../service/ThreadService.js'
+import { mailboxHasRights } from '../../util/acl.js'
 import { sortAliases } from '../../util/emailAddress.js'
 import { normalizedEnvelopeListId } from '../../util/normalization.js'
 import {
@@ -123,6 +126,7 @@ import {
 	priorityImportantQuery,
 	priorityOtherQuery,
 } from '../../util/priorityInbox.js'
+import { isExposedTag } from '../../util/tag.js'
 import { wait } from '../../util/wait.js'
 import {
 	FOLLOW_UP_MAILBOX_ID,
@@ -273,6 +277,8 @@ export default function mainStoreActions() {
 			const mailboxes = sortMailboxes(account.mailboxes || [], account)
 			account.mailboxes = []
 			addMailboxesToState(this.mailboxes, account, mailboxes)
+			// The refresh logged in, unlike saving the account settings
+			this.setAccountErrorMutation({ accountId: account.id, error: false, errorReason: undefined })
 		},
 		async finishAccountSetup({ account }) {
 			logger.debug(`Fetching mailboxes for account ${account.id},  …`, { account })
@@ -288,7 +294,7 @@ export default function mainStoreActions() {
 			return handleHttpAuthErrors(async () => {
 				const account = await updateAccount(config)
 				logger.debug('account updated', { account })
-				this.editAccountMutation({ ...account, error: false })
+				this.editAccountMutation(account)
 				await this.syncMailboxesForAccount(this.accountsUnmapped[account.id])
 				return account
 			})
@@ -358,7 +364,9 @@ export default function mainStoreActions() {
 		async deleteMailbox({ mailbox }) {
 			return handleHttpAuthErrors(async () => {
 				await deleteMailbox(mailbox.databaseId)
+				const parent = this.getParentMailbox(mailbox.databaseId)
 				this.removeMailboxMutation({ id: mailbox.databaseId })
+				this.removeEmptyLevelsMutation({ id: parent?.databaseId })
 			})
 		},
 		async clearMailbox({ mailbox }) {
@@ -464,8 +472,8 @@ export default function mainStoreActions() {
 
 				if (mailbox.isUnified) {
 					const findIndividual = findIndividualMailboxes(this.getMailboxes, mailbox.specialRole)
-					const individualMailboxes = findIndividual(this.getAccounts)
-					return Promise.all(individualMailboxes.map((mb) => this.markMailboxReadMutation({
+					const individualMailboxes = findIndividual(this.getAccounts).filter((mb) => mailboxHasRights(mb, 's'))
+					return Promise.all(individualMailboxes.map((mb) => this.markMailboxRead({
 						accountId: mb.accountId,
 						mailboxId: mb.databaseId,
 					})))
@@ -694,8 +702,8 @@ export default function mainStoreActions() {
 					originalSendAt,
 				})
 
-				// Blank messages can be safely discarded (without saving a draft) until changes are made
-				if (isBlankMessage) {
+				// Blank messages and opened drafts can be safely discarded (without saving a draft) until changes are made
+				if (isBlankMessage || (type === 'imap' && data.draftId !== undefined)) {
 					this.setComposerMessageSavedMutation(true)
 				}
 			})
@@ -710,6 +718,20 @@ export default function mainStoreActions() {
 						mailboxId: original.mailboxId,
 						// messageId for attachments is actually the uid
 						uid: attachment.messageId,
+						type: 'message-attachment',
+					})
+				}
+			}
+
+			if (forward && original.scheduling && !original.attachments?.some((attachment) => attachment.mime === 'text/calendar')) {
+				for (const part of original.scheduling) {
+					attachments.push({
+						id: part.id,
+						fileName: 'event.ics',
+						mime: 'text/calendar',
+						size: part.contents.length,
+						mailboxId: original.mailboxId,
+						uid: part.messageId,
 						type: 'message-attachment',
 					})
 				}
@@ -766,9 +788,11 @@ export default function mainStoreActions() {
 				this.stopComposerSessionMutation()
 			})
 		},
-		patchComposerData(data) {
+		patchComposerData(data, { edited = true } = {}) {
 			this.patchComposerDataMutation(data)
-			this.setComposerMessageSavedMutation(false)
+			if (edited) {
+				this.setComposerMessageSavedMutation(false)
+			}
 		},
 		async fetchEnvelope({
 			accountId,
@@ -981,13 +1005,9 @@ export default function mainStoreActions() {
 
 				const mailbox = this.getMailbox(mailboxId)
 
-				// Skip superfluous requests if using passwordless authentication. They will fail anyway.
-				const passwordIsUnavailable = this.getPreference('password-is-unavailable', false)
-				const isDisabled = (account) => passwordIsUnavailable && !!account.provisioningId
-
 				if (mailbox.isUnified) {
 					return Promise.all(this.getAccounts
-						.filter((account) => !account.isUnified && !isDisabled(account))
+						.filter((account) => !account.isUnified)
 						.map((account) => Promise.all(this
 							.getMailboxes(account.id)
 							.filter((mb) => mb.specialRole === mailbox.specialRole)
@@ -999,7 +1019,7 @@ export default function mainStoreActions() {
 				} else if (mailbox.isPriorityInbox && query === undefined) {
 					return Promise.all(getPrioritySearchQueries().map((query) => {
 						return Promise.all(this.getAccounts
-							.filter((account) => !account.isUnified && !isDisabled(account))
+							.filter((account) => !account.isUnified)
 							.map((account) => Promise.all(this
 								.getMailboxes(account.id)
 								.filter((mb) => mb.specialRole === mailbox.specialRole)
@@ -1017,6 +1037,8 @@ export default function mainStoreActions() {
 				return syncEnvelopesExternal(mailbox.accountId, mailboxId, ids, lastTimestamp, query, init, this.getPreference('sort-order'), this.getPreference('layout-message-view'))
 					.then((syncData) => {
 						logger.debug(`mailbox ${mailboxId} (${query}) synchronized, ${syncData.newMessages.length} new, ${syncData.changedMessages.length} changed and ${syncData.vanishedMessages.length} vanished messages`)
+
+						this.setAccountErrorMutation({ accountId: mailbox.accountId, error: false, errorReason: undefined })
 
 						const unifiedMailbox = this.getUnifiedMailbox(mailbox.specialRole)
 
@@ -1061,6 +1083,15 @@ export default function mainStoreActions() {
 									init,
 								})
 							},
+							[CouldNotConnectError.getName()]: (error) => {
+								logger.info(`Sync failed because account ${mailbox.accountId} cannot connect`, { error })
+								this.setAccountErrorMutation({ accountId: mailbox.accountId, error: true, errorReason: error.reason })
+
+								if (init) {
+									throw error
+								}
+								return []
+							},
 							[MailboxLockedError.getName()]: (error) => {
 								if (init) {
 									logger.info('Sync failed because the mailbox is locked, stopping here because this is an initial sync', { error })
@@ -1083,13 +1114,9 @@ export default function mainStoreActions() {
 			})
 		},
 		async syncInboxes() {
-			// Skip superfluous requests if using passwordless authentication. They will fail anyway.
-			const passwordIsUnavailable = this.getPreference('password-is-unavailable', false)
-			const isDisabled = (account) => passwordIsUnavailable && !!account.provisioningId
-
 			return handleHttpAuthErrors(async () => {
 				const results = await Promise.all(this.getAccounts
-					.filter((a) => !a.isUnified && !isDisabled(a))
+					.filter((a) => !a.isUnified)
 					.map((account) => {
 						return Promise.all(this.getMailboxes(account.id).map(async (mailbox) => {
 							if (mailbox.specialRole !== 'inbox') {
@@ -1429,12 +1456,24 @@ export default function mainStoreActions() {
 				}
 			})
 		},
+		async refreshInternalAddresses() {
+			const request = ++this.latestInternalAddressesRequest
+			try {
+				const addresses = await handleHttpAuthErrors(fetchInternalAddresses)
+				if (request === this.latestInternalAddressesRequest && Array.isArray(addresses)) {
+					this.setInternalAddressesMutation(addresses)
+				}
+			} catch (error) {
+				logger.warn('Could not refresh the internal addresses', { error })
+			}
+		},
 		async addInternalAddress({
 			address,
 			type,
 		}) {
 			return handleHttpAuthErrors(async () => {
 				const internalAddress = await addInternalAddress(address, type)
+				this.refreshInternalAddresses()
 				if (internalAddress === null) {
 					logger.debug('internal address is already internal')
 					return
@@ -1445,14 +1484,14 @@ export default function mainStoreActions() {
 			})
 		},
 		async removeInternalAddress({
-			id,
 			address,
 			type,
 		}) {
 			return handleHttpAuthErrors(async () => {
 				try {
 					await removeInternalAddress(address, type)
-					this.removeInternalAddressMutation({ addressId: id })
+					this.removeInternalAddressMutation({ address, type })
+					this.refreshInternalAddresses()
 					logger.debug('internal address removed')
 				} catch (error) {
 					logger.error('could not delete internal address', { error })
@@ -1558,11 +1597,16 @@ export default function mainStoreActions() {
 				})
 
 				logger.debug(`mailbox ${mailbox.databaseId} renamed to ${newName}`, { mailbox })
+				const parent = this.getParentMailbox(mailbox.databaseId)
 				this.removeMailboxMutation({ id: mailbox.databaseId })
 				this.addMailboxMutation({
 					account,
 					mailbox: newMailbox,
 				})
+				// The server keeps the parent while the renamed mailbox is below it, even where the levels in between are missing in the store
+				if (parent !== undefined && !newMailbox.name.startsWith(parent.name + parent.delimiter)) {
+					this.removeEmptyLevelsMutation({ id: parent.databaseId })
+				}
 			})
 		},
 		async moveMessage({
@@ -2088,6 +2132,14 @@ export default function mainStoreActions() {
 				.sortAccounts(this.accountList.map((id) => this.accountsUnmapped[id]))
 				.map((a) => a.id)
 		},
+		setAccountErrorMutation({
+			accountId,
+			error,
+			errorReason,
+		}) {
+			this.accountsUnmapped[accountId].error = error
+			this.accountsUnmapped[accountId].errorReason = errorReason
+		},
 		toggleAccountCollapsedMutation(accountId) {
 			this.accountsUnmapped[accountId].collapsed = !this.accountsUnmapped[accountId].collapsed
 		},
@@ -2118,10 +2170,23 @@ export default function mainStoreActions() {
 			account,
 			mailbox,
 		}) {
+			// A level without a mailbox of its own keeps its database ID when a mailbox of the same name is created
+			if (this.mailboxes[mailbox.databaseId] !== undefined) {
+				this.updateMailboxMutation({ mailbox })
+				return
+			}
 			addMailboxesToState(this.mailboxes, account, [mailbox])
 		},
 		updateMailboxMutation({ mailbox }) {
 			const account = this.accountsUnmapped[mailbox.accountId]
+			const existing = this.mailboxes[mailbox.databaseId]
+			// The mailbox was removed while the request ran
+			if (existing === undefined) {
+				return
+			}
+			// Only the store knows the sub-mailboxes and loaded envelopes, the server always sends an empty list of sub-mailboxes
+			mailbox.mailboxes = existing.mailboxes
+			mailbox.envelopeLists = existing.envelopeLists
 			transformMailboxName(account, mailbox)
 			Object.defineProperty(mailbox, 'isSubscribed', {
 				get() {
@@ -2147,6 +2212,15 @@ export default function mainStoreActions() {
 				parent.mailboxes.map((mbid) => removeRec(this.mailboxes[mbid]))
 			}
 			removeRec(account)
+		},
+		removeEmptyLevelsMutation({ id }) {
+			// A level without a mailbox of its own only exists for the sub-mailboxes below it
+			let level = this.mailboxes[id]
+			while (level?.attributes?.includes('\\nonexistent') && level.mailboxes.length === 0) {
+				const parent = this.getParentMailbox(level.databaseId)
+				this.removeMailboxMutation({ id: level.databaseId })
+				level = parent
+			}
 		},
 		/**
 		 * Start a new composer session and open the modal.
@@ -2299,10 +2373,13 @@ export default function mainStoreActions() {
 			this.tagList.push(tag.id)
 		},
 		addInternalAddressMutation(address) {
-			this.internalAddress[address.id] = address
+			this.internalAddress = [...this.internalAddress.filter((entry) => entry.address !== address.address || entry.type !== address.type), address]
 		},
-		removeInternalAddressMutation({ addressId }) {
-			this.internalAddress = this.internalAddress.filter((address) => address.id !== addressId)
+		setInternalAddressesMutation(addresses) {
+			this.internalAddress = addresses
+		},
+		removeInternalAddressMutation({ address, type }) {
+			this.internalAddress = this.internalAddress.filter((entry) => entry.address !== address || entry.type !== type)
 		},
 		deleteTagMutation({ tagId }) {
 			this.tagList = this.tagList.filter((id) => id !== tagId)
@@ -2507,9 +2584,6 @@ export default function mainStoreActions() {
 		setGoogleOauthUrlMutation(url) {
 			this.googleOauthUrl = url
 		},
-		setMasterPasswordEnabledMutation(value) {
-			this.masterPasswordEnabled = value
-		},
 		setMicrosoftOauthUrlMutation(url) {
 			this.microsoftOauthUrl = url
 		},
@@ -2606,20 +2680,20 @@ export default function mainStoreActions() {
 			return this.accountsUnmapped[accountId].mailboxes.map((id) => this.mailboxes[id])
 		},
 		* getRecursiveMailboxIterator(accountId) {
-			for (const mailbox of this.getMailboxes(accountId)) {
-				yield mailbox
-
-				for (const subMailboxId of mailbox.mailboxes) {
-					yield this.getMailbox(subMailboxId)
+			const iterate = function* (store, mailboxes) {
+				for (const mailbox of mailboxes) {
+					yield mailbox
+					yield* iterate(store, mailbox.mailboxes.map((id) => store.getMailbox(id)))
 				}
 			}
+			yield* iterate(this, this.getMailboxes(accountId))
 		},
 		getSubMailboxes(id) {
 			const mailbox = this.getMailbox(id)
 			return mailbox.mailboxes.map((id) => this.mailboxes[id])
 		},
 		getParentMailbox(id) {
-			for (const mailbox of this.getMailboxes(this.getMailbox(id).accountId)) {
+			for (const mailbox of this.getRecursiveMailboxIterator(this.getMailbox(id).accountId)) {
 				if (mailbox.mailboxes.includes(id)) {
 					return mailbox
 				}
@@ -2671,6 +2745,12 @@ export default function mainStoreActions() {
 			const tags = this.envelopes[id]?.tags ?? []
 			return tags.map((tagId) => this.tags[tagId])
 		},
+		getExposedTags() {
+			return this.getTags.filter((tag) => isExposedTag(tag))
+		},
+		getEnvelopeExposedTags(id) {
+			return this.getEnvelopeTags(id).filter((tag) => isExposedTag(tag))
+		},
 		getTag(id) {
 			return this.tags[id]
 		},
@@ -2682,10 +2762,10 @@ export default function mainStoreActions() {
 			return this.sieveScript[accountId]
 		},
 		getSmimeCertificate(id) {
-			return this.smimeCertificates.find((cert) => cert.id === id)
+			return this.smimeCertificates.find((cert) => cert.id === id && cert.info)
 		},
 		getSmimeCertificateByEmail(email) {
-			return this.smimeCertificates.find((cert) => cert.emailAddress === email)
+			return this.smimeCertificates.find((cert) => cert.info && cert.emailAddress === email)
 		},
 		findMailboxBySpecialRole(accountId, specialRole) {
 			return this.getMailboxes(accountId).find((mailbox) => mailbox.specialRole === specialRole)

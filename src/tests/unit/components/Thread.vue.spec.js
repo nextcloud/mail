@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2023 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -364,6 +364,48 @@ describe('Thread', () => {
 		const envelopes = view.vm.thread
 		expect(envelopes).toHaveLength(1)
 		expect(envelopes[0].mailboxId).toBe(24)
+	})
+
+	it('emits close when the close button is clicked', () => {
+		const view = shallowMount(Thread, {
+			props: {
+				closable: true,
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route: {
+						params: {
+							threadId: 200,
+						},
+					},
+				},
+			},
+		})
+
+		view.findComponent({ name: 'NcButton' }).vm.$emit('click')
+
+		expect(view.emitted('close')).toHaveLength(1)
+	})
+
+	it('hides the close button when not closable', () => {
+		const view = shallowMount(Thread, {
+			props: {
+				closable: false,
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route: {
+						params: {
+							threadId: 200,
+						},
+					},
+				},
+			},
+		})
+
+		expect(view.findComponent({ name: 'NcButton' }).exists()).toBe(false)
 	})
 
 	describe('printing a message', () => {

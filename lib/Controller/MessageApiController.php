@@ -257,6 +257,9 @@ class MessageApiController extends OCSController {
 				$message,
 				true
 			);
+		} catch (ClientException $e) {
+			$this->logger->error('Message not found on IMAP', ['exception' => $e->getMessage()]);
+			return new DataResponse('Message not found', Http::STATUS_NOT_FOUND);
 		} catch (ServiceException $e) {
 			$this->logger->error('Could not connect to IMAP server', ['exception' => $e->getMessage()]);
 			return new DataResponse('Could not connect to IMAP server. Please check your logs.', Http::STATUS_INTERNAL_SERVER_ERROR);
@@ -343,7 +346,7 @@ class MessageApiController extends OCSController {
 				$mailbox,
 				$message
 			);
-		} catch (ServiceException $e) {
+		} catch (ClientException|ServiceException $e) {
 			$this->logger->error('Message not found on IMAP, or mail server went away', ['exception' => $e->getMessage()]);
 			return new DataResponse('Message not found', Http::STATUS_NOT_FOUND);
 		}

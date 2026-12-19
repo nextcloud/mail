@@ -33,6 +33,7 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
 use OCP\IUser;
+use PHPUnit\Framework\MockObject\MockObject;
 use function array_map;
 use function range;
 use function time;
@@ -46,8 +47,7 @@ final class MessageMapperTest extends TestCase {
 	/** @var IDBConnection */
 	private $db;
 
-	/** @var ITimeFactory */
-	private $time;
+	private ITimeFactory&MockObject $time;
 
 	private int $timestamp = 1234567890;
 
@@ -889,6 +889,26 @@ final class MessageMapperTest extends TestCase {
 		self::assertEquals([], $result);
 	}
 
+	public function testFindIdsByQueryAcrossSeveralChunksReturnsOnePage(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$uids = range(1, 1500);
+		$ids = array_map(fn (int $uid) => $this->insertThreadMessage(1, 'thread-' . $uid, $uid, true), $uids);
+		$withSubject = new SearchQuery();
+		$withSubject->addSubject('TEST');
+
+		$newestFirst = $this->mapper->findIdsByQuery($mailbox, new SearchQuery(), IMailSearch::ORDER_NEWEST_FIRST, 20, $uids);
+		$oldestFirst = $this->mapper->findIdsByQuery($mailbox, new SearchQuery(), IMailSearch::ORDER_OLDEST_FIRST, 20, $uids);
+		$newestFirstWithSubject = $this->mapper->findIdsByQuery($mailbox, $withSubject, IMailSearch::ORDER_NEWEST_FIRST, 20, $uids);
+		$byIds = $this->mapper->findIdsByQuery($mailbox, new SearchQuery(), IMailSearch::ORDER_NEWEST_FIRST, null, null, $ids);
+
+		$newestPage = array_reverse(array_slice($ids, -20));
+		self::assertSame($newestPage, $newestFirst);
+		self::assertSame(array_slice($ids, 0, 20), $oldestFirst);
+		self::assertSame($newestPage, $newestFirstWithSubject);
+		self::assertSame(array_reverse($ids), $byIds);
+	}
+
 	public function testDeleteByUid(): void {
 		$mailbox = new Mailbox();
 		$mailbox->setId(1);
@@ -1020,6 +1040,68 @@ final class MessageMapperTest extends TestCase {
 		$this->mapper->deleteOrphans();
 
 		$this->assertSame([$recipientId], $this->findIds('mail_recipients'));
+	}
+
+	public function testFindHighestId(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$emptyMailbox = new Mailbox();
+		$emptyMailbox->setId(3);
+		$this->insertMessage(1, 1);
+		$highest = $this->insertMessage(2, 1);
+		$this->insertMessage(3, 2);
+
+		$this->assertSame($highest, $this->mapper->findHighestId($mailbox));
+		$this->assertNull($this->mapper->findHighestId($emptyMailbox));
+	}
+
+	public function testMarkReadUpToId(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$otherMailbox = new Mailbox();
+		$otherMailbox->setId(2);
+		$first = $this->insertMessage(1, 1);
+		$second = $this->insertMessage(2, 1);
+		$other = $this->insertMessage(3, 2);
+		$synced = $this->insertMessage(4, 1);
+
+		$this->mapper->markReadUpToId($mailbox, $second);
+
+		$messages = [];
+		foreach ($this->mapper->findByMailboxAndIds($mailbox, 'user1', [$first, $second, $synced]) as $message) {
+			$messages[$message->getId()] = $message;
+		}
+		$otherMessage = $this->mapper->findByMailboxAndIds($otherMailbox, 'user1', [$other])[0];
+		$this->assertTrue($messages[$first]->getFlagSeen());
+		$this->assertTrue($messages[$second]->getFlagSeen());
+		$this->assertSame($this->timestamp, $messages[$first]->getUpdatedAt());
+		$this->assertFalse($messages[$synced]->getFlagSeen());
+		$this->assertFalse($otherMessage->getFlagSeen());
+	}
+
+	public function testFindByMailboxAndIdsWithRelatedData(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$id = $this->insertMessage(1, 1);
+		$this->insertRecipient($id, Recipient::TYPE_FROM, 'alice@example.com');
+
+		$messages = $this->mapper->findByMailboxAndIds($mailbox, 'user1', [$id], true);
+
+		$this->assertCount(1, $messages);
+		$this->assertSame('alice@example.com', $messages[0]->getFrom()->first()?->getEmail());
+	}
+
+	public function testFindByMailboxAndIdsWithoutRelatedData(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$id = $this->insertMessage(1, 1);
+		$this->insertRecipient($id, Recipient::TYPE_FROM, 'alice@example.com');
+
+		$messages = $this->mapper->findByMailboxAndIds($mailbox, 'user1', [$id]);
+
+		$this->assertCount(1, $messages);
+		$this->assertSame($id, $messages[0]->getId());
+		$this->assertNull($messages[0]->getFrom()->first());
 	}
 
 	private function insertDeletedMailboxId(): int {

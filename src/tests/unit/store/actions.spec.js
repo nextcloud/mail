@@ -1,11 +1,13 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2020-2024 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
 import { showError, TOAST_DEFAULT_TIMEOUT } from '@nextcloud/dialogs'
+import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { curry, range, reverse } from 'ramda'
+import CouldNotConnectError from '../../../errors/CouldNotConnectError.js'
 import * as AccountService from '../../../service/AccountService.js'
 import * as DraftService from '../../../service/DraftService.js'
 import * as InternalAddressService from '../../../service/InternalAddressService.js'
@@ -14,7 +16,7 @@ import * as MessageService from '../../../service/MessageService.js'
 import * as NotificationService from '../../../service/NotificationService.js'
 import * as OutboxService from '../../../service/OutboxService.js'
 import * as PreferenceService from '../../../service/PreferenceService.js'
-import { PAGE_SIZE, UNIFIED_INBOX_ID } from '../../../store/constants.js'
+import { PAGE_SIZE, PRIORITY_INBOX_ID, UNIFIED_ACCOUNT_ID, UNIFIED_INBOX_ID } from '../../../store/constants.js'
 import useMainStore from '../../../store/mainStore.js'
 import useOutboxStore from '../../../store/outboxStore.js'
 import { normalizedEnvelopeListId } from '../../../util/normalization.js'
@@ -639,6 +641,7 @@ describe('Vuex store actions', () => {
 		}
 
 		beforeEach(() => {
+			store.addAccountMutation({ id: 13 })
 			store.mailboxes[27] = { databaseId: 27, accountId: 13, unread: 0, envelopeLists: {} }
 			store.preferences['layout-message-view'] = 'threaded'
 		})
@@ -1108,6 +1111,48 @@ describe('Vuex store actions', () => {
 	})
 
 	describe('inbox sync', () => {
+		it.each([
+			['unified', UNIFIED_INBOX_ID],
+			['priority', PRIORITY_INBOX_ID],
+		])('syncs a provisioned account through the %s inbox in a session without a password', async (name, mailboxId) => {
+			store.savePreferenceMutation({ key: 'password-is-unavailable', value: true })
+			const account = { id: 15, provisioningId: 1 }
+			store.addAccountMutation(account)
+			store.addMailboxMutation({
+				account,
+				mailbox: {
+					name: 'INBOX',
+					databaseId: 16,
+					specialRole: 'inbox',
+				},
+			})
+			MessageService.syncEnvelopes.mockResolvedValue({ newMessages: [], changedMessages: [], vanishedMessages: [], stats: {} })
+
+			await store.syncEnvelopes({ mailboxId })
+
+			expect(MessageService.syncEnvelopes.mock.calls.map(([accountId, id]) => [accountId, id])).toContainEqual([15, 16])
+		})
+
+		it('syncs the inbox of a provisioned account in a session without a password', async () => {
+			store.savePreferenceMutation({ key: 'password-is-unavailable', value: true })
+			const account = { id: 13, provisioningId: 1 }
+			store.addAccountMutation(account)
+			store.addMailboxMutation({
+				account,
+				mailbox: {
+					name: 'INBOX',
+					databaseId: 11,
+					specialRole: 'inbox',
+				},
+			})
+			store.fetchEnvelopes = vi.fn(async () => {})
+			store.syncEnvelopes = vi.fn(async () => {})
+
+			await store.syncInboxes()
+
+			expect(store.fetchEnvelopes).toHaveBeenCalledWith({ mailboxId: 11 })
+		})
+
 		it('fetches the inbox first', async () => {
 			const account13 = {
 				id: 13,
@@ -1250,6 +1295,139 @@ describe('Vuex store actions', () => {
 			})
 			// Here we expect notifications
 			expect(NotificationService.showNewMessagesNotification).toHaveBeenCalled()
+		})
+	})
+
+	describe('sync of an account that cannot connect', () => {
+		const syncResponse = {
+			newMessages: [],
+			changedMessages: [],
+			vanishedMessages: [],
+			stats: { unread: 0 },
+		}
+
+		beforeEach(() => {
+			for (const id of [13, 26]) {
+				const account = { id }
+				store.addAccountMutation(account)
+				store.addMailboxMutation({
+					account,
+					mailbox: {
+						name: 'INBOX',
+						databaseId: id * 10,
+						accountId: id,
+						specialRole: 'inbox',
+						envelopeLists: {},
+					},
+				})
+			}
+		})
+
+		it('marks only the account of the folder', async () => {
+			MessageService.syncEnvelopes.mockRejectedValue(new CouldNotConnectError('failed', { reason: 'AUTHENTICATION' }))
+
+			const result = await store.syncEnvelopes({ mailboxId: 130 })
+
+			expect(result).toEqual([])
+			expect(store.accountsUnmapped[13].error).toBe(true)
+			expect(store.accountsUnmapped[13].errorReason).toBe('AUTHENTICATION')
+			expect(store.accountsUnmapped[26].error).toBeFalsy()
+		})
+
+		it('keeps the account object while it marks and clears the account', async () => {
+			const account = store.accountsUnmapped[13]
+			MessageService.syncEnvelopes.mockRejectedValueOnce(new CouldNotConnectError('failed', { reason: 'AUTHENTICATION' }))
+			MessageService.syncEnvelopes.mockResolvedValueOnce(syncResponse)
+
+			await store.syncEnvelopes({ mailboxId: 130 })
+			await store.syncEnvelopes({ mailboxId: 130 })
+
+			expect(store.accountsUnmapped[13]).toBe(account)
+		})
+
+		it('keeps the folders of a concurrent refresh', async () => {
+			store.accountsUnmapped[13].error = true
+			let finishRefresh
+			MailboxService.fetchAll.mockReturnValue(new Promise((resolve) => {
+				finishRefresh = resolve
+			}))
+			MessageService.syncEnvelopes.mockResolvedValue(syncResponse)
+
+			const refresh = store.syncMailboxesForAccount(store.accountsUnmapped[13])
+			await store.syncEnvelopes({ mailboxId: 130 })
+			finishRefresh([
+				{ name: 'INBOX', databaseId: 130, specialRole: 'inbox', specialUse: ['inbox'], mailboxes: [] },
+				{ name: 'New', databaseId: 131, specialRole: 'other', specialUse: [], mailboxes: [] },
+			])
+			await refresh
+
+			expect(store.accountsUnmapped[13].mailboxes).toEqual([130, 131])
+		})
+
+		it('rejects an initial sync', async () => {
+			const error = new CouldNotConnectError('failed', { reason: 'CONNECTION_ERROR' })
+			MessageService.syncEnvelopes.mockRejectedValue(error)
+
+			await expect(store.syncEnvelopes({ mailboxId: 130, init: true })).rejects.toBe(error)
+
+			expect(store.accountsUnmapped[13].error).toBe(true)
+			expect(store.accountsUnmapped[13].errorReason).toBe('CONNECTION_ERROR')
+		})
+
+		it('does not mark the account for other errors', async () => {
+			MessageService.syncEnvelopes.mockRejectedValue(new Error('failed'))
+
+			await expect(store.syncEnvelopes({ mailboxId: 130 })).rejects.toThrow('failed')
+
+			expect(store.accountsUnmapped[13].error).toBeFalsy()
+		})
+
+		it('clears the mark once a sync succeeds', async () => {
+			store.setAccountErrorMutation({ accountId: 13, error: true, errorReason: 'AUTHENTICATION' })
+			MessageService.syncEnvelopes.mockResolvedValue(syncResponse)
+
+			await store.syncEnvelopes({ mailboxId: 130 })
+
+			expect(store.accountsUnmapped[13].error).toBe(false)
+			expect(store.accountsUnmapped[13].errorReason).toBeUndefined()
+		})
+
+		it('clears the mark once the folders could be refreshed', async () => {
+			const account = store.accountsUnmapped[13]
+			store.setAccountErrorMutation({ accountId: 13, error: true, errorReason: 'AUTHENTICATION' })
+			MailboxService.fetchAll.mockResolvedValue([])
+
+			await store.syncMailboxesForAccount(account)
+
+			expect(store.accountsUnmapped[13]).toBe(account)
+			expect(store.accountsUnmapped[13].error).toBe(false)
+			expect(store.accountsUnmapped[13].errorReason).toBeUndefined()
+		})
+
+		it('keeps the mark if the folders cannot be refreshed', async () => {
+			store.setAccountErrorMutation({ accountId: 13, error: true, errorReason: 'AUTHENTICATION' })
+			const refusal = new Error('Request failed with status code 503')
+			MailboxService.fetchAll.mockRejectedValue(refusal)
+
+			await expect(store.syncMailboxesForAccount(store.accountsUnmapped[13])).rejects.toBe(refusal)
+
+			expect(store.accountsUnmapped[13].error).toBe(true)
+			expect(store.accountsUnmapped[13].errorReason).toBe('AUTHENTICATION')
+		})
+
+		it('still notifies about new messages of the other accounts', async () => {
+			const newMessage = { ...mockEnvelope(260, 1), accountId: 26, flags: {}, tags: [] }
+			store.fetchEnvelopes = vi.fn(async () => {})
+			MessageService.syncEnvelopes.mockImplementation(async (accountId) => {
+				if (accountId === 13) {
+					throw new CouldNotConnectError('failed', { reason: 'AUTHENTICATION' })
+				}
+				return { ...syncResponse, newMessages: [newMessage] }
+			})
+
+			await store.syncInboxes()
+
+			expect(NotificationService.showNewMessagesNotification).toHaveBeenCalledWith([newMessage])
 		})
 	})
 
@@ -1532,6 +1710,37 @@ describe('Vuex store actions', () => {
 		it('returns empty array when message has no attachments', () => {
 			expect(store.prepareAttachments({})).toEqual([])
 		})
+
+		describe('with an invitation', () => {
+			const scheduling = [{ id: '1.2', messageId: 42, method: 'REQUEST', contents: 'BEGIN:VCALENDAR' }]
+
+			it('forward adds an unnamed invitation as event.ics', () => {
+				const result = store.prepareAttachments({ mailboxId: 1, attachments: [], scheduling }, true)
+
+				expect(result).toEqual([{
+					id: '1.2',
+					fileName: 'event.ics',
+					mime: 'text/calendar',
+					size: 15,
+					mailboxId: 1,
+					uid: 42,
+					type: 'message-attachment',
+				}])
+			})
+
+			it('forward does not duplicate a named invitation', () => {
+				const attachments = [{ id: '2', messageId: 42, fileName: 'event.ics', mime: 'text/calendar' }]
+
+				const result = store.prepareAttachments({ mailboxId: 1, attachments, scheduling }, true)
+
+				expect(result).toHaveLength(1)
+				expect(result[0]).toMatchObject({ id: '2', fileName: 'event.ics' })
+			})
+
+			it('reply does not add the invitation', () => {
+				expect(store.prepareAttachments({ mailboxId: 1, attachments: [], scheduling })).toEqual([])
+			})
+		})
 	})
 
 	describe('startComposerSession from a template message', () => {
@@ -1590,6 +1799,90 @@ describe('Vuex store actions', () => {
 		})
 	})
 
+	describe('folders below a level without a mailbox of its own', () => {
+		beforeEach(() => {
+			store.addAccountMutation({
+				id: 13,
+				personalNamespace: '',
+				mailboxes: [
+					{ databaseId: 27, name: 'Projects', delimiter: '/', attributes: ['\\nonexistent', '\\noselect'], specialUse: [] },
+					{ databaseId: 28, name: 'Projects/Alpha', delimiter: '/', attributes: [], specialUse: [] },
+				],
+			})
+		})
+
+		it('removes the level together with its last folder', async () => {
+			MailboxService.deleteMailbox.mockResolvedValue()
+
+			await store.deleteMailbox({ mailbox: store.getMailbox(28) })
+
+			expect(store.getMailbox(27)).toBeUndefined()
+			expect(store.accountsUnmapped[13].mailboxes).toEqual([])
+		})
+
+		it('keeps the level when its last folder is renamed within it', async () => {
+			MailboxService.patchMailbox.mockResolvedValue({ databaseId: 29, name: 'Projects/Beta', delimiter: '/', attributes: [], specialUse: [] })
+
+			await store.renameMailbox({ account: store.accountsUnmapped[13], mailbox: store.getMailbox(28), newName: 'Projects/Beta' })
+
+			expect(store.accountsUnmapped[13].mailboxes).toEqual([27])
+			expect(store.getMailbox(27).mailboxes).toEqual([29])
+		})
+
+		it('keeps the level when its last folder is renamed to a deeper level below it', async () => {
+			MailboxService.patchMailbox.mockResolvedValue({ databaseId: 29, name: 'Projects/2026/Beta', delimiter: '/', attributes: [], specialUse: [] })
+
+			await store.renameMailbox({ account: store.accountsUnmapped[13], mailbox: store.getMailbox(28), newName: 'Projects/2026/Beta' })
+
+			expect(store.getMailbox(27)).toBeDefined()
+		})
+
+		it('removes only a deleted top-level folder', async () => {
+			store.addMailboxMutation({
+				account: store.accountsUnmapped[13],
+				mailbox: { databaseId: 30, name: 'Old', delimiter: '/', attributes: [], specialUse: [] },
+			})
+			MailboxService.deleteMailbox.mockResolvedValue()
+
+			await store.deleteMailbox({ mailbox: store.getMailbox(30) })
+
+			expect(store.accountsUnmapped[13].mailboxes).toEqual([27])
+			expect(store.getMailbox(27).mailboxes).toEqual([28])
+		})
+
+		it('renames only a top-level folder', async () => {
+			store.addMailboxMutation({
+				account: store.accountsUnmapped[13],
+				mailbox: { databaseId: 30, name: 'Old', delimiter: '/', attributes: [], specialUse: [] },
+			})
+			MailboxService.patchMailbox.mockResolvedValue({ databaseId: 31, name: 'New', delimiter: '/', attributes: [], specialUse: [] })
+
+			await store.renameMailbox({ account: store.accountsUnmapped[13], mailbox: store.getMailbox(30), newName: 'New' })
+
+			expect(store.accountsUnmapped[13].mailboxes).toEqual([27, 31])
+			expect(store.getMailbox(27).mailboxes).toEqual([28])
+		})
+
+		it('turns the level into a created folder of the same name', async () => {
+			MailboxService.create.mockResolvedValue({ databaseId: 27, accountId: 13, name: 'Projects', delimiter: '/', attributes: [], specialUse: [], mailboxes: [] })
+
+			await store.createMailbox({ account: store.accountsUnmapped[13], name: 'Projects' })
+
+			expect(store.accountsUnmapped[13].mailboxes).toEqual([27])
+			expect(store.getMailbox(27).attributes).toEqual([])
+			expect(store.getMailbox(27).mailboxes).toEqual([28])
+		})
+
+		it('removes the level when its last folder is moved out of it', async () => {
+			MailboxService.patchMailbox.mockResolvedValue({ databaseId: 29, name: 'Alpha', delimiter: '/', attributes: [], specialUse: [] })
+
+			await store.renameMailbox({ account: store.accountsUnmapped[13], mailbox: store.getMailbox(28), newName: 'Alpha' })
+
+			expect(store.getMailbox(27)).toBeUndefined()
+			expect(store.accountsUnmapped[13].mailboxes).toEqual([29])
+		})
+	})
+
 	describe('updateAccount', () => {
 		it('clears the error flag and syncs mailboxes after a successful settings update', async () => {
 			const account = {
@@ -1597,6 +1890,7 @@ describe('Vuex store actions', () => {
 				personalNamespace: '',
 				mailboxes: [],
 				error: true,
+				errorReason: 'AUTHENTICATION',
 			}
 			store.addAccountMutation(account)
 
@@ -1607,7 +1901,26 @@ describe('Vuex store actions', () => {
 			await store.updateAccount({ accountId: 7 })
 
 			expect(store.accountsUnmapped[7].error).toBe(false)
+			expect(store.accountsUnmapped[7].errorReason).toBeUndefined()
 			expect(MailboxService.fetchAll).toHaveBeenCalledWith(7, true)
+		})
+
+		it('keeps the error flag when the folders cannot be refreshed after a settings update', async () => {
+			store.addAccountMutation({
+				id: 7,
+				personalNamespace: '',
+				mailboxes: [],
+				error: true,
+				errorReason: 'AUTHENTICATION_WRONG_PASSWORD',
+			})
+			AccountService.update.mockResolvedValue({ id: 7, personalNamespace: '', mailboxes: [] })
+			const refusal = new Error('Request failed with status code 500')
+			MailboxService.fetchAll.mockRejectedValue(refusal)
+
+			await expect(store.updateAccount({ accountId: 7 })).rejects.toBe(refusal)
+
+			expect(store.accountsUnmapped[7].error).toBe(true)
+			expect(store.accountsUnmapped[7].errorReason).toBe('AUTHENTICATION_WRONG_PASSWORD')
 		})
 	})
 
@@ -1665,6 +1978,9 @@ describe('Vuex store actions', () => {
 		})
 	})
 
+	const exampleDomain = { id: 3, address: 'example.test', type: 'domain' }
+	const bob = { id: 7, address: 'bob@other.test', type: 'individual' }
+
 	describe('addInternalAddress', () => {
 		it('adds the created internal address', async () => {
 			const internalAddress = { id: 3, address: 'example.test', type: 'domain' }
@@ -1684,6 +2000,124 @@ describe('Vuex store actions', () => {
 			await store.addInternalAddress({ address: 'example.test', type: 'domain' })
 
 			expect(store.getInternalAddresses).toEqual([internalAddress])
+		})
+
+		it('lists an address another device added already', async () => {
+			InternalAddressService.addInternalAddress.mockResolvedValueOnce(null)
+			InternalAddressService.fetchInternalAddresses.mockResolvedValueOnce([exampleDomain])
+
+			await store.addInternalAddress({ address: 'example.test', type: 'domain' })
+			await flushPromises()
+
+			expect(store.getInternalAddresses).toEqual([exampleDomain])
+		})
+
+		it('applies changes from other devices after adding', async () => {
+			InternalAddressService.addInternalAddress.mockResolvedValueOnce(exampleDomain)
+			InternalAddressService.fetchInternalAddresses.mockResolvedValueOnce([bob, exampleDomain])
+
+			await store.addInternalAddress({ address: 'example.test', type: 'domain' })
+			await flushPromises()
+
+			expect(store.getInternalAddresses).toEqual([bob, exampleDomain])
+		})
+
+		it('lists an address once if it is already listed under another id', async () => {
+			store.addInternalAddressMutation({ ...exampleDomain, id: 9 })
+			InternalAddressService.addInternalAddress.mockResolvedValueOnce(exampleDomain)
+
+			await store.addInternalAddress({ address: 'example.test', type: 'domain' })
+
+			expect(store.getInternalAddresses).toEqual([exampleDomain])
+		})
+	})
+
+	describe('removeInternalAddress', () => {
+		it('applies changes from other devices after removing', async () => {
+			store.addInternalAddressMutation(exampleDomain)
+			InternalAddressService.fetchInternalAddresses.mockResolvedValueOnce([bob])
+
+			await store.removeInternalAddress(exampleDomain)
+			await flushPromises()
+
+			expect(InternalAddressService.removeInternalAddress).toHaveBeenCalledWith('example.test', 'domain')
+			expect(store.getInternalAddresses).toEqual([bob])
+		})
+
+		it('removes an address listed under another id', async () => {
+			store.addInternalAddressMutation({ ...exampleDomain, id: 9 })
+
+			await store.removeInternalAddress(exampleDomain)
+
+			expect(store.getInternalAddresses).toEqual([])
+		})
+	})
+
+	describe('refreshInternalAddresses', () => {
+		it('applies changes from other devices', async () => {
+			store.addInternalAddressMutation(bob)
+			InternalAddressService.fetchInternalAddresses.mockResolvedValueOnce([exampleDomain])
+
+			await store.refreshInternalAddresses()
+
+			expect(store.getInternalAddresses).toEqual([exampleDomain])
+			expect(store.isInternalAddress('bob@other.test')).toBe(false)
+		})
+
+		it('keeps an address added while the response was on its way', async () => {
+			InternalAddressService.addInternalAddress.mockResolvedValueOnce(exampleDomain)
+			InternalAddressService.fetchInternalAddresses.mockImplementationOnce(async () => {
+				await store.addInternalAddress({ address: 'example.test', type: 'domain' })
+				return []
+			})
+
+			await store.refreshInternalAddresses()
+
+			expect(store.getInternalAddresses).toEqual([exampleDomain])
+		})
+
+		it('keeps an address removed while the response was on its way', async () => {
+			store.addInternalAddressMutation(exampleDomain)
+			InternalAddressService.fetchInternalAddresses.mockImplementationOnce(async () => {
+				await store.removeInternalAddress(exampleDomain)
+				return [exampleDomain]
+			})
+
+			await store.refreshInternalAddresses()
+
+			expect(store.getInternalAddresses).toEqual([])
+		})
+
+		it('ignores a response that arrives after a newer one', async () => {
+			const { promise, resolve: answerEarlier } = Promise.withResolvers()
+			InternalAddressService.fetchInternalAddresses
+				.mockReturnValueOnce(promise)
+				.mockResolvedValueOnce([bob])
+
+			const earlier = store.refreshInternalAddresses()
+			await store.refreshInternalAddresses()
+			answerEarlier([exampleDomain])
+			await earlier
+
+			expect(store.getInternalAddresses).toEqual([bob])
+		})
+
+		it('keeps the known addresses if the response is not a list', async () => {
+			store.addInternalAddressMutation(exampleDomain)
+			InternalAddressService.fetchInternalAddresses.mockResolvedValueOnce(undefined)
+
+			await store.refreshInternalAddresses()
+
+			expect(store.getInternalAddresses).toEqual([exampleDomain])
+		})
+
+		it('keeps the known addresses if the refresh fails', async () => {
+			store.addInternalAddressMutation(exampleDomain)
+			InternalAddressService.fetchInternalAddresses.mockRejectedValueOnce(new Error('Network Error'))
+
+			await store.refreshInternalAddresses()
+
+			expect(store.getInternalAddresses).toEqual([exampleDomain])
 		})
 	})
 
@@ -1784,6 +2218,77 @@ describe('Vuex store actions', () => {
 			expect(store.startComposerSessionMutation).toHaveBeenCalledWith(expect.objectContaining({
 				data: expect.objectContaining({ to }),
 			}))
+		})
+	})
+
+	describe('startComposerSession of an opened draft', () => {
+		const openDraft = () => store.startComposerSession({
+			data: { draftId: 42, bodyPlain: 'Draft body' },
+			templateMessageId: 42,
+		})
+		let confirmDestructive
+
+		beforeEach(() => {
+			MessageService.fetchMessage.mockResolvedValue({
+				databaseId: 42,
+				mailboxId: 1,
+				hasHtmlBody: false,
+				body: 'Draft body',
+				attachments: [],
+				inlineAttachments: [],
+			})
+			confirmDestructive = vi.fn((message, title, options, callback) => callback(true))
+			global.OC = { dialogs: { confirmDestructive, YES_NO_BUTTONS: 70 } }
+		})
+
+		it('starts as saved', async () => {
+			await openDraft()
+
+			expect(store.composerMessageIsSaved).toBe(true)
+		})
+
+		it('stays saved when the composer reports an unedited body', async () => {
+			await openDraft()
+
+			store.patchComposerData({ bodyPlain: '<p>Draft body</p>' }, { edited: false })
+
+			expect(store.composerMessageIsSaved).toBe(true)
+			expect(store.composerMessage.data.bodyPlain).toBe('<p>Draft body</p>')
+		})
+
+		it('does not ask for confirmation when a new message follows an untouched draft', async () => {
+			await openDraft()
+			store.patchComposerData({ bodyPlain: '<p>Draft body</p>' }, { edited: false })
+			store.hideMessageComposerMutation()
+
+			await store.startComposerSession({ data: {}, isBlankMessage: true })
+
+			expect(confirmDestructive).not.toHaveBeenCalled()
+		})
+
+		it('asks for confirmation when a new message follows an edited draft', async () => {
+			await openDraft()
+			store.patchComposerData({ bodyPlain: '<p>Draft body!</p>' })
+			store.hideMessageComposerMutation()
+
+			await store.startComposerSession({ data: {}, isBlankMessage: true })
+
+			expect(confirmDestructive).toHaveBeenCalledTimes(1)
+		})
+
+		it('stays unsaved when an edit is reverted', async () => {
+			await openDraft()
+			store.patchComposerData({ bodyPlain: '<p>Draft body!</p>' })
+
+			store.patchComposerData({ bodyPlain: '<p>Draft body</p>' }, { edited: false })
+
+			expect(store.composerMessageIsSaved).toBe(false)
+		})
+
+		it('starts a message without a draft as unsaved', async () => {
+			await store.startComposerSession({ data: { subject: 'New' } })
+
+			expect(store.composerMessageIsSaved).toBe(false)
 		})
 	})
 
@@ -1955,6 +2460,95 @@ describe('Vuex store actions', () => {
 
 			expect(DraftService.moveDraft).toHaveBeenCalledWith(7)
 			expect(OutboxService.updateMessage).not.toHaveBeenCalled()
+		})
+	})
+
+	describe('markMailboxRead', () => {
+		let accounts
+
+		beforeEach(() => {
+			accounts = [{ id: 13 }, { id: 26 }]
+			store.syncEnvelopes = vi.fn(async () => {})
+			MailboxService.markMailboxRead.mockResolvedValue(undefined)
+			for (const account of accounts) {
+				store.addAccountMutation(account)
+			}
+			store.addMailboxMutation({
+				account: accounts[0],
+				mailbox: { name: 'INBOX', databaseId: 11, specialRole: 'inbox', unread: 5 },
+			})
+			store.addMailboxMutation({
+				account: accounts[0],
+				mailbox: { name: 'Drafts', databaseId: 12, specialRole: 'draft', unread: 2 },
+			})
+			store.addMailboxMutation({
+				account: accounts[1],
+				mailbox: { name: 'INBOX', databaseId: 21, specialRole: 'inbox', unread: 5 },
+			})
+		})
+
+		it('marks a mailbox as read', async () => {
+			await store.markMailboxRead({ accountId: 13, mailboxId: 11 })
+
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledTimes(1)
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledWith(11)
+			expect(store.getMailbox(11).unread).toBe(0)
+			expect(store.syncEnvelopes).toHaveBeenCalledWith({ accountId: 13, mailboxId: 11 })
+		})
+
+		it('marks the inbox of every account as read for the unified inbox', async () => {
+			await store.markMailboxRead({ accountId: UNIFIED_ACCOUNT_ID, mailboxId: UNIFIED_INBOX_ID })
+
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledTimes(2)
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledWith(11)
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledWith(21)
+			expect(store.getMailbox(11).unread).toBe(0)
+			expect(store.getMailbox(21).unread).toBe(0)
+			expect(store.getMailbox(12).unread).toBe(2)
+			expect(store.syncEnvelopes).toHaveBeenCalledWith({ accountId: 13, mailboxId: 11 })
+			expect(store.syncEnvelopes).toHaveBeenCalledWith({ accountId: 26, mailboxId: 21 })
+		})
+
+		it('skips an inbox without the seen right for the unified inbox', async () => {
+			store.updateMailboxMutation({ mailbox: { ...store.getMailbox(21), myAcls: 'lr' } })
+
+			await store.markMailboxRead({ accountId: UNIFIED_ACCOUNT_ID, mailboxId: UNIFIED_INBOX_ID })
+
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledTimes(1)
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledWith(11)
+			expect(store.getMailbox(21).unread).toBe(5)
+		})
+
+		it('rejects for the unified inbox when one inbox fails', async () => {
+			MailboxService.markMailboxRead.mockImplementation((id) => (id === 21
+				? Promise.reject(new Error('boom'))
+				: Promise.resolve()))
+
+			await expect(store.markMailboxRead({ accountId: UNIFIED_ACCOUNT_ID, mailboxId: UNIFIED_INBOX_ID }))
+				.rejects.toThrow('boom')
+
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledWith(11)
+			expect(store.getMailbox(21).unread).toBe(5)
+		})
+	})
+
+	describe('S/MIME certificate lookups', () => {
+		it('skips unreadable certificates when looking up by email', () => {
+			store.smimeCertificates = [
+				{ id: 1, emailAddress: 'broken@example.com', info: null, error: 'Cannot parse certificate' },
+				{ id: 2, emailAddress: 'valid@example.com', info: { emailAddress: 'valid@example.com' } },
+			]
+
+			expect(store.getSmimeCertificateByEmail('broken@example.com')).toBeUndefined()
+			expect(store.getSmimeCertificateByEmail('valid@example.com')).toEqual(store.smimeCertificates[1])
+		})
+
+		it('skips unreadable certificates when looking up by id', () => {
+			store.smimeCertificates = [
+				{ id: 1, emailAddress: 'broken@example.com', info: null, error: 'Cannot parse certificate' },
+			]
+
+			expect(store.getSmimeCertificate(1)).toBeUndefined()
 		})
 	})
 })

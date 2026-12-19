@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2022 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -399,6 +399,7 @@ describe('Envelope', () => {
 			3: { id: 3, imapLabel: '$hasnoattachment', displayName: 'Hasnoattachment' },
 			4: { id: 4, imapLabel: 'work', displayName: 'Work' },
 		}
+		store.tagList = [1, 2, 3, 4]
 		store.envelopes[42] = { databaseId: 42, tags: [1, 2, 3, 4] }
 
 		const view = shallowMount(Envelope, {

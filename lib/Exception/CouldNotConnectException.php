@@ -94,8 +94,14 @@ class CouldNotConnectException extends ServiceException {
 				'Mail server denied authentication.' => 'AUTHENTICATION_DENIED',
 				default => 'AUTHENTICATION',
 			},
+			Horde_Imap_Client_Exception::LOGIN_EXPIRED => 'AUTHENTICATION',
+			Horde_Imap_Client_Exception::LOGIN_AUTHORIZATIONFAILED => 'AUTHORIZATION',
+			Horde_Imap_Client_Exception::LOGIN_UNAVAILABLE,
 			Horde_Imap_Client_Exception::SERVER_CONNECT,
-			Horde_Imap_Client_Exception::SERVER_READERROR => 'CONNECTION_ERROR',
+			Horde_Imap_Client_Exception::DISCONNECT,
+			Horde_Imap_Client_Exception::SERVER_READERROR,
+			Horde_Imap_Client_Exception::SERVER_WRITEERROR,
+			Horde_Imap_Client_Exception::SERVER_READTIMEOUT => 'CONNECTION_ERROR',
 			default => 'OTHER',
 		};
 	}

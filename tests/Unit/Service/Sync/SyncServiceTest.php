@@ -42,14 +42,11 @@ final class SyncServiceTest extends TestCase {
 
 	private ITimeFactory&MockObject $timeFactory;
 
-	/** @var ImapToDbSynchronizer */
-	private $synchronizer;
+	private ImapToDbSynchronizer&MockObject $synchronizer;
 
-	/** @var MessageMapper */
-	private $messageMapper;
+	private MessageMapper&MockObject $messageMapper;
 
-	/** @var MailboxSync */
-	private $mailboxSync;
+	private MailboxSync&MockObject $mailboxSync;
 
 	private IMailSearch&MockObject $mailSearch;
 
@@ -239,8 +236,12 @@ final class SyncServiceTest extends TestCase {
 			->method('findNewIds')
 			->with($mailbox, [1, 2], null, 'DESC')
 			->willReturn([3]);
-		$this->messageMapper->method('findByMailboxAndIds')
-			->willReturn([]);
+		$this->messageMapper->expects($this->exactly(2))
+			->method('findByMailboxAndIds')
+			->willReturnCallback(function (Mailbox $requestedMailbox, string $userId, array $ids, bool $withRelatedData): array {
+				$this->assertTrue($withRelatedData);
+				return [];
+			});
 
 		$this->syncService->syncMailbox(
 			$account,
@@ -311,7 +312,7 @@ final class SyncServiceTest extends TestCase {
 		$changed = new Message();
 		$changed->setId(1);
 		$this->messageMapper->method('findByMailboxAndIds')
-			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids) => $ids === [3] ? [$new] : [$changed]);
+			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids): array => $ids === [3] ? [$new] : [$changed]);
 		$this->messageMapper->expects($this->exactly(2))
 			->method('findThreadUnreadState')
 			->willReturnCallback(static function (array $messages): array {
@@ -353,7 +354,7 @@ final class SyncServiceTest extends TestCase {
 		$this->messageMapper->method('findUidsForIds')->willReturn([10, 20]);
 		$this->messageMapper->method('findNewIds')->willReturn([]);
 		$this->messageMapper->method('findByMailboxAndIds')
-			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids) => $ids === [1, 2] ? [$kept, $deleted] : []);
+			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids): array => $ids === [1, 2] ? [$kept, $deleted] : []);
 
 		$response = $this->createSyncService()->syncMailbox($account, $mailbox, 0, true, null, [1, 2]);
 
@@ -372,7 +373,7 @@ final class SyncServiceTest extends TestCase {
 		$this->messageMapper->method('findUidsForIds')->willReturn([10]);
 		$this->messageMapper->method('findNewIds')->willReturn([3, 4]);
 		$this->messageMapper->method('findByMailboxAndIds')
-			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids) => $ids === [3, 4] ? [$deleted, $kept] : []);
+			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids): array => $ids === [3, 4] ? [$deleted, $kept] : []);
 		$previewEnhancer = $this->createMock(PreviewEnhancer::class);
 		$previewEnhancer->expects($this->once())
 			->method('process')
@@ -396,7 +397,7 @@ final class SyncServiceTest extends TestCase {
 		$this->messageMapper->method('findUidsForIds')->willReturn([20]);
 		$this->messageMapper->method('findNewIds')->willReturn([3]);
 		$this->messageMapper->method('findByMailboxAndIds')
-			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids) => $ids === [3] ? [$newDeleted] : [$changedDeleted]);
+			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids): array => $ids === [3] ? [$newDeleted] : [$changedDeleted]);
 
 		$response = $this->createSyncService()->syncMailbox($account, $mailbox, 0, true, null, [2]);
 
@@ -417,7 +418,7 @@ final class SyncServiceTest extends TestCase {
 		$this->messageMapper->method('findNewIds')->willReturn([]);
 		$this->messageMapper->method('findIdsByQuery')->willReturnArgument(5);
 		$this->messageMapper->method('findByMailboxAndIds')
-			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids) => $ids === [1, 2] ? [$kept, $deleted] : []);
+			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids): array => $ids === [1, 2] ? [$kept, $deleted] : []);
 		$filterStringParser = $this->createMock(FilterStringParser::class);
 		$filterStringParser->method('parse')->willReturn(new SearchQuery());
 
@@ -439,7 +440,7 @@ final class SyncServiceTest extends TestCase {
 		$this->messageMapper->method('findUidsForIds')->willReturn([10, 20]);
 		$this->messageMapper->method('findNewIds')->willReturn([3, 4]);
 		$this->messageMapper->method('findByMailboxAndIds')
-			->willReturnCallback(fn (Mailbox $mailbox, string $userId, array $ids) => match ($ids) {
+			->willReturnCallback(fn (Mailbox $mailbox, string $userId, array $ids): array => match ($ids) {
 				[3, 4] => [$this->createMessage(3, true), $newKept],
 				[1, 2] => [$changedKept, $this->createMessage(2, true)],
 				default => [],
