@@ -435,6 +435,21 @@ final class HtmlTest extends TestCase {
 		$this->assertStringContainsString('/apps/mail/proxy?id=42', $result);
 	}
 
+	public function testSanitizeHtmlMailBodyKeepsLinkAroundTable(): void {
+		$result = $this->sanitizeMailBody(
+			'<a href="https://example.com/join"><table><tr><td>Click me</td></tr></table></a>'
+		);
+
+		$this->assertMatchesRegularExpression(
+			'#<a\b(?=[^>]*\bhref="https://example\.com/join")[^>]*><table>#',
+			$result
+		);
+		$this->assertStringContainsString('Click me', $result);
+		$this->assertStringContainsString('target="_blank"', $result);
+		$this->assertStringContainsString('rel="external noopener noreferrer"', $result);
+		$this->assertStringContainsString('</table></a>', $result);
+	}
+
 	public function testSanitizeHtmlMailBodyLeavesSiblingLinksUnchanged(): void {
 		$result = $this->sanitizeMailBody('<p><a href="https://a.example">one</a> and <a href="https://b.example">two</a></p>');
 
@@ -521,11 +536,12 @@ final class HtmlTest extends TestCase {
 		$this->assertStringNotContainsString('rel="opener', $result);
 	}
 
-	public function testSanitizeHtmlMailBodyLeavesTextAfterNestedLinkOutsideAnyLink(): void {
+	public function testSanitizeHtmlMailBodyReattachesTrailingTextToInnerLink(): void {
+		// The HTML 5 tree builder reopens the inner link around the trailing
+		// text, like browsers do, so "after" stays inside the inner link.
 		$result = $this->sanitizeMailBody('<a href=o><b><a href=i></b>after</a></a>');
 
-		$this->assertStringContainsString('</b>after', $result);
-		$this->assertStringNotContainsString('after</a>', $result);
+		$this->assertMatchesRegularExpression('#<a href="[a-z]+:i"[^>]*>after</a>#', $result);
 		$this->assertDoesNotMatchRegularExpression('#<a[^>]*>(?:(?!</a>).)*<a[ >]#s', $result);
 	}
 

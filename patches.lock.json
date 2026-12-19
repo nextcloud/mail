@@ -1,6 +1,18 @@
 {
-    "_hash": "6053b3121d6c1645269ff3498cce80b35864f85ff75b039cc6c5889e28706293",
+    "_hash": "51e945eaedba8bc4b344750dfdda752e08484049f0b3e6685dac77dba18cc181",
     "patches": {
+        "ezyang/htmlpurifier": [
+            {
+                "package": "ezyang/htmlpurifier",
+                "description": "Fix PHP 8 warnings and deprecations in the experimental PH5P HTML5 lexer",
+                "url": ".patches/htmlpurifier-ph5p-php8-warnings.patch",
+                "sha256": "5fa0856a5827d4b979a30b162546161be4e3c7bff82136f3c9728b9ff6e32324",
+                "depth": 1,
+                "extra": {
+                    "provenance": "patches-file:patches.json"
+                }
+            }
+        ],
         "glenscott/url-normalizer": [
             {
                 "package": "glenscott/url-normalizer",
