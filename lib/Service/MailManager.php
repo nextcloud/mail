@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Service;
 
+use Horde_Imap_Client_Exception_ServerResponse;
 use OCA\Mail\Account;
 use OCA\Mail\Attachment;
 use OCA\Mail\Db\Mailbox;
@@ -621,7 +622,15 @@ class MailManager {
 				} catch (DoesNotExistException $e) {
 					continue;
 				}
-				$this->tagMessages($account, $mailbox, $tag, false, ...$mailboxMessages);
+				try {
+					$this->tagMessages($account, $mailbox, $tag, false, ...$mailboxMessages);
+				} catch (ServiceException $e) {
+					if (!($e->getPrevious() instanceof Horde_Imap_Client_Exception_ServerResponse)) {
+						throw $e;
+					}
+					// The server may reject the keyword (e.g. too long), which must not keep the tag from being deleted
+					$this->logger->info('The IMAP server rejected removing the keyword of a deleted tag', ['exception' => $e, 'tagId' => $id]);
+				}
 			}
 		}
 
