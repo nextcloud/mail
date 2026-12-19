@@ -1037,6 +1037,7 @@
     "With the settings above, the app will create account settings in the following way:" : "Pri vyššie uvedených nastaveniach aplikácia vytvorí nastavenia účtu nasledujúcim spôsobom:",
     "Delete certificate" : "Vymazať certifikát",
     "The certificate {name} ({email}) will be deleted. Messages that require it can no longer be signed or decrypted." : "Certifikát {name} ({email}) bude odstránený. Správy, ktoré ho vyžadujú, už nebude možné podpísať ani dešifrovať.",
+    "The invalid certificate will be deleted. Messages that require it can no longer be signed or decrypted." : "Neplatný certifikát sa odstráni. Správy, pri ktorých sa vyžaduje, už nebude možné podpísať ani dešifrovať.",
     "Could not delete certificate" : "Certifikát sa nepodarilo odstrániť",
     "The provided PKCS #12 certificate must contain at least one certificate and exactly one private key." : "Poskytnutý certifikát PKCS #12 musí obsahovať aspoň jeden certifikát a presne jeden súkromný kľúč.",
     "Failed to import the certificate. Please check the password." : "Nepodarilo sa importovať certifikát. Skontrolujte, prosím, heslo.",
