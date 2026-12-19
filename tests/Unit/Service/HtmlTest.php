@@ -487,6 +487,21 @@ final class HtmlTest extends TestCase {
 		$this->assertStringContainsString('/apps/mail/proxy?id=42', $result);
 	}
 
+	public function testSanitizeHtmlMailBodyKeepsLinkAroundTable(): void {
+		$result = $this->sanitizeMailBody(
+			'<a href="https://example.com/join"><table><tr><td>Click me</td></tr></table></a>'
+		);
+
+		$this->assertMatchesRegularExpression(
+			'#<a\b(?=[^>]*\bhref="https://example\.com/join")[^>]*><table>#',
+			$result
+		);
+		$this->assertStringContainsString('Click me', $result);
+		$this->assertStringContainsString('target="_blank"', $result);
+		$this->assertStringContainsString('rel="external noopener noreferrer"', $result);
+		$this->assertStringContainsString('</table></a>', $result);
+	}
+
 	public function testSanitizeHtmlMailBodyLeavesSiblingLinksUnchanged(): void {
 		$result = $this->sanitizeMailBody('<p><a href="https://a.example">one</a> and <a href="https://b.example">two</a></p>');
 
@@ -627,5 +642,26 @@ final class HtmlTest extends TestCase {
 		$sanitized = $html->sanitizeHtmlMailBody(1, '<img src="notes://server/image.png">', []);
 
 		self::assertStringNotContainsString('notes:', $sanitized);
+	}
+
+	public function testSanitizeHtmlMailBodyKeepsContentAfterSpacedStyleEndTag(): void {
+		// "</style >" is a valid end tag; the HTML 5 parse must not read the
+		// rest of the message as raw stylesheet text
+		$result = $this->sanitizeMailBody(
+			'<a href="https://x.example"><table><tr><td>t</td></tr></table></a>'
+			. '<style>p { color: red }</style ><p>Your invoice is ready.</p>'
+		);
+
+		$this->assertStringContainsString('Your invoice is ready.', $result);
+		$this->assertStringContainsString('</table></a>', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyClosesImplicitParagraphAndItemTags(): void {
+		// no link wrapping flow content: DOMLex/libxml2 parses this and closes
+		// the implied </p> and </li>, keeping the second step in its own item
+		$result = $this->sanitizeMailBody('<ol><li><p>Approve the draft<li><p>Send the invoice</ol>');
+
+		$this->assertMatchesRegularExpression('#<li><p>Approve the draft</p></li>#', $result);
+		$this->assertMatchesRegularExpression('#<li><p>Send the invoice</p></li>#', $result);
 	}
 }
