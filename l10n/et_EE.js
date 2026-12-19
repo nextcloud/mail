@@ -1023,6 +1023,7 @@ OC.L10N.register(
     "With the settings above, the app will create account settings in the following way:" : "Ülalmääratud seadistuste alusel loob rakendus kasutajakonto seadistused alljärgneval viisil:",
     "Delete certificate" : "Kustuta sertifikaat",
     "The certificate {name} ({email}) will be deleted. Messages that require it can no longer be signed or decrypted." : "{name} ({email}) sertifikaat kustutatakse. Kirjad, mis seda vajavad ei saa enam kasutada allkirjastamist ja dekrüptimist.",
+    "The invalid certificate will be deleted. Messages that require it can no longer be signed or decrypted." : "See vigane sertifikaat kustutatakse. Kirjad, mis seda vajavad ei saa enam kasutada allkirjastamist ega dekrüptimist.",
     "Could not delete certificate" : "Sertifikaadi kustutamine ei õnnestunud",
     "The provided PKCS #12 certificate must contain at least one certificate and exactly one private key." : "Lisatud PKCS #12 sertifikaadis peab olema vähemalt üks sertifikaat ning ainult üks privaatvõti.",
     "Failed to import the certificate. Please check the password." : "Sertifikaadi importimine ei õnnestunud. Palun kontrolli, kas salasõna on õige.",

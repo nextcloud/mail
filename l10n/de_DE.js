@@ -1039,6 +1039,7 @@ OC.L10N.register(
     "With the settings above, the app will create account settings in the following way:" : "Mit den obigen Einstellungen erstellt die App die Kontoeinstellungen wie folgt:",
     "Delete certificate" : "Zertifikat löschen",
     "The certificate {name} ({email}) will be deleted. Messages that require it can no longer be signed or decrypted." : "Das Zertifikat {name} ({email}) wird gelöscht. Nachrichten, die dieses Zertifikat erfordern, können nicht mehr signiert oder entschlüsselt werden.",
+    "The invalid certificate will be deleted. Messages that require it can no longer be signed or decrypted." : "Das ungültige Zertifikat wird gelöscht. Nachrichten, die dieses Zertifikat erfordern, können nicht mehr signiert oder entschlüsselt werden.",
     "Could not delete certificate" : "Zertifikat konnte nicht gelöscht werden",
     "The provided PKCS #12 certificate must contain at least one certificate and exactly one private key." : "Das bereitgestellte PKCS #12-Zertifikat muss mindestens ein Zertifikat und genau einen privaten Schlüssel enthalten.",
     "Failed to import the certificate. Please check the password." : "Das Zertifikat konnte nicht importiert werden. Bitte überprüfen Sie das Passwort.",
