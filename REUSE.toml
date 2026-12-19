@@ -198,6 +198,12 @@ SPDX-FileCopyrightText = "2013 Glen Scott"
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
+path = [".patches/htmlpurifier-ph5p-php8-warnings.patch"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Nextcloud GmbH and Nextcloud contributors"
+SPDX-License-Identifier = "LGPL-2.1-or-later"
+
+[[annotations]]
 path = ["tests/data/smime-certs/san-only@imap.localhost.crt", "tests/data/smime-certs/san-only@imap.localhost.key"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 CyberMyte, LLC"

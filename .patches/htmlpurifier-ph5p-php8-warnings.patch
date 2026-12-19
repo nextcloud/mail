@@ -1,0 +1,45 @@
+From c183fd0f93113a12a4abb8724b05dfcec16b2d39 Mon Sep 17 00:00:00 2001
+From: Devin <158243242+devin-ai-integration[bot]@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 12:22:15 +0100
+Subject: [PATCH] fix(htmlpurifier): silence PHP 8 warnings in PH5P lexer
+
+---
+ library/HTMLPurifier/Lexer/PH5P.php | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/library/HTMLPurifier/Lexer/PH5P.php b/library/HTMLPurifier/Lexer/PH5P.php
+index 9390279..54d5710 100644
+--- a/library/HTMLPurifier/Lexer/PH5P.php
++++ b/library/HTMLPurifier/Lexer/PH5P.php
+@@ -1548,6 +1548,9 @@ class HTML5
+ 
+         // Return a character token for the character corresponding to the
+         // entity name (as given by the second column of the entities table).
++        if ($entity === null || $entity === '') {
++            return false;
++        }
+         return html_entity_decode('&' . rtrim($entity, ';') . ';', ENT_QUOTES, 'UTF-8');
+     }
+ 
+@@ -3237,7 +3240,8 @@ class HTML5TreeConstructer
+                                 array_pop($this->stack);
+                             }
+ 
+-                            $marker = end(array_keys($this->a_formatting, self::MARKER, true));
++                            $marker_keys = array_keys($this->a_formatting, self::MARKER, true);
++                            $marker = end($marker_keys);
+ 
+                             for ($n = count($this->a_formatting) - 1; $n > $marker; $n--) {
+                                 array_pop($this->a_formatting);
+@@ -4634,7 +4638,7 @@ class HTML5TreeConstructer
+ 
+     private function getElementCategory($node)
+     {
+-        $name = $node->tagName;
++        $name = is_string($node) ? $node : $node->tagName;
+         if (in_array($name, $this->special)) {
+             return self::SPECIAL;
+         } elseif (in_array($name, $this->scoping)) {
+-- 
+2.43.0
+
