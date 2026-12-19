@@ -10,8 +10,15 @@ declare(strict_types=1);
 namespace OCA\Mail\Notification;
 
 use OCA\Mail\AppInfo\Application;
+use OCA\Mail\Db\Mailbox;
+use OCA\Mail\Db\MailboxMapper;
+use OCA\Mail\Db\MessageMapper;
+use OCA\Mail\Listener\NewMessageNotificationListener;
+use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\IL10N;
 use OCP\IURLGenerator;
 use OCP\L10N\IFactory;
+use OCP\Notification\AlreadyProcessedException;
 use OCP\Notification\INotification;
 use OCP\Notification\INotifier;
 use OCP\Notification\UnknownNotificationException;
@@ -20,8 +27,12 @@ class Notifier implements INotifier {
 	private IFactory $factory;
 	private IURLGenerator $url;
 
-	public function __construct(IFactory $factory,
-		IURLGenerator $url) {
+	public function __construct(
+		IFactory $factory,
+		IURLGenerator $url,
+		private MessageMapper $messageMapper,
+		private MailboxMapper $mailboxMapper,
+	) {
 		$this->factory = $factory;
 		$this->url = $url;
 	}
@@ -123,10 +134,108 @@ class Notifier implements INotifier {
 				}
 
 				break;
+			case NewMessageNotificationListener::SUBJECT_MESSAGE:
+				$this->prepareNewMessage($notification, $l);
+				break;
+			case NewMessageNotificationListener::SUBJECT_SUMMARY:
+				$this->prepareNewMessages($notification, $l);
+				break;
 			default:
 				throw new UnknownNotificationException();
 		}
 
 		return $notification;
+	}
+
+	/**
+	 * @throws AlreadyProcessedException
+	 */
+	private function prepareNewMessage(INotification $notification, IL10N $l): void {
+		try {
+			$message = $this->messageMapper->findByUserId($notification->getUser(), (int)$notification->getObjectId());
+		} catch (DoesNotExistException) {
+			throw new AlreadyProcessedException();
+		}
+		// Also covers mail read or moved in another client, as sync updates the cached flags
+		if ($message->getFlagSeen() === true) {
+			throw new AlreadyProcessedException();
+		}
+		try {
+			$mailbox = $this->mailboxMapper->findById($message->getMailboxId());
+		} catch (DoesNotExistException) {
+			throw new AlreadyProcessedException();
+		}
+
+		$from = $message->getFrom()->first();
+		$sender = [
+			'type' => 'highlight',
+			'id' => (string)$message->getId(),
+			'name' => $from?->getLabel() ?: $l->t('Unknown sender'),
+		];
+		$notification->setIcon($this->url->getAbsoluteURL($this->url->imagePath(Application::APP_ID, 'mail-dark.svg')));
+		if ($mailbox->isInbox()) {
+			$notification->setRichSubject($l->t('New message from {sender}'), ['sender' => $sender]);
+		} else {
+			$notification->setRichSubject($l->t('New message from {sender} in {mailbox}'), [
+				'sender' => $sender,
+				'mailbox' => [
+					'type' => 'highlight',
+					'id' => (string)$mailbox->getId(),
+					'name' => $this->getMailboxLabel($mailbox),
+				],
+			]);
+		}
+		$subject = $message->getSubject();
+		$notification->setParsedMessage($subject !== '' ? $subject : $l->t('No subject'));
+		$notification->setLink($this->url->linkToRouteAbsolute('mail.page.thread', [
+			'mailboxId' => $message->getMailboxId(),
+			'id' => $message->getId(),
+		]));
+	}
+
+	/**
+	 * @throws AlreadyProcessedException
+	 */
+	private function prepareNewMessages(INotification $notification, IL10N $l): void {
+		$parameters = $notification->getSubjectParameters();
+		try {
+			$mailbox = $this->mailboxMapper->findById((int)$notification->getObjectId());
+		} catch (DoesNotExistException) {
+			throw new AlreadyProcessedException();
+		}
+		if ($mailbox->getUnseen() === 0) {
+			throw new AlreadyProcessedException();
+		}
+
+		$notification->setIcon($this->url->getAbsoluteURL($this->url->imagePath(Application::APP_ID, 'mail-dark.svg')));
+		$notification->setRichSubject($l->n('%n new message in {mailbox}', '%n new messages in {mailbox}', (int)$parameters['count']), [
+			'mailbox' => [
+				'type' => 'highlight',
+				'id' => (string)$mailbox->getId(),
+				'name' => $mailbox->isInbox() ? (string)$parameters['account_email'] : $this->getMailboxLabel($mailbox),
+			],
+		]);
+		$notification->setLink($this->url->linkToRouteAbsolute('mail.page.mailbox', [
+			'id' => $mailbox->getId(),
+		]));
+	}
+
+	/**
+	 * Shared/alice@example.com/INBOX reads as alice@example.com
+	 */
+	private function getMailboxLabel(Mailbox $mailbox): string {
+		$delimiter = $mailbox->getDelimiter();
+		if ($delimiter === null || $delimiter === '') {
+			return $mailbox->getName();
+		}
+
+		$segments = explode($delimiter, $mailbox->getName());
+		if ($mailbox->isShared() === true && count($segments) > 1) {
+			array_shift($segments);
+		}
+		if (count($segments) > 1 && strcasecmp($segments[count($segments) - 1], 'INBOX') === 0) {
+			array_pop($segments);
+		}
+		return implode($delimiter, $segments);
 	}
 }

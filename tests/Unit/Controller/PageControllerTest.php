@@ -24,6 +24,7 @@ use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Integration\MicrosoftIntegration;
 use OCA\Mail\Integration\OidcIntegration;
+use OCA\Mail\Listener\NewMessageNotificationListener;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\AliasesService;
@@ -205,6 +206,7 @@ final class PageControllerTest extends TestCase {
 				[$this->userId, 'reply-mode', 'top', 'bottom'],
 				[$this->userId, 'collect-data', 'true', 'true'],
 				[$this->userId, 'search-priority-body', 'false', 'false'],
+				[$this->userId, NewMessageNotificationListener::PREFERENCE_KEY, 'true', 'true'],
 				[$this->userId, 'start-mailbox-id', null, '123'],
 				[$this->userId, 'layout-mode', 'vertical-split', 'vertical-split'],
 				[$this->userId, 'layout-message-view', 'threaded', 'threaded'],
@@ -362,6 +364,7 @@ final class PageControllerTest extends TestCase {
 					'collect-data' => 'true',
 					'start-mailbox-id' => '123',
 					'search-priority-body' => 'false',
+					NewMessageNotificationListener::PREFERENCE_KEY => 'true',
 					'layout-mode' => 'vertical-split',
 					'layout-message-view' => 'threaded',
 					'follow-up-reminders' => 'true',

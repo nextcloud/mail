@@ -1296,6 +1296,35 @@ describe('Vuex store actions', () => {
 			// Here we expect notifications
 			expect(NotificationService.showNewMessagesNotification).toHaveBeenCalled()
 		})
+
+		it('leaves new message alerts to the server when it sends notifications', async () => {
+			const account13 = {
+				id: 13,
+			}
+			store.addAccountMutation(account13)
+			store.addMailboxMutation({
+				account: account13,
+				mailbox: {
+					name: 'INBOX',
+					databaseId: 11,
+					specialRole: 'inbox',
+				},
+			})
+			const envelopeListId = Symbol()
+			normalizedEnvelopeListId.mockReturnValue(envelopeListId)
+			for (const mailbox of Object.values(store.mailboxes)) {
+				mailbox.envelopeLists[envelopeListId] = {}
+			}
+			store.fetchEnvelopes = vi.fn(async () => {})
+			store.syncEnvelopes = vi.fn(async () => [{ id: 123 }])
+			store.savePreferenceMutation({ key: 'new-mail-notifications', value: 'true' })
+			NotificationService.serverNotifiesNewMessages.mockReturnValueOnce(true)
+
+			await store.syncInboxes()
+
+			expect(NotificationService.serverNotifiesNewMessages).toHaveBeenCalledWith('true')
+			expect(NotificationService.showNewMessagesNotification).not.toHaveBeenCalled()
+		})
 	})
 
 	describe('sync of an account that cannot connect', () => {
