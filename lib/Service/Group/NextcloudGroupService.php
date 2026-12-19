@@ -73,7 +73,10 @@ class NextcloudGroupService implements IGroupService {
 			|| !$this->sharingRestrictionService->canShareWithGroup($userId, $groupId)) {
 			throw new ServiceException("$groupId ({$this->getNamespace()}) does not exist");
 		}
-		$users = $this->groupManager->get($groupId)->getUsers();
+		$users = array_values(array_filter(
+			$this->groupManager->get($groupId)->getUsers(),
+			static fn ($user) => $user->isEnabled()
+		));
 		return array_map(
 			static fn ($user) => [
 				'id' => $user->getUID(),
