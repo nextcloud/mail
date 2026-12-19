@@ -101,7 +101,8 @@ class MailSearch implements IMailSearch {
 			$query->addFlag(Flag::not(Flag::DELETED));
 		}
 
-		$messages = $this->messageMapper->findByIds($account->getUserId(),
+		$accountUserId = $account->getUserId();
+		$messages = $this->messageMapper->findByIds($accountUserId,
 			$this->getIdsLocally($account, $mailbox, $query, $sortOrder, $limit, $matchUnreadThreads),
 			$sortOrder,
 		);
@@ -109,13 +110,32 @@ class MailSearch implements IMailSearch {
 			$messages = $this->messageMapper->findThreadUnreadState($messages);
 		}
 
-		return $this->previewEnhancer->process(
+		$messages = $this->previewEnhancer->process(
 			$account,
 			$mailbox,
 			$messages,
 			true,
 			$userId
 		);
+		// A sync may have reset the cache while the messages and their previews were read
+		$this->assertCached($this->mailManager->getMailbox($accountUserId, $mailbox->getId()));
+
+		return $messages;
+	}
+
+	/**
+	 * @throws MailboxLockedException
+	 * @throws MailboxNotCachedException
+	 */
+	private function assertCached(Mailbox $mailbox): void {
+		if ($mailbox->isCached()) {
+			return;
+		}
+		// Another process is resetting or filling the cache, so the client waits instead of starting an initial sync too
+		if ($mailbox->hasLocks($this->timeFactory->getTime())) {
+			throw MailboxLockedException::from($mailbox);
+		}
+		throw MailboxNotCachedException::from($mailbox);
 	}
 
 	/**
