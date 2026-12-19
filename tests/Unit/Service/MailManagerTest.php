@@ -608,7 +608,7 @@ final class MailManagerTest extends TestCase {
 		}
 		$this->threadMapper->expects(self::once())
 			->method('findMessageUidsAndMailboxNamesByAccountAndThreadRoot')
-			->with($mailAccount, 'thread', false)
+			->with($mailAccount, 'thread', false, false)
 			->willReturn([
 				['messageUid' => 10, 'mailboxName' => 'INBOX'],
 				['messageUid' => 10, 'mailboxName' => 'Sent'],

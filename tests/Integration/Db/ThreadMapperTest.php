@@ -107,6 +107,32 @@ final class ThreadMapperTest extends TestCase {
 		self::assertSame([['messageUid' => 2, 'mailboxName' => 'Trash']], $result);
 	}
 
+	public function testFindMessageUidsAndMailboxNamesByAccountAndThreadRootSkipsTheDrafts(): void {
+		$account = $this->insertAccount();
+		$inbox = $this->insertMailbox($account, 'INBOX');
+		$drafts = $this->insertMailbox($account, 'Drafts');
+		$account->setDraftsMailboxId($drafts->getId());
+		$this->insertMessage($inbox, 1, '<1@example.com>', self::THREAD_ROOT_ID, 100);
+		$this->insertMessage($drafts, 2, '<2@example.com>', self::THREAD_ROOT_ID, 200);
+
+		$result = $this->mapper->findMessageUidsAndMailboxNamesByAccountAndThreadRoot($account, self::THREAD_ROOT_ID, false);
+
+		self::assertSame([['messageUid' => 1, 'mailboxName' => 'INBOX']], $result);
+	}
+
+	public function testFindMessageUidsAndMailboxNamesByAccountAndThreadRootInTheDrafts(): void {
+		$account = $this->insertAccount();
+		$inbox = $this->insertMailbox($account, 'INBOX');
+		$drafts = $this->insertMailbox($account, 'Drafts');
+		$account->setDraftsMailboxId($drafts->getId());
+		$this->insertMessage($inbox, 1, '<1@example.com>', self::THREAD_ROOT_ID, 100);
+		$this->insertMessage($drafts, 2, '<2@example.com>', self::THREAD_ROOT_ID, 200);
+
+		$result = $this->mapper->findMessageUidsAndMailboxNamesByAccountAndThreadRoot($account, self::THREAD_ROOT_ID, false, true);
+
+		self::assertSame([['messageUid' => 2, 'mailboxName' => 'Drafts']], $result);
+	}
+
 	public function testFindMessageUidsAndMailboxNamesByAccountAndThreadRootWithoutTrashMailbox(): void {
 		$account = $this->insertAccount();
 		$inbox = $this->insertMailbox($account, 'INBOX');
