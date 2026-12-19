@@ -412,6 +412,35 @@ final class ImapMessageFetcherIntegrationTest extends TestCase {
 		$this->assertSame('application/zip', $attachment['mime']);
 	}
 
+	public function testFetchMessageWithInvalidUtf8InHeaders(): void {
+		$mimeMessage = "From: \"Ren\xC1\xBE\" <debug@imap.localhost>\r\n"
+			. "To: user@imap.localhost\r\n"
+			. "Subject: Invalid UTF-8\r\n"
+			. "Message-ID: <id\xC1\xBE@imap.localhost>\r\n"
+			. "In-Reply-To: <parent\xC1\xBE@imap.localhost>\r\n"
+			. "References: <root\xC1\xBE@imap.localhost>\r\n"
+			. "\r\n"
+			. "Hello\r\n";
+		$uid = $this->saveMimeMessage('INBOX', $mimeMessage);
+		$fetcher = $this->fetcherFactory
+			->build(
+				$uid,
+				'INBOX',
+				$this->getTestClient(),
+				$this->account->getUserId()
+			)
+			->withBody(true);
+
+		$message = $fetcher->fetchMessage();
+		$dbMessage = $message->toDbMessage(1, $this->account);
+
+		$this->assertNotFalse(json_encode($message->jsonSerialize()));
+		$this->assertSame('Ren??', $message->getFrom()->first()?->getLabel());
+		$this->assertSame('<id??@imap.localhost>', $dbMessage->getMessageId());
+		$this->assertSame('<parent??@imap.localhost>', $dbMessage->getInReplyTo());
+		$this->assertSame('["<root??@imap.localhost>"]', $dbMessage->getReferences());
+	}
+
 	/**
 	 * Proton Mail Bridge strips the `method=` parameter from the
 	 * text/calendar Content-Type during E2E re-assembly. The fetcher must
