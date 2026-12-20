@@ -1037,6 +1037,7 @@
     "With the settings above, the app will create account settings in the following way:" : "С этими параметрами приложение настроит учётные записи так:",
     "Delete certificate" : "Удалить сертификат",
     "The certificate {name} ({email}) will be deleted. Messages that require it can no longer be signed or decrypted." : "Сертификат {name} ({email}) будет удалён. Письма, для которых он нужен, больше нельзя будет подписать или расшифровать.",
+    "The invalid certificate will be deleted. Messages that require it can no longer be signed or decrypted." : "Недопустимый сертификат будет удалён. Сообщения, которым он нужен, больше не получится подписать или расшифровать.",
     "Could not delete certificate" : "Не удалось удалить сертификат",
     "The provided PKCS #12 certificate must contain at least one certificate and exactly one private key." : "Сертификат PKCS #12 должен содержать хотя бы один сертификат и ровно один закрытый ключ.",
     "Failed to import the certificate. Please check the password." : "Не удалось импортировать сертификат. Проверьте пароль.",
