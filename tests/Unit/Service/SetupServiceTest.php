@@ -185,9 +185,8 @@ final class SetupServiceTest extends TestCase {
 			->method('createDefaultTags')
 			->with(self::isInstanceOf(MailAccount::class));
 
-		$this->auditLogger->expects(self::once())
-			->method('accountCreated')
-			->with(self::callback(static fn (MailAccount $mailAccount): bool => $mailAccount->getId() === 42));
+		$this->auditLogger->expects(self::never())
+			->method(self::anything());
 
 		$result = $this->setupService->createNewImapAccount(
 			self::ACCOUNT_NAME,
@@ -452,6 +451,9 @@ final class SetupServiceTest extends TestCase {
 			->with(42);
 		$this->tagMapper->expects(self::once())->method('createDefaultTags');
 
+		$this->auditLogger->expects(self::never())
+			->method(self::anything());
+
 		$result = $this->setupService->createNewJmapAccount(
 			self::ACCOUNT_NAME,
 			self::EMAIL_ADDRESS,
@@ -481,6 +483,10 @@ final class SetupServiceTest extends TestCase {
 				return true;
 			}));
 
+		$this->auditLogger->expects(self::once())
+			->method('accountUpdated')
+			->with(self::callback(static fn (MailAccount $account): bool => $account->getId() === 42 && $account->isJmap()));
+
 		$this->setupService->createNewJmapAccount(
 			self::ACCOUNT_NAME,
 			self::EMAIL_ADDRESS,
@@ -503,6 +509,9 @@ final class SetupServiceTest extends TestCase {
 			->method('testConnection')
 			->willThrowException(new RequestException($this->createMock(RequestInterface::class), $response));
 		$this->accountService->expects(self::never())->method('save');
+
+		$this->auditLogger->expects(self::never())
+			->method(self::anything());
 
 		try {
 			$this->setupService->createNewJmapAccount(

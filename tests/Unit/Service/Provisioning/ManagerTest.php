@@ -179,17 +179,14 @@ final class ManagerTest extends TestCase {
 			->expects($this->once())
 			->method('findProvisionedAccount')
 			->willThrowException($this->createMock(DoesNotExistException::class));
-		$this->mock->getParameter('mailAccountMapper')
+		$this->mock->getParameter('accountService')
 			->expects($this->once())
-			->method('insert')
+			->method('save')
 			->willReturn($mailAccount);
 		$this->mock->getParameter('tagMapper')
 			->expects($this->once())
 			->method('createDefaultTags')
 			->with($mailAccount);
-		$this->mock->getParameter('accountService')
-			->expects($this->once())
-			->method('scheduleBackgroundJobs');
 
 		$result = $this->manager->provisionSingleUser($configs, $user);
 		$this->assertTrue($result);
@@ -246,9 +243,9 @@ final class ManagerTest extends TestCase {
 			->expects($this->once())
 			->method('findProvisionedAccount')
 			->willThrowException($this->createMock(DoesNotExistException::class));
-		$this->mock->getParameter('mailAccountMapper')
+		$this->mock->getParameter('accountService')
 			->expects($this->once())
-			->method('insert')
+			->method('save')
 			->willReturn($mailAccount);
 		$this->mock->getParameter('tagMapper')
 			->expects($this->once())
@@ -279,9 +276,9 @@ final class ManagerTest extends TestCase {
 		$this->mock->getParameter('mailAccountMapper')
 			->expects($this->never())
 			->method('update');
-		$this->mock->getParameter('mailAccountMapper')
+		$this->mock->getParameter('accountService')
 			->expects($this->never())
-			->method('insert');
+			->method('save');
 		$this->mock->getParameter('tagMapper')
 			->expects($this->never())
 			->method('createDefaultTags');
@@ -626,9 +623,9 @@ final class ManagerTest extends TestCase {
 		$this->mock->getParameter('mailAccountMapper')
 			->expects($this->never())
 			->method('update');
-		$this->mock->getParameter('mailAccountMapper')
+		$this->mock->getParameter('accountService')
 			->expects($this->never())
-			->method('insert');
+			->method('save');
 	}
 
 	public function provideUnresolvableLdapValues(): \Iterator {

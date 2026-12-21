@@ -191,10 +191,31 @@ final class AccountServiceTest extends TestCase {
 			->willReturn(false);
 		$this->jobList->expects($this->exactly(6))
 			->method('scheduleAfter');
+		$this->auditLogger->expects(self::never())
+			->method('accountCreated');
 
 		$actual = $this->accountService->save($mailAccount);
 
 		$this->assertEquals($mailAccount, $actual);
+	}
+
+	public function testSaveNewAccount(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setUserId('user1');
+		$this->mapper->expects(self::once())
+			->method('save')
+			->with($mailAccount)
+			->willReturnCallback(static function (MailAccount $account): MailAccount {
+				$account->setId(1000);
+				return $account;
+			});
+		$this->auditLogger->expects(self::once())
+			->method('accountCreated')
+			->with($mailAccount);
+
+		$actual = $this->accountService->save($mailAccount, false);
+
+		$this->assertSame(1000, $actual->getId());
 	}
 
 	public function testUpdateSignature(): void {

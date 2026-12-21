@@ -452,13 +452,22 @@ class AuditLogger {
 	}
 
 	private function logAccountChange(string $operation, string $change, MailAccount $account): void {
+		if ($account->isJmap()) {
+			$this->log($operation, 'Mail account %s for "%s" of user "%s" was ' . $change . ' with JMAP server "%s"', [
+				'accountId' => $account->getId(),
+				'emailAddress' => $account->getEmail(),
+				'owner' => $account->getUserId(),
+				'jmapHost' => $account->getInboundHost(),
+			]);
+			return;
+		}
 		$this->log($operation, 'Mail account %s for "%s" of user "%s" was ' . $change . ' with IMAP server "%s", SMTP server "%s" and authentication "%s"', [
 			'accountId' => $account->getId(),
 			'emailAddress' => $account->getEmail(),
 			'owner' => $account->getUserId(),
 			'imapHost' => $account->getInboundHost(),
-			'smtpHost' => $account->getOutboundHost(),
-			'authMethod' => $account->getAuthMethod(),
+			'smtpHost' => $account->getOutboundHost() ?? '',
+			'authMethod' => $account->getAuthMethod() ?? MailAccount::DEFAULT_AUTH_METHOD,
 		]);
 	}
 

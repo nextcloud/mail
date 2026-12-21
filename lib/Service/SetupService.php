@@ -114,9 +114,7 @@ class SetupService {
 
 		$this->accountService->save($newAccount);
 		$this->logger->debug("account created {$newAccount->getId()}");
-		if ($accountId === null) {
-			$this->auditLogger->accountCreated($newAccount);
-		} else {
+		if ($accountId !== null) {
 			$this->auditLogger->accountUpdated($newAccount);
 		}
 
@@ -178,6 +176,9 @@ class SetupService {
 
 		$this->accountService->save($newAccount);
 		$this->logger->debug("account created {$newAccount->getId()}");
+		if ($accountId !== null) {
+			$this->auditLogger->accountUpdated($newAccount);
+		}
 
 		$this->tagMapper->createDefaultTags($newAccount);
 

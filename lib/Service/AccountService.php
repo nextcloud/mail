@@ -183,7 +183,11 @@ class AccountService {
 	 * @return MailAccount
 	 */
 	public function save(MailAccount $newAccount, bool $scheduleBackgroundJobs = true): MailAccount {
+		$created = $newAccount->getId() === null;
 		$newAccount = $this->mapper->save($newAccount);
+		if ($created) {
+			$this->auditLogger->accountCreated($newAccount);
+		}
 
 		// Insert background jobs for this account
 		if ($scheduleBackgroundJobs) {

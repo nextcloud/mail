@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Command;
 
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\MailAccountMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\Security\ICrypto;
@@ -32,6 +33,7 @@ final class UpdateJmapAccount extends Command {
 	public function __construct(
 		private readonly MailAccountMapper $mapper,
 		private readonly ICrypto $crypto,
+		private readonly AuditLogger $auditLogger,
 	) {
 		parent::__construct();
 	}
@@ -103,6 +105,7 @@ final class UpdateJmapAccount extends Command {
 		}
 
 		$this->mapper->save($mailAccount);
+		$this->auditLogger->accountUpdated($mailAccount);
 
 		$output->writeln('<info>JMAP account ' . $mailAccount->getEmail() . " with ID $accountId successfully updated </info>");
 		return self::SUCCESS;

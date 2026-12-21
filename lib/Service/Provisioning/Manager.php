@@ -265,11 +265,10 @@ class Manager {
 			$mailAccount = new MailAccount();
 			$mailAccount->setUserId($user->getUID());
 			$mailAccount->setClassificationEnabled($this->classificationSettingsService->isClassificationEnabledByDefault());
-			$mailAccount = $this->mailAccountMapper->insert(
+			$mailAccount = $this->accountService->save(
 				$this->updateAccount($user, $mailAccount, $provisioning, $ldapValues)
 			);
 
-			$this->accountService->scheduleBackgroundJobs($mailAccount->getId());
 			$this->tagMapper->createDefaultTags($mailAccount);
 		}
 

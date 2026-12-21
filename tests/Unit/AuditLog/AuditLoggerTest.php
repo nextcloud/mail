@@ -50,6 +50,13 @@ final class AuditLoggerTest extends TestCase {
 		return $account;
 	}
 
+	private static function jmapAccount(): MailAccount {
+		$account = self::imapAccount();
+		$account->setProtocol(MailAccount::PROTOCOL_JMAP);
+		$account->setInboundHost('jmap.example.com');
+		return $account;
+	}
+
 	private static function sieveAccount(bool $enabled): MailAccount {
 		$account = self::imapAccount();
 		$account->setSieveEnabled($enabled);
@@ -105,11 +112,34 @@ final class AuditLoggerTest extends TestCase {
 			'Mail account 7 for "alice@example.com" of user "alice" was created with IMAP server "imap.example.com", SMTP server "smtp.example.com" and authentication "password"',
 			['accountId' => 7, 'emailAddress' => 'alice@example.com', 'owner' => 'alice', 'imapHost' => 'imap.example.com', 'smtpHost' => 'smtp.example.com', 'authMethod' => 'password'],
 		];
+		yield 'account created without SMTP server and authentication method' => [
+			static function (AuditLogger $logger): void {
+				$account = self::imapAccount();
+				$account->setOutboundHost(null);
+				$account->setAuthMethod(null);
+				$logger->accountCreated($account);
+			},
+			'mail.account.created',
+			'Mail account 7 for "alice@example.com" of user "alice" was created with IMAP server "imap.example.com", SMTP server "" and authentication "password"',
+			['accountId' => 7, 'emailAddress' => 'alice@example.com', 'owner' => 'alice', 'imapHost' => 'imap.example.com', 'smtpHost' => '', 'authMethod' => 'password'],
+		];
+		yield 'account created (JMAP)' => [
+			static fn (AuditLogger $logger) => $logger->accountCreated(self::jmapAccount()),
+			'mail.account.created',
+			'Mail account 7 for "alice@example.com" of user "alice" was created with JMAP server "jmap.example.com"',
+			['accountId' => 7, 'emailAddress' => 'alice@example.com', 'owner' => 'alice', 'jmapHost' => 'jmap.example.com'],
+		];
 		yield 'account updated (IMAP)' => [
 			static fn (AuditLogger $logger) => $logger->accountUpdated(self::imapAccount()),
 			'mail.account.updated',
 			'Mail account 7 for "alice@example.com" of user "alice" was updated with IMAP server "imap.example.com", SMTP server "smtp.example.com" and authentication "password"',
 			['accountId' => 7, 'emailAddress' => 'alice@example.com', 'owner' => 'alice', 'imapHost' => 'imap.example.com', 'smtpHost' => 'smtp.example.com', 'authMethod' => 'password'],
+		];
+		yield 'account updated (JMAP)' => [
+			static fn (AuditLogger $logger) => $logger->accountUpdated(self::jmapAccount()),
+			'mail.account.updated',
+			'Mail account 7 for "alice@example.com" of user "alice" was updated with JMAP server "jmap.example.com"',
+			['accountId' => 7, 'emailAddress' => 'alice@example.com', 'owner' => 'alice', 'jmapHost' => 'jmap.example.com'],
 		];
 		yield 'account deleted' => [
 			static fn (AuditLogger $logger) => $logger->accountDeleted(self::imapAccount()),
