@@ -122,6 +122,7 @@ OC.L10N.register(
     "Add folder" : "Aldoni dosierujon",
     "Folder name" : "Dosierujnomo",
     "Saving" : "Konservado",
+    "Move up" : "Movi supren",
     "Move down" : "Movi malsupren",
     "Show all folders" : "Montri ĉiujn dosierujojn",
     "Collapse folders" : "Maletendi dosierujojn",
