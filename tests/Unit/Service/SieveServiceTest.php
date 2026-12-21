@@ -11,7 +11,6 @@ namespace Unit\Service;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Account;
-use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Service\AccountService;
@@ -26,19 +25,15 @@ final class SieveServiceTest extends TestCase {
 
 	private AccountService&MockObject $accountService;
 
-	private AuditLogger&MockObject $auditLogger;
-
 	protected function setUp(): void {
 		parent::setUp();
 
 		$this->sieveClientFactory = $this->createMock(SieveClientFactory::class);
 		$this->accountService = $this->createMock(AccountService::class);
-		$this->auditLogger = $this->createMock(AuditLogger::class);
 
 		$this->sieveService = new SieveService(
 			$this->sieveClientFactory,
 			$this->accountService,
-			$this->auditLogger,
 		);
 	}
 
@@ -191,9 +186,6 @@ final class SieveServiceTest extends TestCase {
 			->method('getClient')
 			->with($account)
 			->willReturn($client);
-		$this->auditLogger->expects(self::once())
-			->method('sieveScriptUpdated')
-			->with(2, '1');
 
 		$this->sieveService->updateActiveScript('1', 2, '# foo bar');
 	}
@@ -261,8 +253,6 @@ final class SieveServiceTest extends TestCase {
 	public function testUpdateActiveScriptNoSieve(): void {
 		$this->expectException(ClientException::class);
 		$this->expectExceptionMessage('ManageSieve is disabled');
-		$this->auditLogger->expects(self::never())
-			->method('sieveScriptUpdated');
 
 		$mailAccount = new MailAccount();
 		$mailAccount->setSieveEnabled(false);

@@ -92,6 +92,7 @@ class SieveController extends Controller {
 			$this->logger->error('Installing sieve script failed: ' . $e->getMessage(), ['app' => 'mail', 'exception' => $e]);
 			return new JSONResponse(data: ['message' => $e->getMessage()], statusCode: Http::STATUS_UNPROCESSABLE_ENTITY);
 		}
+		$this->auditLogger->sieveScriptUpdated($id, $effectiveUserId);
 
 		return new JSONResponse();
 	}

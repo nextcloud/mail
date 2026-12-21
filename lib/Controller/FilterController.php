@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace OCA\Mail\Controller;
 
 use OCA\Mail\AppInfo\Application;
-use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Http\TrapError;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\DelegationService;
@@ -29,7 +28,6 @@ class FilterController extends Controller {
 		private FilterService $mailFilterService,
 		private AccountService $accountService,
 		private DelegationService $delegationService,
-		private AuditLogger $auditLogger,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -66,7 +64,6 @@ class FilterController extends Controller {
 		}
 
 		$this->mailFilterService->update($account->getMailAccount(), $filters);
-		$this->auditLogger->delegatedFiltersUpdated($this->userId, $effectiveUserId, $accountId);
 
 		return new JSONResponse([]);
 	}

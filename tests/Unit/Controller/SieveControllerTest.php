@@ -144,10 +144,29 @@ final class SieveControllerTest extends TestCase {
 		$sieveService->expects($this->once())
 			->method('updateActiveScript')
 			->with($this->userId, 2, 'sieve script');
+		$this->serviceMock->getParameter('auditLogger')
+			->expects($this->once())
+			->method('sieveScriptUpdated')
+			->with(2, $this->userId);
 
 		$response = $this->sieveController->updateActiveScript(2, 'sieve script');
 
 		$this->assertEquals(200, $response->getStatus());
 		$this->assertEquals([], $response->getData());
+	}
+
+	public function testUpdateActiveScriptRejected(): void {
+		$this->serviceMock->getParameter('sieveService')
+			->expects($this->once())
+			->method('updateActiveScript')
+			->willThrowException(new Exception('syntax error'));
+		$this->serviceMock->getParameter('auditLogger')
+			->expects($this->never())
+			->method('sieveScriptUpdated');
+
+		$response = $this->sieveController->updateActiveScript(2, 'sieve script');
+
+		$this->assertEquals(422, $response->getStatus());
+		$this->assertEquals(['message' => 'syntax error'], $response->getData());
 	}
 }

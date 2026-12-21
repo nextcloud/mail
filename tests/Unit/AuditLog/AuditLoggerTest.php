@@ -177,6 +177,18 @@ final class AuditLoggerTest extends TestCase {
 			'Active Sieve script of mail account 7 of user "alice" was replaced',
 			['accountId' => 7, 'owner' => 'alice'],
 		];
+		yield 'filters updated without redirect' => [
+			static fn (AuditLogger $logger) => $logger->filtersUpdated(self::imapAccount(), []),
+			'mail.filters.updated',
+			'Filters of mail account 7 of user "alice" were updated, none of them redirects mail',
+			['accountId' => 7, 'owner' => 'alice'],
+		];
+		yield 'filters updated with redirects' => [
+			static fn (AuditLogger $logger) => $logger->filtersUpdated(self::imapAccount(), ['bob@example.org', 'carol@example.org']),
+			'mail.filters.updated',
+			'Filters of mail account 7 of user "alice" were updated and redirect mail to bob@example.org, carol@example.org',
+			['accountId' => 7, 'owner' => 'alice', 'redirectRecipients' => 'bob@example.org, carol@example.org'],
+		];
 		yield 'certificate with private key uploaded' => [
 			static fn (AuditLogger $logger) => $logger->smimeCertificateCreated(self::certificate('encrypted-key')),
 			'mail.smime_certificate.created',
@@ -346,12 +358,6 @@ final class AuditLoggerTest extends TestCase {
 			static fn (AuditLogger $logger, string $delegate, string $owner) => $logger->delegatedAccountSmimeCertificateUpdated($delegate, $owner, 7),
 			'mail.delegated_account_smime_certificate.updated',
 			'bob updated S/MIME certificate for account <7> on behalf of alice',
-			['delegate' => 'bob', 'accountId' => 7, 'owner' => 'alice'],
-		];
-		yield 'filters' => [
-			static fn (AuditLogger $logger, string $delegate, string $owner) => $logger->delegatedFiltersUpdated($delegate, $owner, 7),
-			'mail.delegated_filters.updated',
-			"bob updated account: 7 's filters on behalf of alice",
 			['delegate' => 'bob', 'accountId' => 7, 'owner' => 'alice'],
 		];
 		yield 'alias created' => [

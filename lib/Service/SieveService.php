@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace OCA\Mail\Service;
 
 use Horde\ManageSieve\Exception as ManagesieveException;
-use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Sieve\NamedSieveScript;
@@ -21,7 +20,6 @@ class SieveService {
 	public function __construct(
 		private SieveClientFactory $sieveClientFactory,
 		private AccountService $accountService,
-		private AuditLogger $auditLogger,
 	) {
 	}
 
@@ -57,7 +55,6 @@ class SieveService {
 
 		$scriptName = $sieve->getActive() ?? 'nextcloud';
 		$sieve->installScript($scriptName, $this->enforceTrailingNewline($script), true);
-		$this->auditLogger->sieveScriptUpdated($accountId, $userId);
 	}
 
 	private function enforceTrailingNewline(string $script): string {

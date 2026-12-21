@@ -11,7 +11,6 @@ namespace OCA\Mail\Tests\Unit\Controller;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Account;
-use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Controller\FilterController;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Service\AccountService;
@@ -26,7 +25,6 @@ final class FilterControllerTest extends TestCase {
 	private FilterService&MockObject $filterService;
 	private AccountService&MockObject $accountService;
 	private DelegationService&MockObject $delegationService;
-	private AuditLogger&MockObject $auditLogger;
 	private FilterController $controller;
 	private string $userId = 'jane';
 
@@ -37,7 +35,6 @@ final class FilterControllerTest extends TestCase {
 		$this->filterService = $this->createMock(FilterService::class);
 		$this->accountService = $this->createMock(AccountService::class);
 		$this->delegationService = $this->createMock(DelegationService::class);
-		$this->auditLogger = $this->createMock(AuditLogger::class);
 		$this->delegationService->method('resolveAccountUserId')
 			->willReturn($this->userId);
 
@@ -47,11 +44,10 @@ final class FilterControllerTest extends TestCase {
 			$this->filterService,
 			$this->accountService,
 			$this->delegationService,
-			$this->auditLogger,
 		);
 	}
 
-	public function testUpdateFiltersLogsDelegatedAction(): void {
+	public function testUpdateFilters(): void {
 		$accountId = 42;
 		$mailAccount = new MailAccount();
 		$mailAccount->setUserId($this->userId);
@@ -63,16 +59,13 @@ final class FilterControllerTest extends TestCase {
 		$this->filterService->expects(self::once())
 			->method('update')
 			->with($mailAccount, ['filter1']);
-		$this->auditLogger->expects(self::once())
-			->method('delegatedFiltersUpdated')
-			->with($this->userId, $this->userId, $accountId);
 
 		$response = $this->controller->updateFilters($accountId, ['filter1']);
 
 		self::assertEquals(Http::STATUS_OK, $response->getStatus());
 	}
 
-	public function testUpdateFiltersNotFoundDoesNotLog(): void {
+	public function testUpdateFiltersNotFound(): void {
 		$accountId = 42;
 		$mailAccount = new MailAccount();
 		$mailAccount->setUserId('someone-else');
@@ -83,8 +76,6 @@ final class FilterControllerTest extends TestCase {
 			->willReturn($account);
 		$this->filterService->expects(self::never())
 			->method('update');
-		$this->auditLogger->expects(self::never())
-			->method('delegatedFiltersUpdated');
 
 		$response = $this->controller->updateFilters($accountId, []);
 

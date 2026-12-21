@@ -87,6 +87,24 @@ class AuditLogger {
 		]);
 	}
 
+	/**
+	 * @param list<string> $redirectRecipients
+	 */
+	public function filtersUpdated(MailAccount $account, array $redirectRecipients): void {
+		if ($redirectRecipients === []) {
+			$this->log('mail.filters.updated', 'Filters of mail account %s of user "%s" were updated, none of them redirects mail', [
+				'accountId' => $account->getId(),
+				'owner' => $account->getUserId(),
+			]);
+			return;
+		}
+		$this->log('mail.filters.updated', 'Filters of mail account %s of user "%s" were updated and redirect mail to %s', [
+			'accountId' => $account->getId(),
+			'owner' => $account->getUserId(),
+			'redirectRecipients' => implode(', ', $redirectRecipients),
+		]);
+	}
+
 	public function smimeCertificateCreated(SmimeCertificate $certificate): void {
 		$this->log('mail.smime_certificate.created', 'S/MIME certificate %s for "%s" of user "%s" was uploaded (private key: %s)', [
 			'certificateId' => $certificate->getId(),
@@ -227,12 +245,6 @@ class AuditLogger {
 
 	public function delegatedAccountSmimeCertificateUpdated(string $currentUserId, string $effectiveUserId, int $accountId): void {
 		$this->logDelegated($currentUserId, $effectiveUserId, 'mail.delegated_account_smime_certificate.updated', '%s updated S/MIME certificate for account <%s> on behalf of %s', [
-			'accountId' => $accountId,
-		]);
-	}
-
-	public function delegatedFiltersUpdated(string $currentUserId, string $effectiveUserId, int $accountId): void {
-		$this->logDelegated($currentUserId, $effectiveUserId, 'mail.delegated_filters.updated', "%s updated account: %s 's filters on behalf of %s", [
 			'accountId' => $accountId,
 		]);
 	}
