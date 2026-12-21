@@ -74,7 +74,7 @@ final class GoogleIntegrationTest extends TestCase {
 				[ConfigLexicon::GOOGLE_OAUTH_CLIENT_ID, 'client-id'], [ConfigLexicon::GOOGLE_OAUTH_CLIENT_SECRET, 'encrypted-secret'] => true,
 			});
 		$this->auditLogger->expects($this->once())
-			->method('googleOauthConfigured')
+			->method('googleOauthUpdated')
 			->with('client-id');
 
 		$this->integration->configure('client-id', 'secret');

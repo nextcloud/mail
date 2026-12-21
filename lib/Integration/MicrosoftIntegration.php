@@ -69,7 +69,7 @@ class MicrosoftIntegration {
 			ConfigLexicon::MICROSOFT_OAUTH_CLIENT_SECRET,
 			$this->crypto->encrypt($clientSecret),
 		);
-		$this->auditLogger->microsoftOauthConfigured($clientId, $this->getTenantId());
+		$this->auditLogger->microsoftOauthUpdated($clientId, $this->getTenantId());
 	}
 
 	public function unlink(): void {

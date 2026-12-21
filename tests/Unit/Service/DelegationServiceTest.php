@@ -125,7 +125,7 @@ final class DelegationServiceTest extends TestCase {
 			});
 
 		$this->auditLogger->expects($this->once())
-			->method('delegationCreated')
+			->method('delegationGranted')
 			->with($this->account, 'delegatee');
 
 		$result = $this->service->delegate($this->account, 'delegatee', 'owner');
@@ -148,7 +148,7 @@ final class DelegationServiceTest extends TestCase {
 			->method('insert');
 
 		$this->auditLogger->expects(self::never())
-			->method('delegationCreated');
+			->method('delegationGranted');
 
 		$this->expectException(DelegationExistsException::class);
 
@@ -195,7 +195,7 @@ final class DelegationServiceTest extends TestCase {
 			->with($delegation);
 
 		$this->auditLogger->expects($this->once())
-			->method('delegationDeleted')
+			->method('delegationRevoked')
 			->with($this->account, 'delegatee');
 
 		$this->service->unDelegate($this->account, 'delegatee', 'owner');
@@ -213,7 +213,7 @@ final class DelegationServiceTest extends TestCase {
 			->method('delete');
 
 		$this->auditLogger->expects(self::never())
-			->method('delegationDeleted');
+			->method('delegationRevoked');
 
 		$this->service->unDelegate($this->account, 'delegatee', 'owner');
 	}

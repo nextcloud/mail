@@ -183,7 +183,7 @@ final class MicrosoftIntegrationTest extends TestCase {
 			});
 		$integration = $this->createIntegration($appConfig);
 		$this->auditLogger->expects($this->once())
-			->method('microsoftOauthConfigured')
+			->method('microsoftOauthUpdated')
 			->with('client-id', $effectiveTenantId);
 
 		$integration->configure($tenantId, 'client-id', 'secret');
