@@ -18,8 +18,7 @@ use Horde_Mime_Headers;
 use Horde_Mime_Headers_ContentParam_ContentType;
 use Horde_Mime_Part;
 use OCA\Mail\AddressList;
-use OCA\Mail\AuditLog\AuditEventFactory;
-use OCA\Mail\AuditLog\Operation;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\SmimeCertificate;
 use OCA\Mail\Db\SmimeCertificateMapper;
 use OCA\Mail\Exception\ServiceException;
@@ -32,7 +31,6 @@ use OCA\Mail\Model\SmimeCertificateInfo;
 use OCA\Mail\Model\SmimeCertificatePurposes;
 use OCA\Mail\Model\SmimeDecryptionResult;
 use OCP\AppFramework\Db\DoesNotExistException;
-use OCP\EventDispatcher\IEventDispatcher;
 use OCP\ICertificateManager;
 use OCP\ITempManager;
 use OCP\Security\ICrypto;
@@ -49,7 +47,7 @@ class SmimeService {
 		ICrypto $crypto,
 		private SmimeCertificateMapper $certificateMapper,
 		private LoggerInterface $logger,
-		private IEventDispatcher $eventDispatcher,
+		private AuditLogger $auditLogger,
 	) {
 		$this->tempManager = $tempManager;
 		$this->certificateManager = $certificateManager;
@@ -352,14 +350,7 @@ class SmimeService {
 	public function deleteCertificate(int $id, string $userId): void {
 		$certificate = $this->certificateMapper->find($id, $userId);
 		$this->certificateMapper->delete($certificate);
-		$this->eventDispatcher->dispatchTyped(AuditEventFactory::create(
-			Operation::SmimeCertificateDeleted,
-			'S/MIME certificate %s of "%s" was deleted',
-			[
-				'certificateId' => $id,
-				'owner' => $userId,
-			],
-		));
+		$this->auditLogger->smimeCertificateDeleted($certificate);
 	}
 
 	/**
@@ -388,15 +379,7 @@ class SmimeService {
 			$certificate->setPrivateKey($this->crypto->encrypt($privateKeyData));
 		}
 		$certificate = $this->certificateMapper->insert($certificate);
-		$this->eventDispatcher->dispatchTyped(AuditEventFactory::create(
-			Operation::SmimeCertificateCreated,
-			'S/MIME certificate %s of "%s" was uploaded',
-			[
-				'certificateId' => $certificate->getId(),
-				'owner' => $userId,
-				'hasPrivateKey' => $privateKeyData !== null,
-			],
-		));
+		$this->auditLogger->smimeCertificateCreated($certificate);
 		return $certificate;
 	}
 

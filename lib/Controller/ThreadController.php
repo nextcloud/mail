@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Controller;
 
-use OCA\Mail\AuditLog\Operation;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Http\TrapError;
@@ -39,6 +39,7 @@ class ThreadController extends Controller {
 		private AiIntegrationsService $aiIntergrationsService,
 		private LoggerInterface $logger,
 		private DelegationService $delegationService,
+		private AuditLogger $auditLogger,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -78,7 +79,7 @@ class ThreadController extends Controller {
 			$dstMailbox,
 			$threadRootId
 		);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedThreadMoved, '%s moved thread <%s> to mailbox <%s> on behalf of %s', ['messageId' => $id, 'destinationMailboxId' => $destMailboxId]);
+		$this->auditLogger->delegatedThreadMoved($this->userId, $effectiveUserId, $id, $destMailboxId);
 
 		return new JSONResponse();
 	}
@@ -109,7 +110,7 @@ class ThreadController extends Controller {
 		$this->delegationService->assertMailboxAccess($destMailboxId, $this->userId);
 
 		$this->snoozeService->snoozeThread($selectedMessage, $unixTimestamp, $srcAccount, $srcMailbox, $dstAccount, $dstMailbox);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedThreadSnoozed, '%s snoozed thread <%s> until <%s> in mailbox <%s> on behalf of %s', ['messageId' => $id, 'snoozedUntil' => $unixTimestamp, 'destinationMailboxId' => $destMailboxId]);
+		$this->auditLogger->delegatedThreadSnoozed($this->userId, $effectiveUserId, $id, $unixTimestamp, $destMailboxId);
 
 		return new JSONResponse();
 	}
@@ -132,7 +133,7 @@ class ThreadController extends Controller {
 		}
 
 		$this->snoozeService->unSnoozeThread($selectedMessage, $effectiveUserId);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedThreadUnsnoozed, '%s unsnoozed thread <%s> on behalf of %s', ['messageId' => $id]);
+		$this->auditLogger->delegatedThreadUnsnoozed($this->userId, $effectiveUserId, $id);
 
 		return new JSONResponse();
 	}
@@ -244,7 +245,7 @@ class ThreadController extends Controller {
 			$mailbox,
 			$threadRootId
 		);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedThreadDeleted, '%s deleted thread <%s> on behalf of %s', ['messageId' => $id]);
+		$this->auditLogger->delegatedThreadDeleted($this->userId, $effectiveUserId, $id);
 
 		return new JSONResponse();
 	}

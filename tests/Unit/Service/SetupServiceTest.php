@@ -17,6 +17,7 @@ use Horde_Mail_Transport_Smtphorde;
 use InvalidArgumentException;
 use JmapClient\Exceptions\RequestException;
 use OCA\Mail\Account;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\TagMapper;
 use OCA\Mail\Exception\CouldNotConnectException;
@@ -25,9 +26,6 @@ use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\SetupService;
 use OCA\Mail\SMTP\SmtpClientFactory;
-use OCA\Mail\Tests\Unit\AuditLog\AuditEvents;
-use OCP\EventDispatcher\IEventDispatcher;
-use OCP\Log\Audit\CriticalActionPerformedEvent;
 use OCP\Security\ICrypto;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Http\Message\RequestInterface;
@@ -57,7 +55,7 @@ final class SetupServiceTest extends TestCase {
 	private ProtocolFactory&MockObject $protocolFactory;
 	private LoggerInterface&MockObject $logger;
 	private TagMapper&MockObject $tagMapper;
-	private IEventDispatcher&MockObject $eventDispatcher;
+	private AuditLogger&MockObject $auditLogger;
 	private SetupService $setupService;
 
 	protected function setUp(): void {
@@ -69,7 +67,7 @@ final class SetupServiceTest extends TestCase {
 		$this->protocolFactory = $this->createMock(ProtocolFactory::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->tagMapper = $this->createMock(TagMapper::class);
-		$this->eventDispatcher = $this->createMock(IEventDispatcher::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 
 		$this->setupService = new SetupService(
 			$this->accountService,
@@ -78,7 +76,7 @@ final class SetupServiceTest extends TestCase {
 			$this->protocolFactory,
 			$this->logger,
 			$this->tagMapper,
-			$this->eventDispatcher,
+			$this->auditLogger,
 		);
 	}
 
@@ -177,23 +175,7 @@ final class SetupServiceTest extends TestCase {
 				);
 				$account->setId(42);
 				return true;
-			}))
-			->willReturnCallback(function (MailAccount $account): MailAccount {
-				$account->setId(42);
-				return $account;
-			});
-		$this->eventDispatcher->expects(self::once())
-			->method('dispatchTyped')
-			->with(self::callback(fn (CriticalActionPerformedEvent $event): bool => AuditEvents::hasOperation($event, 'mail.account.created')
-				&& $event->getLogMessage() === 'Mail account %s of "%s" was created'
-				&& $event->getParameters() === [
-					'accountId' => 42,
-					'owner' => self::USER_ID,
-					'emailAddress' => self::EMAIL_ADDRESS,
-					'imapHost' => self::IMAP_HOST,
-					'smtpHost' => self::SMTP_HOST,
-					'authMethod' => self::AUTH_METHOD_PASSWORD,
-				]));
+			}));
 
 		$this->accountService->expects(self::once())
 			->method('findById')
@@ -202,6 +184,10 @@ final class SetupServiceTest extends TestCase {
 		$this->tagMapper->expects(self::once())
 			->method('createDefaultTags')
 			->with(self::isInstanceOf(MailAccount::class));
+
+		$this->auditLogger->expects(self::once())
+			->method('accountCreated')
+			->with(self::callback(static fn (MailAccount $mailAccount): bool => $mailAccount->getId() === 42));
 
 		$result = $this->setupService->createNewImapAccount(
 			self::ACCOUNT_NAME,
@@ -273,38 +259,7 @@ final class SetupServiceTest extends TestCase {
 		self::assertInstanceOf(Account::class, $result);
 	}
 
-	public function testUpdateExistingAccountLogsUpdate(): void {
-		$this->accountService->expects(self::once())
-			->method('save')
-			->willReturnArgument(0);
-		$this->eventDispatcher->expects(self::once())
-			->method('dispatchTyped')
-			->with(self::callback(fn (CriticalActionPerformedEvent $event): bool => AuditEvents::hasOperation($event, 'mail.account.updated')
-				&& $event->getLogMessage() === 'Mail account %s of "%s" was updated'
-				&& $event->getParameters()['accountId'] === 7
-				&& $event->getParameters()['authMethod'] === self::AUTH_METHOD_OAUTH2));
-
-		$this->setupService->createNewImapAccount(
-			'OAuth2 Account',
-			'oauth@example.com',
-			self::IMAP_HOST,
-			self::IMAP_PORT,
-			self::IMAP_SSL_MODE,
-			'oauth@example.com',
-			null,
-			self::SMTP_HOST,
-			self::SMTP_PORT,
-			self::SMTP_SSL_MODE,
-			'oauth@example.com',
-			null,
-			self::USER_ID,
-			self::AUTH_METHOD_OAUTH2,
-			7,
-		);
-	}
-
 	public function testCreateNewImapAccountWithInvalidAuthMethod(): void {
-		$this->eventDispatcher->expects(self::never())->method('dispatchTyped');
 		$this->expectException(InvalidArgumentException::class);
 		$this->expectExceptionMessage('Invalid auth method invalid');
 
@@ -327,7 +282,6 @@ final class SetupServiceTest extends TestCase {
 	}
 
 	public function testCreateNewImapAccountImapConnectionFailure(): void {
-		$this->eventDispatcher->expects(self::never())->method('dispatchTyped');
 		$this->expectException(CouldNotConnectException::class);
 
 		$this->mockPasswordEncryption();
@@ -342,6 +296,9 @@ final class SetupServiceTest extends TestCase {
 		$this->protocolFactory->expects(self::once())
 			->method('newImapClient')
 			->willReturn($imapClient);
+
+		$this->auditLogger->expects(self::never())
+			->method(self::anything());
 
 		$this->setupService->createNewImapAccount(
 			self::ACCOUNT_NAME,
@@ -362,7 +319,6 @@ final class SetupServiceTest extends TestCase {
 	}
 
 	public function testCreateNewImapAccountSmtpConnectionFailure(): void {
-		$this->eventDispatcher->expects(self::never())->method('dispatchTyped');
 		$this->expectException(CouldNotConnectException::class);
 
 		$this->mockPasswordEncryption();
@@ -407,6 +363,10 @@ final class SetupServiceTest extends TestCase {
 			->willReturn([
 				$account
 			]);
+
+		$this->auditLogger->expects(self::once())
+			->method('accountUpdated')
+			->with(self::callback(static fn (MailAccount $mailAccount): bool => $mailAccount->getId() === 42));
 
 		$this->setupService->createNewImapAccount(
 			self::ACCOUNT_NAME,

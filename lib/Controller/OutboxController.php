@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Controller;
 
-use OCA\Mail\AuditLog\Operation;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Http\JsonResponse;
@@ -37,6 +37,7 @@ class OutboxController extends Controller {
 		private AccountService $accountService,
 		private SmimeService $smimeService,
 		private DelegationService $delegationService,
+		private AuditLogger $auditLogger,
 		private AliasesService $aliasesService,
 	) {
 		parent::__construct($appName, $request);
@@ -139,7 +140,7 @@ class OutboxController extends Controller {
 		}
 
 		$this->service->saveMessage($account, $message, $to, $cc, $bcc, $attachments);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedOutboxMessageCreated, '%s created an outbox message for account <%s> on behalf of %s', ['accountId' => $accountId]);
+		$this->auditLogger->delegatedOutboxMessageCreated($this->userId, $effectiveUserId, $accountId);
 
 		return JsonResponse::success($message, Http::STATUS_CREATED);
 	}
@@ -156,7 +157,7 @@ class OutboxController extends Controller {
 		$this->accountService->find($effectiveUserId, $draftMessage->getAccountId());
 
 		$outboxMessage = $this->service->convertDraft($draftMessage, $sendAt);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedOutboxMessageCreated, '%s created an outbox message from draft <%s> on behalf of %s', ['draftId' => $id]);
+		$this->auditLogger->delegatedOutboxMessageCreatedFromDraft($this->userId, $effectiveUserId, $id);
 
 		return JsonResponse::success(
 			$outboxMessage,
@@ -241,7 +242,7 @@ class OutboxController extends Controller {
 		}
 
 		$message = $this->service->updateMessage($account, $message, $to, $cc, $bcc, $attachments);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedOutboxMessageUpdated, '%s updated outbox message <%s> for account <%s> on behalf of %s', ['outboxMessageId' => $id, 'accountId' => $accountId]);
+		$this->auditLogger->delegatedOutboxMessageUpdated($this->userId, $effectiveUserId, $id, $accountId);
 
 		return JsonResponse::success($message, Http::STATUS_ACCEPTED);
 	}
@@ -259,16 +260,7 @@ class OutboxController extends Controller {
 
 		$message = $this->service->sendMessage($message, $account);
 		$status = $message->getStatus();
-		$this->delegationService->logDelegatedAction(
-			$this->userId,
-			$effectiveUserId,
-			$status === LocalMessage::STATUS_PROCESSED ? Operation::DelegatedOutboxMessageSent : Operation::DelegatedOutboxMessageSendFailed,
-			match ($status) {
-				LocalMessage::STATUS_PROCESSED => '%s sent outbox message <%s> on behalf of %s',
-				default => '%s attempted sending outbox message <%s> on behalf of %s but sending failed',
-			},
-			['outboxMessageId' => $id],
-		);
+		$this->auditLogger->delegatedOutboxMessageSendAttempted($this->userId, $effectiveUserId, $id, $status);
 
 		if ($status !== LocalMessage::STATUS_PROCESSED) {
 			return JsonResponse::error('Could not send message', Http::STATUS_INTERNAL_SERVER_ERROR, [$message]);
@@ -288,7 +280,7 @@ class OutboxController extends Controller {
 		$effectiveUserId = $this->delegationService->resolveLocalMessageUserId($id, $this->userId);
 		$message = $this->service->getMessage($id, $effectiveUserId);
 		$this->service->deleteMessage($effectiveUserId, $message);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedOutboxMessageDeleted, '%s deleted outbox message <%s> on behalf of %s', ['outboxMessageId' => $id]);
+		$this->auditLogger->delegatedOutboxMessageDeleted($this->userId, $effectiveUserId, $id);
 		return JsonResponse::success('Message deleted', Http::STATUS_ACCEPTED);
 	}
 }

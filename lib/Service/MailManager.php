@@ -11,8 +11,7 @@ namespace OCA\Mail\Service;
 
 use OCA\Mail\Account;
 use OCA\Mail\Attachment;
-use OCA\Mail\AuditLog\AuditEventFactory;
-use OCA\Mail\AuditLog\Operation;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
@@ -53,6 +52,7 @@ class MailManager {
 		private readonly ProtocolFactory $protocolFactory,
 		private readonly ImapFlag $imapFlag,
 		private readonly ThreadMapper $threadMapper,
+		private readonly AuditLogger $auditLogger,
 	) {
 	}
 
@@ -110,7 +110,7 @@ class MailManager {
 		$this->protocolFactory
 			->mailboxConnector($account)
 			->delete($account, $mailbox);
-		$this->logMailboxChange($account, $mailbox, 'deleted', Operation::MailboxDeleted);
+		$this->auditLogger->mailboxDeleted($account, $mailbox);
 	}
 
 	/**
@@ -134,22 +134,7 @@ class MailManager {
 			$messages = $this->dbMessageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $chunk);
 			$this->deleteMessages($account, $mailbox, ...$messages);
 		}
-		$this->logMailboxChange($account, $mailbox, 'cleared', Operation::MailboxCleared);
-	}
-
-	/**
-	 * The mailbox name is not logged, as it is chosen by the user and may hold personal data
-	 */
-	private function logMailboxChange(Account $account, Mailbox $mailbox, string $change, Operation $operation): void {
-		$this->eventDispatcher->dispatchTyped(AuditEventFactory::create(
-			$operation,
-			'Mailbox %s of mail account %s of "%s" was ' . $change,
-			[
-				'mailboxId' => $mailbox->getId(),
-				'accountId' => $account->getId(),
-				'owner' => $account->getUserId(),
-			],
-		));
+		$this->auditLogger->mailboxCleared($account, $mailbox);
 	}
 
 	//** ============================ Message Operations ============================ */

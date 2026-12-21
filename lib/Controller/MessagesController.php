@@ -13,7 +13,7 @@ namespace OCA\Mail\Controller;
 use Exception;
 use OC\Security\CSP\ContentSecurityPolicyNonceManager;
 use OCA\Mail\Attachment;
-use OCA\Mail\AuditLog\Operation;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Contracts\IDkimService;
 use OCA\Mail\Contracts\IMailSearch;
 use OCA\Mail\Contracts\ITrustedSenderService;
@@ -89,6 +89,7 @@ class MessagesController extends Controller {
 		private AiIntegrationsService $aiIntegrationService,
 		private ICacheFactory $cacheFactory,
 		private DelegationService $delegationService,
+		private AuditLogger $auditLogger,
 		private IAppManager $appManager,
 	) {
 		parent::__construct($appName, $request);
@@ -394,7 +395,7 @@ class MessagesController extends Controller {
 			$dstMailbox
 		);
 
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedMessageMoved, '%s moved message <%s> to mailbox <%s> on behalf of %s', ['messageId' => $id, 'destinationMailboxId' => $destFolderId]);
+		$this->auditLogger->delegatedMessageMoved($this->userId, $effectiveUserId, $id, $destFolderId);
 
 		return new JSONResponse();
 	}
@@ -428,7 +429,7 @@ class MessagesController extends Controller {
 		$this->delegationService->assertMailboxAccess($destMailboxId, $this->userId);
 
 		$this->snoozeService->snoozeMessage($message, $unixTimestamp, $srcAccount, $srcMailbox, $dstAccount, $dstMailbox);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedMessageSnoozed, '%s snoozed message <%s> to <%s> on behalf of %s', ['messageId' => $id, 'snoozedUntil' => $unixTimestamp]);
+		$this->auditLogger->delegatedMessageSnoozed($this->userId, $effectiveUserId, $id, $unixTimestamp);
 
 		return new JSONResponse();
 	}
@@ -454,7 +455,7 @@ class MessagesController extends Controller {
 		}
 
 		$this->snoozeService->unSnoozeMessage($message, $effectiveUserId);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedMessageUnsnoozed, '%s unsnoozed message <%s> on behalf of %s', ['messageId' => $id]);
+		$this->auditLogger->delegatedMessageUnsnoozed($this->userId, $effectiveUserId, $id);
 
 		return new JSONResponse();
 	}
@@ -916,10 +917,9 @@ class MessagesController extends Controller {
 		foreach ($flags as $flag => $value) {
 			$value = filter_var($value, FILTER_VALIDATE_BOOLEAN);
 			$this->mailManager->flagMessages($account, $mailbox, $flag, $value, $message);
-			$flagChanges[] = "$flag=" . ($value ? 'true' : 'false');
+			$flagChanges[$flag] = $value;
 		}
-		$flagsSummary = implode(', ', $flagChanges);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedMessageFlagsUpdated, '%s updated flags on message <%s> with [%s] on behalf of %s', ['messageId' => $id, 'flags' => $flagsSummary]);
+		$this->auditLogger->delegatedMessageFlagsUpdated($this->userId, $effectiveUserId, $id, $flagChanges);
 		return new JSONResponse();
 	}
 
@@ -954,7 +954,7 @@ class MessagesController extends Controller {
 		}
 
 		$this->mailManager->tagMessages($account, $mailbox, $tag, true, $message);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedMessageTagAdded, '%s added tag <%s> on message <%s> on behalf of %s', ['tag' => $imapLabel, 'messageId' => $id]);
+		$this->auditLogger->delegatedMessageTagAdded($this->userId, $effectiveUserId, $id, $imapLabel);
 		return new JSONResponse($tag);
 	}
 
@@ -989,7 +989,7 @@ class MessagesController extends Controller {
 		}
 
 		$this->mailManager->tagMessages($account, $mailbox, $tag, false, $message);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedMessageTagRemoved, '%s removed tag <%s> on message <%s> on behalf of %s', ['tag' => $imapLabel, 'messageId' => $id]);
+		$this->auditLogger->delegatedMessageTagRemoved($this->userId, $effectiveUserId, $id, $imapLabel);
 		return new JSONResponse($tag);
 	}
 
@@ -1021,7 +1021,7 @@ class MessagesController extends Controller {
 			$mailbox,
 			$message
 		);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedMessageDeleted, '%s deleted message <%s> on behalf of %s', ['messageId' => $id]);
+		$this->auditLogger->delegatedMessageDeleted($this->userId, $effectiveUserId, $id);
 		return new JSONResponse();
 	}
 

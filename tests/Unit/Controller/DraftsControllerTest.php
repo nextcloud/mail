@@ -10,9 +10,10 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Unit\Controller;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use Closure;
 use OC\AppFramework\Http;
 use OCA\Mail\Account;
-use OCA\Mail\AuditLog\Operation;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Controller\DraftsController;
 use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Db\MailAccount;
@@ -25,7 +26,6 @@ use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\DraftsService;
 use OCA\Mail\Service\SmimeService;
-use OCA\Mail\Tests\Unit\DelegatedActionLog;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
@@ -42,6 +42,7 @@ final class DraftsControllerTest extends TestCase {
 	private DraftsController $controller;
 	private SmimeService&MockObject $smimeService;
 	private DelegationService&MockObject $delegationService;
+	private AuditLogger&MockObject $auditLogger;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -54,6 +55,7 @@ final class DraftsControllerTest extends TestCase {
 		$this->timeFactory = $this->createMock(ITimeFactory::class);
 		$this->smimeService = $this->createMock(SmimeService::class);
 		$this->delegationService = $this->createMock(DelegationService::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 		$this->delegationService->method('resolveAccountUserId')
 			->willReturn($this->userId);
 		$this->delegationService->method('resolveLocalMessageUserId')
@@ -68,6 +70,7 @@ final class DraftsControllerTest extends TestCase {
 			$this->timeFactory,
 			$this->smimeService,
 			$this->delegationService,
+			$this->auditLogger,
 			$this->createMock(AliasesService::class),
 		);
 	}
@@ -89,10 +92,9 @@ final class DraftsControllerTest extends TestCase {
 		$this->service->expects(self::once())
 			->method('sendMessage')
 			->with($message, $account);
-		$this->delegationService->expects(self::once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, Operation::DelegatedDraftMoved)
-			->willReturnCallback(DelegatedActionLog::rendersAs("$this->userId moved draft: {$message->getId()} to the IMAP server on behalf of $this->userId"));
+		$this->auditLogger->expects(self::once())
+			->method('delegatedDraftMoved')
+			->with($this->userId, $this->userId, $message->getId());
 
 		$expected = JsonResponse::success('Message moved to IMAP', Http::STATUS_ACCEPTED);
 		$actual = $this->controller->move($message->getId());
@@ -179,10 +181,9 @@ final class DraftsControllerTest extends TestCase {
 		$this->service->expects(self::once())
 			->method('deleteMessage')
 			->with($this->userId, $message);
-		$this->delegationService->expects(self::once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, Operation::DelegatedDraftDeleted)
-			->willReturnCallback(DelegatedActionLog::rendersAs("$this->userId deleted draft: {$message->getId()}  on behalf of $this->userId"));
+		$this->auditLogger->expects(self::once())
+			->method('delegatedDraftDeleted')
+			->with($this->userId, $this->userId, $message->getId());
 
 		$expected = JsonResponse::success('Message deleted', Http::STATUS_ACCEPTED);
 		$actual = $this->controller->destroy($message->getId());
@@ -211,6 +212,16 @@ final class DraftsControllerTest extends TestCase {
 		$this->assertEquals($expected, $actual);
 	}
 
+	/**
+	 * Sets the id like the mapper does when it inserts the draft
+	 */
+	private static function assignDraftId(int $id): Closure {
+		return static function (Account $account, LocalMessage $draft) use ($id): LocalMessage {
+			$draft->setId($id);
+			return $draft;
+		};
+	}
+
 	public function testCreate(): void {
 		$message = new LocalMessage();
 		$message->setAccountId(1);
@@ -230,6 +241,9 @@ final class DraftsControllerTest extends TestCase {
 		$to = [['label' => 'Lewis', 'email' => 'tent@stardewvalley.com']];
 		$cc = [['label' => 'Pierre', 'email' => 'generalstore@stardewvalley.com']];
 
+		$savedMessage = clone $message;
+		$savedMessage->setId(42);
+
 		$account = new Account(new MailAccount());
 		$this->accountService->expects(self::once())
 			->method('find')
@@ -240,13 +254,13 @@ final class DraftsControllerTest extends TestCase {
 			->willReturn(123456);
 		$this->service->expects(self::once())
 			->method('saveMessage')
-			->with($account, $message, $to, $cc, [], []);
-		$this->delegationService->expects(self::once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, Operation::DelegatedDraftCreated)
-			->willReturnCallback(DelegatedActionLog::rendersAs("$this->userId created draft:   on behalf of $this->userId"));
+			->with($account, $message, $to, $cc, [], [])
+			->willReturnCallback(self::assignDraftId(42));
+		$this->auditLogger->expects(self::once())
+			->method('delegatedDraftCreated')
+			->with($this->userId, $this->userId, 42);
 
-		$expected = JsonResponse::success($message, Http::STATUS_CREATED);
+		$expected = JsonResponse::success($savedMessage, Http::STATUS_CREATED);
 		$actual = $this->controller->create(
 			$message->getAccountId(),
 			$message->getSubject(),
@@ -286,6 +300,9 @@ final class DraftsControllerTest extends TestCase {
 		$to = [['label' => 'Lewis', 'email' => 'tent@stardewvalley.com']];
 		$cc = [['label' => 'Pierre', 'email' => 'generalstore@stardewvalley.com']];
 
+		$savedMessage = clone $message;
+		$savedMessage->setId(42);
+
 		$account = new Account(new MailAccount());
 		$this->accountService->expects(self::once())
 			->method('find')
@@ -304,12 +321,12 @@ final class DraftsControllerTest extends TestCase {
 		$this->service->expects(self::once())
 			->method('saveMessage')
 			->with($account, $message, $to, $cc, [], [])
-			->willReturnCallback(static function () use (&$calls, $message): LocalMessage {
+			->willReturnCallback(static function (Account $account, LocalMessage $draft) use (&$calls): LocalMessage {
 				$calls[] = 'saveMessage';
-				return $message;
+				return self::assignDraftId(42)($account, $draft);
 			});
 
-		$expected = JsonResponse::success($message, Http::STATUS_CREATED);
+		$expected = JsonResponse::success($savedMessage, Http::STATUS_CREATED);
 		$actual = $this->controller->create(
 			$message->getAccountId(),
 			$message->getSubject(),
@@ -352,6 +369,9 @@ final class DraftsControllerTest extends TestCase {
 		$message->setPgpMime(false);
 		$message->setAiGenerated(false);
 
+		$savedMessage = clone $message;
+		$savedMessage->setId(42);
+
 		$account = new Account(new MailAccount());
 		$this->accountService->expects(self::once())
 			->method('find')
@@ -362,9 +382,10 @@ final class DraftsControllerTest extends TestCase {
 			->willReturn(123456);
 		$this->service->expects(self::once())
 			->method('saveMessage')
-			->with($account, $message, [], [], [], []);
+			->with($account, $message, [], [], [], [])
+			->willReturnCallback(self::assignDraftId(42));
 
-		$expected = JsonResponse::success($message, Http::STATUS_CREATED);
+		$expected = JsonResponse::success($savedMessage, Http::STATUS_CREATED);
 		$actual = $this->controller->create(
 			$message->getAccountId(),
 			$message->getSubject(),

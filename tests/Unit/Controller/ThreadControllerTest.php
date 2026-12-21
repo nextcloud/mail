@@ -11,7 +11,7 @@ namespace OCA\Mail\Tests\Unit\Controller;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Account;
-use OCA\Mail\AuditLog\Operation;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Controller\ThreadController;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Mailbox;
@@ -25,7 +25,6 @@ use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\SnoozeService;
-use OCA\Mail\Tests\Unit\DelegatedActionLog;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
 use OCP\IRequest;
@@ -55,6 +54,7 @@ final class ThreadControllerTest extends TestCase {
 	private LoggerInterface&MockObject $logger;
 
 	private DelegationService&MockObject $delegationService;
+	private AuditLogger&MockObject $auditLogger;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -68,6 +68,7 @@ final class ThreadControllerTest extends TestCase {
 		$this->aiIntergrationsService = $this->createMock(AiIntegrationsService::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->delegationService = $this->createMock(DelegationService::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 		$this->delegationService->method('resolveMessageUserId')->willReturn($this->userId);
 		$this->delegationService->method('resolveMailboxUserId')->willReturn($this->userId);
 
@@ -81,6 +82,7 @@ final class ThreadControllerTest extends TestCase {
 			$this->aiIntergrationsService,
 			$this->logger,
 			$this->delegationService,
+			$this->auditLogger,
 		);
 	}
 
@@ -125,10 +127,9 @@ final class ThreadControllerTest extends TestCase {
 		$this->mailManager
 			->expects(self::once())
 			->method('moveThread');
-		$this->delegationService->expects(self::once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, Operation::DelegatedThreadMoved)
-			->willReturnCallback(DelegatedActionLog::rendersAs("$this->userId moved thread <{$message->getId()}> to mailbox <{$dstMailbox->getId()}> on behalf of $this->userId"));
+		$this->auditLogger->expects(self::once())
+			->method('delegatedThreadMoved')
+			->with($this->userId, $this->userId, $message->getId(), $dstMailbox->getId());
 
 		$response = $this->controller->move($message->getId(), $dstMailbox->getId());
 
@@ -171,6 +172,62 @@ final class ThreadControllerTest extends TestCase {
 		$this->expectException(DelegationForbiddenException::class);
 
 		$this->controller->move($message->getId(), $dstMailbox->getId());
+	}
+
+	public function testSnooze(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setId(1);
+		$this->accountService
+			->method('find')
+			->willReturn(new Account($mailAccount));
+		$srcMailbox = new Mailbox();
+		$srcMailbox->setId(20);
+		$srcMailbox->setAccountId($mailAccount->getId());
+		$dstMailbox = new Mailbox();
+		$dstMailbox->setId(40);
+		$dstMailbox->setAccountId($mailAccount->getId());
+		$this->mailManager->expects($this->atLeast(2))
+			->method('getMailbox')
+			->willReturnMap([
+				[$this->userId, $srcMailbox->getId(), $srcMailbox],
+				[$this->userId, $dstMailbox->getId(), $dstMailbox],
+			]);
+		$message = new Message();
+		$message->setId(300);
+		$message->setMailboxId($srcMailbox->getId());
+		$message->setThreadRootId('some-thread-root-id-1');
+		$this->mailManager
+			->method('getMessage')
+			->willReturn($message);
+		$this->snoozeService
+			->expects(self::once())
+			->method('snoozeThread');
+		$this->auditLogger->expects(self::once())
+			->method('delegatedThreadSnoozed')
+			->with($this->userId, $this->userId, $message->getId(), 1234567890, $dstMailbox->getId());
+
+		$response = $this->controller->snooze($message->getId(), 1234567890, $dstMailbox->getId());
+
+		$this->assertEquals(Http::STATUS_OK, $response->getStatus());
+	}
+
+	public function testUnSnooze(): void {
+		$message = new Message();
+		$message->setId(300);
+		$this->mailManager
+			->method('getMessage')
+			->willReturn($message);
+		$this->snoozeService
+			->expects(self::once())
+			->method('unSnoozeThread')
+			->with($message, $this->userId);
+		$this->auditLogger->expects(self::once())
+			->method('delegatedThreadUnsnoozed')
+			->with($this->userId, $this->userId, $message->getId());
+
+		$response = $this->controller->unSnooze($message->getId());
+
+		$this->assertEquals(Http::STATUS_OK, $response->getStatus());
 	}
 
 	public function testSnoozeDestinationMailboxNotDelegated(): void {
@@ -281,10 +338,9 @@ final class ThreadControllerTest extends TestCase {
 		$this->mailManager
 			->expects(self::once())
 			->method('deleteThread');
-		$this->delegationService->expects(self::once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, Operation::DelegatedThreadDeleted)
-			->willReturnCallback(DelegatedActionLog::rendersAs("$this->userId deleted thread <{$message->getId()}> on behalf of $this->userId"));
+		$this->auditLogger->expects(self::once())
+			->method('delegatedThreadDeleted')
+			->with($this->userId, $this->userId, $message->getId());
 
 		$response = $this->controller->delete(300);
 

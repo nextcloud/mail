@@ -12,6 +12,7 @@ namespace OCA\Mail\Tests\Unit\Service;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Account;
 use OCA\Mail\Attachment;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Contracts\IMailboxConnector;
 use OCA\Mail\Contracts\IMessageConnector;
 use OCA\Mail\Db\MailAccount;
@@ -31,10 +32,8 @@ use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\IMAP\ImapFlag;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\MailManager;
-use OCA\Mail\Tests\Unit\AuditLog\AuditEvents;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\EventDispatcher\IEventDispatcher;
-use OCP\Log\Audit\CriticalActionPerformedEvent;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
@@ -57,6 +56,7 @@ final class MailManagerTest extends TestCase {
 	private MessageTagsMapper&MockObject $messageTagsMapper;
 
 	private ThreadMapper&MockObject $threadMapper;
+	private AuditLogger&MockObject $auditLogger;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -69,6 +69,7 @@ final class MailManagerTest extends TestCase {
 		$this->tagMapper = $this->createMock(TagMapper::class);
 		$this->messageTagsMapper = $this->createMock(MessageTagsMapper::class);
 		$this->threadMapper = $this->createMock(ThreadMapper::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 
 		$this->manager = new MailManager(
 			$this->mailboxMapper,
@@ -80,6 +81,7 @@ final class MailManagerTest extends TestCase {
 			$this->protocolFactory,
 			new ImapFlag(),
 			$this->threadMapper,
+			$this->auditLogger,
 		);
 	}
 
@@ -935,6 +937,42 @@ final class MailManagerTest extends TestCase {
 		);
 	}
 
+	public function testDeleteMailbox(): void {
+		$account = $this->createMock(Account::class);
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$mailboxConnector = $this->createMock(IMailboxConnector::class);
+		$this->protocolFactory->expects(self::once())
+			->method('mailboxConnector')
+			->with($account)
+			->willReturn($mailboxConnector);
+		$mailboxConnector->expects(self::once())
+			->method('delete')
+			->with($account, $mailbox);
+		$this->auditLogger->expects(self::once())
+			->method('mailboxDeleted')
+			->with($account, $mailbox);
+
+		$this->manager->deleteMailbox($account, $mailbox);
+	}
+
+	public function testDeleteMailboxThatTheServerRefuses(): void {
+		$account = $this->createMock(Account::class);
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$mailboxConnector = $this->createMock(IMailboxConnector::class);
+		$this->protocolFactory->method('mailboxConnector')
+			->willReturn($mailboxConnector);
+		$mailboxConnector->method('delete')
+			->willThrowException(new ServiceException('Could not delete mailbox'));
+		$this->auditLogger->expects(self::never())
+			->method('mailboxDeleted');
+
+		$this->expectException(ServiceException::class);
+
+		$this->manager->deleteMailbox($account, $mailbox);
+	}
+
 	public function testClearMailboxWithoutMessagesDoesNothing(): void {
 		$account = $this->createMock(Account::class);
 		$mailbox = new Mailbox();
@@ -953,7 +991,6 @@ final class MailManagerTest extends TestCase {
 
 	public function testClearMailboxMovesAllMessagesToTrash(): void {
 		$account = $this->createMock(Account::class);
-		$account->method('getId')->willReturn(5);
 		$account->method('getUserId')->willReturn('user1');
 		$mailAccount = new MailAccount();
 		$mailAccount->setTrashMailboxId(123);
@@ -991,44 +1028,11 @@ final class MailManagerTest extends TestCase {
 			->willReturn([$message1, $message2]);
 		$this->dbMessageMapper->expects(self::exactly(2))
 			->method('update');
-		$auditEvents = [];
-		$this->eventDispatcher->method('dispatchTyped')
-			->willReturnCallback(function (object $event) use (&$auditEvents): void {
-				if ($event instanceof CriticalActionPerformedEvent) {
-					$auditEvents[] = $event;
-				}
-			});
 
+		$this->auditLogger->expects(self::once())
+			->method('mailboxCleared')
+			->with($account, $inbox);
 		$this->manager->clearMailbox($account, $inbox);
-
-		self::assertCount(1, $auditEvents);
-		self::assertTrue(AuditEvents::hasOperation($auditEvents[0], 'mail.mailbox.cleared'));
-		self::assertSame('Mailbox %s of mail account %s of "%s" was cleared', $auditEvents[0]->getLogMessage());
-		self::assertSame(['mailboxId' => 1, 'accountId' => 5, 'owner' => 'user1'], $auditEvents[0]->getParameters());
-	}
-
-	public function testDeleteMailboxLogsCriticalAction(): void {
-		$account = $this->createMock(Account::class);
-		$account->method('getId')->willReturn(5);
-		$account->method('getUserId')->willReturn('user');
-		$mailbox = new Mailbox();
-		$mailbox->setId(7);
-		$mailbox->setName('Private folder');
-		$mailboxConnector = $this->createMock(IMailboxConnector::class);
-		$this->protocolFactory->expects(self::once())
-			->method('mailboxConnector')
-			->with($account)
-			->willReturn($mailboxConnector);
-		$mailboxConnector->expects(self::once())
-			->method('delete')
-			->with($account, $mailbox);
-		$this->eventDispatcher->expects(self::once())
-			->method('dispatchTyped')
-			->with(self::callback(fn (CriticalActionPerformedEvent $event): bool => AuditEvents::hasOperation($event, 'mail.mailbox.deleted')
-				&& $event->getLogMessage() === 'Mailbox %s of mail account %s of "%s" was deleted'
-				&& $event->getParameters() === ['mailboxId' => 7, 'accountId' => 5, 'owner' => 'user']));
-
-		$this->manager->deleteMailbox($account, $mailbox);
 	}
 
 	public function testClearMailboxExpungesTheTrash(): void {

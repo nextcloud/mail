@@ -13,18 +13,16 @@ use ChristophWurst\Nextcloud\Testing\TestCase;
 use Exception;
 use OCA\Mail\Account;
 use OCA\Mail\AppInfo\Application;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\ConfigLexicon;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Integration\MicrosoftIntegration;
-use OCA\Mail\Tests\Unit\AuditLog\AuditEvents;
 use OCP\AppFramework\Utility\ITimeFactory;
-use OCP\EventDispatcher\IEventDispatcher;
 use OCP\Http\Client\IClient;
 use OCP\Http\Client\IClientService;
 use OCP\Http\Client\IResponse;
 use OCP\IAppConfig;
 use OCP\IURLGenerator;
-use OCP\Log\Audit\CriticalActionPerformedEvent;
 use OCP\Security\ICrypto;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
@@ -36,7 +34,7 @@ final class MicrosoftIntegrationTest extends TestCase {
 	private IClientService&MockObject $clientService;
 	private IClient&MockObject $client;
 	private LoggerInterface&MockObject $logger;
-	private IEventDispatcher&MockObject $eventDispatcher;
+	private AuditLogger&MockObject $auditLogger;
 	private MicrosoftIntegration $integration;
 
 	protected function setUp(): void {
@@ -48,7 +46,7 @@ final class MicrosoftIntegrationTest extends TestCase {
 		$this->clientService = $this->createMock(IClientService::class);
 		$this->client = $this->createMock(IClient::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
-		$this->eventDispatcher = $this->createMock(IEventDispatcher::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 
 		$this->timeFactory->method('getTime')->willReturn(10000);
 		$this->appConfig->method('getValueString')
@@ -67,14 +65,18 @@ final class MicrosoftIntegrationTest extends TestCase {
 			});
 		$this->clientService->method('newClient')->willReturn($this->client);
 
-		$this->integration = new MicrosoftIntegration(
+		$this->integration = $this->createIntegration($this->appConfig);
+	}
+
+	private function createIntegration(IAppConfig $appConfig): MicrosoftIntegration {
+		return new MicrosoftIntegration(
 			$this->timeFactory,
-			$this->appConfig,
+			$appConfig,
 			$this->crypto,
 			$this->clientService,
 			$this->createMock(IURLGenerator::class),
 			$this->logger,
-			$this->eventDispatcher,
+			$this->auditLogger,
 		);
 	}
 
@@ -108,15 +110,7 @@ final class MicrosoftIntegrationTest extends TestCase {
 				ConfigLexicon::MICROSOFT_OAUTH_CLIENT_SECRET => 'encrypted-secret',
 				default => '',
 			});
-		return new MicrosoftIntegration(
-			$this->timeFactory,
-			$appConfig,
-			$this->crypto,
-			$this->clientService,
-			$this->createMock(IURLGenerator::class),
-			$this->logger,
-			$this->eventDispatcher,
-		);
+		return $this->createIntegration($appConfig);
 	}
 
 	public static function clearedTenantIds(): \Iterator {
@@ -163,6 +157,50 @@ final class MicrosoftIntegrationTest extends TestCase {
 		$this->assertSame('my-tenant', $stored[ConfigLexicon::MICROSOFT_OAUTH_TENANT_ID]);
 	}
 
+	public static function tenantIdsAndEffectiveTenants(): \Iterator {
+		yield 'entered' => ['  my-tenant  ', 'my-tenant'];
+		yield 'cleared' => ['', 'common'];
+	}
+
+	/**
+	 * @dataProvider tenantIdsAndEffectiveTenants
+	 */
+	public function testConfigureLogsTheEffectiveTenant(string $tenantId, string $effectiveTenantId): void {
+		$stored = [ConfigLexicon::MICROSOFT_OAUTH_TENANT_ID => 'old-tenant'];
+		$appConfig = $this->createMock(IAppConfig::class);
+		$appConfig->method('setValueString')
+			->willReturnCallback(function (string $app, string $key, string $value) use (&$stored): bool {
+				$stored[$key] = $value;
+				return true;
+			});
+		$appConfig->method('deleteKey')
+			->willReturnCallback(function (string $app, string $key) use (&$stored): void {
+				unset($stored[$key]);
+			});
+		$appConfig->method('getValueString')
+			->willReturnCallback(function (string $app, string $key, string $default = '') use (&$stored): string {
+				return $stored[$key] ?? $default;
+			});
+		$integration = $this->createIntegration($appConfig);
+		$this->auditLogger->expects($this->once())
+			->method('microsoftOauthConfigured')
+			->with('client-id', $effectiveTenantId);
+
+		$integration->configure($tenantId, 'client-id', 'secret');
+	}
+
+	public function testUnlink(): void {
+		$this->appConfig->expects($this->exactly(3))
+			->method('deleteKey')
+			->willReturnCallback(fn (string $app, string $key): bool => match ($key) {
+				ConfigLexicon::MICROSOFT_OAUTH_TENANT_ID, ConfigLexicon::MICROSOFT_OAUTH_CLIENT_ID, ConfigLexicon::MICROSOFT_OAUTH_CLIENT_SECRET => true,
+			});
+		$this->auditLogger->expects($this->once())
+			->method('microsoftOauthDeleted');
+
+		$this->integration->unlink();
+	}
+
 	public function testGetTenantId(): void {
 		$this->assertSame('tenant', $this->integration->getTenantId());
 	}
@@ -206,15 +244,7 @@ final class MicrosoftIntegrationTest extends TestCase {
 	public function testGetClientIdNotConfigured(): void {
 		$appConfig = $this->createMock(IAppConfig::class);
 		$appConfig->method('getValueString')->willReturn('');
-		$integration = new MicrosoftIntegration(
-			$this->timeFactory,
-			$appConfig,
-			$this->crypto,
-			$this->clientService,
-			$this->createMock(IURLGenerator::class),
-			$this->logger,
-			$this->eventDispatcher,
-		);
+		$integration = $this->createIntegration($appConfig);
 
 		$this->assertSame('', $integration->getClientId());
 	}
@@ -266,33 +296,5 @@ final class MicrosoftIntegrationTest extends TestCase {
 		$this->client->expects($this->never())->method('post');
 
 		$this->integration->refresh(new Account($mailAccount));
-	}
-
-	private function expectAuditEvent(string $operation, string $message, array $parameters): void {
-		$this->eventDispatcher->expects(self::once())
-			->method('dispatchTyped')
-			->with(self::callback(fn (CriticalActionPerformedEvent $event): bool => AuditEvents::hasOperation($event, $operation)
-				&& $event->getLogMessage() === $message
-				&& $event->getParameters() === $parameters));
-	}
-
-	public function testConfigureLogsClientIdWithoutSecret(): void {
-		$this->appConfig->expects(self::exactly(3))
-			->method('setValueString');
-		$this->expectAuditEvent(
-			'mail.microsoft_oauth.configured',
-			'Microsoft OAuth client "%s" of tenant "%s" was configured for mail accounts',
-			['clientId' => 'client-id', 'tenantId' => 'tenant-id'],
-		);
-
-		$this->integration->configure('tenant-id', 'client-id', 'secret');
-	}
-
-	public function testUnlink(): void {
-		$this->appConfig->expects(self::exactly(3))
-			->method('deleteKey');
-		$this->expectAuditEvent('mail.microsoft_oauth.deleted', 'Microsoft OAuth client for mail accounts was removed', []);
-
-		$this->integration->unlink();
 	}
 }

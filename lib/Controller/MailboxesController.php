@@ -12,7 +12,7 @@ namespace OCA\Mail\Controller;
 
 use Horde_Imap_Client;
 use OCA\Mail\AppInfo\Application;
-use OCA\Mail\AuditLog\Operation;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Contracts\IMailSearch;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Exception\ClientException;
@@ -50,6 +50,7 @@ class MailboxesController extends Controller {
 		private readonly IConfig $config,
 		private readonly ITimeFactory $timeFactory,
 		private DelegationService $delegationService,
+		private AuditLogger $auditLogger,
 		private MailboxMapper $mailboxMapper,
 		private LoggerInterface $logger,
 	) {
@@ -118,7 +119,7 @@ class MailboxesController extends Controller {
 				$mailbox,
 				$name
 			);
-			$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedMailboxRenamed, "%s changed mailbox: %s's name to %s on behalf of %s", ['mailboxId' => $id, 'name' => $name]);
+			$this->auditLogger->delegatedMailboxRenamed($this->userId, $effectiveUserId, $id, $name);
 		}
 		if ($subscribed !== null) {
 			$mailbox = $this->mailManager->updateSubscription(
@@ -126,25 +127,13 @@ class MailboxesController extends Controller {
 				$mailbox,
 				$subscribed
 			);
-			$this->delegationService->logDelegatedAction(
-				$this->userId,
-				$effectiveUserId,
-				$subscribed ? Operation::DelegatedMailboxSubscribed : Operation::DelegatedMailboxUnsubscribed,
-				$subscribed ? '%s subscribed to mailbox: %s on behalf of %s' : '%s unsubscribed to mailbox: %s on behalf of %s',
-				['mailboxId' => $id],
-			);
+			$this->auditLogger->delegatedMailboxSubscriptionUpdated($this->userId, $effectiveUserId, $id, $subscribed);
 
 		}
 		if ($syncInBackground !== null) {
 			$mailbox->setSyncInBackground($syncInBackground);
 			$this->mailboxMapper->update($mailbox);
-			$this->delegationService->logDelegatedAction(
-				$this->userId,
-				$effectiveUserId,
-				$syncInBackground ? Operation::DelegatedMailboxSyncEnabled : Operation::DelegatedMailboxSyncDisabled,
-				$syncInBackground ? '%s enabled background sync for mailbox: %s on behalf of %s' : '%s disabled background sync for mailbox: %s on behalf of %s',
-				['mailboxId' => $id],
-			);
+			$this->auditLogger->delegatedMailboxSyncUpdated($this->userId, $effectiveUserId, $id, $syncInBackground);
 		}
 		return new JSONResponse($mailbox);
 	}
@@ -265,7 +254,7 @@ class MailboxesController extends Controller {
 
 		$this->mailManager->markFolderAsRead($account, $mailbox);
 
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedMailboxMarkedRead, '%s marked all messages as read in mailbox: %s on behalf of %s', ['mailboxId' => $id]);
+		$this->auditLogger->delegatedMailboxMarkedRead($this->userId, $effectiveUserId, $id);
 
 		return new JSONResponse([]);
 	}
@@ -331,8 +320,7 @@ class MailboxesController extends Controller {
 		}
 		$account = $this->accountService->find($effectiveUserId, $accountId);
 		$mailbox = $this->mailManager->createMailbox($account, $name);
-		$id = $mailbox->getId();
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedMailboxCreated, '%s created mailbox: %s on behalf of %s', ['mailboxId' => $id]);
+		$this->auditLogger->delegatedMailboxCreated($this->userId, $effectiveUserId, $mailbox->getId());
 
 		return new JSONResponse($mailbox);
 	}
@@ -360,7 +348,6 @@ class MailboxesController extends Controller {
 		$account = $this->accountService->find($effectiveUserId, $mailbox->getAccountId());
 
 		$this->mailManager->deleteMailbox($account, $mailbox);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::MailboxDeleted, '%s deleted mailbox: %s on behalf of %s', ['mailboxId' => $id]);
 
 		return new JSONResponse();
 	}
@@ -389,7 +376,6 @@ class MailboxesController extends Controller {
 		$account = $this->accountService->find($effectiveUserId, $mailbox->getAccountId());
 
 		$this->mailManager->clearMailbox($account, $mailbox);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::MailboxCleared, '%s cleared mailbox: %s on behalf of %s', ['mailboxId' => $id]);
 		return new JSONResponse();
 	}
 
@@ -413,7 +399,7 @@ class MailboxesController extends Controller {
 		$account = $this->accountService->find($effectiveUserId, $mailbox->getAccountId());
 
 		$this->syncService->repairSync($account, $mailbox);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedMailboxRepaired, '%s repaired mailbox: %s on behalf of %s', ['mailboxId' => $id]);
+		$this->auditLogger->delegatedMailboxRepaired($this->userId, $effectiveUserId, $id);
 
 		return new JsonResponse();
 	}

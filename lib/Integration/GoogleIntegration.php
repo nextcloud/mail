@@ -12,11 +12,9 @@ namespace OCA\Mail\Integration;
 use Exception;
 use OCA\Mail\Account;
 use OCA\Mail\AppInfo\Application;
-use OCA\Mail\AuditLog\AuditEventFactory;
-use OCA\Mail\AuditLog\Operation;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\ConfigLexicon;
 use OCP\AppFramework\Utility\ITimeFactory;
-use OCP\EventDispatcher\IEventDispatcher;
 use OCP\Http\Client\IClientService;
 use OCP\IAppConfig;
 use OCP\IURLGenerator;
@@ -39,7 +37,7 @@ class GoogleIntegration {
 		IClientService $clientService,
 		IURLGenerator $urlGenerator,
 		private LoggerInterface $logger,
-		private IEventDispatcher $eventDispatcher,
+		private AuditLogger $auditLogger,
 	) {
 		$this->timeFactory = $timeFactory;
 		$this->clientService = $clientService;
@@ -59,11 +57,7 @@ class GoogleIntegration {
 			ConfigLexicon::GOOGLE_OAUTH_CLIENT_SECRET,
 			$this->crypto->encrypt($clientSecret),
 		);
-		$this->eventDispatcher->dispatchTyped(AuditEventFactory::create(
-			Operation::GoogleOauthConfigured,
-			'Google OAuth client "%s" was configured for mail accounts',
-			['clientId' => $clientId],
-		));
+		$this->auditLogger->googleOauthConfigured($clientId);
 	}
 
 	public function unlink(): void {
@@ -75,11 +69,7 @@ class GoogleIntegration {
 			Application::APP_ID,
 			ConfigLexicon::GOOGLE_OAUTH_CLIENT_SECRET,
 		);
-		$this->eventDispatcher->dispatchTyped(AuditEventFactory::create(
-			Operation::GoogleOauthDeleted,
-			'Google OAuth client for mail accounts was removed',
-			[],
-		));
+		$this->auditLogger->googleOauthDeleted();
 	}
 
 	public function getClientId(): string {

@@ -10,8 +10,7 @@ declare(strict_types=1);
 namespace OCA\Mail\Service;
 
 use Html2Text\Html2Text;
-use OCA\Mail\AuditLog\AuditEventFactory;
-use OCA\Mail\AuditLog\Operation;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\TextBlock;
 use OCA\Mail\Db\TextBlockMapper;
 use OCA\Mail\Db\TextBlockShare;
@@ -19,7 +18,6 @@ use OCA\Mail\Db\TextBlockShareMapper;
 use OCA\Mail\Exception\ShareeAlreadyExistsException;
 use OCA\Mail\Exception\UserNotFoundException;
 use OCP\AppFramework\Db\DoesNotExistException;
-use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IGroupManager;
 use OCP\IUserManager;
 
@@ -31,7 +29,7 @@ class TextBlockService {
 		private IGroupManager $groupManager,
 		private IUserManager $userManager,
 		private SharingRestrictionService $sharingRestrictionService,
-		private IEventDispatcher $eventDispatcher,
+		private AuditLogger $auditLogger,
 	) {
 	}
 
@@ -110,7 +108,7 @@ class TextBlockService {
 		$share->setTextBlockId($textBlockId);
 		$share->setType(TextBlockShare::TYPE_USER);
 		$this->textBlockShareMapper->insert($share);
-		$this->logShareChange($share, 'shared with', Operation::TextBlockShareCreated);
+		$this->auditLogger->textBlockShareCreated($share);
 	}
 
 	public function getShares(int $textBlockId): array {
@@ -145,7 +143,7 @@ class TextBlockService {
 		$share->setTextBlockId($textBlockId);
 		$share->setType(TextBlockShare::TYPE_GROUP);
 		$this->textBlockShareMapper->insert($share);
-		$this->logShareChange($share, 'shared with', Operation::TextBlockShareCreated);
+		$this->auditLogger->textBlockShareCreated($share);
 	}
 
 	/**
@@ -154,22 +152,10 @@ class TextBlockService {
 	public function unshare(int $textBlockId, string $shareWith): void {
 		$share = $this->textBlockShareMapper->find($textBlockId, $shareWith);
 		$this->textBlockShareMapper->delete($share);
-		$this->logShareChange($share, 'no longer shared with', Operation::TextBlockShareDeleted);
+		$this->auditLogger->textBlockShareDeleted($share);
 	}
 
 	public function deleteByUserId(string $userId): void {
 		$this->textBlockMapper->deleteByUserId($userId);
-	}
-
-	private function logShareChange(TextBlockShare $share, string $change, Operation $operation): void {
-		$this->eventDispatcher->dispatchTyped(AuditEventFactory::create(
-			$operation,
-			'Text block %s was ' . $change . ' %s "%s"',
-			[
-				'textBlockId' => $share->getTextBlockId(),
-				'shareType' => $share->getType(),
-				'sharedWith' => $share->getShareWith(),
-			],
-		));
 	}
 }

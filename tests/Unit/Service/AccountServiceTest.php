@@ -13,6 +13,7 @@ namespace OCA\Mail\Tests\Unit\Service;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use Horde_Imap_Client_Socket;
 use OCA\Mail\Account;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\BackgroundJob\QuotaJob;
 use OCA\Mail\BackgroundJob\SyncJob;
 use OCA\Mail\Db\DelegationMapper;
@@ -22,13 +23,10 @@ use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AliasesService;
-use OCA\Mail\Tests\Unit\AuditLog\AuditEvents;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
-use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IConfig;
 use OCP\IL10N;
-use OCP\Log\Audit\CriticalActionPerformedEvent;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class AccountServiceTest extends TestCase {
@@ -62,7 +60,7 @@ final class AccountServiceTest extends TestCase {
 	private IConfig&MockObject $config;
 	private ITimeFactory&MockObject $time;
 	private DelegationMapper&MockObject $delegationMapper;
-	private IEventDispatcher&MockObject $eventDispatcher;
+	private AuditLogger&MockObject $auditLogger;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -75,7 +73,7 @@ final class AccountServiceTest extends TestCase {
 		$this->config = $this->createMock(IConfig::class);
 		$this->time = $this->createMock(ITimeFactory::class);
 		$this->delegationMapper = $this->createMock(DelegationMapper::class);
-		$this->eventDispatcher = $this->createMock(IEventDispatcher::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 		$this->accountService = new AccountService(
 			$this->mapper,
 			$this->aliasesService,
@@ -84,7 +82,7 @@ final class AccountServiceTest extends TestCase {
 			$this->config,
 			$this->time,
 			$this->delegationMapper,
-			$this->eventDispatcher,
+			$this->auditLogger,
 		);
 
 		$this->account1 = new MailAccount();
@@ -143,9 +141,6 @@ final class AccountServiceTest extends TestCase {
 
 	public function testDelete(): void {
 		$accountId = 33;
-		$this->account1->setId($accountId);
-		$this->account1->setUserId($this->user);
-		$this->expectAccountDeletedAuditEvent($accountId);
 
 		$this->mapper->expects($this->once())
 			->method('find')
@@ -155,14 +150,14 @@ final class AccountServiceTest extends TestCase {
 			->method('delete')
 			->with($this->account1);
 
+		$this->auditLogger->expects($this->once())
+			->method('accountDeleted')
+			->with($this->account1);
 		$this->accountService->delete($this->user, $accountId);
 	}
 
 	public function testDeleteByAccountId(): void {
 		$accountId = 33;
-		$this->account1->setId($accountId);
-		$this->account1->setUserId($this->user);
-		$this->expectAccountDeletedAuditEvent($accountId);
 
 		$this->mapper->expects($this->once())
 			->method('findById')
@@ -172,15 +167,10 @@ final class AccountServiceTest extends TestCase {
 			->method('delete')
 			->with($this->account1);
 
+		$this->auditLogger->expects($this->once())
+			->method('accountDeleted')
+			->with($this->account1);
 		$this->accountService->deleteByAccountId($accountId);
-	}
-
-	private function expectAccountDeletedAuditEvent(int $accountId): void {
-		$this->eventDispatcher->expects($this->once())
-			->method('dispatchTyped')
-			->with($this->callback(fn (CriticalActionPerformedEvent $event): bool => AuditEvents::hasOperation($event, 'mail.account.deleted')
-				&& $event->getLogMessage() === 'Mail account %s of "%s" was deleted'
-				&& $event->getParameters() === ['accountId' => $accountId, 'owner' => $this->user]));
 	}
 
 	public function testSave(): void {

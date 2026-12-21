@@ -10,6 +10,7 @@ namespace Unit\Controller;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Account;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Controller\MessageApiController;
 use OCA\Mail\Db\Alias;
 use OCA\Mail\Db\LocalAttachment;
@@ -32,7 +33,6 @@ use OCA\Mail\Service\ItineraryService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\OutboxService;
 use OCA\Mail\Service\TrustedSenderService;
-use OCA\Mail\Tests\Unit\DelegatedActionLog;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\DataResponse;
@@ -59,6 +59,7 @@ final class MessageApiControllerTest extends TestCase {
 	private ItineraryService&MockObject $itineraryService;
 	private TrustedSenderService&MockObject $trustedSenderService;
 	private DelegationService&MockObject $delegationService;
+	private AuditLogger&MockObject $auditLogger;
 	private MessageApiController $controller;
 	private string $fromEmail = 'john@test.com';
 	private int $accountId = 1;
@@ -83,6 +84,7 @@ final class MessageApiControllerTest extends TestCase {
 		$this->itineraryService = $this->createMock(ItineraryService::class);
 		$this->trustedSenderService = $this->createMock(TrustedSenderService::class);
 		$this->delegationService = $this->createMock(DelegationService::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 		$this->delegationService->method('resolveAccountUserId')->willReturn($this->userId);
 		$this->delegationService->method('resolveMessageUserId')->willReturn($this->userId);
 
@@ -101,6 +103,7 @@ final class MessageApiControllerTest extends TestCase {
 			$this->itineraryService,
 			$this->trustedSenderService,
 			$this->delegationService,
+			$this->auditLogger,
 		);
 
 		$mailAccount = new MailAccount();
@@ -409,7 +412,7 @@ final class MessageApiControllerTest extends TestCase {
 	/**
 	 * @dataProvider mailData
 	 */
-	public function testSend($messageStatus, $expected, ?string $expectedLogMessage = null): void {
+	public function testSend($messageStatus, $expected): void {
 		$this->message->setStatus($messageStatus);
 
 		$this->accountService->expects(self::once())
@@ -430,12 +433,9 @@ final class MessageApiControllerTest extends TestCase {
 		$this->outboxService->expects(self::once())
 			->method('sendMessage')
 			->willReturn($this->message);
-		if ($expectedLogMessage !== null) {
-			$this->delegationService->expects(self::once())
-				->method('logDelegatedAction')
-				->with($this->userId, $this->userId)
-				->willReturnCallback(DelegatedActionLog::rendersAs($expectedLogMessage));
-		}
+		$this->auditLogger->expects(self::once())
+			->method('delegatedMessageSendAttempted')
+			->with($this->userId, $this->userId, $messageStatus);
 
 		$actual = $this->controller->send(
 			$this->accountId,
@@ -484,11 +484,11 @@ final class MessageApiControllerTest extends TestCase {
 	}
 
 	public function mailData(): \Iterator {
-		yield [LocalMessage::STATUS_PROCESSED, new DataResponse('', Http::STATUS_OK), 'john sent a message on behalf of john'];
-		yield [LocalMessage::STATUS_NO_SENT_MAILBOX, new DataResponse('Configuration error: Cannot send message without sent mailbox.', Http::STATUS_FORBIDDEN), 'john attempted sending a message on behalf of john but no sent mailbox is configured'];
-		yield [LocalMessage::STATUS_SMPT_SEND_FAIL, new DataResponse('SMTP error: could not send message. Message sending will be retried. Please check the logs.', Http::STATUS_INTERNAL_SERVER_ERROR), 'john attempted sending a message on behalf of john but SMTP sending failed'];
-		yield [LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL, new DataResponse('Email was sent but could not be copied to sent mailbox. Copying will be retried. Please check the logs.', Http::STATUS_ACCEPTED), 'john sent a message on behalf of john but copying to sent mailbox failed'];
-		yield [LocalMessage::STATUS_TOO_MANY_RECIPIENTS, new DataResponse('An error occurred. Please check the logs.', Http::STATUS_INTERNAL_SERVER_ERROR), 'john attempted sending a message on behalf of john but an unknown error occurred'];
+		yield [LocalMessage::STATUS_PROCESSED, new DataResponse('', Http::STATUS_OK)];
+		yield [LocalMessage::STATUS_NO_SENT_MAILBOX, new DataResponse('Configuration error: Cannot send message without sent mailbox.', Http::STATUS_FORBIDDEN)];
+		yield [LocalMessage::STATUS_SMPT_SEND_FAIL, new DataResponse('SMTP error: could not send message. Message sending will be retried. Please check the logs.', Http::STATUS_INTERNAL_SERVER_ERROR)];
+		yield [LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL, new DataResponse('Email was sent but could not be copied to sent mailbox. Copying will be retried. Please check the logs.', Http::STATUS_ACCEPTED)];
+		yield [LocalMessage::STATUS_TOO_MANY_RECIPIENTS, new DataResponse('An error occurred. Please check the logs.', Http::STATUS_INTERNAL_SERVER_ERROR)];
 	}
 
 	/**

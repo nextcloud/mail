@@ -16,6 +16,7 @@ use Horde_Mime_Headers_ContentParam_ContentType;
 use Horde_Mime_Part;
 use OCA\Mail\Address;
 use OCA\Mail\AddressList;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\SmimeCertificate;
 use OCA\Mail\Db\SmimeCertificateMapper;
 use OCA\Mail\Exception\ServiceException;
@@ -23,12 +24,9 @@ use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Model\SmimeCertificateInfo;
 use OCA\Mail\Model\SmimeCertificatePurposes;
 use OCA\Mail\Service\SmimeService;
-use OCA\Mail\Tests\Unit\AuditLog\AuditEvents;
 use OCP\DB\Exception as DbException;
-use OCP\EventDispatcher\IEventDispatcher;
 use OCP\ICertificateManager;
 use OCP\ITempManager;
-use OCP\Log\Audit\CriticalActionPerformedEvent;
 use OCP\Security\ICrypto;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
@@ -46,7 +44,7 @@ final class SmimeServiceTest extends TestCase {
 
 	private LoggerInterface&MockObject $logger;
 
-	private IEventDispatcher&MockObject $eventDispatcher;
+	private AuditLogger&MockObject $auditLogger;
 
 	/** @var SmimeService&MockObject */
 	private $smimeService;
@@ -59,7 +57,7 @@ final class SmimeServiceTest extends TestCase {
 		$this->crypto = $this->createMock(ICrypto::class);
 		$this->certificateMapper = $this->createMock(SmimeCertificateMapper::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
-		$this->eventDispatcher = $this->createMock(IEventDispatcher::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 
 		$this->smimeService = new SmimeService(
 			$this->tempManager,
@@ -67,7 +65,7 @@ final class SmimeServiceTest extends TestCase {
 			$this->crypto,
 			$this->certificateMapper,
 			$this->logger,
-			$this->eventDispatcher,
+			$this->auditLogger,
 		);
 	}
 
@@ -597,6 +595,63 @@ final class SmimeServiceTest extends TestCase {
 		self::assertSame($expectedEmailAddress, $info->getEmailAddress());
 	}
 
+	public function testCreateCertificate(): void {
+		$rawCert = file_get_contents(__DIR__ . '/../../data/smime-certs/user@imap.localhost.crt');
+		$rawKey = file_get_contents(__DIR__ . '/../../data/smime-certs/user@imap.localhost.key');
+		$this->certificateManager->method('getAbsoluteBundlePath')
+			->willReturn(__DIR__ . '/../../data/smime-certs/imap.localhost.ca.crt');
+		$this->tempManager->method('getTemporaryFile')
+			->willReturnCallback(fn () => $this->createTempFile());
+		$this->crypto->method('encrypt')->willReturnArgument(0);
+		$this->certificateMapper->expects(self::once())
+			->method('insert')
+			->willReturnCallback(static function (SmimeCertificate $certificate): SmimeCertificate {
+				$certificate->setId(42);
+				return $certificate;
+			});
+		$this->auditLogger->expects(self::once())
+			->method('smimeCertificateCreated')
+			->with(self::callback(static fn (SmimeCertificate $certificate): bool => $certificate->getId() === 42));
+
+		$certificate = $this->smimeService->createCertificate('user', $rawCert, $rawKey);
+
+		self::assertSame(42, $certificate->getId());
+	}
+
+	public function testCreateCertificateWithMismatchingPrivateKey(): void {
+		$rawCert = file_get_contents(__DIR__ . '/../../data/smime-certs/user@imap.localhost.crt');
+		$rawKey = file_get_contents(__DIR__ . '/../../data/smime-certs/debug@imap.localhost.key');
+		$this->certificateManager->method('getAbsoluteBundlePath')
+			->willReturn(__DIR__ . '/../../data/smime-certs/imap.localhost.ca.crt');
+		$this->tempManager->method('getTemporaryFile')
+			->willReturnCallback(fn () => $this->createTempFile());
+		$this->crypto->method('encrypt')->willReturnArgument(0);
+		$this->certificateMapper->expects(self::never())
+			->method('insert');
+		$this->auditLogger->expects(self::never())
+			->method('smimeCertificateCreated');
+
+		$this->expectException(ServiceException::class);
+
+		$this->smimeService->createCertificate('user', $rawCert, $rawKey);
+	}
+
+	public function testDeleteCertificate(): void {
+		$certificate = $this->getTestCertificate('user@imap.localhost');
+		$this->certificateMapper->expects(self::once())
+			->method('find')
+			->with(42, 'user')
+			->willReturn($certificate);
+		$this->certificateMapper->expects(self::once())
+			->method('delete')
+			->with($certificate);
+		$this->auditLogger->expects(self::once())
+			->method('smimeCertificateDeleted')
+			->with($certificate);
+
+		$this->smimeService->deleteCertificate(42, 'user');
+	}
+
 	public function testEnrichCertificateOrError(): void {
 		$certificate = $this->getTestCertificate('user@imap.localhost');
 		$this->crypto->method('decrypt')->willReturnArgument(0);
@@ -709,95 +764,5 @@ final class SmimeServiceTest extends TestCase {
 		);
 		$this->assertTrue($decryptionResult->isSigned());
 		$this->assertTrue($decryptionResult->isSignatureValid());
-	}
-
-	private function mockCertificateParsing(): void {
-		$this->certificateManager->method('getAbsoluteBundlePath')
-			->willReturn(__DIR__ . '/../../data/smime-certs/imap.localhost.ca.crt');
-		$this->tempManager->method('getTemporaryFile')
-			->willReturnCallback(fn () => $this->createTempFile());
-	}
-
-	private function expectCertificateAuditEvent(string $operation, string $message, array $parameters): void {
-		$this->eventDispatcher->expects(self::once())
-			->method('dispatchTyped')
-			->with(self::callback(fn (CriticalActionPerformedEvent $event): bool => AuditEvents::hasOperation($event, $operation)
-				&& $event->getLogMessage() === $message
-				&& $event->getParameters() === $parameters));
-	}
-
-	public function testCreateCertificateWithPrivateKeyLogsCriticalAction(): void {
-		$rawCert = file_get_contents(__DIR__ . '/../../data/smime-certs/user@imap.localhost.crt');
-		$rawKey = file_get_contents(__DIR__ . '/../../data/smime-certs/user@imap.localhost.key');
-		$this->mockCertificateParsing();
-		$this->crypto->method('encrypt')->willReturnArgument(0);
-		$this->certificateMapper->expects(self::once())
-			->method('insert')
-			->willReturnCallback(function (SmimeCertificate $certificate): SmimeCertificate {
-				$certificate->setId(42);
-				return $certificate;
-			});
-		$this->expectCertificateAuditEvent(
-			'mail.smime_certificate.created',
-			'S/MIME certificate %s of "%s" was uploaded',
-			['certificateId' => 42, 'owner' => 'user', 'hasPrivateKey' => true],
-		);
-
-		$certificate = $this->smimeService->createCertificate('user', $rawCert, $rawKey);
-
-		$this->assertSame(42, $certificate->getId());
-	}
-
-	public function testCreateCertificateWithoutPrivateKeyLogsCriticalAction(): void {
-		$rawCert = file_get_contents(__DIR__ . '/../../data/smime-certs/user@imap.localhost.crt');
-		$this->mockCertificateParsing();
-		$this->crypto->method('encrypt')->willReturnArgument(0);
-		$this->certificateMapper->expects(self::once())
-			->method('insert')
-			->willReturnCallback(function (SmimeCertificate $certificate): SmimeCertificate {
-				$certificate->setId(43);
-				return $certificate;
-			});
-		$this->expectCertificateAuditEvent(
-			'mail.smime_certificate.created',
-			'S/MIME certificate %s of "%s" was uploaded',
-			['certificateId' => 43, 'owner' => 'user', 'hasPrivateKey' => false],
-		);
-
-		$this->smimeService->createCertificate('user', $rawCert, null);
-	}
-
-	public function testCreateCertificateWithMismatchingPrivateKeyDoesNotLog(): void {
-		$rawCert = file_get_contents(__DIR__ . '/../../data/smime-certs/user@imap.localhost.crt');
-		$rawKey = file_get_contents(__DIR__ . '/../../data/smime-certs/debug@imap.localhost.key');
-		$this->mockCertificateParsing();
-		$this->crypto->method('encrypt')->willReturnArgument(0);
-		$this->certificateMapper->expects(self::never())
-			->method('insert');
-		$this->eventDispatcher->expects(self::never())
-			->method('dispatchTyped');
-
-		$this->expectException(ServiceException::class);
-		$this->expectExceptionMessage('Private key does not match certificate');
-
-		$this->smimeService->createCertificate('user', $rawCert, $rawKey);
-	}
-
-	public function testDeleteCertificateLogsCriticalAction(): void {
-		$certificate = new SmimeCertificate();
-		$this->certificateMapper->expects(self::once())
-			->method('find')
-			->with(42, 'user')
-			->willReturn($certificate);
-		$this->certificateMapper->expects(self::once())
-			->method('delete')
-			->with($certificate);
-		$this->expectCertificateAuditEvent(
-			'mail.smime_certificate.deleted',
-			'S/MIME certificate %s of "%s" was deleted',
-			['certificateId' => 42, 'owner' => 'user'],
-		);
-
-		$this->smimeService->deleteCertificate(42, 'user');
 	}
 }

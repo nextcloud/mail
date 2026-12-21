@@ -17,7 +17,7 @@ use OC\Memcache\ArrayCache;
 use OC\Security\CSP\ContentSecurityPolicyNonceManager;
 use OCA\Mail\Account;
 use OCA\Mail\Attachment;
-use OCA\Mail\AuditLog\Operation;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Contracts\IDkimService;
 use OCA\Mail\Contracts\IMailSearch;
 use OCA\Mail\Contracts\ITrustedSenderService;
@@ -41,7 +41,6 @@ use OCA\Mail\Service\ItineraryService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\SmimeService;
 use OCA\Mail\Service\SnoozeService;
-use OCA\Mail\Tests\Unit\DelegatedActionLog;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
@@ -117,6 +116,7 @@ final class MessagesControllerTest extends TestCase {
 	private ICache $cache;
 
 	private DelegationService&MockObject $delegationService;
+	private AuditLogger&MockObject $auditLogger;
 
 	private IAppManager&MockObject $appManager;
 
@@ -153,6 +153,7 @@ final class MessagesControllerTest extends TestCase {
 			->willReturnCallback(fn () => $this->cache);
 
 		$this->delegationService = $this->createMock(DelegationService::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 		$this->delegationService->method('resolveMessageUserId')->willReturn($this->userId);
 		$this->delegationService->method('resolveMailboxUserId')->willReturn($this->userId);
 
@@ -194,6 +195,7 @@ final class MessagesControllerTest extends TestCase {
 			$this->aiIntegrationsService,
 			$this->cacheFactory,
 			$this->delegationService,
+			$this->auditLogger,
 			$this->appManager,
 		);
 	}
@@ -810,10 +812,9 @@ final class MessagesControllerTest extends TestCase {
 		$this->mailManager->expects($this->once())
 			->method('flagMessages')
 			->with($this->account, $mailbox, 'seen', false, $message);
-		$this->delegationService->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, Operation::DelegatedMessageFlagsUpdated)
-			->willReturnCallback(DelegatedActionLog::rendersAs("$this->userId updated flags on message <$id> with [seen=false] on behalf of $this->userId"));
+		$this->auditLogger->expects($this->once())
+			->method('delegatedMessageFlagsUpdated')
+			->with($this->userId, $this->userId, $id, ['seen' => false]);
 
 		$expected = new JSONResponse();
 		$response = $this->controller->setFlags(
@@ -921,10 +922,9 @@ final class MessagesControllerTest extends TestCase {
 		$this->mailManager->expects($this->once())
 			->method('tagMessages')
 			->with($this->account, $mailbox, $tag, true, $message);
-		$this->delegationService->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, Operation::DelegatedMessageTagAdded)
-			->willReturnCallback(DelegatedActionLog::rendersAs("$this->userId added tag <{$tag->getImapLabel()}> on message <$id> on behalf of $this->userId"));
+		$this->auditLogger->expects($this->once())
+			->method('delegatedMessageTagAdded')
+			->with($this->userId, $this->userId, $id, $tag->getImapLabel());
 
 		$this->controller->setTag($id, $tag->getImapLabel());
 	}
@@ -1026,10 +1026,9 @@ final class MessagesControllerTest extends TestCase {
 		$this->mailManager->expects($this->once())
 			->method('tagMessages')
 			->with($this->account, $mailbox, $tag, false, $message);
-		$this->delegationService->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, Operation::DelegatedMessageTagRemoved)
-			->willReturnCallback(DelegatedActionLog::rendersAs("$this->userId removed tag <{$tag->getImapLabel()}> on message <$id> on behalf of $this->userId"));
+		$this->auditLogger->expects($this->once())
+			->method('delegatedMessageTagRemoved')
+			->with($this->userId, $this->userId, $id, $tag->getImapLabel());
 
 		$this->controller->removeTag($id, $tag->getImapLabel());
 	}
@@ -1062,10 +1061,9 @@ final class MessagesControllerTest extends TestCase {
 		$this->mailManager->expects($this->once())
 			->method('flagMessages')
 			->with($this->account, $mailbox, 'flagged', true, $message);
-		$this->delegationService->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, Operation::DelegatedMessageFlagsUpdated)
-			->willReturnCallback(DelegatedActionLog::rendersAs("$this->userId updated flags on message <$id> with [flagged=true] on behalf of $this->userId"));
+		$this->auditLogger->expects($this->once())
+			->method('delegatedMessageFlagsUpdated')
+			->with($this->userId, $this->userId, $id, ['flagged' => true]);
 
 		$expected = new JSONResponse();
 		$response = $this->controller->setFlags(
@@ -1101,10 +1099,9 @@ final class MessagesControllerTest extends TestCase {
 		$this->mailManager->expects($this->once())
 			->method('deleteMessage')
 			->with($this->account, $mailbox, $message);
-		$this->delegationService->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, Operation::DelegatedMessageDeleted)
-			->willReturnCallback(DelegatedActionLog::rendersAs("$this->userId deleted message <$id> on behalf of $this->userId"));
+		$this->auditLogger->expects($this->once())
+			->method('delegatedMessageDeleted')
+			->with($this->userId, $this->userId, $id);
 
 		$expected = new JSONResponse();
 		$result = $this->controller->destroy($id);
@@ -1771,6 +1768,45 @@ final class MessagesControllerTest extends TestCase {
 		$actualResponse = $this->controller->smartReply(100);
 		$expectedResponse = new JSONResponse([], Http::STATUS_NO_CONTENT);
 		$this->assertEquals($expectedResponse, $actualResponse);
+	}
+
+	public function testMove(): void {
+		$this->mockMoveDestination();
+		$this->mailManager->expects($this->once())
+			->method('moveMessage');
+		$this->auditLogger->expects($this->once())
+			->method('delegatedMessageMoved')
+			->with($this->userId, $this->userId, 300, 40);
+
+		$response = $this->controller->move(300, 40);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+	}
+
+	public function testSnooze(): void {
+		$this->mockMoveDestination();
+		$this->snoozeService->expects($this->once())
+			->method('snoozeMessage');
+		$this->auditLogger->expects($this->once())
+			->method('delegatedMessageSnoozed')
+			->with($this->userId, $this->userId, 300, 1234567890);
+
+		$response = $this->controller->snooze(300, 1234567890, 40);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+	}
+
+	public function testUnSnooze(): void {
+		$this->mockMoveDestination();
+		$this->snoozeService->expects($this->once())
+			->method('unSnoozeMessage');
+		$this->auditLogger->expects($this->once())
+			->method('delegatedMessageUnsnoozed')
+			->with($this->userId, $this->userId, 300);
+
+		$response = $this->controller->unSnooze(300);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
 	}
 
 	public function testMoveDestinationMailboxNotDelegated(): void {

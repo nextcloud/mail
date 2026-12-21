@@ -11,14 +11,12 @@ namespace Unit\Service;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Account;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\SieveService;
 use OCA\Mail\Sieve\SieveClientFactory;
-use OCA\Mail\Tests\Unit\AuditLog\AuditEvents;
-use OCP\EventDispatcher\IEventDispatcher;
-use OCP\Log\Audit\CriticalActionPerformedEvent;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class SieveServiceTest extends TestCase {
@@ -28,19 +26,19 @@ final class SieveServiceTest extends TestCase {
 
 	private AccountService&MockObject $accountService;
 
-	private IEventDispatcher&MockObject $eventDispatcher;
+	private AuditLogger&MockObject $auditLogger;
 
 	protected function setUp(): void {
 		parent::setUp();
 
 		$this->sieveClientFactory = $this->createMock(SieveClientFactory::class);
 		$this->accountService = $this->createMock(AccountService::class);
-		$this->eventDispatcher = $this->createMock(IEventDispatcher::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 
 		$this->sieveService = new SieveService(
 			$this->sieveClientFactory,
 			$this->accountService,
-			$this->eventDispatcher,
+			$this->auditLogger,
 		);
 	}
 
@@ -193,11 +191,9 @@ final class SieveServiceTest extends TestCase {
 			->method('getClient')
 			->with($account)
 			->willReturn($client);
-		$this->eventDispatcher->expects(self::once())
-			->method('dispatchTyped')
-			->with(self::callback(fn (CriticalActionPerformedEvent $event): bool => AuditEvents::hasOperation($event, 'mail.sieve_script.updated')
-				&& $event->getLogMessage() === 'Active Sieve script of mail account %s of "%s" was updated'
-				&& $event->getParameters() === ['accountId' => 2, 'owner' => '1']));
+		$this->auditLogger->expects(self::once())
+			->method('sieveScriptUpdated')
+			->with(2, '1');
 
 		$this->sieveService->updateActiveScript('1', 2, '# foo bar');
 	}
@@ -265,8 +261,8 @@ final class SieveServiceTest extends TestCase {
 	public function testUpdateActiveScriptNoSieve(): void {
 		$this->expectException(ClientException::class);
 		$this->expectExceptionMessage('ManageSieve is disabled');
-		$this->eventDispatcher->expects(self::never())
-			->method('dispatchTyped');
+		$this->auditLogger->expects(self::never())
+			->method('sieveScriptUpdated');
 
 		$mailAccount = new MailAccount();
 		$mailAccount->setSieveEnabled(false);

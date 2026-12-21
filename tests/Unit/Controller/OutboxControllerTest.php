@@ -12,7 +12,7 @@ namespace OCA\Mail\Tests\Unit\Controller;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OC\AppFramework\Http;
 use OCA\Mail\Account;
-use OCA\Mail\AuditLog\Operation;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Controller\OutboxController;
 use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Db\MailAccount;
@@ -23,9 +23,9 @@ use OCA\Mail\Http\JsonResponse;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\DelegationService;
+use OCA\Mail\Service\DraftsService;
 use OCA\Mail\Service\OutboxService;
 use OCA\Mail\Service\SmimeService;
-use OCA\Mail\Tests\Unit\DelegatedActionLog;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\DB\Exception;
 use OCP\IRequest;
@@ -45,6 +45,7 @@ final class OutboxControllerTest extends TestCase {
 	private SmimeService&MockObject $smimeService;
 
 	private DelegationService&MockObject $delegationService;
+	private AuditLogger&MockObject $auditLogger;
 
 	private AliasesService&MockObject $aliasesService;
 
@@ -59,6 +60,7 @@ final class OutboxControllerTest extends TestCase {
 		$this->accountService = $this->createMock(AccountService::class);
 		$this->smimeService = $this->createMock(SmimeService::class);
 		$this->delegationService = $this->createMock(DelegationService::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 		$this->delegationService->method('resolveAccountUserId')
 			->willReturn($this->userId);
 		$this->delegationService->method('resolveLocalMessageUserId')
@@ -73,6 +75,7 @@ final class OutboxControllerTest extends TestCase {
 			$this->accountService,
 			$this->smimeService,
 			$this->delegationService,
+			$this->auditLogger,
 			$this->aliasesService,
 		);
 	}
@@ -158,10 +161,9 @@ final class OutboxControllerTest extends TestCase {
 			->method('sendMessage')
 			->with($message, $account)
 			->willReturn($newMessage);
-		$this->delegationService->expects(self::once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, Operation::DelegatedOutboxMessageSent)
-			->willReturnCallback(DelegatedActionLog::rendersAs("$this->userId sent outbox message <{$message->getId()}> on behalf of $this->userId"));
+		$this->auditLogger->expects(self::once())
+			->method('delegatedOutboxMessageSendAttempted')
+			->with($this->userId, $this->userId, $message->getId(), $newMessage->getStatus());
 
 		$expected = JsonResponse::success('Message sent', Http::STATUS_ACCEPTED);
 		$actual = $this->controller->send($message->getId());
@@ -191,10 +193,9 @@ final class OutboxControllerTest extends TestCase {
 			->method('sendMessage')
 			->with($message, $account)
 			->willReturn($newMessage);
-		$this->delegationService->expects(self::once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, Operation::DelegatedOutboxMessageSendFailed)
-			->willReturnCallback(DelegatedActionLog::rendersAs("$this->userId attempted sending outbox message <{$message->getId()}> on behalf of $this->userId but sending failed"));
+		$this->auditLogger->expects(self::once())
+			->method('delegatedOutboxMessageSendAttempted')
+			->with($this->userId, $this->userId, $message->getId(), $newMessage->getStatus());
 
 		$actual = $this->controller->send($message->getId());
 
@@ -296,6 +297,33 @@ final class OutboxControllerTest extends TestCase {
 		$this->controller->send($message->getId());
 	}
 
+	public function testCreateFromDraft(): void {
+		$draft = new LocalMessage();
+		$draft->setId(31);
+		$draft->setAccountId(1);
+		$outboxMessage = new LocalMessage();
+		$outboxMessage->setId(41);
+		$draftsService = $this->createMock(DraftsService::class);
+		$draftsService->expects(self::once())
+			->method('getMessage')
+			->with($draft->getId(), $this->userId)
+			->willReturn($draft);
+		$this->accountService->expects(self::once())
+			->method('find')
+			->with($this->userId, $draft->getAccountId());
+		$this->service->expects(self::once())
+			->method('convertDraft')
+			->with($draft, 1234567890)
+			->willReturn($outboxMessage);
+		$this->auditLogger->expects(self::once())
+			->method('delegatedOutboxMessageCreatedFromDraft')
+			->with($this->userId, $this->userId, $draft->getId());
+
+		$actual = $this->controller->createFromDraft($draftsService, $draft->getId(), 1234567890);
+
+		$this->assertEquals(JsonResponse::success($outboxMessage, Http::STATUS_CREATED), $actual);
+	}
+
 	public function testDestroy(): void {
 		$message = new LocalMessage();
 		$message->setId(1);
@@ -309,10 +337,9 @@ final class OutboxControllerTest extends TestCase {
 		$this->service->expects(self::once())
 			->method('deleteMessage')
 			->with($this->userId, $message);
-		$this->delegationService->expects(self::once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, Operation::DelegatedOutboxMessageDeleted)
-			->willReturnCallback(DelegatedActionLog::rendersAs("$this->userId deleted outbox message <{$message->getId()}> on behalf of $this->userId"));
+		$this->auditLogger->expects(self::once())
+			->method('delegatedOutboxMessageDeleted')
+			->with($this->userId, $this->userId, $message->getId());
 
 		$expected = JsonResponse::success('Message deleted', Http::STATUS_ACCEPTED);
 		$actual = $this->controller->destroy($message->getId());
@@ -366,10 +393,9 @@ final class OutboxControllerTest extends TestCase {
 		$this->service->expects(self::once())
 			->method('saveMessage')
 			->with($account, $message, $to, $cc, [], []);
-		$this->delegationService->expects(self::once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, Operation::DelegatedOutboxMessageCreated)
-			->willReturnCallback(DelegatedActionLog::rendersAs("$this->userId created an outbox message for account <{$message->getAccountId()}> on behalf of $this->userId"));
+		$this->auditLogger->expects(self::once())
+			->method('delegatedOutboxMessageCreated')
+			->with($this->userId, $this->userId, $message->getAccountId());
 
 		$expected = JsonResponse::success($message, Http::STATUS_CREATED);
 		$actual = $this->controller->create(
@@ -537,10 +563,9 @@ final class OutboxControllerTest extends TestCase {
 			->method('updateMessage')
 			->with($account, $message, $to, $cc, [], [])
 			->willReturn($message);
-		$this->delegationService->expects(self::once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, Operation::DelegatedOutboxMessageUpdated)
-			->willReturnCallback(DelegatedActionLog::rendersAs("$this->userId updated outbox message <{$message->getId()}> for account <{$message->getAccountId()}> on behalf of $this->userId"));
+		$this->auditLogger->expects(self::once())
+			->method('delegatedOutboxMessageUpdated')
+			->with($this->userId, $this->userId, $message->getId(), $message->getAccountId());
 
 		$expected = JsonResponse::success($message, Http::STATUS_ACCEPTED);
 		$actual = $this->controller->update(

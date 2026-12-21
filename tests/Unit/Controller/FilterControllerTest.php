@@ -11,13 +11,12 @@ namespace OCA\Mail\Tests\Unit\Controller;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Account;
-use OCA\Mail\AuditLog\Operation;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Controller\FilterController;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\FilterService;
-use OCA\Mail\Tests\Unit\DelegatedActionLog;
 use OCP\AppFramework\Http;
 use OCP\IRequest;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -27,6 +26,7 @@ final class FilterControllerTest extends TestCase {
 	private FilterService&MockObject $filterService;
 	private AccountService&MockObject $accountService;
 	private DelegationService&MockObject $delegationService;
+	private AuditLogger&MockObject $auditLogger;
 	private FilterController $controller;
 	private string $userId = 'jane';
 
@@ -37,6 +37,7 @@ final class FilterControllerTest extends TestCase {
 		$this->filterService = $this->createMock(FilterService::class);
 		$this->accountService = $this->createMock(AccountService::class);
 		$this->delegationService = $this->createMock(DelegationService::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 		$this->delegationService->method('resolveAccountUserId')
 			->willReturn($this->userId);
 
@@ -46,6 +47,7 @@ final class FilterControllerTest extends TestCase {
 			$this->filterService,
 			$this->accountService,
 			$this->delegationService,
+			$this->auditLogger,
 		);
 	}
 
@@ -61,10 +63,9 @@ final class FilterControllerTest extends TestCase {
 		$this->filterService->expects(self::once())
 			->method('update')
 			->with($mailAccount, ['filter1']);
-		$this->delegationService->expects(self::once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, Operation::DelegatedFiltersUpdated)
-			->willReturnCallback(DelegatedActionLog::rendersAs("$this->userId updated account: $accountId 's filters  on behalf of $this->userId"));
+		$this->auditLogger->expects(self::once())
+			->method('delegatedFiltersUpdated')
+			->with($this->userId, $this->userId, $accountId);
 
 		$response = $this->controller->updateFilters($accountId, ['filter1']);
 
@@ -82,8 +83,8 @@ final class FilterControllerTest extends TestCase {
 			->willReturn($account);
 		$this->filterService->expects(self::never())
 			->method('update');
-		$this->delegationService->expects(self::never())
-			->method('logDelegatedAction');
+		$this->auditLogger->expects(self::never())
+			->method('delegatedFiltersUpdated');
 
 		$response = $this->controller->updateFilters($accountId, []);
 

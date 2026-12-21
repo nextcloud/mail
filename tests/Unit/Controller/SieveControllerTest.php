@@ -11,15 +11,11 @@ namespace OCA\Mail\Tests\Unit\Controller;
 
 use ChristophWurst\Nextcloud\Testing\ServiceMockObject;
 use Horde\ManageSieve\Exception;
-use OCA\Mail\AuditLog\Operation;
 use OCA\Mail\Controller\SieveController;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Sieve\NamedSieveScript;
 use OCA\Mail\Tests\Integration\TestCase;
-use OCA\Mail\Tests\Unit\AuditLog\AuditEvents;
-use OCA\Mail\Tests\Unit\DelegatedActionLog;
-use OCP\Log\Audit\CriticalActionPerformedEvent;
 use OCP\Security\IRemoteHostValidator;
 use PHPUnit\Framework\MockObject\MockObject;
 
@@ -53,41 +49,19 @@ final class SieveControllerTest extends TestCase {
 		$this->sieveController = $this->serviceMock->getService();
 	}
 
-	private function expectSieveAccountAuditEvent(bool $sieveEnabled, ?string $sieveHost): void {
-		$this->serviceMock->getParameter('eventDispatcher')
-			->expects($this->once())
-			->method('dispatchTyped')
-			->with($this->callback(fn (CriticalActionPerformedEvent $event): bool => AuditEvents::hasOperation($event, 'mail.sieve_account.updated')
-				&& $event->getLogMessage() === 'Sieve settings of mail account %s of "%s" were updated'
-				&& $event->getParameters() === [
-					'accountId' => 2,
-					'owner' => $this->userId,
-					'sieveEnabled' => $sieveEnabled,
-					'sieveHost' => $sieveHost,
-				]));
-	}
-
-	private function createMailAccount(): MailAccount {
-		$mailAccount = new MailAccount();
-		$mailAccount->setId(2);
-		$mailAccount->setUserId($this->userId);
-		return $mailAccount;
-	}
-
 	public function testUpdateAccountDisable(): void {
+		$mailAccount = new MailAccount();
 		$mailAccountMapper = $this->serviceMock->getParameter('mailAccountMapper');
 		$mailAccountMapper->expects($this->once())
 			->method('find')
 			->with($this->userId, 2)
-			->willReturn($this->createMailAccount());
-		$this->expectSieveAccountAuditEvent(false, null);
+			->willReturn($mailAccount);
 		$mailAccountMapper->expects($this->once())
 			->method('save');
-		$this->serviceMock->getParameter('delegationService')
+		$this->serviceMock->getParameter('auditLogger')
 			->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, Operation::SieveAccountUpdated)
-			->willReturnCallback(DelegatedActionLog::rendersAs("$this->userId updated sieve settings for account <2> on behalf of $this->userId"));
+			->method('sieveAccountUpdated')
+			->with($mailAccount);
 
 		$response = $this->sieveController->updateAccount(2, false, '', 0, '', '', '');
 
@@ -96,14 +70,18 @@ final class SieveControllerTest extends TestCase {
 	}
 
 	public function testUpdateAccountEnable(): void {
+		$mailAccount = new MailAccount();
 		$mailAccountMapper = $this->serviceMock->getParameter('mailAccountMapper');
 		$mailAccountMapper->expects($this->once())
 			->method('find')
 			->with($this->userId, 2)
-			->willReturn($this->createMailAccount());
-		$this->expectSieveAccountAuditEvent(true, 'localhost');
+			->willReturn($mailAccount);
 		$mailAccountMapper->expects($this->once())
 			->method('save');
+		$this->serviceMock->getParameter('auditLogger')
+			->expects($this->once())
+			->method('sieveAccountUpdated')
+			->with($mailAccount);
 
 		$response = $this->sieveController->updateAccount(2, true, 'localhost', 4190, 'user', 'password', '');
 
@@ -144,9 +122,6 @@ final class SieveControllerTest extends TestCase {
 		$sieveClientFactory->expects($this->once())
 			->method('createClient')
 			->willThrowException(new Exception('Computer says no'));
-		$this->serviceMock->getParameter('eventDispatcher')
-			->expects($this->never())
-			->method('dispatchTyped');
 
 		$response = $this->sieveController->updateAccount(2, true, 'localhost', 4190, 'user', 'password', '');
 	}
@@ -169,11 +144,6 @@ final class SieveControllerTest extends TestCase {
 		$sieveService->expects($this->once())
 			->method('updateActiveScript')
 			->with($this->userId, 2, 'sieve script');
-		$this->serviceMock->getParameter('delegationService')
-			->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, Operation::SieveScriptUpdated)
-			->willReturnCallback(DelegatedActionLog::rendersAs("$this->userId updated the active sieve script for account <2> on behalf of $this->userId"));
 
 		$response = $this->sieveController->updateActiveScript(2, 'sieve script');
 

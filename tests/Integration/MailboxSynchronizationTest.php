@@ -12,6 +12,7 @@ namespace OCA\Mail\Tests\Integration;
 use Horde_Imap_Client;
 use Horde_Imap_Client_Socket;
 use OCA\Mail\Account;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Controller\MailboxesController;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\MessageMapper as DbMessageMapper;
@@ -54,6 +55,7 @@ final class MailboxSynchronizationTest extends TestCase {
 			Server::get(IConfig::class),
 			Server::get(ITimeFactory::class),
 			Server::get(DelegationService::class),
+			Server::get(AuditLogger::class),
 			Server::get(MailboxMapper::class),
 			Server::get(LoggerInterface::class),
 		);

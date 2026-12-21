@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Controller;
 
-use OCA\Mail\AuditLog\Operation;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Http\JsonResponse;
@@ -40,6 +40,7 @@ class DraftsController extends Controller {
 		ITimeFactory $timeFactory,
 		private SmimeService $smimeService,
 		private DelegationService $delegationService,
+		private AuditLogger $auditLogger,
 		private AliasesService $aliasesService,
 	) {
 		parent::__construct($appName, $request);
@@ -124,8 +125,7 @@ class DraftsController extends Controller {
 		if ($draftId !== null) {
 			$this->service->handleDraft($account, $draftId);
 		}
-		$id = $message->getId();
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedDraftCreated, '%s created draft: %s  on behalf of %s', ['draftId' => $id]);
+		$this->auditLogger->delegatedDraftCreated($this->userId, $effectiveUserId, $message->getId());
 		return JsonResponse::success($message, Http::STATUS_CREATED);
 	}
 
@@ -218,7 +218,7 @@ class DraftsController extends Controller {
 		$this->accountService->find($effectiveUserId, $message->getAccountId());
 
 		$this->service->deleteMessage($effectiveUserId, $message);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedDraftDeleted, '%s deleted draft: %s  on behalf of %s', ['draftId' => $id]);
+		$this->auditLogger->delegatedDraftDeleted($this->userId, $effectiveUserId, $id);
 		return JsonResponse::success('Message deleted', Http::STATUS_ACCEPTED);
 	}
 
@@ -234,7 +234,7 @@ class DraftsController extends Controller {
 		$account = $this->accountService->find($effectiveUserId, $message->getAccountId());
 
 		$this->service->sendMessage($message, $account);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, Operation::DelegatedDraftMoved, '%s moved draft: %s to the IMAP server on behalf of %s', ['draftId' => $id]);
+		$this->auditLogger->delegatedDraftMoved($this->userId, $effectiveUserId, $id);
 		return  JsonResponse::success(
 			'Message moved to IMAP', Http::STATUS_ACCEPTED
 		);
