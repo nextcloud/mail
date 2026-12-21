@@ -605,13 +605,21 @@ describe('NavigationMailbox', () => {
 	})
 
 	describe('marking all messages as read', () => {
-		it('is offered for the unified inbox', () => {
+		it.each([
+			['is offered when one inbox grants the seen right', 'lrs', true],
+			['is not offered when no inbox grants the seen right', 'lr', false],
+		])('%s', (_, myAcls, expected) => {
+			setActivePinia(createTestingPinia({ stubActions: false }))
+			store = useMainStore()
+			store.getAccounts = [{ id: 1 }, { id: 2 }]
+			store.getMailboxes = vi.fn((id) => [{ specialRole: 'inbox', myAcls: id === 1 ? 'lr' : myAcls }])
+
 			const view = mountMailbox([], {
 				account: { isUnified: true },
 				mailbox: { isUnified: true, specialRole: 'inbox', specialUse: ['inbox'] },
 			})
 
-			expect(view.vm.canMarkAllAsRead).toBe(true)
+			expect(view.vm.canMarkAllAsRead).toBe(expected)
 			expect(view.vm.hasMessageActions).toBe(false)
 		})
 
