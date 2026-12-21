@@ -34,19 +34,15 @@ All notable changes to this project will be documented in this file.
 * Select the adjacent message after moving the open one
 * Skip noselect mailboxes when fetching the quota
 * Do not leave a transaction open on an empty bulk update
-* Avoid deadlocks between preview data writes
 * Handle authentication failures in the settings
 * Ask the ISPDB first for MX domains in the autoconfig
-* Disable provisioned accounts by their stored password
 * Use a light background for the active message
 * Hint at mail addresses unknown to the calendar and decode calendar addresses before matching attendees
 * Bubbling events from the HTML message iframe
-* Do not repeat a refused login and keep the reason of a rate limited login
 * Release the connections of each account when snoozing
 * Send calendar invitations from an alias that is set as the user's email address
 * Keep edits of outbox messages
 * Selection of default folders
-* Prevent the priority inbox from overlapping
 * Load priority inbox sections when their initial sync is locked
 * Allow closing the remove account modal
 * Report failed one-click unsubscribe requests
@@ -74,6 +70,8 @@ All notable changes to this project will be documented in this file.
 * Mobile layout of the thread subject
 * Show the dark image on the setup page with a dark theme
 * Rich text colors are written as hex by the editor
+* Summarize a thread when one of its messages is gone from the server
+* Reset the mailbox cache of JMAP accounts in one transaction
 
 ## 5.13.0 – 2026-11-02
 ### Added
