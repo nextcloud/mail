@@ -11,6 +11,7 @@ namespace OCA\Mail\Controller;
 
 use Horde\ManageSieve\Exception as ManagesieveException;
 use OCA\Mail\AppInfo\Application;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\MailAccountMapper;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\CouldNotConnectException;
@@ -45,6 +46,7 @@ class SieveController extends Controller {
 		private LoggerInterface $logger,
 		private SieveService $sieveService,
 		private DelegationService $delegationService,
+		private AuditLogger $auditLogger,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 		$this->crypto = $crypto;
@@ -90,7 +92,7 @@ class SieveController extends Controller {
 			$this->logger->error('Installing sieve script failed: ' . $e->getMessage(), ['app' => 'mail', 'exception' => $e]);
 			return new JSONResponse(data: ['message' => $e->getMessage()], statusCode: Http::STATUS_UNPROCESSABLE_ENTITY);
 		}
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId updated the active sieve script for account <$id> on behalf of $effectiveUserId");
+		$this->auditLogger->sieveScriptUpdated($id, $effectiveUserId);
 
 		return new JSONResponse();
 	}
@@ -143,7 +145,7 @@ class SieveController extends Controller {
 			$mailAccount->setSievePassword(null);
 
 			$this->mailAccountMapper->save($mailAccount);
-			$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId updated sieve settings for account <$id> on behalf of $effectiveUserId");
+			$this->auditLogger->sieveAccountUpdated($mailAccount);
 			return new JSONResponse(['sieveEnabled' => $mailAccount->isSieveEnabled()]);
 		}
 
@@ -175,7 +177,7 @@ class SieveController extends Controller {
 		}
 
 		$this->mailAccountMapper->save($mailAccount);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId updated sieve settings for account <$id> on behalf of $effectiveUserId");
+		$this->auditLogger->sieveAccountUpdated($mailAccount);
 		return new JSONResponse(['sieveEnabled' => $mailAccount->isSieveEnabled()]);
 	}
 }

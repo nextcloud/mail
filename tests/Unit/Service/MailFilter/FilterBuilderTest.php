@@ -134,6 +134,56 @@ final class FilterBuilderTest extends TestCase {
 		];
 	}
 
+	/**
+	 * @dataProvider dataGetRedirectRecipients
+	 */
+	public function testGetRedirectRecipients(array $filters, array $expected): void {
+		$recipients = $this->builder->getRedirectRecipients($filters);
+
+		$this->assertSame($expected, $recipients);
+	}
+
+	public static function dataGetRedirectRecipients(): \Iterator {
+		$redirectFilter = static fn (string $recipient, array $overrides = []): array => array_merge([
+			'name' => 'Redirect',
+			'enable' => true,
+			'operator' => FilterBuilder::OPERATOR_ALL,
+			'tests' => [
+				[
+					'operator' => 'is',
+					'values' => ['bob@example.org'],
+					'field' => 'to',
+				],
+			],
+			'actions' => [
+				['type' => 'fileinto', 'mailbox' => 'Archive'],
+				['type' => 'redirect', 'recipient' => $recipient],
+			],
+			'priority' => 10,
+		], $overrides);
+
+		yield 'no filters' => [[], []];
+		yield 'redirect' => [[$redirectFilter('alice@example.org')], ['alice@example.org']];
+		yield 'redirect without recipient' => [[$redirectFilter('')], []];
+		yield 'disabled filter' => [[$redirectFilter('alice@example.org', ['enable' => false])], []];
+		yield 'filter without test values' => [
+			[$redirectFilter('alice@example.org', ['tests' => [['operator' => 'is', 'values' => [], 'field' => 'to']]])],
+			[],
+		];
+		yield 'filter for all messages' => [
+			[$redirectFilter('alice@example.org', ['operator' => FilterBuilder::OPERATOR_TRUE, 'tests' => []])],
+			['alice@example.org'],
+		];
+		yield 'several filters' => [
+			[
+				$redirectFilter('alice@example.org'),
+				$redirectFilter('carol@example.org'),
+				$redirectFilter('alice@example.org'),
+			],
+			['alice@example.org', 'carol@example.org'],
+		];
+	}
+
 	public static function getTestFolder(): string {
 		return __DIR__ . '/../../../data/mail-filter/';
 	}

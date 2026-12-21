@@ -11,6 +11,7 @@ namespace OCA\Mail\Service;
 
 use OCA\Mail\Account;
 use OCA\Mail\Attachment;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
@@ -51,6 +52,7 @@ class MailManager {
 		private readonly ProtocolFactory $protocolFactory,
 		private readonly ImapFlag $imapFlag,
 		private readonly ThreadMapper $threadMapper,
+		private readonly AuditLogger $auditLogger,
 	) {
 	}
 
@@ -108,6 +110,7 @@ class MailManager {
 		$this->protocolFactory
 			->mailboxConnector($account)
 			->delete($account, $mailbox);
+		$this->auditLogger->mailboxDeleted($account, $mailbox);
 	}
 
 	/**
@@ -131,6 +134,7 @@ class MailManager {
 			$messages = $this->dbMessageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $chunk);
 			$this->deleteMessages($account, $mailbox, ...$messages);
 		}
+		$this->auditLogger->mailboxCleared($account, $mailbox);
 	}
 
 	//** ============================ Message Operations ============================ */

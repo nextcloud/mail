@@ -12,6 +12,7 @@ namespace OCA\Mail\Integration;
 use Exception;
 use JsonException;
 use OCA\Mail\Account;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\OidcProvider;
 use OCA\Mail\Db\OidcProviderMapper;
 use OCA\Mail\Exception\OidcProviderNotFoundException;
@@ -49,6 +50,7 @@ class OidcIntegration {
 		private OidcProviderMapper $providerMapper,
 		private LoggerInterface $logger,
 		ICacheFactory $cacheFactory,
+		private AuditLogger $auditLogger,
 	) {
 		$this->discoveryCache = $cacheFactory->createDistributed(self::DISCOVERY_CACHE_PREFIX);
 	}
@@ -100,7 +102,9 @@ class OidcIntegration {
 		$provider = $this->providerMapper->validate($data);
 		$this->assertEmailDomainAvailable($provider);
 		$this->encryptClientSecret($provider);
-		return $this->providerMapper->insert($provider);
+		$provider = $this->providerMapper->insert($provider);
+		$this->auditLogger->oidcProviderCreated($provider);
+		return $provider;
 	}
 
 	/**
@@ -125,7 +129,9 @@ class OidcIntegration {
 		} else {
 			$this->encryptClientSecret($provider);
 		}
-		return $this->providerMapper->update($provider);
+		$provider = $this->providerMapper->update($provider);
+		$this->auditLogger->oidcProviderUpdated($provider);
+		return $provider;
 	}
 
 	/**
@@ -144,6 +150,7 @@ class OidcIntegration {
 		$provider = $this->providerMapper->get($id);
 		if ($provider !== null) {
 			$this->providerMapper->delete($provider);
+			$this->auditLogger->oidcProviderDeleted($provider);
 		}
 	}
 

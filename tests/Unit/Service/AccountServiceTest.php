@@ -13,6 +13,7 @@ namespace OCA\Mail\Tests\Unit\Service;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use Horde_Imap_Client_Socket;
 use OCA\Mail\Account;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\BackgroundJob\QuotaJob;
 use OCA\Mail\BackgroundJob\SyncJob;
 use OCA\Mail\Db\DelegationMapper;
@@ -59,6 +60,7 @@ final class AccountServiceTest extends TestCase {
 	private IConfig&MockObject $config;
 	private ITimeFactory&MockObject $time;
 	private DelegationMapper&MockObject $delegationMapper;
+	private AuditLogger&MockObject $auditLogger;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -71,6 +73,7 @@ final class AccountServiceTest extends TestCase {
 		$this->config = $this->createMock(IConfig::class);
 		$this->time = $this->createMock(ITimeFactory::class);
 		$this->delegationMapper = $this->createMock(DelegationMapper::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 		$this->accountService = new AccountService(
 			$this->mapper,
 			$this->aliasesService,
@@ -79,6 +82,7 @@ final class AccountServiceTest extends TestCase {
 			$this->config,
 			$this->time,
 			$this->delegationMapper,
+			$this->auditLogger,
 		);
 
 		$this->account1 = new MailAccount();
@@ -146,6 +150,9 @@ final class AccountServiceTest extends TestCase {
 			->method('delete')
 			->with($this->account1);
 
+		$this->auditLogger->expects($this->once())
+			->method('accountDeleted')
+			->with($this->account1);
 		$this->accountService->delete($this->user, $accountId);
 	}
 
@@ -160,6 +167,9 @@ final class AccountServiceTest extends TestCase {
 			->method('delete')
 			->with($this->account1);
 
+		$this->auditLogger->expects($this->once())
+			->method('accountDeleted')
+			->with($this->account1);
 		$this->accountService->deleteByAccountId($accountId);
 	}
 
@@ -181,10 +191,31 @@ final class AccountServiceTest extends TestCase {
 			->willReturn(false);
 		$this->jobList->expects($this->exactly(6))
 			->method('scheduleAfter');
+		$this->auditLogger->expects(self::never())
+			->method('accountCreated');
 
 		$actual = $this->accountService->save($mailAccount);
 
 		$this->assertEquals($mailAccount, $actual);
+	}
+
+	public function testSaveNewAccount(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setUserId('user1');
+		$this->mapper->expects(self::once())
+			->method('save')
+			->with($mailAccount)
+			->willReturnCallback(static function (MailAccount $account): MailAccount {
+				$account->setId(1000);
+				return $account;
+			});
+		$this->auditLogger->expects(self::once())
+			->method('accountCreated')
+			->with($mailAccount);
+
+		$actual = $this->accountService->save($mailAccount, false);
+
+		$this->assertSame(1000, $actual->getId());
 	}
 
 	public function testUpdateSignature(): void {

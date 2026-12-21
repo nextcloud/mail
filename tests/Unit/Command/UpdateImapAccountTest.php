@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Unit\Command;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Command\UpdateImapAccount;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\MailAccountMapper;
@@ -21,6 +22,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 final class UpdateImapAccountTest extends TestCase {
 	private MailAccountMapper&MockObject $mapper;
 	private ICrypto&MockObject $crypto;
+	private AuditLogger&MockObject $auditLogger;
 	private UpdateImapAccount $command;
 
 	protected function setUp(): void {
@@ -28,7 +30,8 @@ final class UpdateImapAccountTest extends TestCase {
 
 		$this->mapper = $this->createMock(MailAccountMapper::class);
 		$this->crypto = $this->createMock(ICrypto::class);
-		$this->command = new UpdateImapAccount($this->mapper, $this->crypto);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
+		$this->command = new UpdateImapAccount($this->mapper, $this->crypto, $this->auditLogger);
 	}
 
 	public function testName(): void {
@@ -59,6 +62,8 @@ final class UpdateImapAccountTest extends TestCase {
 			->method('findById')
 			->with(42)
 			->willReturn($mailAccount);
+		$this->auditLogger->expects($this->never())
+			->method('accountUpdated');
 
 		self::assertSame(1, $this->command->run($input, $output));
 	}
@@ -129,6 +134,9 @@ final class UpdateImapAccountTest extends TestCase {
 
 				return true;
 			}));
+		$this->auditLogger->expects($this->once())
+			->method('accountUpdated')
+			->with($mailAccount);
 
 		self::assertSame(0, $this->command->run($input, $output));
 	}
