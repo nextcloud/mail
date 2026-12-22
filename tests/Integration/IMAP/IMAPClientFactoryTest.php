@@ -19,6 +19,7 @@ use OCA\Mail\Cache\HordeCacheFactory;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Exception\LoginRateLimitedException;
 use OCA\Mail\IMAP\IMAPClientFactory;
+use OCA\Mail\IMAP\ProviderCompatibility;
 use OCA\Mail\Support\DebugLogPathFactory;
 use OCA\Mail\Tests\Integration\Framework\Caching;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -66,6 +67,7 @@ final class IMAPClientFactoryTest extends TestCase {
 			$this->timeFactory,
 			$this->hordeCacheFactory,
 			new DebugLogPathFactory($this->config),
+			$this->createMock(ProviderCompatibility::class),
 		);
 	}
 
