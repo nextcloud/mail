@@ -57,7 +57,7 @@ class DelegationService {
 		$delegation->setAccountId($accountId);
 		$delegation->setUserId($userId);
 		$result = $this->delegationMapper->insert($delegation);
-		$this->auditLogger->delegationCreated($account, $userId);
+		$this->auditLogger->delegationGranted($account, $userId);
 		$this->notify($userId, $currentUserId, $account, true);
 		return $result;
 	}
@@ -79,7 +79,7 @@ class DelegationService {
 			$accountId = $account->getId();
 			$delegation = $this->delegationMapper->find($accountId, $userId);
 			$this->delegationMapper->delete($delegation);
-			$this->auditLogger->delegationDeleted($account, $userId);
+			$this->auditLogger->delegationRevoked($account, $userId);
 			$this->notify($userId, $currentUserId, $account, false);
 		} catch (DoesNotExistException $e) {
 			// shouldn't end up here

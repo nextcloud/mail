@@ -923,7 +923,7 @@ final class MessagesControllerTest extends TestCase {
 			->method('tagMessages')
 			->with($this->account, $mailbox, $tag, true, $message);
 		$this->auditLogger->expects($this->once())
-			->method('delegatedMessageTagAdded')
+			->method('delegatedMessageTagAssigned')
 			->with($this->userId, $this->userId, $id, $tag->getImapLabel());
 
 		$this->controller->setTag($id, $tag->getImapLabel());
@@ -1027,7 +1027,7 @@ final class MessagesControllerTest extends TestCase {
 			->method('tagMessages')
 			->with($this->account, $mailbox, $tag, false, $message);
 		$this->auditLogger->expects($this->once())
-			->method('delegatedMessageTagRemoved')
+			->method('delegatedMessageTagUnassigned')
 			->with($this->userId, $this->userId, $id, $tag->getImapLabel());
 
 		$this->controller->removeTag($id, $tag->getImapLabel());

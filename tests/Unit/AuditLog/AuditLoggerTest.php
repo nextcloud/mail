@@ -147,15 +147,15 @@ final class AuditLoggerTest extends TestCase {
 			'Mail account 7 for "alice@example.com" of user "alice" was deleted',
 			['accountId' => 7, 'emailAddress' => 'alice@example.com', 'owner' => 'alice'],
 		];
-		yield 'delegation created' => [
-			static fn (AuditLogger $logger) => $logger->delegationCreated(new Account(self::imapAccount()), 'bob'),
-			'mail.delegation.created',
+		yield 'delegation granted' => [
+			static fn (AuditLogger $logger) => $logger->delegationGranted(new Account(self::imapAccount()), 'bob'),
+			'mail.delegation.granted',
 			'User "bob" was allowed to act on behalf of user "alice" for mail account 7',
 			['delegate' => 'bob', 'owner' => 'alice', 'accountId' => 7],
 		];
-		yield 'delegation deleted' => [
-			static fn (AuditLogger $logger) => $logger->delegationDeleted(new Account(self::imapAccount()), 'bob'),
-			'mail.delegation.deleted',
+		yield 'delegation revoked' => [
+			static fn (AuditLogger $logger) => $logger->delegationRevoked(new Account(self::imapAccount()), 'bob'),
+			'mail.delegation.revoked',
 			'User "bob" is no longer allowed to act on behalf of user "alice" for mail account 7',
 			['delegate' => 'bob', 'owner' => 'alice', 'accountId' => 7],
 		];
@@ -249,28 +249,28 @@ final class AuditLoggerTest extends TestCase {
 			'The provisioning configurations were applied to 4 mail accounts',
 			['accountCount' => 4],
 		];
-		yield 'Google OAuth configured' => [
-			static fn (AuditLogger $logger) => $logger->googleOauthConfigured('client-id'),
-			'mail.google_oauth.configured',
-			'Google OAuth client "client-id" was configured for mail accounts',
+		yield 'Google OAuth updated' => [
+			static fn (AuditLogger $logger) => $logger->googleOauthUpdated('client-id'),
+			'mail.google_oauth.updated',
+			'Google OAuth client "client-id" for mail accounts was updated',
 			['clientId' => 'client-id'],
 		];
 		yield 'Google OAuth deleted' => [
 			static fn (AuditLogger $logger) => $logger->googleOauthDeleted(),
 			'mail.google_oauth.deleted',
-			'Google OAuth client for mail accounts was removed',
+			'Google OAuth client for mail accounts was deleted',
 			[],
 		];
-		yield 'Microsoft OAuth configured' => [
-			static fn (AuditLogger $logger) => $logger->microsoftOauthConfigured('client-id', 'tenant'),
-			'mail.microsoft_oauth.configured',
-			'Microsoft OAuth client "client-id" of tenant "tenant" was configured for mail accounts',
+		yield 'Microsoft OAuth updated' => [
+			static fn (AuditLogger $logger) => $logger->microsoftOauthUpdated('client-id', 'tenant'),
+			'mail.microsoft_oauth.updated',
+			'Microsoft OAuth client "client-id" of tenant "tenant" for mail accounts was updated',
 			['clientId' => 'client-id', 'tenantId' => 'tenant'],
 		];
 		yield 'Microsoft OAuth deleted' => [
 			static fn (AuditLogger $logger) => $logger->microsoftOauthDeleted(),
 			'mail.microsoft_oauth.deleted',
-			'Microsoft OAuth client for mail accounts was removed',
+			'Microsoft OAuth client for mail accounts was deleted',
 			[],
 		];
 		yield 'OIDC provider created' => [
@@ -297,10 +297,10 @@ final class AuditLoggerTest extends TestCase {
 			'Anti-spam report addresses were set to "spam@example.com" for spam and "ham@example.com" for not spam',
 			['spamAddress' => 'spam@example.com', 'hamAddress' => 'ham@example.com'],
 		];
-		yield 'anti-spam addresses removed' => [
+		yield 'anti-spam addresses deleted' => [
 			static fn (AuditLogger $logger) => $logger->antispamConfigDeleted(),
 			'mail.antispam_config.deleted',
-			'Anti-spam report addresses were removed',
+			'Anti-spam report addresses were deleted',
 			[],
 		];
 		yield 'LLM processing enabled' => [
@@ -345,7 +345,7 @@ final class AuditLoggerTest extends TestCase {
 		yield 'account settings' => [
 			static fn (AuditLogger $logger, string $delegate, string $owner) => $logger->delegatedAccountSettingsUpdated($delegate, $owner, 7),
 			'mail.delegated_account_settings.updated',
-			'bob patched account <7> on behalf of alice',
+			'bob updated settings for account <7> on behalf of alice',
 			['delegate' => 'bob', 'accountId' => 7, 'owner' => 'alice'],
 		];
 		yield 'account signature' => [
@@ -381,7 +381,7 @@ final class AuditLoggerTest extends TestCase {
 		yield 'alias signature' => [
 			static fn (AuditLogger $logger, string $delegate, string $owner) => $logger->delegatedAliasSignatureUpdated($delegate, $owner, 4),
 			'mail.delegated_alias_signature.updated',
-			'bob updated alias: 4 \'s signature on behalf of alice',
+			'bob updated signature for alias: 4 on behalf of alice',
 			['delegate' => 'bob', 'aliasId' => 4, 'owner' => 'alice'],
 		];
 		yield 'mailbox created' => [
@@ -393,7 +393,7 @@ final class AuditLoggerTest extends TestCase {
 		yield 'mailbox renamed' => [
 			static fn (AuditLogger $logger, string $delegate, string $owner) => $logger->delegatedMailboxRenamed($delegate, $owner, 11, 'Archive'),
 			'mail.delegated_mailbox.renamed',
-			'bob changed mailbox: 11\'s name to Archive on behalf of alice',
+			'bob renamed mailbox: 11 to Archive on behalf of alice',
 			['delegate' => 'bob', 'mailboxId' => 11, 'name' => 'Archive', 'owner' => 'alice'],
 		];
 		yield 'mailbox subscribed' => [
@@ -405,7 +405,7 @@ final class AuditLoggerTest extends TestCase {
 		yield 'mailbox unsubscribed' => [
 			static fn (AuditLogger $logger, string $delegate, string $owner) => $logger->delegatedMailboxSubscriptionUpdated($delegate, $owner, 11, false),
 			'mail.delegated_mailbox.unsubscribed',
-			'bob unsubscribed to mailbox: 11 on behalf of alice',
+			'bob unsubscribed from mailbox: 11 on behalf of alice',
 			['delegate' => 'bob', 'mailboxId' => 11, 'owner' => 'alice'],
 		];
 		yield 'mailbox sync enabled' => [
@@ -477,7 +477,7 @@ final class AuditLoggerTest extends TestCase {
 		yield 'message snoozed' => [
 			static fn (AuditLogger $logger, string $delegate, string $owner) => $logger->delegatedMessageSnoozed($delegate, $owner, 21, 1767225600),
 			'mail.delegated_message.snoozed',
-			'bob snoozed message <21> to <1767225600> on behalf of alice',
+			'bob snoozed message <21> until <1767225600> on behalf of alice',
 			['delegate' => 'bob', 'messageId' => 21, 'snoozedUntil' => 1767225600, 'owner' => 'alice'],
 		];
 		yield 'message unsnoozed' => [
@@ -492,16 +492,16 @@ final class AuditLoggerTest extends TestCase {
 			'bob updated flags on message <21> with [seen=true, flagged=false] on behalf of alice',
 			['delegate' => 'bob', 'messageId' => 21, 'flags' => 'seen=true, flagged=false', 'owner' => 'alice'],
 		];
-		yield 'message tag added' => [
-			static fn (AuditLogger $logger, string $delegate, string $owner) => $logger->delegatedMessageTagAdded($delegate, $owner, 21, '$label1'),
-			'mail.delegated_message_tag.added',
-			'bob added tag <$label1> on message <21> on behalf of alice',
+		yield 'message tag assigned' => [
+			static fn (AuditLogger $logger, string $delegate, string $owner) => $logger->delegatedMessageTagAssigned($delegate, $owner, 21, '$label1'),
+			'mail.delegated_message_tag.assigned',
+			'bob assigned tag <$label1> to message <21> on behalf of alice',
 			['delegate' => 'bob', 'tag' => '$label1', 'messageId' => 21, 'owner' => 'alice'],
 		];
-		yield 'message tag removed' => [
-			static fn (AuditLogger $logger, string $delegate, string $owner) => $logger->delegatedMessageTagRemoved($delegate, $owner, 21, '$label1'),
-			'mail.delegated_message_tag.removed',
-			'bob removed tag <$label1> on message <21> on behalf of alice',
+		yield 'message tag unassigned' => [
+			static fn (AuditLogger $logger, string $delegate, string $owner) => $logger->delegatedMessageTagUnassigned($delegate, $owner, 21, '$label1'),
+			'mail.delegated_message_tag.unassigned',
+			'bob unassigned tag <$label1> from message <21> on behalf of alice',
 			['delegate' => 'bob', 'tag' => '$label1', 'messageId' => 21, 'owner' => 'alice'],
 		];
 		yield 'message deleted' => [

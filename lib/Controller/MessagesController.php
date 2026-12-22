@@ -954,7 +954,7 @@ class MessagesController extends Controller {
 		}
 
 		$this->mailManager->tagMessages($account, $mailbox, $tag, true, $message);
-		$this->auditLogger->delegatedMessageTagAdded($this->userId, $effectiveUserId, $id, $imapLabel);
+		$this->auditLogger->delegatedMessageTagAssigned($this->userId, $effectiveUserId, $id, $imapLabel);
 		return new JSONResponse($tag);
 	}
 
@@ -989,7 +989,7 @@ class MessagesController extends Controller {
 		}
 
 		$this->mailManager->tagMessages($account, $mailbox, $tag, false, $message);
-		$this->auditLogger->delegatedMessageTagRemoved($this->userId, $effectiveUserId, $id, $imapLabel);
+		$this->auditLogger->delegatedMessageTagUnassigned($this->userId, $effectiveUserId, $id, $imapLabel);
 		return new JSONResponse($tag);
 	}
 

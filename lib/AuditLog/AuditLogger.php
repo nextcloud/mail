@@ -48,16 +48,16 @@ class AuditLogger {
 		]);
 	}
 
-	public function delegationCreated(Account $account, string $delegateUserId): void {
-		$this->log('mail.delegation.created', 'User "%s" was allowed to act on behalf of user "%s" for mail account %s', [
+	public function delegationGranted(Account $account, string $delegateUserId): void {
+		$this->log('mail.delegation.granted', 'User "%s" was allowed to act on behalf of user "%s" for mail account %s', [
 			'delegate' => $delegateUserId,
 			'owner' => $account->getUserId(),
 			'accountId' => $account->getId(),
 		]);
 	}
 
-	public function delegationDeleted(Account $account, string $delegateUserId): void {
-		$this->log('mail.delegation.deleted', 'User "%s" is no longer allowed to act on behalf of user "%s" for mail account %s', [
+	public function delegationRevoked(Account $account, string $delegateUserId): void {
+		$this->log('mail.delegation.revoked', 'User "%s" is no longer allowed to act on behalf of user "%s" for mail account %s', [
 			'delegate' => $delegateUserId,
 			'owner' => $account->getUserId(),
 			'accountId' => $account->getId(),
@@ -159,25 +159,25 @@ class AuditLogger {
 		]);
 	}
 
-	public function googleOauthConfigured(string $clientId): void {
-		$this->log('mail.google_oauth.configured', 'Google OAuth client "%s" was configured for mail accounts', [
+	public function googleOauthUpdated(string $clientId): void {
+		$this->log('mail.google_oauth.updated', 'Google OAuth client "%s" for mail accounts was updated', [
 			'clientId' => $clientId,
 		]);
 	}
 
 	public function googleOauthDeleted(): void {
-		$this->log('mail.google_oauth.deleted', 'Google OAuth client for mail accounts was removed', []);
+		$this->log('mail.google_oauth.deleted', 'Google OAuth client for mail accounts was deleted', []);
 	}
 
-	public function microsoftOauthConfigured(string $clientId, string $tenantId): void {
-		$this->log('mail.microsoft_oauth.configured', 'Microsoft OAuth client "%s" of tenant "%s" was configured for mail accounts', [
+	public function microsoftOauthUpdated(string $clientId, string $tenantId): void {
+		$this->log('mail.microsoft_oauth.updated', 'Microsoft OAuth client "%s" of tenant "%s" for mail accounts was updated', [
 			'clientId' => $clientId,
 			'tenantId' => $tenantId,
 		]);
 	}
 
 	public function microsoftOauthDeleted(): void {
-		$this->log('mail.microsoft_oauth.deleted', 'Microsoft OAuth client for mail accounts was removed', []);
+		$this->log('mail.microsoft_oauth.deleted', 'Microsoft OAuth client for mail accounts was deleted', []);
 	}
 
 	public function oidcProviderCreated(OidcProvider $provider): void {
@@ -200,7 +200,7 @@ class AuditLogger {
 	}
 
 	public function antispamConfigDeleted(): void {
-		$this->log('mail.antispam_config.deleted', 'Anti-spam report addresses were removed', []);
+		$this->log('mail.antispam_config.deleted', 'Anti-spam report addresses were deleted', []);
 	}
 
 	public function llmProcessingUpdated(bool $enabled): void {
@@ -232,7 +232,7 @@ class AuditLogger {
 	}
 
 	public function delegatedAccountSettingsUpdated(string $currentUserId, string $effectiveUserId, int $accountId): void {
-		$this->logDelegated($currentUserId, $effectiveUserId, 'mail.delegated_account_settings.updated', '%s patched account <%s> on behalf of %s', [
+		$this->logDelegated($currentUserId, $effectiveUserId, 'mail.delegated_account_settings.updated', '%s updated settings for account <%s> on behalf of %s', [
 			'accountId' => $accountId,
 		]);
 	}
@@ -268,7 +268,7 @@ class AuditLogger {
 	}
 
 	public function delegatedAliasSignatureUpdated(string $currentUserId, string $effectiveUserId, int $aliasId): void {
-		$this->logDelegated($currentUserId, $effectiveUserId, 'mail.delegated_alias_signature.updated', "%s updated alias: %s 's signature on behalf of %s", [
+		$this->logDelegated($currentUserId, $effectiveUserId, 'mail.delegated_alias_signature.updated', '%s updated signature for alias: %s on behalf of %s', [
 			'aliasId' => $aliasId,
 		]);
 	}
@@ -280,7 +280,7 @@ class AuditLogger {
 	}
 
 	public function delegatedMailboxRenamed(string $currentUserId, string $effectiveUserId, int $mailboxId, string $name): void {
-		$this->logDelegated($currentUserId, $effectiveUserId, 'mail.delegated_mailbox.renamed', "%s changed mailbox: %s's name to %s on behalf of %s", [
+		$this->logDelegated($currentUserId, $effectiveUserId, 'mail.delegated_mailbox.renamed', '%s renamed mailbox: %s to %s on behalf of %s', [
 			'mailboxId' => $mailboxId,
 			'name' => $name,
 		]);
@@ -289,7 +289,7 @@ class AuditLogger {
 	public function delegatedMailboxSubscriptionUpdated(string $currentUserId, string $effectiveUserId, int $mailboxId, bool $subscribed): void {
 		[$operation, $message] = $subscribed
 			? ['mail.delegated_mailbox.subscribed', '%s subscribed to mailbox: %s on behalf of %s']
-			: ['mail.delegated_mailbox.unsubscribed', '%s unsubscribed to mailbox: %s on behalf of %s'];
+			: ['mail.delegated_mailbox.unsubscribed', '%s unsubscribed from mailbox: %s on behalf of %s'];
 		$this->logDelegated($currentUserId, $effectiveUserId, $operation, $message, [
 			'mailboxId' => $mailboxId,
 		]);
@@ -335,7 +335,7 @@ class AuditLogger {
 	}
 
 	public function delegatedMessageSnoozed(string $currentUserId, string $effectiveUserId, int $messageId, int $unixTimestamp): void {
-		$this->logDelegated($currentUserId, $effectiveUserId, 'mail.delegated_message.snoozed', '%s snoozed message <%s> to <%s> on behalf of %s', [
+		$this->logDelegated($currentUserId, $effectiveUserId, 'mail.delegated_message.snoozed', '%s snoozed message <%s> until <%s> on behalf of %s', [
 			'messageId' => $messageId,
 			'snoozedUntil' => $unixTimestamp,
 		]);
@@ -358,15 +358,15 @@ class AuditLogger {
 		]);
 	}
 
-	public function delegatedMessageTagAdded(string $currentUserId, string $effectiveUserId, int $messageId, string $imapLabel): void {
-		$this->logDelegated($currentUserId, $effectiveUserId, 'mail.delegated_message_tag.added', '%s added tag <%s> on message <%s> on behalf of %s', [
+	public function delegatedMessageTagAssigned(string $currentUserId, string $effectiveUserId, int $messageId, string $imapLabel): void {
+		$this->logDelegated($currentUserId, $effectiveUserId, 'mail.delegated_message_tag.assigned', '%s assigned tag <%s> to message <%s> on behalf of %s', [
 			'tag' => $imapLabel,
 			'messageId' => $messageId,
 		]);
 	}
 
-	public function delegatedMessageTagRemoved(string $currentUserId, string $effectiveUserId, int $messageId, string $imapLabel): void {
-		$this->logDelegated($currentUserId, $effectiveUserId, 'mail.delegated_message_tag.removed', '%s removed tag <%s> on message <%s> on behalf of %s', [
+	public function delegatedMessageTagUnassigned(string $currentUserId, string $effectiveUserId, int $messageId, string $imapLabel): void {
+		$this->logDelegated($currentUserId, $effectiveUserId, 'mail.delegated_message_tag.unassigned', '%s unassigned tag <%s> from message <%s> on behalf of %s', [
 			'tag' => $imapLabel,
 			'messageId' => $messageId,
 		]);

@@ -57,7 +57,7 @@ class GoogleIntegration {
 			ConfigLexicon::GOOGLE_OAUTH_CLIENT_SECRET,
 			$this->crypto->encrypt($clientSecret),
 		);
-		$this->auditLogger->googleOauthConfigured($clientId);
+		$this->auditLogger->googleOauthUpdated($clientId);
 	}
 
 	public function unlink(): void {
