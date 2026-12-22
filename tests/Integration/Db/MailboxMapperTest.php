@@ -197,6 +197,56 @@ final class MailboxMapperTest extends TestCase {
 		$this->assertSame('Test ', $resultB->getName());
 	}
 
+	public function testMarkContextChatImportScheduledMarksASyncedMailbox(): void {
+		$mailbox = $this->insertSyncedMailbox();
+
+		$marked = $this->mapper->markContextChatImportScheduled($mailbox->getId());
+
+		$this->assertTrue($marked);
+		$this->assertTrue($this->mapper->findById($mailbox->getId())->getContextChatImportScheduled());
+	}
+
+	public function testMarkContextChatImportScheduledMarksASyncedJmapMailbox(): void {
+		$mailbox = $this->insertMailbox();
+		$mailbox->setState('state-1');
+		$this->mapper->update($mailbox);
+
+		$marked = $this->mapper->markContextChatImportScheduled($mailbox->getId());
+
+		$this->assertTrue($marked);
+		$this->assertTrue($this->mapper->findById($mailbox->getId())->getContextChatImportScheduled());
+	}
+
+	public function testMarkContextChatImportScheduledSkipsAMarkedMailbox(): void {
+		$mailbox = $this->insertSyncedMailbox();
+		$mailbox->setContextChatImportScheduled(true);
+		$this->mapper->update($mailbox);
+
+		$marked = $this->mapper->markContextChatImportScheduled($mailbox->getId());
+
+		$this->assertFalse($marked);
+	}
+
+	public function testMarkContextChatImportScheduledSkipsAMailboxWhoseCacheWasReset(): void {
+		$mailbox = $this->insertSyncedMailbox();
+		$mailbox->setSyncNewToken(null);
+		$this->mapper->update($mailbox);
+
+		$marked = $this->mapper->markContextChatImportScheduled($mailbox->getId());
+
+		$this->assertFalse($marked);
+		$this->assertFalse($this->mapper->findById($mailbox->getId())->getContextChatImportScheduled());
+	}
+
+	public function testUnmarkContextChatImportScheduledClearsTheMark(): void {
+		$mailbox = $this->insertSyncedMailbox();
+		$this->mapper->markContextChatImportScheduled($mailbox->getId());
+
+		$this->mapper->unmarkContextChatImportScheduled($mailbox->getId());
+
+		$this->assertFalse($this->mapper->findById($mailbox->getId())->getContextChatImportScheduled());
+	}
+
 	public function testRefreshSyncLocksKeepsTheLocksPastTheTimeout(): void {
 		$mailbox = $this->insertMailbox();
 		$this->mapper->lockForNewSync($mailbox);
@@ -283,5 +333,13 @@ final class MailboxMapperTest extends TestCase {
 		$mailbox->setUnseen(0);
 		$mailbox->setSelectable(true);
 		return $this->mapper->insert($mailbox);
+	}
+
+	private function insertSyncedMailbox(): Mailbox {
+		$mailbox = $this->insertMailbox();
+		$mailbox->setSyncNewToken('VTEsVjE0Mjg1OTkxNDk=');
+		$mailbox->setSyncChangedToken('VTEsVjE0Mjg1OTkxNDk=');
+		$mailbox->setSyncVanishedToken('VTEsVjE0Mjg1OTkxNDk=');
+		return $this->mapper->update($mailbox);
 	}
 }
