@@ -19,6 +19,7 @@ use OCA\Mail\Html\ProxyHmacGenerator;
 use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Service\HtmlPurify\CidURIScheme;
 use OCA\Mail\Service\HtmlPurify\CloseNestedLinks;
+use OCA\Mail\Service\HtmlPurify\NotesURIScheme;
 use OCA\Mail\Service\HtmlPurify\TransformCidDataAttr;
 use OCA\Mail\Service\HtmlPurify\TransformHTMLLinks;
 use OCA\Mail\Service\HtmlPurify\TransformImageSrc;
@@ -155,7 +156,7 @@ class Html {
 		$config->set('HTML.TargetBlank', true);
 
 		// allow cid, http and ftp
-		$config->set('URI.AllowedSchemes', ['cid' => true, 'http' => true, 'https' => true, 'ftp' => true, 'mailto' => true]);
+		$config->set('URI.AllowedSchemes', ['cid' => true, 'http' => true, 'https' => true, 'ftp' => true, 'mailto' => true, 'notes' => true]);
 		$config->set('URI.Host', Util::getServerHostName());
 
 		$config->set('Filter.ExtractStyleBlocks', true);
@@ -199,6 +200,7 @@ class Html {
 
 		$uriSchemeRegistry = HTMLPurifier_URISchemeRegistry::instance();
 		$uriSchemeRegistry->register('cid', new CidURIScheme());
+		$uriSchemeRegistry->register('notes', new NotesURIScheme());
 
 		$uriSchemaData = new \HTMLPurifier_URIScheme_data();
 		$uriSchemaData->allowed_types['image/bmp'] = true;

@@ -593,4 +593,39 @@ final class HtmlTest extends TestCase {
 		$this->assertSame($depth, substr_count($result, '</a>'));
 		$this->assertDoesNotMatchRegularExpression('#<a[^>]*>(?:(?!</a>).)*<a[ >]#s', $result);
 	}
+
+	/**
+	 * @dataProvider notesLinkProvider
+	 */
+	public function testSanitizeHtmlMailBodyKeepsNotesLinks(string $url, string $expected): void {
+		$html = new Html(
+			Server::get(IURLGenerator::class),
+			Server::get(IRequest::class),
+			$this->createStub(ProxyHmacGenerator::class),
+			$this->logger,
+		);
+
+		$sanitized = $html->sanitizeHtmlMailBody(1, '<a href="' . $url . '">Link</a>', []);
+
+		self::assertStringContainsString('href="' . $expected . '"', $sanitized);
+	}
+
+	public static function notesLinkProvider(): \Iterator {
+		yield ['notes://server/database.nsf', 'notes://server/database.nsf'];
+		yield ['Notes://somewhere-else', 'notes://somewhere-else'];
+		yield ['notes:///C12574E4004C2B5F/0/A1B2C3?OpenDocument', 'notes:///C12574E4004C2B5F/0/A1B2C3?OpenDocument'];
+	}
+
+	public function testSanitizeHtmlMailBodyDoesNotLoadImagesFromNotes(): void {
+		$html = new Html(
+			Server::get(IURLGenerator::class),
+			Server::get(IRequest::class),
+			$this->createStub(ProxyHmacGenerator::class),
+			$this->logger,
+		);
+
+		$sanitized = $html->sanitizeHtmlMailBody(1, '<img src="notes://server/image.png">', []);
+
+		self::assertStringNotContainsString('notes:', $sanitized);
+	}
 }
