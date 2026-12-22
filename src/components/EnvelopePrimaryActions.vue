@@ -10,7 +10,8 @@
 
 <script>
 export default {
-	name: 'EnvelopePrimaryActions',
+	// NcActions drops children whose component name doesn't start with "NcAction"
+	name: 'NcActionEnvelopePrimary',
 }
 </script>
 
