@@ -1,3 +1,49 @@
+## [5.13.8](https://github.com/nextcloud/mail/compare/v5.13.7...v5.13.8) (2026-12-22)
+
+
+### Bug Fixes
+
+* **ai:** keep mailbox sync running when a message cannot be summarized ([c202a2f](https://github.com/nextcloud/mail/commit/c202a2fcf05c4ec2ef31eb09ac47d814833555e5)), closes [#14629](https://github.com/nextcloud/mail/issues/14629)
+* **attachments:** truncate long attachment file names ([8b1bbd6](https://github.com/nextcloud/mail/commit/8b1bbd612903055d93f2c610aebe92a8a8f898fb))
+* **avatar:** skip gravatar for addresses it rejects ([b4089ac](https://github.com/nextcloud/mail/commit/b4089acc6f4b383019fef913ed9eb7d5d704b410)), closes [#13314](https://github.com/nextcloud/mail/issues/13314)
+* **composer:** keep the draft id when saving a draft fails ([aff38f7](https://github.com/nextcloud/mail/commit/aff38f793fde341f3693087e05357fd18753ccaf))
+* **composer:** pass the latest text on before it is read ([8a3b193](https://github.com/nextcloud/mail/commit/8a3b19372d9117a4c7073ba48fff562e868d282a))
+* **context_chat:** import every mailbox again after a wipe ([9190298](https://github.com/nextcloud/mail/commit/9190298b26d6fe019349ac434772c9f147d1c266))
+* **context_chat:** import mailboxes that have no task ([76528f1](https://github.com/nextcloud/mail/commit/76528f1ae824f16abed94f35be991cafa86f92e7))
+* **context_chat:** re-import mailboxes reset during the job ([95c4671](https://github.com/nextcloud/mail/commit/95c467120803fca13c0bd3c6732e43ec63636f9d))
+* **context_chat:** Reschedule indexing upon triggerInitialImport call ([69e6d93](https://github.com/nextcloud/mail/commit/69e6d936fc337e7ae01cb384bc6c2cd846980e34))
+* **context_chat:** submit the first message of each new batch ([96aef61](https://github.com/nextcloud/mail/commit/96aef61f2a4d82dba44b0b31cfd0e13dda054963))
+* **db:** avoid deadlocks between preview data writes ([887159e](https://github.com/nextcloud/mail/commit/887159e3f2140f8e61fbb8145435e6de89584e1f))
+* **db:** compare new messages against all known ids ([d9aa56e](https://github.com/nextcloud/mail/commit/d9aa56e530f5970b28b8757d7cbd2de6fdc636c8)), closes [#13699](https://github.com/nextcloud/mail/issues/13699)
+* **deps:** bump bytestream/horde-imap-client from ^2.34.1 to ^2.34.8 ([5ddce2a](https://github.com/nextcloud/mail/commit/5ddce2af136a7b2a6f4c920790bf0b66554f3657))
+* **deps:** Fix npm audit ([3b8a772](https://github.com/nextcloud/mail/commit/3b8a772d9f695ae071ab35ed610e25ee2adf0274))
+* **dns:** Update public suffix list ([30307ba](https://github.com/nextcloud/mail/commit/30307ba7e44cc623ee8e5baca6c2d6d3ee6cf454))
+* **html:** drop style blocks the css parser rejects ([59407ed](https://github.com/nextcloud/mail/commit/59407ed85a6e099ddd1dedd2b3e99413ae784d54))
+* **imap:** do not repeat a refused login ([5cc1538](https://github.com/nextcloud/mail/commit/5cc15386ec58016c330a4923641fe22027cb747e))
+* **imap:** keep the reason of a rate limited login ([1f65a1c](https://github.com/nextcloud/mail/commit/1f65a1cec9eaa4b0a80cb021c1945554864b2f64))
+* **l10n:** Update translations from Transifex ([c933c2e](https://github.com/nextcloud/mail/commit/c933c2e62add406a85d95c37d4ceb6f4329d6b4d))
+* **l10n:** Update translations from Transifex ([c02c2e1](https://github.com/nextcloud/mail/commit/c02c2e12de882fc96823e55bdb838871742c4c9b))
+* **l10n:** Update translations from Transifex ([7985b77](https://github.com/nextcloud/mail/commit/7985b774b298c02a748bfab4cd43ba9c63db36b7))
+* **l10n:** Update translations from Transifex ([d523729](https://github.com/nextcloud/mail/commit/d523729b1f0d200c8718520c7057b83e24e6463b))
+* **l10n:** Update translations from Transifex ([ae35b92](https://github.com/nextcloud/mail/commit/ae35b9237e587949ee8ead83d933ce938f0278aa))
+* **l10n:** Update translations from Transifex ([1b92b46](https://github.com/nextcloud/mail/commit/1b92b469055c25079266feff5241adb2da3ecc9e))
+* **phishing:** only warn when the sender name fully matches a contact ([3113067](https://github.com/nextcloud/mail/commit/3113067ced1ede6edc40edf848f4ad8ce5f9d044)), closes [#14692](https://github.com/nextcloud/mail/issues/14692)
+* **provisioning:** disable accounts by their stored password ([fb772b1](https://github.com/nextcloud/mail/commit/fb772b1a0db8da613fbe82ca5c0aa3e3f57ec690)), closes [#13807](https://github.com/nextcloud/mail/issues/13807)
+* **sync:** keep every message of a thread in the singleton view ([e1848ac](https://github.com/nextcloud/mail/commit/e1848ac5301fccf43e03444b407afdddd7ac77c8))
+* **sync:** log unreachable mail servers of the repair sync at info ([f7a0903](https://github.com/nextcloud/mail/commit/f7a0903ca1d0a408657612cc92fcce949feeba15))
+* **sync:** reset the mailbox cache in one transaction ([60d1500](https://github.com/nextcloud/mail/commit/60d1500657f80f6246c31e1b085a2908648d483e))
+* **sync:** store the sync token read before fetching ([463b749](https://github.com/nextcloud/mail/commit/463b749ac3d11ed9240fbac17d0422ae1e382430)), closes [#10711](https://github.com/nextcloud/mail/issues/10711)
+* **tasks:** use the app version in the PRODID ([f384840](https://github.com/nextcloud/mail/commit/f384840ad72e2eebe841f3418b28b584019cbb78))
+* **ui:** keep unchanged drafts when closing them ([c9e5f3f](https://github.com/nextcloud/mail/commit/c9e5f3f0e1abe4535ba4629d28e2fc6a49324969)), closes [#13283](https://github.com/nextcloud/mail/issues/13283)
+* **ui:** mark every inbox as read from the unified inbox ([8f8f32b](https://github.com/nextcloud/mail/commit/8f8f32bb013b53906fd57d0e2ead0ccca2dc976f)), closes [#3487](https://github.com/nextcloud/mail/issues/3487) [#2686](https://github.com/nextcloud/mail/issues/2686) [#14689](https://github.com/nextcloud/mail/issues/14689)
+* **ui:** remember the composer size after a reload ([9d686d6](https://github.com/nextcloud/mail/commit/9d686d6641f67872338ebf833f5fe9cdc4b8c02b))
+* **ui:** remember the reply position after a reload ([e887d41](https://github.com/nextcloud/mail/commit/e887d413e141ae351132e13e96f7514f26dceca9))
+* **ui:** reset the clear cache state when clearing fails ([333b2e4](https://github.com/nextcloud/mail/commit/333b2e4aba29228177f065b7bbc84e5b8afd03c9))
+* **ui:** show new messages after a search is cleared ([74e6fb4](https://github.com/nextcloud/mail/commit/74e6fb433ac4dc8561e1bf8bcb91967124f48553))
+* **ui:** start bottom replies below the quote ([ac886ab](https://github.com/nextcloud/mail/commit/ac886ab289474cee336942242b06b986f69eb5e2))
+
+
+
 ## [5.13.7](https://github.com/nextcloud/mail/compare/v5.13.6...v5.13.7) (2026-12-15)
 
 
