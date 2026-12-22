@@ -155,4 +155,19 @@ class LocalAttachmentMapperTest extends TestCase {
 		$this->assertEquals($this->localMessageIds[0], $foundAttachments[0]->getLocalMessageId());
 		$this->assertEquals($this->localMessageIds[1], $foundAttachments[1]->getLocalMessageId());
 	}
+
+	public function testInsertTruncatesLongFileName(): void {
+		$max = LocalAttachment::FILE_NAME_MAX_LENGTH;
+		$attachment = LocalAttachment::fromParams([
+			'fileName' => str_repeat('日', $max + 45) . '.pdf',
+			'mimeType' => 'application/pdf',
+			'userId' => $this->user1,
+			'createdAt' => $this->timeFactory->getTime()
+		]);
+
+		$attachment = $this->mapper->insert($attachment);
+
+		$found = $this->mapper->find($this->user1, $attachment->getId());
+		$this->assertSame(str_repeat('日', $max - 4) . '.pdf', $found->getFileName());
+	}
 }
