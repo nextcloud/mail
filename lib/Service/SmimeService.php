@@ -18,6 +18,7 @@ use Horde_Mime_Headers;
 use Horde_Mime_Headers_ContentParam_ContentType;
 use Horde_Mime_Part;
 use OCA\Mail\AddressList;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\SmimeCertificate;
 use OCA\Mail\Db\SmimeCertificateMapper;
 use OCA\Mail\Exception\ServiceException;
@@ -33,6 +34,7 @@ use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\ICertificateManager;
 use OCP\ITempManager;
 use OCP\Security\ICrypto;
+use Psr\Log\LoggerInterface;
 
 class SmimeService {
 	private ITempManager $tempManager;
@@ -44,6 +46,8 @@ class SmimeService {
 		ICertificateManager $certificateManager,
 		ICrypto $crypto,
 		private SmimeCertificateMapper $certificateMapper,
+		private LoggerInterface $logger,
+		private AuditLogger $auditLogger,
 	) {
 		$this->tempManager = $tempManager;
 		$this->certificateManager = $certificateManager;
@@ -249,6 +253,25 @@ class SmimeService {
 	}
 
 	/**
+	 * Enrich a stored certificate for display, surfacing unreadable certificates
+	 * as an error state instead of throwing.
+	 *
+	 * @param SmimeCertificate $certificate
+	 * @return EnrichedSmimeCertificate
+	 */
+	public function enrichCertificateOrError(SmimeCertificate $certificate): EnrichedSmimeCertificate {
+		try {
+			return $this->enrichCertificate($certificate);
+		} catch (ServiceException|SmimeCertificateParserException $e) {
+			$this->logger->warning('S/MIME certificate {id} cannot be read', [
+				'id' => $certificate->getId(),
+				'exception' => $e,
+			]);
+			return new EnrichedSmimeCertificate($certificate, null, $e->getMessage());
+		}
+	}
+
+	/**
 	 * Check if the given private key corresponds to the given certificate.
 	 *
 	 * @param string $certificate X509 certificate encoded as PEM
@@ -327,6 +350,7 @@ class SmimeService {
 	public function deleteCertificate(int $id, string $userId): void {
 		$certificate = $this->certificateMapper->find($id, $userId);
 		$this->certificateMapper->delete($certificate);
+		$this->auditLogger->smimeCertificateDeleted($certificate);
 	}
 
 	/**
@@ -354,7 +378,9 @@ class SmimeService {
 			}
 			$certificate->setPrivateKey($this->crypto->encrypt($privateKeyData));
 		}
-		return $this->certificateMapper->insert($certificate);
+		$certificate = $this->certificateMapper->insert($certificate);
+		$this->auditLogger->smimeCertificateCreated($certificate);
+		return $certificate;
 	}
 
 	/**

@@ -956,6 +956,7 @@ OC.L10N.register(
     "Certificate name" : "Numele certificatului",
     "E-mail address" : "Adresă de e-mail",
     "Valid until" : "Valabil până la",
+    "Invalid certificate" : "Certificat nevalid",
     "No certificate imported yet" : "Încă nu a fost importat niciun certificat",
     "Import certificate" : "Importă un certificat",
     "PKCS #12 Certificate" : "Certificat PKCS #12",

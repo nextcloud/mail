@@ -39,38 +39,7 @@ class FilterBuilder {
 
 			$commands[] = '# ' . $filter['name'];
 
-			$tests = [];
-			foreach ($filter['tests'] as $test) {
-				if ($test['values'] === []) {
-					continue;
-				}
-				if ($test['field'] === 'subject') {
-					$tests[] = sprintf(
-						'header :%s "Subject" %s',
-						$test['operator'],
-						SieveUtils::stringList($test['values']),
-					);
-				}
-				if ($test['field'] === 'to') {
-					$tests[] = sprintf(
-						'address :%s :all "To" %s',
-						$test['operator'],
-						SieveUtils::stringList($test['values']),
-					);
-				}
-				if ($test['field'] === 'from') {
-					$tests[] = sprintf(
-						'address :%s :all "From" %s',
-						$test['operator'],
-						SieveUtils::stringList($test['values']),
-					);
-				}
-			}
-
-			if ($filter['operator'] === self::OPERATOR_TRUE) {
-				$tests[] = 'true';
-			}
-
+			$tests = $this->buildTests($filter);
 			if (count($tests) === 0) {
 				// skip filter without tests
 				$commands[] = '# No valid tests found';
@@ -101,7 +70,7 @@ class FilterBuilder {
 				if ($action['type'] === 'stop') {
 					$actions[] = 'stop;';
 				}
-				if ($action['type'] === 'redirect' && !empty($action['recipient'])) {
+				if ($this->isRedirectWithRecipient($action)) {
 					$extensions[] = 'copy';
 					// :copy leaves the implicit keep in place, which a plain redirect would cancel
 					$actions[] = sprintf(
@@ -160,6 +129,69 @@ class FilterBuilder {
 		}
 
 		return implode(self::SIEVE_NEWLINE, $lines);
+	}
+
+	/**
+	 * @return list<string>
+	 */
+	public function getRedirectRecipients(array $filters): array {
+		$recipients = [];
+		foreach ($filters as $filter) {
+			if ($filter['enable'] === false || $this->buildTests($filter) === []) {
+				continue;
+			}
+
+			foreach ($filter['actions'] as $action) {
+				if ($this->isRedirectWithRecipient($action)) {
+					$recipients[] = $action['recipient'];
+				}
+			}
+		}
+
+		return array_values(array_unique($recipients));
+	}
+
+	/**
+	 * @return list<string>
+	 */
+	private function buildTests(array $filter): array {
+		$tests = [];
+		foreach ($filter['tests'] as $test) {
+			if ($test['values'] === []) {
+				continue;
+			}
+			if ($test['field'] === 'subject') {
+				$tests[] = sprintf(
+					'header :%s "Subject" %s',
+					$test['operator'],
+					SieveUtils::stringList($test['values']),
+				);
+			}
+			if ($test['field'] === 'to') {
+				$tests[] = sprintf(
+					'address :%s :all "To" %s',
+					$test['operator'],
+					SieveUtils::stringList($test['values']),
+				);
+			}
+			if ($test['field'] === 'from') {
+				$tests[] = sprintf(
+					'address :%s :all "From" %s',
+					$test['operator'],
+					SieveUtils::stringList($test['values']),
+				);
+			}
+		}
+
+		if ($filter['operator'] === self::OPERATOR_TRUE) {
+			$tests[] = 'true';
+		}
+
+		return $tests;
+	}
+
+	private function isRedirectWithRecipient(array $action): bool {
+		return $action['type'] === 'redirect' && !empty($action['recipient']);
 	}
 
 	private function sanitizeFlag(string $flag): string {

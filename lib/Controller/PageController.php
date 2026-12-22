@@ -345,7 +345,7 @@ class PageController extends Controller {
 		$this->initialStateService->provideInitialState(
 			'smime-certificates',
 			array_map(
-				fn (SmimeCertificate $certificate) => $this->smimeService->enrichCertificate($certificate),
+				fn (SmimeCertificate $certificate) => $this->smimeService->enrichCertificateOrError($certificate),
 				$this->smimeService->findAllCertificates($user->getUID()),
 			),
 		);

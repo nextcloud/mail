@@ -18,6 +18,7 @@ use Horde_Imap_Client_Interaction_Server;
 use Horde_Imap_Client_Tokenize;
 use OCA\Mail\Account;
 use OCA\Mail\Attachment;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Contracts\IMailboxConnector;
 use OCA\Mail\Contracts\IMessageConnector;
 use OCA\Mail\Db\MailAccount;
@@ -61,6 +62,7 @@ final class MailManagerTest extends TestCase {
 	private MessageTagsMapper&MockObject $messageTagsMapper;
 
 	private ThreadMapper&MockObject $threadMapper;
+	private AuditLogger&MockObject $auditLogger;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -73,6 +75,7 @@ final class MailManagerTest extends TestCase {
 		$this->tagMapper = $this->createMock(TagMapper::class);
 		$this->messageTagsMapper = $this->createMock(MessageTagsMapper::class);
 		$this->threadMapper = $this->createMock(ThreadMapper::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 
 		$this->manager = new MailManager(
 			$this->mailboxMapper,
@@ -84,6 +87,7 @@ final class MailManagerTest extends TestCase {
 			$this->protocolFactory,
 			new ImapFlag(),
 			$this->threadMapper,
+			$this->auditLogger,
 		);
 	}
 
@@ -977,6 +981,42 @@ final class MailManagerTest extends TestCase {
 		);
 	}
 
+	public function testDeleteMailbox(): void {
+		$account = $this->createMock(Account::class);
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$mailboxConnector = $this->createMock(IMailboxConnector::class);
+		$this->protocolFactory->expects(self::once())
+			->method('mailboxConnector')
+			->with($account)
+			->willReturn($mailboxConnector);
+		$mailboxConnector->expects(self::once())
+			->method('delete')
+			->with($account, $mailbox);
+		$this->auditLogger->expects(self::once())
+			->method('mailboxDeleted')
+			->with($account, $mailbox);
+
+		$this->manager->deleteMailbox($account, $mailbox);
+	}
+
+	public function testDeleteMailboxThatTheServerRefuses(): void {
+		$account = $this->createMock(Account::class);
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$mailboxConnector = $this->createMock(IMailboxConnector::class);
+		$this->protocolFactory->method('mailboxConnector')
+			->willReturn($mailboxConnector);
+		$mailboxConnector->method('delete')
+			->willThrowException(new ServiceException('Could not delete mailbox'));
+		$this->auditLogger->expects(self::never())
+			->method('mailboxDeleted');
+
+		$this->expectException(ServiceException::class);
+
+		$this->manager->deleteMailbox($account, $mailbox);
+	}
+
 	public function testClearMailboxWithoutMessagesDoesNothing(): void {
 		$account = $this->createMock(Account::class);
 		$mailbox = new Mailbox();
@@ -1033,6 +1073,9 @@ final class MailManagerTest extends TestCase {
 		$this->dbMessageMapper->expects(self::exactly(2))
 			->method('update');
 
+		$this->auditLogger->expects(self::once())
+			->method('mailboxCleared')
+			->with($account, $inbox);
 		$this->manager->clearMailbox($account, $inbox);
 	}
 

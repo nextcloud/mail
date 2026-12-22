@@ -13,6 +13,7 @@ use ChristophWurst\Nextcloud\Testing\TestCase;
 use Closure;
 use Horde_Imap_Client_Data_Capability_Imap;
 use Horde_Imap_Client_Exception;
+use Horde_Imap_Client_Exception_NoSupportExtension;
 use Horde_Imap_Client_Exception_ServerResponse;
 use Horde_Imap_Client_Ids;
 use Horde_Imap_Client_Interaction_Server;
@@ -54,6 +55,7 @@ class ExpiringCache extends ArrayCache {
  */
 class TestableHordeImapClient extends HordeImapClient {
 	public bool $loginSucceeds = false;
+	public int $sentIds = 0;
 	public ?Closure $duringLogin = null;
 	public string $errorMessage = 'Authentication failed.';
 	public int $errorCode = Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED;
@@ -61,6 +63,12 @@ class TestableHordeImapClient extends HordeImapClient {
 	public function __construct() {
 		// Skip Horde constructor
 		$this->_setInit('capability', new Horde_Imap_Client_Data_Capability_Imap());
+	}
+
+	#[\Override]
+	public function sendID($info = null) {
+		$this->sentIds++;
+		throw new Horde_Imap_Client_Exception_NoSupportExtension('ID');
 	}
 
 	protected function imapLogin() {
@@ -330,6 +338,16 @@ final class HordeImapClientTest extends TestCase {
 			['username' => 'user', 'password' => 'secret', 'hostspec' => 'localhost'],
 			$this->createMock(IMAPClientFactory::class),
 		);
+	}
+
+	public function testDoesNotSendAnEmptyId(): void {
+		$client = $this->client();
+		$client->loginSucceeds = true;
+		$client->capability->add('ID');
+
+		$client->login();
+
+		$this->assertSame(0, $client->sentIds);
 	}
 
 	private function refusedLogins(int $count): void {

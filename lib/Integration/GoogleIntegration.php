@@ -12,6 +12,7 @@ namespace OCA\Mail\Integration;
 use Exception;
 use OCA\Mail\Account;
 use OCA\Mail\AppInfo\Application;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\ConfigLexicon;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Http\Client\IClientService;
@@ -36,6 +37,7 @@ class GoogleIntegration {
 		IClientService $clientService,
 		IURLGenerator $urlGenerator,
 		private LoggerInterface $logger,
+		private AuditLogger $auditLogger,
 	) {
 		$this->timeFactory = $timeFactory;
 		$this->clientService = $clientService;
@@ -55,6 +57,7 @@ class GoogleIntegration {
 			ConfigLexicon::GOOGLE_OAUTH_CLIENT_SECRET,
 			$this->crypto->encrypt($clientSecret),
 		);
+		$this->auditLogger->googleOauthUpdated($clientId);
 	}
 
 	public function unlink(): void {
@@ -66,6 +69,7 @@ class GoogleIntegration {
 			Application::APP_ID,
 			ConfigLexicon::GOOGLE_OAUTH_CLIENT_SECRET,
 		);
+		$this->auditLogger->googleOauthDeleted();
 	}
 
 	public function getClientId(): string {

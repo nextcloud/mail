@@ -12,6 +12,7 @@ namespace OCA\Mail\Integration;
 use Exception;
 use OCA\Mail\Account;
 use OCA\Mail\AppInfo\Application;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\ConfigLexicon;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Http\Client\IClientService;
@@ -35,6 +36,7 @@ class MicrosoftIntegration {
 		IClientService $clientService,
 		IURLGenerator $urlGenerator,
 		private LoggerInterface $logger,
+		private AuditLogger $auditLogger,
 	) {
 		$this->timeFactory = $timeFactory;
 		$this->clientService = $clientService;
@@ -67,6 +69,7 @@ class MicrosoftIntegration {
 			ConfigLexicon::MICROSOFT_OAUTH_CLIENT_SECRET,
 			$this->crypto->encrypt($clientSecret),
 		);
+		$this->auditLogger->microsoftOauthUpdated($clientId, $this->getTenantId());
 	}
 
 	public function unlink(): void {
@@ -82,6 +85,7 @@ class MicrosoftIntegration {
 			Application::APP_ID,
 			ConfigLexicon::MICROSOFT_OAUTH_CLIENT_SECRET,
 		);
+		$this->auditLogger->microsoftOauthDeleted();
 	}
 
 	public function getTenantId(): string {

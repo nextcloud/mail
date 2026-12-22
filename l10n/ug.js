@@ -804,6 +804,7 @@ OC.L10N.register(
     "Certificate name" : "گۇۋاھنامە ئىسمى",
     "E-mail address" : "ئېلېكترونلۇق خەت ئادرېسى",
     "Valid until" : "كۈچكە ئىگە",
+    "Invalid certificate" : "ئىناۋەتسىز گۇۋاھنامە",
     "No certificate imported yet" : "تېخى ئىمپورت قىلىنغان گۇۋاھنامە يوق",
     "Import certificate" : "گۇۋاھنامە ئەكىرىش",
     "PKCS #12 Certificate" : "PKCS # 12 گۇۋاھنامىسى",

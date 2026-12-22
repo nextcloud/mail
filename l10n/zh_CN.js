@@ -877,6 +877,7 @@ OC.L10N.register(
     "Certificate name" : "证书名称",
     "E-mail address" : "电子邮件地址",
     "Valid until" : "有效期至",
+    "Invalid certificate" : "证书无效",
     "No certificate imported yet" : "尚未导入证书",
     "Import certificate" : "导入证书",
     "PKCS #12 Certificate" : "PKCS #12 证书",

@@ -61,7 +61,8 @@ export default function mainStore() {
 		},
 
 		isOneLineLayout: (state) => state.list,
-		getInternalAddresses: (state) => state.internalAddress?.filter((internalAddress) => internalAddress !== undefined),
+		getInternalAddresses: (state) => state.internalAddress,
+		highlightExternalAddresses: (state) => state.getPreference('internal-addresses', 'false') === 'true',
 		getMailboxesAndSubmailboxesByAccountId: (state) => (accountId) => Object.values(state.mailboxes).filter((mailbox) => mailbox.accountId === accountId),
 	}
 }

@@ -11,6 +11,7 @@ namespace OCA\Mail\Tests\Unit\Service;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Account;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\AliasMapper;
 use OCA\Mail\Db\Delegation;
 use OCA\Mail\Db\DelegationMapper;
@@ -26,10 +27,8 @@ use OCA\Mail\Service\DelegationService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Utility\ITimeFactory;
-use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IUser;
 use OCP\IUserManager;
-use OCP\Log\Audit\CriticalActionPerformedEvent;
 use OCP\Notification\IManager;
 use OCP\Notification\INotification;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -45,7 +44,7 @@ final class DelegationServiceTest extends TestCase {
 	private IUserManager&MockObject $userManager;
 	private IManager&MockObject $notificationManager;
 	private ITimeFactory&MockObject $timeFactory;
-	private IEventDispatcher&MockObject $eventDispatcher;
+	private AuditLogger&MockObject $auditLogger;
 	private LoggerInterface&MockObject $logger;
 	private DelegationService $service;
 
@@ -63,7 +62,7 @@ final class DelegationServiceTest extends TestCase {
 		$this->userManager = $this->createMock(IUserManager::class);
 		$this->notificationManager = $this->createMock(IManager::class);
 		$this->timeFactory = $this->createMock(ITimeFactory::class);
-		$this->eventDispatcher = $this->createMock(IEventDispatcher::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
 
 		$this->service = new DelegationService(
@@ -76,7 +75,7 @@ final class DelegationServiceTest extends TestCase {
 			$this->userManager,
 			$this->notificationManager,
 			$this->timeFactory,
-			$this->eventDispatcher,
+			$this->auditLogger,
 			$this->logger,
 		);
 
@@ -125,6 +124,10 @@ final class DelegationServiceTest extends TestCase {
 				return $d;
 			});
 
+		$this->auditLogger->expects($this->once())
+			->method('delegationGranted')
+			->with($this->account, 'delegatee');
+
 		$result = $this->service->delegate($this->account, 'delegatee', 'owner');
 
 		$this->assertEquals(1, $result->getAccountId());
@@ -143,6 +146,9 @@ final class DelegationServiceTest extends TestCase {
 
 		$this->delegationMapper->expects($this->never())
 			->method('insert');
+
+		$this->auditLogger->expects(self::never())
+			->method('delegationGranted');
 
 		$this->expectException(DelegationExistsException::class);
 
@@ -188,6 +194,10 @@ final class DelegationServiceTest extends TestCase {
 			->method('delete')
 			->with($delegation);
 
+		$this->auditLogger->expects($this->once())
+			->method('delegationRevoked')
+			->with($this->account, 'delegatee');
+
 		$this->service->unDelegate($this->account, 'delegatee', 'owner');
 	}
 
@@ -201,6 +211,9 @@ final class DelegationServiceTest extends TestCase {
 
 		$this->delegationMapper->expects($this->never())
 			->method('delete');
+
+		$this->auditLogger->expects(self::never())
+			->method('delegationRevoked');
 
 		$this->service->unDelegate($this->account, 'delegatee', 'owner');
 	}
@@ -494,21 +507,5 @@ final class DelegationServiceTest extends TestCase {
 			->with($notification);
 
 		$this->service->unDelegate($this->account, 'delegatee', 'owner');
-	}
-
-	public function testLogDelegatedActionDispatchesEvent(): void {
-		$this->eventDispatcher->expects($this->once())
-			->method('dispatchTyped')
-			->with($this->callback(fn ($event) => $event instanceof CriticalActionPerformedEvent
-				&& $event->getLogMessage() === 'delegatee performed an action on behalf of owner'));
-
-		$this->service->logDelegatedAction('delegatee', 'owner', 'delegatee performed an action on behalf of owner');
-	}
-
-	public function testLogDelegatedActionSkipsWhenNotDelegated(): void {
-		$this->eventDispatcher->expects($this->never())
-			->method('dispatchTyped');
-
-		$this->service->logDelegatedAction('owner', 'owner', 'owner performed an action on their own account');
 	}
 }

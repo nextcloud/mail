@@ -755,8 +755,8 @@ final class MessageMapperTest extends TestCase {
 		$insert->executeStatement();
 		$id = $insert->getLastInsertId();
 
-		$foundNewest = $this->mapper->findNewIds($mailbox, [$id + 1], null, IMailSearch::ORDER_NEWEST_FIRST);
-		$foundOldest = $this->mapper->findNewIds($mailbox, [$id + 1], null, IMailSearch::ORDER_OLDEST_FIRST);
+		$foundNewest = $this->mapper->findNewIds($mailbox, [$id + 1], null, IMailSearch::ORDER_NEWEST_FIRST, true);
+		$foundOldest = $this->mapper->findNewIds($mailbox, [$id + 1], null, IMailSearch::ORDER_OLDEST_FIRST, true);
 
 		self::assertCount(1, $foundNewest);
 		self::assertCount(1, $foundOldest);
@@ -764,7 +764,7 @@ final class MessageMapperTest extends TestCase {
 
 	/**
 	 * A spoofed Date header before the Unix epoch yields a negative sent_at;
-	 * the newest-first fallback boundary must not exclude it
+	 * newest first must still find it when the passed IDs do not exist
 	 */
 	public function testFindNewIdsCoalescenceWithNegativeSentAt(): void {
 		$mailbox = new Mailbox();
@@ -781,9 +781,50 @@ final class MessageMapperTest extends TestCase {
 		$insert->executeStatement();
 		$id = $insert->getLastInsertId();
 
-		$foundNewest = $this->mapper->findNewIds($mailbox, [$id + 1], null, IMailSearch::ORDER_NEWEST_FIRST);
+		$foundNewest = $this->mapper->findNewIds($mailbox, [$id + 1], null, IMailSearch::ORDER_NEWEST_FIRST, true);
 
 		self::assertCount(1, $foundNewest);
+	}
+
+	public function testFindNewIdsWithoutKnownIds(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$this->insertMessage(1, 1);
+
+		$newIds = $this->mapper->findNewIds($mailbox, [], null, IMailSearch::ORDER_NEWEST_FIRST, true);
+
+		self::assertSame([], $newIds);
+	}
+
+	public function testFindNewIdsAcrossSeveralChunks(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$ids = [];
+		foreach (range(0, 1501) as $position) {
+			$ids[$position] = $this->insertThreadMessage(1, 'thread-' . $position, $position, true);
+		}
+		$knownIds = $ids;
+		unset($knownIds[0], $knownIds[750], $knownIds[1200], $knownIds[1501]);
+
+		$newestFirst = $this->mapper->findNewIds($mailbox, $knownIds, null, IMailSearch::ORDER_NEWEST_FIRST, true);
+		$oldestFirst = $this->mapper->findNewIds($mailbox, $knownIds, null, IMailSearch::ORDER_OLDEST_FIRST, true);
+
+		self::assertSame([$ids[1501], $ids[1200], $ids[750]], $newestFirst);
+		self::assertSame([$ids[0], $ids[750], $ids[1200]], $oldestFirst);
+	}
+
+	public function testFindNewIdsReturnsEveryNewMessageOfAThreadOnlyWhenNotThreaded(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		[$first, $firstReply, $secondReply] = $this->insertThreads(1, ['thread' => [true, true, true]])['thread'];
+
+		$singletonNewestFirst = $this->mapper->findNewIds($mailbox, [$first], null, IMailSearch::ORDER_NEWEST_FIRST, false);
+		$singletonOldestFirst = $this->mapper->findNewIds($mailbox, [$secondReply], null, IMailSearch::ORDER_OLDEST_FIRST, false);
+		$threaded = $this->mapper->findNewIds($mailbox, [$first], null, IMailSearch::ORDER_NEWEST_FIRST, true);
+
+		self::assertSame([$secondReply, $firstReply], $singletonNewestFirst);
+		self::assertSame([$first, $firstReply], $singletonOldestFirst);
+		self::assertSame([$secondReply], $threaded);
 	}
 
 	public function testFindIdsByQuery(): void {
