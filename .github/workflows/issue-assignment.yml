@@ -1,0 +1,64 @@
+# SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Issue assignment
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+# Parallel runs would all pick the same person, and without the queue GitHub cancels waiting runs
+concurrency:
+  group: issue-assignment
+  queue: max
+
+jobs:
+  assign:
+    runs-on: ubuntu-latest-low
+
+    steps:
+      - name: Assign the maintainer whose last assignment is the oldest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
+          # The users have to match the groupware-mail-maintainers team, which github.token can't read
+          QUERY: |
+            query($owner: String!, $repo: String!, $number: Int!) {
+              ChristophWurst: user(login: "ChristophWurst") { ...maintainer }
+              DerDreschner: user(login: "DerDreschner") { ...maintainer }
+              GretaD: user(login: "GretaD") { ...maintainer }
+              kesselb: user(login: "kesselb") { ...maintainer }
+              repository(owner: $owner, name: $repo) {
+                issue(number: $number) { assignees { totalCount } }
+                issues(first: 100, orderBy: { field: CREATED_AT, direction: DESC }) {
+                  nodes {
+                    timelineItems(last: 10, itemTypes: [ASSIGNED_EVENT]) {
+                      nodes { ... on AssignedEvent { createdAt assignee { ... on User { login } } } }
+                    }
+                  }
+                }
+              }
+            }
+            fragment maintainer on User { login status { indicatesLimitedAvailability } }
+          FILTER: |
+            select(.data.repository.issue.assignees.totalCount == 0)
+            | [.data.repository.issues.nodes[].timelineItems.nodes[]] as $assignments
+            | [
+                .data
+                | del(.repository)[]
+                | select(.login != env.ISSUE_AUTHOR and .status.indicatesLimitedAvailability != true)
+                | .login
+              ]
+            | min_by(. as $login | [$assignments[] | select(.assignee.login == $login) | .createdAt] | max)
+            // empty
+        run: |
+          assignee=$(gh api graphql -F owner='{owner}' -F repo='{repo}' -F number="$ISSUE_NUMBER" -f query="$QUERY" --jq "$FILTER")
+          if [ -n "$assignee" ]; then
+            # GitHub can ignore an assignee without an error, so check that the user is in the response
+            gh api "repos/{owner}/{repo}/issues/$ISSUE_NUMBER/assignees" -f "assignees[]=$assignee" --jq '.assignees[].login' | grep -x "$assignee"
+          fi
