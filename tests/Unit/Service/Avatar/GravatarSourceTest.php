@@ -76,4 +76,26 @@ final class GravatarSourceTest extends TestCase {
 
 		$this->assertNull($actualAvatar);
 	}
+
+	public function testFetchLocalPartTooLong(): void {
+		$email = 'a-very-long-list-name-confirm+0123456789abcdef0123456789abcdef01234567@lists.example';
+		$avatarFactory = $this->createStub(AvatarFactory::class);
+		$this->clientService->expects($this->never())
+			->method('newClient');
+
+		$actualAvatar = $this->source->fetch('currentUser', $email, $avatarFactory);
+
+		$this->assertNull($actualAvatar);
+	}
+
+	public function testFetchNonAsciiDomain(): void {
+		$email = 'user@bücher.example';
+		$avatarFactory = $this->createStub(AvatarFactory::class);
+		$this->clientService->expects($this->never())
+			->method('newClient');
+
+		$actualAvatar = $this->source->fetch('currentUser', $email, $avatarFactory);
+
+		$this->assertNull($actualAvatar);
+	}
 }
