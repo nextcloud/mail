@@ -593,4 +593,40 @@ final class HtmlTest extends TestCase {
 		$this->assertSame($depth, substr_count($result, '</a>'));
 		$this->assertDoesNotMatchRegularExpression('#<a[^>]*>(?:(?!</a>).)*<a[ >]#s', $result);
 	}
+
+	/**
+	 * @dataProvider schemelessHrefProvider
+	 */
+	public function testSanitizeHtmlMailBodyResolvesSchemelessHref(string $href, string $expected): void {
+		$result = $this->sanitizeMailBody("<a href=\"$href\">link</a>");
+
+		$this->assertStringContainsString("href=\"$expected\"", $result);
+	}
+
+	public static function schemelessHrefProvider(): \Iterator {
+		yield 'domain with path and query' => ['www.example.com/unsubscribe?token=abc', 'https://www.example.com/unsubscribe?token=abc'];
+		yield 'bare domain' => ['www.example.com', 'https://www.example.com'];
+		yield 'internationalized domain' => ['bücher.de/x', 'https://xn--bcher-kva.de/x'];
+		yield 'userinfo in first segment' => ['trusted.example@other.example/path', 'trusted.example@other.example/path'];
+		yield 'relative path' => ['unsubscribe/confirm', 'unsubscribe/confirm'];
+		yield 'absolute path' => ['/unsubscribe', '/unsubscribe'];
+		yield 'fragment only' => ['#section', '#section'];
+		yield 'query only' => ['?token=abc', '?token=abc'];
+	}
+
+	public function testSanitizeHtmlMailBodyProxiesSchemelessImage(): void {
+		$urlGenerator = $this->createStub(IURLGenerator::class);
+		$urlGenerator->method('linkToRoute')->willReturn('/apps/mail/proxy?id=42&hmac=abc');
+		$request = $this->createStub(IRequest::class);
+		$hmacGenerator = $this->createMock(ProxyHmacGenerator::class);
+		$hmacGenerator->expects(self::once())
+			->method('generate')
+			->with(42, 'https://www.example.com/logo.png')
+			->willReturn('abc');
+
+		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$result = $html->sanitizeHtmlMailBody(42, '<img src="www.example.com/logo.png" alt="">', []);
+
+		$this->assertStringContainsString('src=https%3A%2F%2Fwww.example.com%2Flogo.png', $result);
+	}
 }
