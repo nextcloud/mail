@@ -263,4 +263,27 @@ describe('ThreadEnvelope', () => {
 
 		expect(view.vm.isJunk).toBe(false)
 	})
+
+	it('keeps the delete button in the header while more actions are open', async () => {
+		store.accountsUnmapped[ACCOUNT_ID] = { archiveMailboxId: null }
+		store.mailboxes[MAILBOX_ID] = { myAcls: undefined }
+		vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000)
+		vi.spyOn(store, 'getEnvelopeTags').mockReturnValue([])
+		vi.spyOn(store, 'fetchMessage').mockResolvedValue({ attachments: [], itineraries: [], smime: {} })
+		vi.spyOn(ThreadEnvelope.methods, 'handleThreadScrolling').mockImplementation(() => {})
+		const view = shallowMount(ThreadEnvelope, {
+			global: {
+				mixins: [Nextcloud],
+				stubs: {
+					MenuEnvelope: { template: '<div><slot /></div>' },
+					NcActionButton: { template: '<button><slot /></button>' },
+				},
+			},
+			props: { ...baseProps(), expanded: true, envelope: { ...baseProps().envelope, to: [], cc: [] } },
+		})
+
+		await view.setData({ recomputeMenuSize: 1, moreActionsOpen: true })
+
+		expect(view.text()).toContain('Delete message')
+	})
 })
