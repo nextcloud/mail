@@ -28,6 +28,7 @@ export default {
 	gap: 10px;
 
 	.material-design-icon {
+		align-self: center;
 		margin-bottom: -15px;
 	}
 }
