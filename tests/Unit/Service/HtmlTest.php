@@ -664,4 +664,17 @@ final class HtmlTest extends TestCase {
 		$this->assertMatchesRegularExpression('#<li><p>Approve the draft</p></li>#', $result);
 		$this->assertMatchesRegularExpression('#<li><p>Send the invoice</p></li>#', $result);
 	}
+
+	public function testSanitizeHtmlMailBodyKeepsLinkAroundTableAfterEmbeddedImage(): void {
+		// a large attribute inside the link (embedded base64 image) can make
+		// the flow-content gate's regex error out; that must still take the
+		// HTML 5 path and keep the table inside the link
+		$result = $this->sanitizeMailBody(
+			'<a href="https://x.example"><img src="data:image/png;base64,'
+			. str_repeat('QUJD', 12000)
+			. '"><table><tr><td>t</td></tr></table></a>'
+		);
+
+		$this->assertStringContainsString('</table></a>', $result);
+	}
 }
