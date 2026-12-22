@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2022 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -15,6 +15,10 @@ const pinia = createPinia()
 vi.mock('../../../service/DiscoveryService.ts', async (importOriginal) => ({
 	...await importOriginal(),
 	discover: vi.fn(),
+}))
+
+vi.mock('../../../service/OauthStateService.js', () => ({
+	generateOauthState: vi.fn().mockResolvedValue('state'),
 }))
 
 describe('AccountForm', () => {
@@ -105,6 +109,28 @@ describe('AccountForm', () => {
 		await view.vm.onSubmit()
 
 		expect(view.vm.feedback).toBe(feedback)
+	})
+
+	it('reports a blocked authorization pop-up and removes the temporary account', async () => {
+		const account = { id: 13, emailAddress: 'tom@tom.turbo' }
+		view.vm.mode = 'manual'
+		Object.assign(view.vm.imapConfig, {
+			imapHost: 'imap.gmail.com',
+			imapPort: 993,
+			imapUser: 'tom@tom.turbo',
+			smtpHost: 'smtp.gmail.com',
+			smtpPort: 465,
+			smtpUser: 'tom@tom.turbo',
+		})
+		vi.spyOn(store, 'startAccountSetup').mockResolvedValue(account)
+		vi.spyOn(store, 'deleteAccount').mockResolvedValue()
+		vi.spyOn(window, 'open').mockReturnValue(null)
+
+		await view.vm.onSubmit()
+
+		expect(window.open).toHaveBeenCalledTimes(1)
+		expect(store.deleteAccount).toHaveBeenCalledWith(account)
+		expect(view.vm.feedback).toBe('Authorization pop-up blocked. Allow pop-ups for this site and try again.')
 	})
 
 	describe('rate limited login', () => {

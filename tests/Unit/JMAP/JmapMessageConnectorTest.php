@@ -17,12 +17,15 @@ use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
+use OCA\Mail\Events\MailboxCacheClearedEvent;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\JMAP\JmapMessageAdapter;
 use OCA\Mail\JMAP\JmapMessageConnector;
 use OCA\Mail\Service\JMAP\JmapOperationsService;
 use OCA\Mail\Service\Search\SearchQuery;
+use OCP\DB\Exception as DBException;
 use OCP\EventDispatcher\IEventDispatcher;
+use OCP\IDBConnection;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
@@ -30,6 +33,8 @@ final class JmapMessageConnectorTest extends TestCase {
 	private JmapOperationsService&MockObject $jmapOperationsService;
 	private MessageMapper&MockObject $dbMessageMapper;
 	private MailboxMapper&MockObject $mailboxMapper;
+	private IEventDispatcher&MockObject $eventDispatcher;
+	private IDBConnection&MockObject $db;
 	private JmapMessageConnector $connector;
 	private Account&MockObject $account;
 	private Mailbox $mailbox;
@@ -40,6 +45,8 @@ final class JmapMessageConnectorTest extends TestCase {
 		$this->jmapOperationsService = $this->createMock(JmapOperationsService::class);
 		$this->dbMessageMapper = $this->createMock(MessageMapper::class);
 		$this->mailboxMapper = $this->createMock(MailboxMapper::class);
+		$this->eventDispatcher = $this->createMock(IEventDispatcher::class);
+		$this->db = $this->createMock(IDBConnection::class);
 		$this->account = $this->createMock(Account::class);
 		$this->mailbox = new Mailbox();
 		$this->mailbox->setId(7);
@@ -51,8 +58,9 @@ final class JmapMessageConnectorTest extends TestCase {
 			$this->createMock(JmapMessageAdapter::class),
 			$this->dbMessageMapper,
 			$this->mailboxMapper,
-			$this->createMock(IEventDispatcher::class),
+			$this->eventDispatcher,
 			$this->createMock(LoggerInterface::class),
+			$this->db,
 		);
 	}
 
@@ -285,5 +293,116 @@ final class JmapMessageConnectorTest extends TestCase {
 		foreach ($pages as $page) {
 			yield $page;
 		}
+	}
+
+	public function testFlagMessagesSkipsMessagesThatNoLongerExist(): void {
+		$existing = new Message();
+		$existing->setRemoteId('r1');
+		$existing->setFlagSeen(false);
+		$gone = new Message();
+		$gone->setRemoteId('r2');
+		$this->jmapOperationsService->expects(self::once())
+			->method('entityModifyFlags')
+			->with(['$seen' => true], 'r1', 'r2')
+			->willReturn(['r1' => true, 'r2' => 'notFound']);
+
+		$result = $this->connector->flagMessages($this->account, $this->mailbox, 'seen', true, $existing, $gone);
+
+		self::assertSame([$existing], $result);
+		self::assertTrue($existing->getFlagSeen());
+	}
+
+	public function testFlagMessagesThrowsOnOtherErrors(): void {
+		$message = new Message();
+		$message->setRemoteId('r1');
+		$this->jmapOperationsService->method('entityModifyFlags')
+			->willReturn(['r1' => 'forbidden']);
+
+		$this->expectException(ServiceException::class);
+
+		$this->connector->flagMessages($this->account, $this->mailbox, 'seen', true, $message);
+	}
+
+	public function testMarkFolderReadFlagsTheUnreadMessagesOfTheMailbox(): void {
+		$this->jmapOperationsService->expects(self::once())
+			->method('entityIdentifiers')
+			->with('mailbox-1', [['attribute' => 'tagAbsent', 'value' => '$seen']])
+			->willReturn(['state' => 's1', 'list' => ['r1', 'r2']]);
+		$this->jmapOperationsService->expects(self::once())
+			->method('entityModifyFlags')
+			->with(['$seen' => true], 'r1', 'r2')
+			->willReturn(['r1' => true, 'r2' => 'notFound']);
+
+		$this->connector->markFolderRead($this->account, $this->mailbox);
+	}
+
+	public function testMarkFolderReadWithoutUnreadMessages(): void {
+		$this->jmapOperationsService->method('entityIdentifiers')
+			->willReturn(['state' => 's1', 'list' => []]);
+		$this->jmapOperationsService->expects(self::never())
+			->method('entityModifyFlags');
+
+		$this->connector->markFolderRead($this->account, $this->mailbox);
+	}
+
+	public function testMarkFolderReadWithoutRemoteId(): void {
+		$mailbox = new Mailbox();
+		$this->jmapOperationsService->expects(self::never())
+			->method('entityIdentifiers');
+
+		$this->connector->markFolderRead($this->account, $mailbox);
+	}
+
+	public function testMarkFolderReadThrowsOnOtherErrors(): void {
+		$this->jmapOperationsService->method('entityIdentifiers')
+			->willReturn(['state' => 's1', 'list' => ['r1', 'r2']]);
+		$this->jmapOperationsService->method('entityModifyFlags')
+			->willReturn(['r1' => 'forbidden', 'r2' => true]);
+
+		$this->expectException(ServiceException::class);
+
+		$this->connector->markFolderRead($this->account, $this->mailbox);
+	}
+
+	public function testClearCacheClearsAndAnnouncesTheCacheInOneTransaction(): void {
+		$this->mailbox->setState('state-1');
+		$steps = [];
+		$this->db->method('beginTransaction')
+			->willReturnCallback(function () use (&$steps): void {
+				$steps[] = 'begin';
+			});
+		$this->db->method('commit')
+			->willReturnCallback(function () use (&$steps): void {
+				$steps[] = 'commit';
+			});
+		$this->dbMessageMapper->method('deleteAll')
+			->with($this->mailbox)
+			->willReturnCallback(function () use (&$steps): void {
+				$steps[] = 'clear cache';
+			});
+		$this->mailboxMapper->method('update')
+			->willReturnCallback(function (Mailbox $mailbox) use (&$steps): Mailbox {
+				$steps[] = $mailbox->isCached() ? 'save cached mailbox' : 'save uncached mailbox';
+				return $mailbox;
+			});
+		$this->eventDispatcher->method('dispatchTyped')
+			->willReturnCallback(function (object $event) use (&$steps): void {
+				$this->assertInstanceOf(MailboxCacheClearedEvent::class, $event);
+				$this->assertSame($this->mailbox, $event->getMailbox());
+				$steps[] = 'announce';
+			});
+
+		$this->connector->clearCache($this->account, $this->mailbox);
+
+		$this->assertSame(['begin', 'clear cache', 'save uncached mailbox', 'announce', 'commit'], $steps);
+	}
+
+	public function testClearCacheRollsBackAFailedStateUpdate(): void {
+		$this->mailboxMapper->method('update')->willThrowException(new DBException('update failed'));
+		$this->db->expects($this->once())->method('rollBack');
+		$this->db->expects($this->never())->method('commit');
+		$this->expectException(DBException::class);
+
+		$this->connector->clearCache($this->account, $this->mailbox);
 	}
 }

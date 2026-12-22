@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -51,5 +51,43 @@ describe('MailboxThread', () => {
 		popovers.forEach((popover) => {
 			expect(popover.props('triggers')).toEqual(['hover', 'focus'])
 		})
+	})
+
+	it('moves focus to the closed message in the list', async () => {
+		const item = document.createElement('li')
+		item.dataset.envelopeId = '123'
+		const anchor = document.createElement('a')
+		anchor.href = '#'
+		anchor.className = 'list-item__anchor'
+		item.appendChild(anchor)
+		document.body.appendChild(item)
+
+		const view = shallowMount(MailboxThread, {
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route: { name: 'message', params: { mailboxId: 'inbox', threadId: '123' }, query: {} },
+					$router: { replace: vi.fn().mockResolvedValue() },
+				},
+				stubs: {
+					NcAppContent: { template: '<div><slot name="list" /></div>' },
+				},
+				directives: {
+					infiniteScroll: {},
+					shortkey: {},
+				},
+			},
+			props: {
+				account: { accountId: 1 },
+				mailbox: { databaseId: 'inbox' },
+			},
+		})
+
+		await view.vm.hideMessage()
+
+		expect(document.activeElement).toBe(anchor)
+
+		item.remove()
+		view.unmount()
 	})
 })

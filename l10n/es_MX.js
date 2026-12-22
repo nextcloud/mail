@@ -254,7 +254,6 @@ OC.L10N.register(
     "You tentatively accepted this invitation" : "Has aceptado tentativamente esta invitación",
     "You declined this invitation" : "Has rechazado esta invitación",
     "You already reacted to this invitation" : "Ya has reaccionado a esta invitación",
-    "You have been invited to an event" : "Has sido invitado a un evento",
     "This event was cancelled" : "Este evento fue cancelado",
     "Save to" : "Guardar en",
     "Select" : "Seleccionar",
@@ -390,6 +389,7 @@ OC.L10N.register(
     "Date:" : "Fecha:",
     "Tag already exists" : "La etiqueta ya existe",
     "Error loading message" : "Se presentó un error al cargar el mensaje",
-    "Checking mail host connectivity" : "Comprobando la conectividad del host de correo"
+    "Checking mail host connectivity" : "Comprobando la conectividad del host de correo",
+    "You have been invited to an event" : "Has sido invitado a un evento"
 },
 "nplurals=3; plural=n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;");

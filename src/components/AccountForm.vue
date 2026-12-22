@@ -171,7 +171,7 @@ import IconCheck from 'vue-material-design-icons/Check.vue'
 import AccountFormDiscoveryProgress from './AccountFormDiscoveryProgress.vue'
 import AccountFormImap from './AccountFormImap.vue'
 import AccountFormJmap from './AccountFormJmap.vue'
-import { CONSENT_ABORTED, getUserConsent } from '../integration/oauth.js'
+import { CONSENT_ABORTED, CONSENT_BLOCKED, getUserConsent } from '../integration/oauth.js'
 import logger from '../logger.js'
 import { PROTOCOL_IMAP, PROTOCOL_JMAP } from '../models/accountServerConfig.ts'
 import { discover, DiscoveryError } from '../service/DiscoveryService.ts'
@@ -732,6 +732,8 @@ export default {
 				this.feedback = t('mail', 'Account already exists')
 			} else if (['IMAP', 'SMTP', 'JMAP'].includes(error.data?.service)) {
 				this.feedback = connectionErrorMessage(error.data.error, error.data.service)
+			} else if (error.message === CONSENT_BLOCKED) {
+				this.feedback = t('mail', 'Authorization pop-up blocked. Allow pop-ups for this site and try again.')
 			} else if (error.message === CONSENT_ABORTED) {
 				this.feedback = t('mail', 'Authorization pop-up closed')
 			} else if (error.response?.status === 429 || (error instanceof DiscoveryError && error.status === 429)) {

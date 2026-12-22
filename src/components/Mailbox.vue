@@ -389,7 +389,7 @@ export default {
 					continue
 				}
 
-				if (!mailbox.isSubscribed) {
+				if (!mailbox.isSubscribed || mailbox.attributes?.includes('\\noselect')) {
 					continue
 				}
 

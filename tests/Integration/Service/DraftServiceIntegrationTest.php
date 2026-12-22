@@ -38,6 +38,7 @@ use OCP\IDBConnection;
 use OCP\IURLGenerator;
 use OCP\IUser;
 use OCP\Server;
+use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
@@ -70,11 +71,9 @@ final class DraftServiceIntegrationTest extends TestCase {
 	/** @var Folder */
 	private $userFolder;
 
-	/** @var AccountService|\PHPUnit\Framework\MockObject\MockObject */
-	private $accountService;
+	private AccountService&MockObject $accountService;
 
-	/** @var ITimeFactory|\PHPUnit\Framework\MockObject\MockObject */
-	private $timeFactory;
+	private ITimeFactory&MockObject $timeFactory;
 
 	protected function setUp(): void {
 		parent::setUp();

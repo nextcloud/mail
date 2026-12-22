@@ -140,7 +140,6 @@ OC.L10N.register(
     "You tentatively accepted this invitation" : "Aceptesti esta invitación provisionalmente",
     "You declined this invitation" : "Refuguesti esta invitación",
     "You already reacted to this invitation" : "Yá reaicionesti a esta invitación",
-    "You have been invited to an event" : "Convidáronte a un eventu",
     "This event was cancelled" : "Esti eventu anulóse",
     "Select" : "Seleicionar",
     "Comment" : "Comentariu",
@@ -329,6 +328,7 @@ OC.L10N.register(
     "Tag name cannot be empty" : "El nome de la etiqueta nun pue tar baleru",
     "Tag already exists" : "La etiqueta yá esiste",
     "Error loading message" : "Hebo un error al cargar el mensaxe",
+    "You have been invited to an event" : "Convidáronte a un eventu",
     "Set tag" : "Afitar la etiqueta",
     "Unset tag" : "Quitar la etiqueta"
 },

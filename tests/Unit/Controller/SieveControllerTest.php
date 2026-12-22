@@ -20,8 +20,7 @@ use OCP\Security\IRemoteHostValidator;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class SieveControllerTest extends TestCase {
-	/** @var IRemoteHostValidator|MockObject */
-	private $remoteHostValidator;
+	private IRemoteHostValidator&MockObject $remoteHostValidator;
 
 	/** @var ServiceMockObject */
 	private $serviceMock;
@@ -51,17 +50,18 @@ final class SieveControllerTest extends TestCase {
 	}
 
 	public function testUpdateAccountDisable(): void {
+		$mailAccount = new MailAccount();
 		$mailAccountMapper = $this->serviceMock->getParameter('mailAccountMapper');
 		$mailAccountMapper->expects($this->once())
 			->method('find')
 			->with($this->userId, 2)
-			->willReturn(new MailAccount());
+			->willReturn($mailAccount);
 		$mailAccountMapper->expects($this->once())
 			->method('save');
-		$this->serviceMock->getParameter('delegationService')
+		$this->serviceMock->getParameter('auditLogger')
 			->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId updated sieve settings for account <2> on behalf of $this->userId");
+			->method('sieveAccountUpdated')
+			->with($mailAccount);
 
 		$response = $this->sieveController->updateAccount(2, false, '', 0, '', '', '');
 
@@ -70,13 +70,18 @@ final class SieveControllerTest extends TestCase {
 	}
 
 	public function testUpdateAccountEnable(): void {
+		$mailAccount = new MailAccount();
 		$mailAccountMapper = $this->serviceMock->getParameter('mailAccountMapper');
 		$mailAccountMapper->expects($this->once())
 			->method('find')
 			->with($this->userId, 2)
-			->willReturn(new MailAccount());
+			->willReturn($mailAccount);
 		$mailAccountMapper->expects($this->once())
 			->method('save');
+		$this->serviceMock->getParameter('auditLogger')
+			->expects($this->once())
+			->method('sieveAccountUpdated')
+			->with($mailAccount);
 
 		$response = $this->sieveController->updateAccount(2, true, 'localhost', 4190, 'user', 'password', '');
 
@@ -139,14 +144,29 @@ final class SieveControllerTest extends TestCase {
 		$sieveService->expects($this->once())
 			->method('updateActiveScript')
 			->with($this->userId, 2, 'sieve script');
-		$this->serviceMock->getParameter('delegationService')
+		$this->serviceMock->getParameter('auditLogger')
 			->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId updated the active sieve script for account <2> on behalf of $this->userId");
+			->method('sieveScriptUpdated')
+			->with(2, $this->userId);
 
 		$response = $this->sieveController->updateActiveScript(2, 'sieve script');
 
 		$this->assertEquals(200, $response->getStatus());
 		$this->assertEquals([], $response->getData());
+	}
+
+	public function testUpdateActiveScriptRejected(): void {
+		$this->serviceMock->getParameter('sieveService')
+			->expects($this->once())
+			->method('updateActiveScript')
+			->willThrowException(new Exception('syntax error'));
+		$this->serviceMock->getParameter('auditLogger')
+			->expects($this->never())
+			->method('sieveScriptUpdated');
+
+		$response = $this->sieveController->updateActiveScript(2, 'sieve script');
+
+		$this->assertEquals(422, $response->getStatus());
+		$this->assertEquals(['message' => 'syntax error'], $response->getData());
 	}
 }

@@ -27,11 +27,9 @@ use Psr\Log\LoggerInterface;
 use Throwable;
 
 final class ErrorMiddlewareTest extends TestCase {
-	/** @var IConfig|MockObject */
-	private $config;
+	private IConfig&MockObject $config;
 
-	/** @var LoggerInterface|MockObject */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
 	/** @var ErrorMiddleware */
 	private $middleware;

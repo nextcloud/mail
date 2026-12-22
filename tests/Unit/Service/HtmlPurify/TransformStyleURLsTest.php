@@ -18,7 +18,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 
 final class TransformStyleURLsTest extends TestCase {
 	private TransformStyleURLs $transform;
-	private IURLGenerator|MockObject $urlGenerator;
+	private IURLGenerator&MockObject $urlGenerator;
 
 	protected function setUp(): void {
 		parent::setUp();

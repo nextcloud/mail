@@ -24,19 +24,24 @@ class ContactCheck {
 
 	public function run(string $userId, string $fn, string $email): PhishingDetectionResult {
 		$emails = [];
+		$normalizedFn = mb_strtolower(trim($fn));
 		$contacts = $this->contactIntegration->getContactsWithName($userId, $fn);
 		foreach ($contacts as $contact) {
 			if (!isset($contact['email'])) {
 				continue;
 			}
+			$label = $contact['label'] ?? null;
+			$isNameMatch = $normalizedFn !== '' && is_string($label) && mb_strtolower(trim($label)) === $normalizedFn;
 			foreach ($contact['email'] as $contactEmail) {
-				$emails[] = $contactEmail;
-				if (strcasecmp($contactEmail, $email) == 0) {
+				if (strcasecmp($contactEmail, $email) === 0) {
 					return new PhishingDetectionResult(PhishingDetectionResult::CONTACTS_CHECK, false);
+				}
+				if ($isNameMatch) {
+					$emails[] = $contactEmail;
 				}
 			}
 		}
-		if (count($emails) == 1) {
+		if (count($emails) === 1) {
 			return new PhishingDetectionResult(PhishingDetectionResult::CONTACTS_CHECK, true, $this->l10n->t('Sender email: %1$s is not in the address book, but the sender name: %2$s is in the address book with the following email: %3$s', [$email, $fn, $emails[0]]));
 		} elseif (count($emails) > 1) {
 			return new PhishingDetectionResult(PhishingDetectionResult::CONTACTS_CHECK, true, $this->l10n->t('Sender email: %1$s is not in the address book, but the sender name: %2$s is in the address book with the following emails: %3$s', [$email, $fn, implode(', ', $emails)]));

@@ -17,8 +17,8 @@ use PHPUnit\Framework\MockObject\MockObject;
 
 final class ContactCheckTest extends TestCase {
 
-	private IL10N|MockObject $l10n;
-	private ContactsIntegration|MockObject $contactsIntegration;
+	private IL10N&MockObject $l10n;
+	private ContactsIntegration&MockObject $contactsIntegration;
 	private ContactCheck|MockObject $service;
 
 	protected function setUp(): void {
@@ -68,6 +68,7 @@ final class ContactCheckTest extends TestCase {
 		$email = 'jhon@example.com' ;
 		$contacts = [
 			[
+				'label' => 'John Doe',
 				'email' => ['jhonDoe@example.com']
 			]
 		];

@@ -17,19 +17,16 @@ use OCP\IConfig;
 use OCP\IGroupManager;
 use OCP\IUser;
 use OCP\IUserManager;
+use PHPUnit\Framework\MockObject\MockObject;
 
 final class ContactsIntegrationTest extends TestCase {
-	/** @var IManager */
-	private $contactsManager;
+	private IManager&MockObject $contactsManager;
 
-	/** @var IGroupManager */
-	private $groupManager;
+	private IGroupManager&MockObject $groupManager;
 
-	/** @var IUserManager */
-	private $userManager;
+	private IUserManager&MockObject $userManager;
 
-	/** @var IConfig */
-	private $config;
+	private IConfig&MockObject $config;
 
 	/** @var ContactsIntegration */
 	private $contactsIntegration;
@@ -578,7 +575,7 @@ final class ContactsIntegrationTest extends TestCase {
 		$this->contactsManager->expects($this->once())
 			->method('isEnabled')
 			->willReturn(true);
-		$this->config->method('getAppValue')
+		$this->config->expects($this->atLeast(3))->method('getAppValue')
 			->willReturnMap([
 				['core', 'shareapi_allow_share_dialog_user_enumeration', 'yes', 'yes'],
 				['core', 'shareapi_restrict_user_enumeration_to_group', 'no', 'no'],
@@ -616,7 +613,7 @@ final class ContactsIntegrationTest extends TestCase {
 		$this->contactsManager->expects($this->once())
 			->method('isEnabled')
 			->willReturn(true);
-		$this->config->method('getAppValue')
+		$this->config->expects($this->atLeast(3))->method('getAppValue')
 			->willReturnMap([
 				['core', 'shareapi_allow_share_dialog_user_enumeration', 'yes', 'yes'],
 				['core', 'shareapi_restrict_user_enumeration_to_group', 'no', 'no'],
@@ -654,7 +651,7 @@ final class ContactsIntegrationTest extends TestCase {
 		$this->contactsManager->expects($this->once())
 			->method('isEnabled')
 			->willReturn(true);
-		$this->config->method('getAppValue')
+		$this->config->expects($this->atLeast(3))->method('getAppValue')
 			->willReturnMap([
 				['core', 'shareapi_allow_share_dialog_user_enumeration', 'yes', 'yes'],
 				['core', 'shareapi_restrict_user_enumeration_to_group', 'no', 'no'],
@@ -686,7 +683,7 @@ final class ContactsIntegrationTest extends TestCase {
 		$this->contactsManager->expects($this->once())
 			->method('isEnabled')
 			->willReturn(true);
-		$this->config->method('getAppValue')
+		$this->config->expects($this->atLeast(3))->method('getAppValue')
 			->willReturnMap([
 				['core', 'shareapi_allow_share_dialog_user_enumeration', 'yes', 'yes'],
 				['core', 'shareapi_restrict_user_enumeration_to_group', 'no', 'no'],
@@ -706,7 +703,7 @@ final class ContactsIntegrationTest extends TestCase {
 		$this->contactsManager->expects($this->once())
 			->method('isEnabled')
 			->willReturn(true);
-		$this->config->method('getAppValue')
+		$this->config->expects($this->atLeast(3))->method('getAppValue')
 			->willReturnMap([
 				['core', 'shareapi_allow_share_dialog_user_enumeration', 'yes', 'yes'],
 				['core', 'shareapi_restrict_user_enumeration_to_group', 'no', 'no'],
@@ -743,7 +740,7 @@ final class ContactsIntegrationTest extends TestCase {
 		$this->contactsManager->expects($this->once())
 			->method('isEnabled')
 			->willReturn(true);
-		$this->config->method('getAppValue')
+		$this->config->expects($this->atLeast(3))->method('getAppValue')
 			->willReturnMap([
 				['core', 'shareapi_allow_share_dialog_user_enumeration', 'yes', 'yes'],
 				['core', 'shareapi_restrict_user_enumeration_to_group', 'no', 'yes'],
@@ -788,7 +785,7 @@ final class ContactsIntegrationTest extends TestCase {
 		$this->contactsManager->expects($this->once())
 			->method('isEnabled')
 			->willReturn(true);
-		$this->config->method('getAppValue')
+		$this->config->expects($this->atLeast(3))->method('getAppValue')
 			->willReturnMap([
 				['core', 'shareapi_allow_share_dialog_user_enumeration', 'yes', 'yes'],
 				['core', 'shareapi_restrict_user_enumeration_to_group', 'no', 'yes'],

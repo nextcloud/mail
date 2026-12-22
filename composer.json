@@ -18,7 +18,7 @@
 		"arthurhoaro/favicon": "^2.0.1",
 		"bamarni/composer-bin-plugin": "^1.9.1",
 		"bytestream/horde-exception": "^2.2.0",
-		"bytestream/horde-imap-client": "^2.34.5",
+		"bytestream/horde-imap-client": "^2.34.8",
 		"bytestream/horde-mail": "^2.7.3",
 		"bytestream/horde-mime": "^2.14.2",
 		"bytestream/horde-stream": "^1.7.2",
@@ -33,7 +33,7 @@
 		"glenscott/url-normalizer": "^1.4",
 		"gravatarphp/gravatar": "dev-master#6b9f6a45477ce48285738d9d0c3f0dbf97abe263",
 		"hamza221/html2text": "^1.0",
-		"jeremykendall/php-domain-parser": "^6.4.1",
+		"jeremykendall/php-domain-parser": "^6.5.0",
 		"nextcloud/horde-managesieve": "^1.0.1",
 		"nextcloud/horde-smtp": "^1.0.3",
 		"nextcloud/kitinerary": "^1.0",
@@ -43,15 +43,15 @@
 		"phpmailer/dkimvalidator": "^0.3.1",
 		"rubix/ml": "2.6.1",
 		"sabberworm/php-css-parser": "^9.5.0",
-		"sebastiankrupinski/jmap-client-php": "^2.7.4",
+		"sebastiankrupinski/jmap-client-php": "^2.9.0",
 		"wamania/php-stemmer": "4.0 as 3.0",
-		"youthweb/urllinker": "^2.2.1"
+		"youthweb/urllinker": "^2.3.0"
 	},
 	"provide": {
 		"psr/log": "^1.0.4|^2|^3"
 	},
 	"require-dev": {
-		"psalm/phar": "7.11.0",
+		"psalm/phar": "7.26.0",
 		"roave/security-advisories": "dev-master"
 	},
 	"autoload": {
@@ -69,8 +69,8 @@
 			"@lint-8.2-or-earlier",
 			"@lint-8.3-or-later"
 		],
-		"lint-8.2-or-earlier": "[ $(php -r \"echo PHP_VERSION_ID;\") -ge 80300 ] || find . -type f -name '*.php' -not -path './vendor/*' -not -path './vendor-bin/*' -not -path './tests/stubs/*' -print0 | xargs -0 -n1 -P$(nproc) php -l",
-		"lint-8.3-or-later": "[ $(php -r \"echo PHP_VERSION_ID;\") -lt 80300 ] || find . -type f -name '*.php' -not -path './vendor/*' -not -path './vendor-bin/*' -not -path './tests/stubs/*' -print0 | xargs -0 -n200 -P$(nproc) php -l",
+		"lint-8.2-or-earlier": "[ $(php -r \"echo PHP_VERSION_ID;\") -ge 80300 ] || find . -type f -name '*.php' -not -path './vendor/*' -not -path './vendor-bin/*' -not -path './tests/stubs/*' -print0 | xargs -0 -n1 -P$(nproc) php -n -l",
+		"lint-8.3-or-later": "[ $(php -r \"echo PHP_VERSION_ID;\") -lt 80300 ] || find . -type f -name '*.php' -not -path './vendor/*' -not -path './vendor-bin/*' -not -path './tests/stubs/*' -print0 | xargs -0 -n200 -P$(nproc) php -n -l",
 		"psalm": "psalm.phar",
 		"psalm:fix": "psalm.phar --alter --issues=InvalidReturnType,InvalidNullableReturnType,MismatchingDocblockParamType,MismatchingDocblockReturnType,MissingParamType,InvalidFalsableReturnType",
 		"post-install-cmd": [

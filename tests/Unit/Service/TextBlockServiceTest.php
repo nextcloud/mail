@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Tests\Unit\Service;
 
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\TextBlock;
 use OCA\Mail\Db\TextBlockMapper;
 use OCA\Mail\Db\TextBlockShare;
@@ -23,19 +24,17 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
 final class TextBlockServiceTest extends TestCase {
-	/** @var TextBlockMapper|MockObject */
-	private $textBlockMapper;
+	private TextBlockMapper&MockObject $textBlockMapper;
 
-	/** @var TextBlockShareMapper|MockObject */
-	private $textBlockShareMapper;
+	private TextBlockShareMapper&MockObject $textBlockShareMapper;
 
-	/** @var IUserManager|MockObject */
-	private $userManager;
+	private IUserManager&MockObject $userManager;
 
-	/** @var IGroupManager|MockObject */
-	private $groupManager;
+	private IGroupManager&MockObject $groupManager;
 
 	private SharingRestrictionService&MockObject $sharingRestrictionService;
+
+	private AuditLogger&MockObject $auditLogger;
 
 	/** @var TextBlockService */
 	private $textBlockService;
@@ -46,6 +45,7 @@ final class TextBlockServiceTest extends TestCase {
 		$this->userManager = $this->createMock(IUserManager::class);
 		$this->groupManager = $this->createMock(IGroupManager::class);
 		$this->sharingRestrictionService = $this->createMock(SharingRestrictionService::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 
 		$this->textBlockService = new TextBlockService(
 			$this->textBlockMapper,
@@ -53,6 +53,7 @@ final class TextBlockServiceTest extends TestCase {
 			$this->groupManager,
 			$this->userManager,
 			$this->sharingRestrictionService,
+			$this->auditLogger,
 		);
 	}
 
@@ -177,6 +178,11 @@ final class TextBlockServiceTest extends TestCase {
 				return true;
 			}));
 
+		$this->auditLogger->expects($this->once())
+			->method('textBlockShareCreated')
+			->with(self::callback(static fn (TextBlockShare $share): bool => $share->getTextBlockId() === $textBlockId
+				&& $share->getShareWith() === $shareWith
+				&& $share->getType() === TextBlockShare::TYPE_USER));
 		$this->textBlockService->share($textBlockId, 'bob', $shareWith);
 	}
 
@@ -274,6 +280,11 @@ final class TextBlockServiceTest extends TestCase {
 				return true;
 			}));
 
+		$this->auditLogger->expects($this->once())
+			->method('textBlockShareCreated')
+			->with(self::callback(static fn (TextBlockShare $share): bool => $share->getTextBlockId() === $textBlockId
+				&& $share->getShareWith() === $groupId
+				&& $share->getType() === TextBlockShare::TYPE_GROUP));
 		$this->textBlockService->shareWithGroup($textBlockId, 'bob', $groupId);
 	}
 
@@ -285,6 +296,8 @@ final class TextBlockServiceTest extends TestCase {
 			->with('bob', $sharee)
 			->willReturn(false);
 		$this->textBlockShareMapper->expects($this->never())->method('insert');
+		$this->auditLogger->expects(self::never())
+			->method('textBlockShareCreated');
 
 		$this->expectException(UserNotFoundException::class);
 		$this->expectExceptionMessage('Sharee does not exist');
@@ -299,6 +312,8 @@ final class TextBlockServiceTest extends TestCase {
 			->with('bob', 'group-a')
 			->willReturn(false);
 		$this->textBlockShareMapper->expects($this->never())->method('insert');
+		$this->auditLogger->expects(self::never())
+			->method('textBlockShareCreated');
 
 		$this->expectException(UserNotFoundException::class);
 		$this->expectExceptionMessage('Group does not exist');
@@ -320,6 +335,9 @@ final class TextBlockServiceTest extends TestCase {
 			->method('delete')
 			->with($textBlockShare);
 
+		$this->auditLogger->expects($this->once())
+			->method('textBlockShareDeleted')
+			->with($textBlockShare);
 		$this->textBlockService->unshare($textBlockId, $shareWith);
 	}
 

@@ -23,12 +23,12 @@ use PHPUnit\Framework\MockObject\MockObject;
 
 final class PhishingDetectionServiceTest extends TestCase {
 
-	private ContactCheck|MockObject $contactCheck;
-	private CustomEmailCheck|MockObject $customEmailCheck;
-	private DateCheck|MockObject $dateCheck;
-	private ReplyToCheck|MockObject $replyToCheck;
-	private LinkCheck|MockObject $linkCheck;
-	private ImapFlagCheck $imapFlagCheck;
+	private ContactCheck&MockObject $contactCheck;
+	private CustomEmailCheck&MockObject $customEmailCheck;
+	private DateCheck&MockObject $dateCheck;
+	private ReplyToCheck&MockObject $replyToCheck;
+	private LinkCheck&MockObject $linkCheck;
+	private ImapFlagCheck&MockObject $imapFlagCheck;
 	private PhishingDetectionService $service;
 
 	protected function setUp(): void {

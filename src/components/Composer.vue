@@ -9,7 +9,7 @@
 		@drop="onDrop"
 		@paste="onPaste">
 		<NcReferencePickerModal
-			v-if="isPickerAvailable && isPickerOpen"
+			v-if="isPickerOpen"
 			id="reference-picker"
 			@submit="onPicked"
 			@cancel="closePicker" />
@@ -404,7 +404,7 @@
 					v-model:open="isActionsOpen"
 					@close="isMoreActionsOpen = false">
 					<template v-if="!isMoreActionsOpen">
-						<NcActionButton v-if="isPickerAvailable" :closeAfterClick="true" @click="openPicker">
+						<NcActionButton :closeAfterClick="true" @click="openPicker">
 							<template #icon>
 								<IconLinkPicker :size="20" />
 							</template>
@@ -810,6 +810,7 @@ export default {
 			newRecipients: [],
 			subjectVal: this.subject,
 			bodyVal: this.editorBody,
+			initialEditorBody: undefined,
 			attachments: this.attachmentsData,
 			noReply: this.to.some((to) => to.email?.startsWith('noreply@') || to.email?.startsWith('no-reply@')),
 			saveDraftDebounced: debounce(5 * 1000, this.saveDraft),
@@ -864,10 +865,6 @@ export default {
 	computed: {
 		...mapStores(useMainStore),
 		...mapState(useMainStore, ['isScheduledSendingDisabled']),
-		isPickerAvailable() {
-			return parseInt(this.mainStore.getNcVersion) >= 26
-		},
-
 		aliases() {
 			let cnt = 0
 			const accounts = this.accounts.filter((a) => !a.isUnified)
@@ -926,6 +923,10 @@ export default {
 
 		isReply() {
 			return this.replyTo !== undefined
+		},
+
+		replyOnTop() {
+			return this.mainStore.getPreference('reply-mode', 'top') === 'top'
 		},
 
 		canSend() {
@@ -1139,7 +1140,9 @@ export default {
 		},
 
 		bodyVal(val) {
-			this.$emit('update:editorBody', val)
+			const edited = !this.isDraft
+				|| (this.initialEditorBody !== undefined && val !== this.initialEditorBody)
+			this.$emit('update:editorBody', val, edited)
 		},
 
 		attachments(val) {
@@ -1184,6 +1187,10 @@ export default {
 	},
 
 	mounted() {
+		if (this.mainStore.highlightExternalAddresses) {
+			this.mainStore.refreshInternalAddresses()
+		}
+
 		if (!this.isReply && this.isFirstOpen) {
 			this.$nextTick(() => {
 				const toField = this.$refs.toLabel
@@ -1335,14 +1342,14 @@ export default {
 					this.editorPlainText ? toPlain(this.body) : toHtml(this.body),
 					this.replyTo.from[0],
 					this.replyTo.dateInt,
-					this.mainStore.getPreference('reply-mode', 'top') === 'top',
+					this.replyOnTop,
 				).value
 			} else if (this.forwardFrom && this.isFirstOpen) {
 				body = buildReplyBody(
 					this.editorPlainText ? toPlain(this.body) : toHtml(this.body),
 					this.forwardFrom.from[0],
 					this.forwardFrom.dateInt,
-					this.mainStore.getPreference('reply-mode', 'top') === 'top',
+					this.replyOnTop,
 				).value
 			} else {
 				body = this.bodyVal
@@ -1454,11 +1461,15 @@ export default {
 
 		onEditorReady(editor) {
 			this.bodyVal = editor.getData()
+			this.initialEditorBody ??= this.bodyVal
 
 			// Only append signature on opening drafts if alias changed.
 			// Otherwise leads to unwanted or even duplicate signatures.
 			if (!this.isDraft || this.changeSignature) {
 				this.insertSignature()
+			}
+			if ((this.isReply || this.isForward) && !this.replyOnTop) {
+				this.$refs.editor.editorExecute('moveCursorBelowQuote')
 			}
 			// TODO: the editor is recreated on editorMode change, so this re-appends the
 			// smart reply and re-arms isAiGeneratedVal even after the user unchecked it.

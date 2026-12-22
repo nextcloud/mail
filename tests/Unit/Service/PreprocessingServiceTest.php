@@ -22,17 +22,13 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
 final class PreprocessingServiceTest extends TestCase {
-	/** @var MailboxMapper|MockObject */
-	private $mailboxMapper;
+	private MailboxMapper&MockObject $mailboxMapper;
 
-	/** @var MessageMapper|MockObject */
-	private $messageMapper;
+	private MessageMapper&MockObject $messageMapper;
 
-	/** @var MockObject|LoggerInterface */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
-	/** @var MockObject|PreviewEnhancer */
-	private $previewEnhancer;
+	private PreviewEnhancer&MockObject $previewEnhancer;
 
 	private PreprocessingService $service;
 

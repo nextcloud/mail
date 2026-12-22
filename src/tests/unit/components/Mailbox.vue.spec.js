@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -71,6 +71,20 @@ describe('Mailbox', () => {
 			},
 		})
 	}
+
+	it('prefetches no envelopes of a non-selectable mailbox', async () => {
+		store.hasFetchedInitialEnvelopes = false
+		store.getRecursiveMailboxIterator = vi.fn().mockReturnValue([
+			{ databaseId: 23, isSubscribed: true, attributes: [] },
+			{ databaseId: 24, isSubscribed: true, attributes: ['\\noselect'] },
+		])
+
+		mountMailbox()
+		await flushPromises()
+
+		expect(store.fetchEnvelopes).toHaveBeenCalledWith(expect.objectContaining({ mailboxId: 23 }))
+		expect(store.fetchEnvelopes).not.toHaveBeenCalledWith(expect.objectContaining({ mailboxId: 24 }))
+	})
 
 	it('removes its bus handlers when unmounted', () => {
 		const view = mountMailbox()

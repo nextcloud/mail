@@ -11,10 +11,13 @@ namespace OCA\Mail\Tests\Unit\Service\Provisioning;
 
 use ChristophWurst\Nextcloud\Testing\ServiceMockObject;
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use Exception;
+use OCA\Mail\Account;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Provisioning;
 use OCA\Mail\Service\Provisioning\Manager;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\IUser;
 use OCP\LDAP\ILDAPProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -49,6 +52,10 @@ final class ManagerTest extends TestCase {
 			->expects($this->once())
 			->method('callForAllUsers');
 
+		$this->mock->getParameter('auditLogger')
+			->expects($this->once())
+			->method('provisioningApplied')
+			->with(0);
 		$count = $this->manager->provision();
 
 		$this->assertEquals(0, $count);
@@ -59,6 +66,9 @@ final class ManagerTest extends TestCase {
 			->expects($this->never())
 			->method('callForAllUsers');
 
+		$this->mock->getParameter('auditLogger')
+			->expects($this->never())
+			->method('provisioningApplied');
 		$count = $this->manager->provision();
 
 		$this->assertEquals(0, $count);
@@ -169,17 +179,14 @@ final class ManagerTest extends TestCase {
 			->expects($this->once())
 			->method('findProvisionedAccount')
 			->willThrowException($this->createMock(DoesNotExistException::class));
-		$this->mock->getParameter('mailAccountMapper')
+		$this->mock->getParameter('accountService')
 			->expects($this->once())
-			->method('insert')
+			->method('save')
 			->willReturn($mailAccount);
 		$this->mock->getParameter('tagMapper')
 			->expects($this->once())
 			->method('createDefaultTags')
 			->with($mailAccount);
-		$this->mock->getParameter('accountService')
-			->expects($this->once())
-			->method('scheduleBackgroundJobs');
 
 		$result = $this->manager->provisionSingleUser($configs, $user);
 		$this->assertTrue($result);
@@ -236,9 +243,9 @@ final class ManagerTest extends TestCase {
 			->expects($this->once())
 			->method('findProvisionedAccount')
 			->willThrowException($this->createMock(DoesNotExistException::class));
-		$this->mock->getParameter('mailAccountMapper')
+		$this->mock->getParameter('accountService')
 			->expects($this->once())
-			->method('insert')
+			->method('save')
 			->willReturn($mailAccount);
 		$this->mock->getParameter('tagMapper')
 			->expects($this->once())
@@ -269,9 +276,9 @@ final class ManagerTest extends TestCase {
 		$this->mock->getParameter('mailAccountMapper')
 			->expects($this->never())
 			->method('update');
-		$this->mock->getParameter('mailAccountMapper')
+		$this->mock->getParameter('accountService')
 			->expects($this->never())
-			->method('insert');
+			->method('save');
 		$this->mock->getParameter('tagMapper')
 			->expects($this->never())
 			->method('createDefaultTags');
@@ -288,6 +295,10 @@ final class ManagerTest extends TestCase {
 			->expects($this->once())
 			->method('deleteProvisionedAccounts');
 
+		$this->mock->getParameter('auditLogger')
+			->expects($this->once())
+			->method('provisioningConfigDeleted')
+			->with($config);
 		$this->manager->deprovision($config);
 	}
 
@@ -299,8 +310,130 @@ final class ManagerTest extends TestCase {
 			->method('findProvisionedAccount')
 			->with($user)
 			->willThrowException($this->createMock(DoesNotExistException::class));
+		$config = new Provisioning();
+		$config->setProvisioningDomain(Provisioning::WILDCARD);
+		$this->mock->getParameter('mailAccountMapper')
+			->expects($this->never())
+			->method('update');
 
-		$this->manager->updatePassword($user, '123456', []);
+		$this->manager->updatePassword($user, '123456', [$config]);
+	}
+
+	public static function missingPasswordData(): \Iterator {
+		yield 'provisioned without a password' => [1, null, true];
+		yield 'provisioned with an empty password' => [1, '', true];
+		yield 'provisioned with an empty stored password' => [1, 'encrypted-empty', true];
+		yield 'provisioned with a password' => [1, 'encrypted-secret', false];
+		yield 'not provisioned without a password' => [null, null, false];
+	}
+
+	/** @dataProvider missingPasswordData */
+	public function testIsMissingPassword(?int $provisioningId, ?string $inboundPassword, bool $expected): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setProvisioningId($provisioningId);
+		$mailAccount->setInboundPassword($inboundPassword);
+		$this->mock->getParameter('crypto')
+			->method('decrypt')
+			->willReturnMap([
+				['encrypted-empty', '', ''],
+				['encrypted-secret', '', 'secret'],
+			]);
+
+		$isMissingPassword = $this->manager->isMissingPassword(new Account($mailAccount));
+
+		self::assertSame($expected, $isMissingPassword);
+	}
+
+	public function testIsMissingPasswordThatCannotBeDecrypted(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setProvisioningId(1);
+		$mailAccount->setInboundPassword('encrypted-with-another-secret');
+		$this->mock->getParameter('crypto')
+			->method('decrypt')
+			->willThrowException(new Exception('HMAC does not match.'));
+
+		$isMissingPassword = $this->manager->isMissingPassword(new Account($mailAccount));
+
+		self::assertTrue($isMissingPassword);
+	}
+
+	public function testIsMissingPasswordWithOauth(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setProvisioningId(1);
+		$mailAccount->setAuthMethod('xoauth2');
+
+		$isMissingPassword = $this->manager->isMissingPassword(new Account($mailAccount));
+
+		self::assertFalse($isMissingPassword);
+	}
+
+	public function testUpdatePasswordKeepsStoredPasswordForEmptyLoginPassword(): void {
+		$user = $this->createStub(IUser::class);
+		$mailAccount = new MailAccount();
+		$mailAccount->setInboundPassword('encrypted-secret');
+		$mailAccount->setOutboundPassword('encrypted-secret');
+		$this->mock->getParameter('mailAccountMapper')
+			->method('findProvisionedAccount')
+			->willReturn($mailAccount);
+		$config = new Provisioning();
+		$config->setProvisioningDomain(Provisioning::WILDCARD);
+		$config->setMasterPasswordEnabled(false);
+		$this->mock->getParameter('crypto')
+			->method('decrypt')
+			->with('encrypted-secret')
+			->willReturn('secret');
+		$this->mock->getParameter('mailAccountMapper')
+			->expects($this->never())
+			->method('update');
+
+		$this->manager->updatePassword($user, '', [$config]);
+
+		self::assertSame('encrypted-secret', $mailAccount->getInboundPassword());
+		self::assertSame('encrypted-secret', $mailAccount->getOutboundPassword());
+	}
+
+	public function testUpdatePasswordReplacesPasswordThatCannotBeDecrypted(): void {
+		$user = $this->createStub(IUser::class);
+		$mailAccount = new MailAccount();
+		$mailAccount->setInboundPassword('encrypted-with-another-secret');
+		$mailAccount->setOutboundPassword('encrypted-with-another-secret');
+		$this->mock->getParameter('mailAccountMapper')
+			->method('findProvisionedAccount')
+			->willReturn($mailAccount);
+		$config = new Provisioning();
+		$config->setProvisioningDomain(Provisioning::WILDCARD);
+		$config->setMasterPasswordEnabled(false);
+		$this->mock->getParameter('crypto')
+			->method('decrypt')
+			->willThrowException(new Exception('HMAC does not match.'));
+		$this->mock->getParameter('crypto')
+			->method('encrypt')
+			->with('123456')
+			->willReturn('encrypted-123456');
+		$this->mock->getParameter('mailAccountMapper')
+			->expects($this->once())
+			->method('update')
+			->with($mailAccount);
+
+		$this->manager->updatePassword($user, '123456', [$config]);
+
+		self::assertSame('encrypted-123456', $mailAccount->getInboundPassword());
+		self::assertSame('encrypted-123456', $mailAccount->getOutboundPassword());
+	}
+
+	public function testUpdatePasswordWithSeveralProvisionedAccounts(): void {
+		$user = $this->createStub(IUser::class);
+		$this->mock->getParameter('mailAccountMapper')
+			->expects($this->once())
+			->method('findProvisionedAccount')
+			->willThrowException(new MultipleObjectsReturnedException('two accounts'));
+		$config = new Provisioning();
+		$config->setProvisioningDomain(Provisioning::WILDCARD);
+		$this->mock->getParameter('mailAccountMapper')
+			->expects($this->never())
+			->method('update');
+
+		$this->manager->updatePassword($user, '123456', [$config]);
 	}
 
 	public function testUpdateLoginPassword(): void {
@@ -375,6 +508,26 @@ final class ManagerTest extends TestCase {
 		$this->manager->updatePassword($user, null, [$config]);
 	}
 
+	public function testUpdateProvisioning(): void {
+		$config = new Provisioning();
+		$config->setId(3);
+		$this->mock->getParameter('provisioningMapper')
+			->expects($this->once())
+			->method('validate')
+			->with(['id' => 3])
+			->willReturn($config);
+		$this->mock->getParameter('provisioningMapper')
+			->expects($this->once())
+			->method('update')
+			->with($config);
+		$this->mock->getParameter('auditLogger')
+			->expects($this->once())
+			->method('provisioningConfigUpdated')
+			->with($config);
+
+		$this->manager->updateProvisioning(['id' => 3]);
+	}
+
 	public function testNewProvisioning(): void {
 		$config = new Provisioning();
 		$this->mock->getParameter('provisioningMapper')
@@ -386,6 +539,10 @@ final class ManagerTest extends TestCase {
 			->method('insert')
 			->willReturn($config);
 
+		$this->mock->getParameter('auditLogger')
+			->expects($this->once())
+			->method('provisioningConfigCreated')
+			->with($config);
 		$result = $this->manager->newProvisioning([
 			'active' => true,
 			'email' => '%USERID%@domain.com',
@@ -466,9 +623,9 @@ final class ManagerTest extends TestCase {
 		$this->mock->getParameter('mailAccountMapper')
 			->expects($this->never())
 			->method('update');
-		$this->mock->getParameter('mailAccountMapper')
+		$this->mock->getParameter('accountService')
 			->expects($this->never())
-			->method('insert');
+			->method('save');
 	}
 
 	public function provideUnresolvableLdapValues(): \Iterator {

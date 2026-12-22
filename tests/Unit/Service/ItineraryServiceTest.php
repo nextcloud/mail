@@ -27,11 +27,9 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\NullLogger;
 
 final class ItineraryServiceTest extends TestCase {
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
-	/** @var ItineraryExtractor|MockObject */
-	private $itineraryExtractor;
+	private ItineraryExtractor&MockObject $itineraryExtractor;
 
 	private ICache $cache;
 

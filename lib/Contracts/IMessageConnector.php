@@ -124,6 +124,15 @@ interface IMessageConnector {
 	public function tagMessages(Account $account, Mailbox $mailbox, Tag $tag, bool $value, Message ...$messages): array;
 
 	/**
+	 * Mark every message that is in the mailbox on the remote at the time of the call as read.
+	 *
+	 * Does not update the local cache.
+	 *
+	 * @throws ServiceException
+	 */
+	public function markFolderRead(Account $account, Mailbox $mailbox): void;
+
+	/**
 	 * Get the quota for the account.
 	 *
 	 * @throws ServiceException

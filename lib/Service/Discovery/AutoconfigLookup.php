@@ -17,6 +17,7 @@ use OCP\Http\Client\IClientService;
 use OCP\Security\IRemoteHostValidator;
 use Psr\Log\LoggerInterface;
 use SimpleXMLElement;
+use function array_diff;
 use function explode;
 use function in_array;
 use function is_string;
@@ -34,12 +35,12 @@ use function strtolower;
  * Ref https://datatracker.ietf.org/doc/draft-ietf-mailmaint-autoconfig/
  */
 class AutoconfigLookup {
-	private const URLS = [
+	private const PROVIDER_URLS = [
 		'https://autoconfig.{DOMAIN}/.well-known/client-autoconfig.xml?emailaddress={EMAIL}',
 		'https://autoconfig.{DOMAIN}/mail/config-v1.1.xml?emailaddress={EMAIL}',
 		'https://{DOMAIN}/.well-known/autoconfig/mail/config-v1.1.xml?emailaddress={EMAIL}',
-		'https://autoconfig.thunderbird.net/v1.1/{DOMAIN}',
 	];
+	private const ISPDB_URL = 'https://autoconfig.thunderbird.net/v1.1/{DOMAIN}';
 	private const TIMEOUT = 5;
 
 	private IClient $client;
@@ -57,7 +58,7 @@ class AutoconfigLookup {
 	 * Query the address's domain, then the domains of its primary MX host
 	 */
 	public function lookup(DiscoveryContext $context): ?AutoconfigResult {
-		$result = $this->query($context->getDomain(), $context->getAddress());
+		$result = $this->query($context->getDomain(), $context->getAddress(), [...self::PROVIDER_URLS, self::ISPDB_URL]);
 		if ($result !== null) {
 			return $result;
 		}
@@ -66,13 +67,13 @@ class AutoconfigLookup {
 		if ($mx === null) {
 			return null;
 		}
-		foreach ($this->mxDomains(strtolower($mx)) as $domain) {
-			if ($domain === $context->getDomain()) {
-				continue;
-			}
-			$result = $this->query($domain, $context->getAddress());
-			if ($result !== null) {
-				return $result;
+		$domains = array_diff($this->mxDomains(strtolower($mx)), [$context->getDomain()]);
+		foreach ([[self::ISPDB_URL], self::PROVIDER_URLS] as $templates) {
+			foreach ($domains as $domain) {
+				$result = $this->query($domain, $context->getAddress(), $templates);
+				if ($result !== null) {
+					return $result;
+				}
 			}
 		}
 		return null;
@@ -96,8 +97,11 @@ class AutoconfigLookup {
 		return [$base];
 	}
 
-	private function query(string $domain, Horde_Mail_Rfc822_Address $address): ?AutoconfigResult {
-		foreach (self::URLS as $template) {
+	/**
+	 * @param list<string> $templates
+	 */
+	private function query(string $domain, Horde_Mail_Rfc822_Address $address, array $templates): ?AutoconfigResult {
+		foreach ($templates as $template) {
 			$url = str_replace(['{DOMAIN}', '{EMAIL}'], [$domain, rawurlencode($address->bare_address)], $template);
 			$result = $this->fetch($url, $address);
 			if ($result !== null) {
@@ -133,13 +137,14 @@ class AutoconfigLookup {
 		$data = simplexml_load_string($xml, SimpleXMLElement::class, LIBXML_NONET);
 		libxml_clear_errors();
 		libxml_use_internal_errors($previous);
-		if ($data === false || $data->emailProvider->count() === 0) {
+		$provider = $data instanceof SimpleXMLElement ? $data->emailProvider : null;
+		if ($provider === null || $provider->count() === 0) {
 			return null;
 		}
 
 		$imap = null;
 		$jmap = null;
-		foreach ($data->emailProvider->incomingServer as $server) {
+		foreach ($provider->incomingServer ?? [] as $server) {
 			$type = (string)$server['type'];
 			if ($type === 'imap' && $imap === null) {
 				$imap = $this->convertServer($server, $address);
@@ -148,7 +153,7 @@ class AutoconfigLookup {
 			}
 		}
 		$smtp = null;
-		foreach ($data->emailProvider->outgoingServer as $server) {
+		foreach ($provider->outgoingServer ?? [] as $server) {
 			if ((string)$server['type'] === 'smtp') {
 				$smtp = $this->convertServer($server, $address);
 				break;
@@ -177,7 +182,7 @@ class AutoconfigLookup {
 
 	private function convertJmapServer(SimpleXMLElement $server, Horde_Mail_Rfc822_Address $address): ?JmapServerConfiguration {
 		$authentication = [];
-		foreach ($server->authentication as $method) {
+		foreach ($server->authentication ?? [] as $method) {
 			$mapped = match (strtolower((string)$method)) {
 				'password-cleartext', 'http-basic' => JmapServerConfiguration::AUTH_PASSWORD,
 				'oauth2' => JmapServerConfiguration::AUTH_OAUTH2,

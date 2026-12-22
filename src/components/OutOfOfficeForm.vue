@@ -127,7 +127,6 @@ export default {
 	},
 
 	data() {
-		const nextcloudVersion = parseInt(OC.config.version.split('.')[0])
 		const enableSystemOutOfOffice = loadState('mail', 'enable-system-out-of-office', false)
 
 		return {
@@ -143,7 +142,7 @@ export default {
 			message: '',
 			loading: false,
 			errorMessage: null,
-			hasPersonalAbsenceSettings: nextcloudVersion >= 28 && enableSystemOutOfOffice,
+			hasPersonalAbsenceSettings: enableSystemOutOfOffice,
 			personalAbsenceSettingsUrl: generateUrl('/settings/user/availability'),
 		}
 	},

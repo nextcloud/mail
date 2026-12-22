@@ -26,9 +26,9 @@ use Psr\Log\LoggerInterface;
 
 final class TransmissionServiceTest extends TestCase {
 
-	private GroupsIntegration|MockObject $groupsIntegration;
-	private AttachmentService|MockObject $attachmentService;
-	private LoggerInterface|MockObject $logger;
+	private GroupsIntegration&MockObject $groupsIntegration;
+	private AttachmentService&MockObject $attachmentService;
+	private LoggerInterface&MockObject $logger;
 	private MockObject|TransmissionService $transmissionService;
 
 	protected function setUp(): void {

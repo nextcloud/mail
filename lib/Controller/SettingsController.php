@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Mail\Controller;
 
 use OCA\Mail\AppInfo\Application;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\ConfigLexicon;
 use OCA\Mail\Exception\ValidationException;
 use OCA\Mail\Http\JsonResponse as HttpJsonResponse;
@@ -33,6 +34,7 @@ class SettingsController extends Controller {
 		private IAppConfig $appConfig,
 		private ContainerInterface $container,
 		private ClassificationSettingsService $classificationSettingsService,
+		private AuditLogger $auditLogger,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -88,6 +90,7 @@ class SettingsController extends Controller {
 	public function setAntiSpamEmail(string $spam, string $ham): JSONResponse {
 		$this->antiSpamService->setSpamEmail($spam);
 		$this->antiSpamService->setHamEmail($ham);
+		$this->auditLogger->antispamConfigUpdated($spam, $ham);
 		return new JSONResponse([]);
 	}
 
@@ -98,15 +101,18 @@ class SettingsController extends Controller {
 	 */
 	public function deleteAntiSpamEmail(): JSONResponse {
 		$this->antiSpamService->deleteConfig();
+		$this->auditLogger->antispamConfigDeleted();
 		return new JSONResponse([]);
 	}
 
 	public function setAllowNewMailAccounts(bool $allowed): void {
 		$this->appConfig->setValueBool(Application::APP_ID, ConfigLexicon::ALLOW_NEW_MAIL_ACCOUNTS, $allowed);
+		$this->auditLogger->allowNewAccountsUpdated($allowed);
 	}
 
 	public function setEnabledLlmProcessing(bool $enabled): JSONResponse {
 		$this->appConfig->setValueBool(Application::APP_ID, ConfigLexicon::LLM_PROCESSING, $enabled);
+		$this->auditLogger->llmProcessingUpdated($enabled);
 		return new JSONResponse([]);
 	}
 	public function setLayoutMessageView(string $value): JSONResponse {

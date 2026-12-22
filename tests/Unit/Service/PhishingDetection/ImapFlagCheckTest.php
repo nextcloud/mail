@@ -13,10 +13,11 @@ use ChristophWurst\Nextcloud\Testing\TestCase;
 use Horde_Imap_Client;
 use OCA\Mail\Service\PhishingDetection\ImapFlagCheck;
 use OCP\IL10N;
+use PHPUnit\Framework\MockObject\MockObject;
 
 final class ImapFlagCheckTest extends TestCase {
 	private ImapFlagCheck $check;
-	private IL10N $l10n;
+	private IL10N&MockObject $l10n;
 
 	protected function setUp(): void {
 		parent::setUp();

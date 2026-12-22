@@ -16,7 +16,6 @@
 			:config="config"
 			:editor="editor"
 			:disabled="disabled"
-			:disableWatchdog="true"
 			class="editor"
 			@input="onEditorInput"
 			@ready="onEditorReady" />
@@ -596,13 +595,13 @@ export default {
 				try {
 					logger.debug(`loading "${candidate}" translations for CKEditor`)
 
-					/* eslint-disable @stylistic/comma-dangle, @stylistic/function-paren-newline */
+					/* eslint-disable @stylistic/comma-dangle */
 					const { default: coreTranslations } = await import(
 						/* webpackMode: "lazy" */
 						/* webpackExclude: /\.umd\.js$/ */
 						`../../node_modules/ckeditor5/dist/translations/${candidate}.js`
 					)
-					/* eslint-enable @stylistic/comma-dangle, @stylistic/function-paren-newline */
+					/* eslint-enable @stylistic/comma-dangle */
 
 					if (!coreTranslations) {
 						throw new Error(`CKEditor translations for "${candidate}" have no default export`)
@@ -733,6 +732,8 @@ export default {
 
 			this.bus.on('append-to-body-at-cursor', this.appendToBodyAtCursor)
 			this.bus.on('insert-text-block', this.insertTextBlock)
+			// Keeps the wrapper from setting the initial text back into the editor, which resets the cursor
+			this.$refs.ckeditor.lastEditorData = editor.data.get()
 			this.$emit('ready', editor)
 		},
 

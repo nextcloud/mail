@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Unit\Controller;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Controller\AliasesController;
 use OCA\Mail\Db\Alias;
 use OCA\Mail\Db\AliasMapper;
@@ -21,32 +22,32 @@ use OCA\Mail\Service\DelegationService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\JSONResponse;
+use OCP\IRequest;
+use PHPUnit\Framework\MockObject\MockObject;
 
 final class AliasesControllerTest extends TestCase {
 	private $controller;
 	private $appName = 'mail';
-	private $request;
+	private IRequest&MockObject $request;
 	private $userId = 'user12345';
-	private $alias;
+	private Alias&MockObject $alias;
 
-	/** @var AliasMapper */
-	private $aliasMapper;
+	private AliasMapper&MockObject $aliasMapper;
 
-	/** @var MailAccountMapper */
-	private $mailAccountMapper;
+	private MailAccountMapper&MockObject $mailAccountMapper;
 
 	/** @var AliasesService */
 	private $aliasService;
 
-	/** @var DelegationService */
-	private $delegationService;
+	private DelegationService&MockObject $delegationService;
+	private AuditLogger&MockObject $auditLogger;
 
 	public function setUp(): void {
 		parent::setUp();
-		$this->request = $this->getMockBuilder('OCP\IRequest')
+		$this->request = $this->getMockBuilder(IRequest::class)
 			->getMock();
 
-		$this->alias = $this->getMockBuilder(\OCA\Mail\Db\Alias::class)
+		$this->alias = $this->getMockBuilder(Alias::class)
 			->disableOriginalConstructor()
 			->getMock();
 
@@ -55,11 +56,12 @@ final class AliasesControllerTest extends TestCase {
 
 		$this->aliasService = new AliasesService($this->aliasMapper, $this->mailAccountMapper);
 		$this->delegationService = $this->createMock(DelegationService::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 		$this->delegationService->method('resolveAccountUserId')
 			->willReturn($this->userId);
 		$this->delegationService->method('resolveAliasUserId')
 			->willReturn($this->userId);
-		$this->controller = new AliasesController($this->appName, $this->request, $this->aliasService, $this->userId, $this->delegationService);
+		$this->controller = new AliasesController($this->appName, $this->request, $this->aliasService, $this->userId, $this->delegationService, $this->auditLogger);
 	}
 
 	public function testIndex(): void {
@@ -100,9 +102,9 @@ final class AliasesControllerTest extends TestCase {
 		$this->aliasMapper->expects($this->once())
 			->method('update')
 			->willReturnArgument(0);
-		$this->delegationService->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId updated alias: {$alias->getId()} on behalf of $this->userId");
+		$this->auditLogger->expects($this->once())
+			->method('delegatedAliasUpdated')
+			->with($this->userId, $this->userId, $alias->getId());
 
 		$response = $this->controller->update($alias->getId(), 'john@doe.com', 'John Doe');
 		/** @var Alias $data */
@@ -154,9 +156,9 @@ final class AliasesControllerTest extends TestCase {
 		$this->aliasMapper->expects($this->once())
 			->method('delete')
 			->willReturnArgument(0);
-		$this->delegationService->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId deleted alias: {$alias->getId()} on behalf of $this->userId");
+		$this->auditLogger->expects($this->once())
+			->method('delegatedAliasDeleted')
+			->with($this->userId, $this->userId, $alias->getId());
 
 		$expectedResponse = new JSONResponse($alias);
 		$response = $this->controller->destroy($alias->getId());
@@ -196,9 +198,9 @@ final class AliasesControllerTest extends TestCase {
 		$this->aliasMapper->expects($this->once())
 			->method('insert')
 			->willReturn($alias);
-		$this->delegationService->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId created alias: {$alias->getId()}  on behalf of $this->userId");
+		$this->auditLogger->expects($this->once())
+			->method('delegatedAliasCreated')
+			->with($this->userId, $this->userId, $alias->getId());
 
 		$expectedResponse = new JSONResponse(
 			$alias,
@@ -246,9 +248,9 @@ final class AliasesControllerTest extends TestCase {
 		$this->aliasMapper->expects($this->once())
 			->method('update')
 			->willReturnArgument(0);
-		$this->delegationService->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId updated alias: {$alias->getId()} 's signature on behalf of $this->userId");
+		$this->auditLogger->expects($this->once())
+			->method('delegatedAliasSignatureUpdated')
+			->with($this->userId, $this->userId, $alias->getId());
 
 		$expectedResponse = new JSONResponse(
 			$alias,

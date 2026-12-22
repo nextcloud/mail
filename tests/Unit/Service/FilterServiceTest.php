@@ -10,6 +10,8 @@ declare(strict_types=1);
 namespace Unit\Service;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use Horde\ManageSieve\Exception as ManageSieveException;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Exception\InvalidFilterException;
 use OCA\Mail\IMAP\ImapFlag;
@@ -29,12 +31,13 @@ final class FilterServiceTest extends TestCase {
 
 	private string $testFolder;
 
-	private AllowedRecipientsService $allowedRecipientsService;
+	private AllowedRecipientsService&MockObject $allowedRecipientsService;
 	private OutOfOfficeParser $outOfOfficeParser;
 	private FilterParser $filterParser;
 	private FilterBuilder $filterBuilder;
 	private SieveService&MockObject $sieveService;
 	private LoggerInterface $logger;
+	private AuditLogger&MockObject $auditLogger;
 	private FilterService $filterService;
 
 	public function __construct(?string $name = null, array $data = [], $dataName = '') {
@@ -51,6 +54,7 @@ final class FilterServiceTest extends TestCase {
 		$this->filterBuilder = new FilterBuilder(new ImapFlag());
 		$this->sieveService = $this->createMock(SieveService::class);
 		$this->logger = new TestLogger();
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 
 		$this->filterService = new FilterService(
 			$this->allowedRecipientsService,
@@ -59,7 +63,8 @@ final class FilterServiceTest extends TestCase {
 			$this->filterBuilder,
 			new FilterValidator(),
 			$this->sieveService,
-			$this->logger
+			$this->logger,
+			$this->auditLogger,
 		);
 	}
 
@@ -238,6 +243,35 @@ final class FilterServiceTest extends TestCase {
 			->willReturn(['alice@mail.internal']);
 
 		$this->filterService->update($mailAccount, $filters);
+	}
+
+	public function testUpdateWithRedirect(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setId(1);
+		$mailAccount->setUserId('alice');
+		$filters = json_decode(file_get_contents($this->testFolder . 'builder9.json'), true);
+		$this->sieveService->method('getActiveScript')
+			->willReturn(new NamedSieveScript('test.sieve', ''));
+		$this->auditLogger->expects(self::once())
+			->method('filtersUpdated')
+			->with($mailAccount, ['alice@example.org']);
+
+		$this->filterService->update($mailAccount, $filters);
+	}
+
+	public function testUpdateRejectedBySieveServer(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setId(1);
+		$mailAccount->setUserId('alice');
+		$this->sieveService->method('getActiveScript')
+			->willReturn(new NamedSieveScript('test.sieve', ''));
+		$this->sieveService->method('updateActiveScript')
+			->willThrowException(new ManageSieveException('syntax error'));
+		$this->auditLogger->expects(self::never())
+			->method('filtersUpdated');
+		$this->expectException(ManageSieveException::class);
+
+		$this->filterService->update($mailAccount, []);
 	}
 
 	public function testUpdateInvalid(): void {

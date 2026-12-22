@@ -30,8 +30,7 @@ final class MailboxMapperTest extends TestCase {
 	/** @var MailboxMapper */
 	private $mapper;
 
-	/** @var ITimeFactory| MockObject */
-	private $timeFactory;
+	private ITimeFactory&MockObject $timeFactory;
 
 	private int $now = 1000;
 
@@ -197,6 +196,56 @@ final class MailboxMapperTest extends TestCase {
 		$this->assertSame('Test ', $resultB->getName());
 	}
 
+	public function testMarkContextChatImportScheduledMarksASyncedMailbox(): void {
+		$mailbox = $this->insertSyncedMailbox();
+
+		$marked = $this->mapper->markContextChatImportScheduled($mailbox->getId());
+
+		$this->assertTrue($marked);
+		$this->assertTrue($this->mapper->findById($mailbox->getId())->getContextChatImportScheduled());
+	}
+
+	public function testMarkContextChatImportScheduledMarksASyncedJmapMailbox(): void {
+		$mailbox = $this->insertMailbox();
+		$mailbox->setState('state-1');
+		$this->mapper->update($mailbox);
+
+		$marked = $this->mapper->markContextChatImportScheduled($mailbox->getId());
+
+		$this->assertTrue($marked);
+		$this->assertTrue($this->mapper->findById($mailbox->getId())->getContextChatImportScheduled());
+	}
+
+	public function testMarkContextChatImportScheduledSkipsAMarkedMailbox(): void {
+		$mailbox = $this->insertSyncedMailbox();
+		$mailbox->setContextChatImportScheduled(true);
+		$this->mapper->update($mailbox);
+
+		$marked = $this->mapper->markContextChatImportScheduled($mailbox->getId());
+
+		$this->assertFalse($marked);
+	}
+
+	public function testMarkContextChatImportScheduledSkipsAMailboxWhoseCacheWasReset(): void {
+		$mailbox = $this->insertSyncedMailbox();
+		$mailbox->setSyncNewToken(null);
+		$this->mapper->update($mailbox);
+
+		$marked = $this->mapper->markContextChatImportScheduled($mailbox->getId());
+
+		$this->assertFalse($marked);
+		$this->assertFalse($this->mapper->findById($mailbox->getId())->getContextChatImportScheduled());
+	}
+
+	public function testUnmarkContextChatImportScheduledClearsTheMark(): void {
+		$mailbox = $this->insertSyncedMailbox();
+		$this->mapper->markContextChatImportScheduled($mailbox->getId());
+
+		$this->mapper->unmarkContextChatImportScheduled($mailbox->getId());
+
+		$this->assertFalse($this->mapper->findById($mailbox->getId())->getContextChatImportScheduled());
+	}
+
 	public function testRefreshSyncLocksKeepsTheLocksPastTheTimeout(): void {
 		$mailbox = $this->insertMailbox();
 		$this->mapper->lockForNewSync($mailbox);
@@ -259,15 +308,37 @@ final class MailboxMapperTest extends TestCase {
 		$this->assertNull($this->mapper->findById($mailbox->getId())->getSyncNewLock());
 	}
 
-	private function insertMailbox(): Mailbox {
+	public function testClearContextChatImportScheduledOnlyClearsTheMailboxesOfTheAccount(): void {
+		$inbox = $this->insertMailbox();
+		$inbox->setContextChatImportScheduled(true);
+		$this->mapper->update($inbox);
+		$otherAccountsInbox = $this->insertMailbox(14);
+		$otherAccountsInbox->setContextChatImportScheduled(true);
+		$this->mapper->update($otherAccountsInbox);
+
+		$this->mapper->unmarkContextChatImportScheduledByAccount(13);
+
+		$this->assertFalse($this->mapper->findById($inbox->getId())->getContextChatImportScheduled());
+		$this->assertTrue($this->mapper->findById($otherAccountsInbox->getId())->getContextChatImportScheduled());
+	}
+
+	private function insertMailbox(int $accountId = 13): Mailbox {
 		$mailbox = new Mailbox();
 		$mailbox->setName('INBOX');
 		$mailbox->setNameHash(md5('INBOX'));
-		$mailbox->setAccountId(13);
+		$mailbox->setAccountId($accountId);
 		$mailbox->setDelimiter('.');
 		$mailbox->setMessages(0);
 		$mailbox->setUnseen(0);
 		$mailbox->setSelectable(true);
 		return $this->mapper->insert($mailbox);
+	}
+
+	private function insertSyncedMailbox(): Mailbox {
+		$mailbox = $this->insertMailbox();
+		$mailbox->setSyncNewToken('VTEsVjE0Mjg1OTkxNDk=');
+		$mailbox->setSyncChangedToken('VTEsVjE0Mjg1OTkxNDk=');
+		$mailbox->setSyncVanishedToken('VTEsVjE0Mjg1OTkxNDk=');
+		return $this->mapper->update($mailbox);
 	}
 }

@@ -13,6 +13,7 @@ namespace OCA\Mail\Tests\Unit\Controller;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use Horde_Imap_Client_Exception;
 use OCA\Mail\Account;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Controller\AccountsController;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Exception\ClientException;
@@ -42,20 +43,16 @@ final class AccountsControllerTest extends TestCase {
 	/** @var string */
 	private $appName;
 
-	/** @var IRequest|MockObject */
-	private $request;
+	private IRequest&MockObject $request;
 
-	/** @var AccountService|MockObject */
-	private $accountService;
+	private AccountService&MockObject $accountService;
 
 	/** @var string */
 	private $userId;
 
-	/** @var LoggerInterface|MockObject */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
-	/** @var IL10N|MockObject */
-	private $l10n;
+	private IL10N&MockObject $l10n;
 
 	/** @var AccountsController */
 	private $controller;
@@ -63,34 +60,25 @@ final class AccountsControllerTest extends TestCase {
 	/** @var int */
 	private $accountId;
 
-	/** @var Account|MockObject */
-	private $account;
+	private Account&MockObject $account;
 
-	/** @var AliasesService|MockObject */
-	private $aliasesService;
+	private AliasesService&MockObject $aliasesService;
 
-	/** @var SetupService|MockObject */
-	private $setupService;
+	private SetupService&MockObject $setupService;
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
-	/** @var MailboxSync|MockObject */
-	private $mailboxSync;
+	private MailboxSync&MockObject $mailboxSync;
 
-	/** @var ITimeFactory|MockObject */
-	private $timeFactory;
+	private ITimeFactory&MockObject $timeFactory;
 
-	/** @var IConfig|(IConfig&MockObject)|MockObject */
-	private IConfig|MockObject $config;
+	private IConfig&MockObject $config;
 
-	/** @var IAppConfig|MockObject */
-	private IAppConfig|MockObject $appConfig;
+	private IAppConfig&MockObject $appConfig;
 
-	/** @var DelegationService|MockObject */
-	private $delegationService;
-	/** @var IRemoteHostValidator|MockObject */
-	private $hostValidator;
+	private DelegationService&MockObject $delegationService;
+	private AuditLogger&MockObject $auditLogger;
+	private IRemoteHostValidator&MockObject $hostValidator;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -104,13 +92,14 @@ final class AccountsControllerTest extends TestCase {
 		$this->aliasesService = $this->createMock(AliasesService::class);
 		$this->setupService = $this->createMock(SetupService::class);
 		$this->mailManager = $this->createMock(MailManager::class);
-		$this->mailboxSync = $this->createMock(mailboxSync::class);
+		$this->mailboxSync = $this->createMock(MailboxSync::class);
 		$this->config = $this->createMock(IConfig::class);
 		$this->appConfig = $this->createMock(IAppConfig::class);
 		$this->hostValidator = $this->createMock(IRemoteHostValidator::class);
 		$this->hostValidator->method('isValid')->willReturn(true);
 		$this->timeFactory = $this->createMock(ITimeFactory::class);
 		$this->delegationService = $this->createMock(DelegationService::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 		$this->delegationService->method('resolveAccountUserId')
 			->willReturn($this->userId);
 
@@ -129,6 +118,7 @@ final class AccountsControllerTest extends TestCase {
 			$this->mailboxSync,
 			$this->timeFactory,
 			$this->delegationService,
+			$this->auditLogger,
 			$this->appConfig,
 		);
 		$this->account = $this->createMock(Account::class);
@@ -195,9 +185,9 @@ final class AccountsControllerTest extends TestCase {
 		$this->accountService->expects(self::once())
 			->method('updateSignature')
 			->with(self::equalTo($this->accountId), self::equalTo($this->userId), 'sig');
-		$this->delegationService->expects(self::once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId updated signature for account <$this->accountId> on behalf of $this->userId");
+		$this->auditLogger->expects(self::once())
+			->method('delegatedAccountSignatureUpdated')
+			->with($this->userId, $this->userId, $this->accountId);
 
 		$response = $this->controller->updateSignature($this->accountId, 'sig');
 
@@ -256,6 +246,7 @@ final class AccountsControllerTest extends TestCase {
 			$this->mailboxSync,
 			$this->timeFactory,
 			$delegationService,
+			$this->auditLogger,
 			$this->appConfig,
 		);
 		$this->accountService->expects(self::once())
@@ -398,9 +389,8 @@ final class AccountsControllerTest extends TestCase {
 			->method('createNewImapAccount')
 			->with($accountName, $email, $imapHost, $imapPort, $imapSslMode, $imapUser, $imapPassword, $smtpHost, $smtpPort, $smtpSslMode, $smtpUser, $smtpPassword, $this->userId, 'password', $id)
 			->willReturn($account);
-		$this->delegationService->expects(self::once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId updated account <$id> on behalf of $this->userId");
+		$this->auditLogger->expects(self::never())
+			->method(self::anything());
 
 		$response = $this->controller->update($id, $accountName, $email, $imapHost, $imapPort, $imapSslMode, $imapUser, $smtpHost, $smtpPort, $smtpSslMode, $smtpUser, $imapPassword, $smtpPassword);
 
@@ -591,9 +581,9 @@ final class AccountsControllerTest extends TestCase {
 		$this->accountService->expects(self::once())
 			->method('save')
 			->willReturn($mailAccount);
-		$this->delegationService->expects(self::once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId patched account <$this->accountId> on behalf of $this->userId");
+		$this->auditLogger->expects(self::once())
+			->method('delegatedAccountSettingsUpdated')
+			->with($this->userId, $this->userId, $this->accountId);
 
 		$response = $this->controller->patchAccount($this->accountId, 'plaintext');
 
@@ -648,9 +638,9 @@ final class AccountsControllerTest extends TestCase {
 		$this->accountService->expects(self::once())
 			->method('update')
 			->with($mailAccount);
-		$this->delegationService->expects(self::once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId updated S/MIME certificate for account <$this->accountId> on behalf of $this->userId");
+		$this->auditLogger->expects(self::once())
+			->method('delegatedAccountSmimeCertificateUpdated')
+			->with($this->userId, $this->userId, $this->accountId);
 
 		$response = $this->controller->updateSmimeCertificate($this->accountId, 42);
 

@@ -10,6 +10,8 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Unit\Controller;
 
 use ChristophWurst\Nextcloud\Testing\ServiceMockObject;
+use OCA\Mail\AppInfo\Application;
+use OCA\Mail\ConfigLexicon;
 use OCA\Mail\Controller\SettingsController;
 use OCA\Mail\Db\Provisioning;
 use OCA\Mail\Tests\Integration\TestCase;
@@ -65,5 +67,65 @@ final class SettingsControllerTest extends TestCase {
 		$response = $this->controller->deprovision(1);
 
 		$this->assertInstanceOf(JSONResponse::class, $response);
+	}
+
+	public function testSetAntiSpamEmail(): void {
+		$this->mock->getParameter('antiSpamService')
+			->expects(self::once())
+			->method('setSpamEmail')
+			->with('spam@example.com');
+		$this->mock->getParameter('antiSpamService')
+			->expects(self::once())
+			->method('setHamEmail')
+			->with('ham@example.com');
+		$this->mock->getParameter('auditLogger')
+			->expects(self::once())
+			->method('antispamConfigUpdated')
+			->with('spam@example.com', 'ham@example.com');
+
+		$response = $this->controller->setAntiSpamEmail('spam@example.com', 'ham@example.com');
+
+		self::assertEquals(new JSONResponse([]), $response);
+	}
+
+	public function testDeleteAntiSpamEmail(): void {
+		$this->mock->getParameter('antiSpamService')
+			->expects(self::once())
+			->method('deleteConfig');
+		$this->mock->getParameter('auditLogger')
+			->expects(self::once())
+			->method('antispamConfigDeleted');
+
+		$response = $this->controller->deleteAntiSpamEmail();
+
+		self::assertEquals(new JSONResponse([]), $response);
+	}
+
+	public function testSetAllowNewMailAccounts(): void {
+		$this->mock->getParameter('appConfig')
+			->expects(self::once())
+			->method('setValueBool')
+			->with(Application::APP_ID, ConfigLexicon::ALLOW_NEW_MAIL_ACCOUNTS, false);
+		$this->mock->getParameter('auditLogger')
+			->expects(self::once())
+			->method('allowNewAccountsUpdated')
+			->with(false);
+
+		$this->controller->setAllowNewMailAccounts(false);
+	}
+
+	public function testSetEnabledLlmProcessing(): void {
+		$this->mock->getParameter('appConfig')
+			->expects(self::once())
+			->method('setValueBool')
+			->with(Application::APP_ID, ConfigLexicon::LLM_PROCESSING, true);
+		$this->mock->getParameter('auditLogger')
+			->expects(self::once())
+			->method('llmProcessingUpdated')
+			->with(true);
+
+		$response = $this->controller->setEnabledLlmProcessing(true);
+
+		self::assertEquals(new JSONResponse([]), $response);
 	}
 }

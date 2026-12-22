@@ -22,11 +22,12 @@ use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Service\Html;
 use OCP\IRequest;
 use OCP\IURLGenerator;
+use PHPUnit\Framework\MockObject\MockObject;
+use Psr\Log\LoggerInterface;
 use RuntimeException;
 
 final class IMAPMessageTest extends TestCase {
-	/** @var Html|MockObject */
-	private $htmlService;
+	private Html&MockObject $htmlService;
 
 	protected function setUp(): void {
 		$this->htmlService = $this->createMock(Html::class);
@@ -44,7 +45,7 @@ final class IMAPMessageTest extends TestCase {
 			->disableOriginalConstructor()
 			->getMock();
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
-		$htmlService = new Html($urlGenerator, $request, $hmacGenerator);
+		$htmlService = new Html($urlGenerator, $request, $hmacGenerator, $this->createStub(LoggerInterface::class));
 
 		$part = Horde_Mime_Part::parseMessage(file_get_contents(__DIR__ . '/../../data/mail-message-123.txt'),
 			['level' => 1]);
@@ -132,7 +133,7 @@ final class IMAPMessageTest extends TestCase {
 	public function testGetHtmlBodyIsMemoized(): void {
 		$this->htmlService->expects($this->exactly(2))
 			->method('sanitizeHtmlMailBody')
-			->willReturnCallback(fn (int $id) => "<p>$id</p>");
+			->willReturnCallback(fn (int $id): string => "<p>$id</p>");
 		$message = $this->createHtmlMessage();
 
 		$first = $message->getHtmlBody(123);
@@ -147,7 +148,7 @@ final class IMAPMessageTest extends TestCase {
 	public function testGetHtmlBodyIsNotMemoizedWhenSanitizingFails(): void {
 		$failed = false;
 		$this->htmlService->method('sanitizeHtmlMailBody')
-			->willReturnCallback(function (int $id) use (&$failed) {
+			->willReturnCallback(function (int $id) use (&$failed): string {
 				if ($id === 456 && !$failed) {
 					$failed = true;
 					throw new RuntimeException('sanitizing failed');

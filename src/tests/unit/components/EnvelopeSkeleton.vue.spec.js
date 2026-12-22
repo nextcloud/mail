@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -6,6 +6,9 @@
 import { shallowMount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import EnvelopeSkeleton from '../../../components/EnvelopeSkeleton.vue'
+import { isAtLeastVersion } from '../../../util/nextcloudVersion.js'
+
+vi.mock('../../../util/nextcloudVersion.js', () => ({ isAtLeastVersion: vi.fn(() => true) }))
 
 const THREAD_ROUTE = { name: 'message', params: { threadId: '42' } }
 const THREAD_PATH = '/box/31/thread/42'
@@ -144,6 +147,20 @@ describe('EnvelopeSkeleton', () => {
 		const view = mountSkeleton({ to: null, currentPath: THREAD_PATH })
 
 		expect(view.vm.isRouteActive).toBe(false)
+	})
+
+	it('uses the current active style on Nextcloud 34 and later', () => {
+		const view = mountSkeleton()
+
+		expect(view.classes()).not.toContain('list-item__wrapper--legacy')
+	})
+
+	it('keeps the legacy active style before Nextcloud 34', () => {
+		isAtLeastVersion.mockReturnValueOnce(false)
+
+		const view = mountSkeleton()
+
+		expect(view.classes()).toContain('list-item__wrapper--legacy')
 	})
 
 	it('labels the actions menu with a translated string from the mail app', () => {

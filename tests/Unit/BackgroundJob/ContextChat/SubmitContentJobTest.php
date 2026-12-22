@@ -21,11 +21,15 @@ use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Events\MessageDeletedEvent;
 use OCA\Mail\Events\NewMessagesSynchronized;
+use OCA\Mail\Exception\ServiceException;
+use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\ContextChat\TaskService;
 use OCA\Mail\Service\MailManager;
+use OCA\Mail\Support\PerformanceLogger;
+use OCA\Mail\Support\PerformanceLoggerTask;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
@@ -37,17 +41,17 @@ use Psr\Log\LoggerInterface;
 
 final class SubmitContentJobTest extends TestCase {
 	private ProtocolFactory&MockObject $protocolFactory;
-	/** @var TaskService|MockObject */
-	private $taskService;
+	private PerformanceLogger&MockObject $performanceLogger;
+	private PerformanceLoggerTask&MockObject $perfTask;
+	/** @var string[] */
+	private array $steps = [];
+	private TaskService&MockObject $taskService;
 
-	/** @var AccountService|MockObject */
-	private $accountService;
+	private AccountService&MockObject $accountService;
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
-	/** @var MessageMapper|MockObject */
-	private $messageMapper;
+	private MessageMapper&MockObject $messageMapper;
 
 	/** @var IURLGenerator|MockObject */
 	private $urlGenerator;
@@ -55,20 +59,15 @@ final class SubmitContentJobTest extends TestCase {
 	/** @var IUserManager|MockObject */
 	private $userManager;
 
-	/** @var IContentManager|MockObject */
-	private $contentManager;
+	private IContentManager&MockObject $contentManager;
 
-	/** @var ContextChatProvider */
-	private $contextChatProvider;
+	private ContextChatProvider&MockObject $contextChatProvider;
 
-	/** @var ITimeFactory|MockObject */
-	private $time;
+	private ITimeFactory&MockObject $time;
 
-	/** @var LoggerInterface|MockObject */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
-	/** @var MailboxMapper|MockObject */
-	private $mailboxMapper;
+	private MailboxMapper&MockObject $mailboxMapper;
 
 	/** @var SubmitContentJob */
 	private $submitContentJob;
@@ -91,6 +90,13 @@ final class SubmitContentJobTest extends TestCase {
 		$this->mailboxMapper = $this->createMock(MailboxMapper::class);
 
 		$this->protocolFactory = $this->createMock(ProtocolFactory::class);
+		$this->steps = [];
+		$this->perfTask = $this->createMock(PerformanceLoggerTask::class);
+		$this->perfTask->method('step')->willReturnCallback(function (string $description): void {
+			$this->steps[] = $description;
+		});
+		$this->performanceLogger = $this->createMock(PerformanceLogger::class);
+		$this->performanceLogger->method('start')->willReturn($this->perfTask);
 		$this->submitContentJob = new SubmitContentJob(
 			$this->time,
 			$this->taskService,
@@ -102,6 +108,7 @@ final class SubmitContentJobTest extends TestCase {
 			$this->logger,
 			$this->mailboxMapper,
 			$this->protocolFactory,
+			$this->performanceLogger,
 		);
 	}
 
@@ -175,6 +182,7 @@ final class SubmitContentJobTest extends TestCase {
 		$message->setUid(2);
 		$this->messageMapper->expects($this->once())->method('findByIds')->willReturn([$message]);
 		$imapMessage = $this->createMock(IMAPMessage::class);
+		$imapMessage->htmlMessage = '<p>full</p>';
 		$this->mailManager->expects($this->once())->method('getImapMessage')->willReturn($imapMessage);
 		$imapMessage->expects($this->once())->method('isEncrypted')->willReturn(false);
 		$imapMessage->expects($this->once())->method('getUid')->willReturn(12);
@@ -189,9 +197,18 @@ final class SubmitContentJobTest extends TestCase {
 		$this->protocolFactory->expects(self::once())
 			->method('releaseClients')
 			->with($account);
+		$this->performanceLogger->expects(self::once())
+			->method('start')
+			->with('context chat mailbox 1');
 
 		$this->submitContentJob->setLastRun(0);
 		$this->submitContentJob->start($this->createMock(IJobList::class));
+
+		self::assertSame([
+			'1 messages to index',
+			'message 2 (1/1), 11 B html',
+			'submitted 1/1, 0 skipped, 12 B',
+		], $this->steps);
 	}
 
 	public function testRunWithContextChatWithNoMessagesToProcess(): void {
@@ -223,6 +240,7 @@ final class SubmitContentJobTest extends TestCase {
 			->with($mailbox, 0, 0, ContextChatProvider::CONTEXT_CHAT_IMPORT_MAX_ITEMS)->willReturn([]);
 		$this->taskService->expects($this->once())->method('delete')->with($task->getId());
 		$this->messageMapper->expects($this->never())->method('findByIds');
+		$this->performanceLogger->expects(self::never())->method('start');
 
 		$this->submitContentJob->setLastRun(0);
 		$this->submitContentJob->start($this->createMock(IJobList::class));
@@ -268,6 +286,11 @@ final class SubmitContentJobTest extends TestCase {
 
 		$this->submitContentJob->setLastRun(0);
 		$this->submitContentJob->start($this->createMock(IJobList::class));
+
+		self::assertSame([
+			'1 messages to index',
+			'submitted 0/1, 0 skipped, 0 B',
+		], $this->steps);
 	}
 
 	public function testRunWithContextChatWithEncryptedMessage(): void {
@@ -308,12 +331,105 @@ final class SubmitContentJobTest extends TestCase {
 		$message->setUid(1);
 		$this->messageMapper->expects($this->once())->method('findByIds')->willReturn([$message]);
 		$imapMessage = $this->createMock(IMAPMessage::class);
+		$imapMessage->htmlMessage = '';
 		$this->mailManager->expects($this->once())->method('getImapMessage')->willReturn($imapMessage);
 		$imapMessage->expects($this->once())->method('isEncrypted')->willReturn(true);
 		$imapMessage->expects($this->never())->method('getFullMessage');
+		$this->contentManager->expects($this->never())->method('submitContent');
 
 		$this->submitContentJob->setLastRun(0);
 		$this->submitContentJob->start($this->createMock(IJobList::class));
+
+		self::assertSame([
+			'1 messages to index',
+			'message 1 (1/1), 0 B html',
+			'submitted 0/1, 1 skipped, 0 B',
+		], $this->steps);
+	}
+
+	public function testRunWithContextChatSkipsMessageThatCannotBeLoaded(): void {
+		$this->contentManager->expects($this->once())
+			->method('isContextChatAvailable')
+			->willReturn(true);
+		$task = new Task();
+		$task->setLastMessageId(0);
+		$task->setMailboxId(1);
+		$task->setId(1);
+		$this->taskService->expects($this->once())->method('findNext')->willReturn($task);
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$mailbox->setAccountId(5);
+		$this->mailboxMapper->expects($this->once())->method('findById')->willReturn($mailbox);
+		$this->time->method('getTime')->willReturn(12 * 60 * 60);
+		$this->messageMapper->expects($this->once())->method('findIdsAfter')->willReturn([2]);
+		$account = $this->createMock(Account::class);
+		$account->expects($this->any())->method('getUserId')->willReturn('user123');
+		$this->accountService->expects($this->once())->method('findById')->willReturn($account);
+		$message = new Message();
+		$message->setId(2);
+		$message->setUid(2);
+		$this->messageMapper->expects($this->once())->method('findByIds')->willReturn([$message]);
+		$this->mailManager->expects($this->once())->method('getImapMessage')
+			->willThrowException(new ServiceException('gone'));
+		$this->contentManager->expects($this->never())->method('submitContent');
+		$this->taskService->expects($this->once())->method('setLastMessage')->with(1, 2);
+
+		$this->submitContentJob->setLastRun(0);
+		$this->submitContentJob->start($this->createMock(IJobList::class));
+
+		self::assertSame([
+			'1 messages to index',
+			'submitted 0/1, 1 skipped, 0 B',
+		], $this->steps);
+	}
+
+	public function testRunWithContextChatLogsEveryLoadedMessage(): void {
+		$this->contentManager->expects($this->once())
+			->method('isContextChatAvailable')
+			->willReturn(true);
+		$task = new Task();
+		$task->setLastMessageId(0);
+		$task->setMailboxId(1);
+		$task->setId(1);
+		$this->taskService->expects($this->once())->method('findNext')->willReturn($task);
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$mailbox->setAccountId(5);
+		$this->mailboxMapper->expects($this->once())->method('findById')->willReturn($mailbox);
+		$this->time->method('getTime')->willReturn(12 * 60 * 60);
+		$this->messageMapper->expects($this->once())->method('findIdsAfter')->willReturn([2, 3]);
+		$account = $this->createMock(Account::class);
+		$account->expects($this->any())->method('getUserId')->willReturn('user123');
+		$this->accountService->expects($this->once())->method('findById')->willReturn($account);
+		$first = new Message();
+		$first->setId(2);
+		$first->setUid(2);
+		$second = new Message();
+		$second->setId(3);
+		$second->setUid(3);
+		$this->messageMapper->expects($this->once())->method('findByIds')->willReturn([$first, $second]);
+		$imapMessage = $this->createMock(IMAPMessage::class);
+		$imapMessage->htmlMessage = '<b>a</b>';
+		$imapMessage->method('isEncrypted')->willReturn(false);
+		$imapMessage->method('getFullMessage')->willReturn(['body' => 'a']);
+		$imapMessage->method('getSentDate')->willReturn(new \Horde_Imap_Client_DateTime('2025-01-01 00:00:00'));
+		$this->mailManager->expects($this->exactly(2))->method('getImapMessage')
+			->willReturnCallback(fn ($account, $mailbox, Message $message) => match ($message->getId()) {
+				2 => $imapMessage,
+				3 => throw new SmimeDecryptException(),
+			});
+		$this->contextChatProvider->method('getAppId')->willReturn('mail');
+		$this->contextChatProvider->method('getId')->willReturn('mail');
+		$this->contentManager->expects($this->once())->method('submitContent');
+
+		$this->submitContentJob->setLastRun(0);
+		$this->submitContentJob->start($this->createMock(IJobList::class));
+
+		self::assertSame([
+			'2 messages to index',
+			'message 2 (1/2), 8 B html',
+			'submitted 1/2, 1 skipped, 1 B',
+		], $this->steps);
 	}
 
 	public function testRunWithContextChatWithFindNextTaskException(): void {

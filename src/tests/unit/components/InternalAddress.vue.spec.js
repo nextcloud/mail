@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -61,6 +61,16 @@ describe('InternalAddress', () => {
 	function enteredAddress(wrapper) {
 		return wrapper.findComponent(NcTextField).props('modelValue')
 	}
+
+	it('refreshes the list when it is shown', () => {
+		shallowMount(InternalAddress, {
+			global: {
+				mixins: [Nextcloud],
+			},
+		})
+
+		expect(store.refreshInternalAddresses).toHaveBeenCalledOnce()
+	})
 
 	it('submits the dialog form with Ok, so Enter adds the address', async () => {
 		const wrapper = await mountWithAddress('example.test')

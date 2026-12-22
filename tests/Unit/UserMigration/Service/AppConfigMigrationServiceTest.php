@@ -18,6 +18,7 @@ use OCP\IUser;
 use OCP\UserMigration\IExportDestination;
 use OCP\UserMigration\IImportSource;
 use OCP\UserMigration\UserMigrationException;
+use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\Console\Output\OutputInterface;
 
 final class AppConfigMigrationServiceTest extends TestCase {
@@ -31,10 +32,10 @@ final class AppConfigMigrationServiceTest extends TestCase {
 
 	/** Byte length of the fixture below once encoded, pinned so the estimate cannot drift silently. */
 	private const EXPECTED_APP_CONFIG_BYTES = 161;
-	private OutputInterface $output;
-	private IUser $user;
-	private IExportDestination $exportDestination;
-	private IImportSource $importSource;
+	private OutputInterface&MockObject $output;
+	private IUser&MockObject $user;
+	private IExportDestination&MockObject $exportDestination;
+	private IImportSource&MockObject $importSource;
 	private ServiceMockObject $serviceMock;
 	private AppConfigMigrationService $migrationService;
 	private array $importedValues = [];

@@ -87,6 +87,12 @@ final class MailboxTest extends TestCase {
 		$this->assertSame($expected, $this->mailbox->isCached());
 	}
 
+	public function testIsCachedWithoutSyncTokensForNonSelectableMailbox(): void {
+		$this->mailbox->setSelectable(false);
+
+		$this->assertTrue($this->mailbox->isCached());
+	}
+
 	public function testHasLocksIgnoresExpiredLock(): void {
 		$this->mailbox->setSyncNewLock(1000);
 

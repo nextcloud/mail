@@ -19,6 +19,7 @@ use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\ContextChat\TaskService;
 use OCA\Mail\Service\MailManager;
+use OCA\Mail\Support\PerformanceLogger;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -41,6 +42,7 @@ class SubmitContentJob extends TimedJob {
 		private LoggerInterface $logger,
 		private MailboxMapper $mailboxMapper,
 		private ProtocolFactory $protocolFactory,
+		private PerformanceLogger $performanceLogger,
 	) {
 		parent::__construct($time);
 
@@ -108,6 +110,12 @@ class SubmitContentJob extends TimedJob {
 			return;
 		}
 
+		$total = count($messages);
+		$perf = $this->performanceLogger->start("context chat mailbox {$mailbox->getId()}");
+		$perf->step("$total messages to index");
+		$skipped = 0;
+		$bodyBytes = 0;
+		$position = 0;
 		$items = [];
 
 		try {
@@ -116,28 +124,37 @@ class SubmitContentJob extends TimedJob {
 				if ($this->time->getTime() - $startTime > ContextChatProvider::CONTEXT_CHAT_JOB_INTERVAL) {
 					break;
 				}
+				$position++;
 				try {
 					$imapMessage = $this->mailManager->getImapMessage($account, $mailbox, $message, true);
 				} catch (ServiceException $e) {
 					// couldn't load message, let's skip it. Retrying would be too costly
+					$skipped++;
 					continue;
 				} catch (SmimeDecryptException $e) {
 					// encryption problem, skip this message
+					$skipped++;
 					continue;
 				}
 
+				$perf->step("message {$message->getId()} ($position/$total), " . strlen($imapMessage->htmlMessage) . ' B html');
+
 				// Skip encrypted messages
 				if ($imapMessage->isEncrypted()) {
+					$skipped++;
 					continue;
 				}
 
 				$fullMessage = $imapMessage->getFullMessage($imapMessage->getUid(), true);
 
+				$body = $fullMessage['body'] ?? '';
+				$bodyBytes += strlen($body);
+
 				$items[] = new ContentItem(
 					"{$mailbox->getId()}:{$message->getId()}",
 					$this->contextChatProvider->getId(),
 					$imapMessage->getSubject(),
-					$fullMessage['body'] ?? '',
+					$body,
 					'E-Mail',
 					$imapMessage->getSentDate(),
 					[$account->getUserId()],
@@ -147,6 +164,7 @@ class SubmitContentJob extends TimedJob {
 			if (count($items) > 0) {
 				$this->contentManager->submitContent($this->contextChatProvider->getAppId(), $items);
 			}
+			$perf->step('submitted ' . count($items) . "/$total, $skipped skipped, $bodyBytes B");
 
 			try {
 				$this->taskService->setLastMessage($task->getMailboxId(), $message->getId());

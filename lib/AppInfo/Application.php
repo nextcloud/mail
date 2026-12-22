@@ -26,6 +26,7 @@ use OCA\Mail\Dashboard\UnreadMailWidget;
 use OCA\Mail\Events\BeforeImapClientCreated;
 use OCA\Mail\Events\DraftMessageCreatedEvent;
 use OCA\Mail\Events\DraftSavedEvent;
+use OCA\Mail\Events\MailboxCacheClearedEvent;
 use OCA\Mail\Events\MailboxesSynchronizedEvent;
 use OCA\Mail\Events\MessageDeletedEvent;
 use OCA\Mail\Events\MessageFlaggedEvent;
@@ -50,6 +51,7 @@ use OCA\Mail\Listener\NewMessagesSummarizeListener;
 use OCA\Mail\Listener\OauthTokenRefreshListener;
 use OCA\Mail\Listener\OptionalIndicesListener;
 use OCA\Mail\Listener\OutOfOfficeListener;
+use OCA\Mail\Listener\ProvisioningPasswordListener;
 use OCA\Mail\Listener\SpamReportListener;
 use OCA\Mail\Listener\TaskProcessingListener;
 use OCA\Mail\Listener\UserDeletedListener;
@@ -83,6 +85,8 @@ use OCP\User\Events\OutOfOfficeClearedEvent;
 use OCP\User\Events\OutOfOfficeEndedEvent;
 use OCP\User\Events\OutOfOfficeScheduledEvent;
 use OCP\User\Events\OutOfOfficeStartedEvent;
+use OCP\User\Events\PasswordUpdatedEvent;
+use OCP\User\Events\PostLoginEvent;
 use OCP\User\Events\UserDeletedEvent;
 use OCP\Util;
 use Psr\Container\ContainerInterface;
@@ -151,6 +155,8 @@ final class Application extends App implements IBootstrap {
 		$context->registerEventListener(OutOfOfficeClearedEvent::class, OutOfOfficeListener::class);
 		$context->registerEventListener(OutOfOfficeScheduledEvent::class, OutOfOfficeListener::class);
 		$context->registerEventListener(TaskSuccessfulEvent::class, TaskProcessingListener::class);
+		$context->registerEventListener(PostLoginEvent::class, ProvisioningPasswordListener::class);
+		$context->registerEventListener(PasswordUpdatedEvent::class, ProvisioningPasswordListener::class);
 
 		$context->registerMiddleWare(ErrorMiddleware::class);
 		$context->registerMiddleWare(ProvisioningMiddleware::class);
@@ -182,6 +188,7 @@ final class Application extends App implements IBootstrap {
 			$context->registerEventListener(ContentProviderRegisterEvent::class, ContextChatProvider::class);
 			$context->registerEventListener(NewMessagesSynchronized::class, ContextChatProvider::class);
 			$context->registerEventListener(MessageDeletedEvent::class, ContextChatProvider::class);
+			$context->registerEventListener(MailboxCacheClearedEvent::class, ContextChatProvider::class);
 		}
 	}
 

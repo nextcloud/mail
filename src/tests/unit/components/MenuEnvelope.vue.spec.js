@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -36,5 +36,15 @@ describe('MenuEnvelope', () => {
 		const envelope = { accountId: 42, mailboxId: 1, flags: { $junk: true } }
 
 		expect(isJunk(envelope)).toBe(true)
+	})
+
+	describe('isSieveEnabled', () => {
+		it('is false for an account without Sieve', () => {
+			expect(MenuEnvelope.computed.isSieveEnabled.call({ account: { sieveEnabled: false } })).toBe(false)
+		})
+
+		it('is true for an account with Sieve', () => {
+			expect(MenuEnvelope.computed.isSieveEnabled.call({ account: { sieveEnabled: true } })).toBe(true)
+		})
 	})
 })

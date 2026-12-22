@@ -40,19 +40,20 @@
 				required />
 		</div>
 		<div class="ssl-row">
-			<NcCheckboxRadioSwitch
-				v-for="mode in sslModes"
-				:key="'imap-' + mode.value"
-				:buttonVariant="true"
+			<NcRadioGroup
 				:modelValue="imapSslMode"
-				type="radio"
 				name="oidc-imap-ssl"
-				buttonVariantGrouped="horizontal"
-				:value="mode.value"
-				:disabled="loading"
+				:label="t('mail', 'IMAP Security')"
+				hideLabel
 				@update:modelValue="imapSslMode = $event">
-				{{ mode.label }}
-			</NcCheckboxRadioSwitch>
+				<NcRadioGroupButton
+					v-for="mode in sslModes"
+					:key="'imap-' + mode.value"
+					:value="mode.value"
+					:disabled="loading">
+					{{ mode.label }}
+				</NcRadioGroupButton>
+			</NcRadioGroup>
 		</div>
 
 		<h5>{{ t('mail', 'SMTP') }}</h5>
@@ -72,19 +73,20 @@
 				required />
 		</div>
 		<div class="ssl-row">
-			<NcCheckboxRadioSwitch
-				v-for="mode in sslModes"
-				:key="'smtp-' + mode.value"
-				:buttonVariant="true"
+			<NcRadioGroup
 				:modelValue="smtpSslMode"
-				type="radio"
 				name="oidc-smtp-ssl"
-				buttonVariantGrouped="horizontal"
-				:value="mode.value"
-				:disabled="loading"
+				:label="t('mail', 'SMTP Security')"
+				hideLabel
 				@update:modelValue="smtpSslMode = $event">
-				{{ mode.label }}
-			</NcCheckboxRadioSwitch>
+				<NcRadioGroupButton
+					v-for="mode in sslModes"
+					:key="'smtp-' + mode.value"
+					:value="mode.value"
+					:disabled="loading">
+					{{ mode.label }}
+				</NcRadioGroupButton>
+			</NcRadioGroup>
 		</div>
 
 		<h5>{{ t('mail', 'OpenID Connect') }}</h5>
@@ -171,6 +173,8 @@ import ButtonVue from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcInputField from '@nextcloud/vue/components/NcInputField'
 import NcPasswordField from '@nextcloud/vue/components/NcPasswordField'
+import NcRadioGroup from '@nextcloud/vue/components/NcRadioGroup'
+import NcRadioGroupButton from '@nextcloud/vue/components/NcRadioGroupButton'
 import IconDelete from 'vue-material-design-icons/TrashCanOutline.vue'
 import IconUpload from 'vue-material-design-icons/TrayArrowUp.vue'
 import logger from '../../logger.js'
@@ -184,6 +188,8 @@ export default {
 		NcCheckboxRadioSwitch,
 		NcInputField,
 		NcPasswordField,
+		NcRadioGroup,
+		NcRadioGroupButton,
 		IconUpload,
 		IconDelete,
 	},

@@ -12,16 +12,19 @@ namespace OCA\Mail\Tests\Unit\Command;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Command\CreateImapAccount;
+use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\Classification\ClassificationSettingsService;
 use OCP\IUserManager;
+use OCP\Security\ICrypto;
+use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 
 final class CreateImapAccountTest extends TestCase {
-	private $service;
-	private $crypto;
-	private $userManager;
-	private $classificationSettingsService;
+	private AccountService&MockObject $service;
+	private ICrypto&MockObject $crypto;
+	private IUserManager&MockObject $userManager;
+	private ClassificationSettingsService&MockObject $classificationSettingsService;
 	private $command;
 	private $args = [
 		'user-id',
@@ -43,10 +46,10 @@ final class CreateImapAccountTest extends TestCase {
 	protected function setUp(): void {
 		parent::setUp();
 
-		$this->service = $this->getMockBuilder(\OCA\Mail\Service\AccountService::class)
+		$this->service = $this->getMockBuilder(AccountService::class)
 			->disableOriginalConstructor()
 			->getMock();
-		$this->crypto = $this->getMockBuilder('\OCP\Security\ICrypto')->getMock();
+		$this->crypto = $this->getMockBuilder(ICrypto::class)->getMock();
 		$this->userManager = $this->createMock(IUserManager::class);
 		$this->classificationSettingsService = $this->createMock(ClassificationSettingsService::class);
 

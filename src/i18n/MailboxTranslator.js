@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2019 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -51,7 +51,7 @@ function translateSpecial(mailbox) {
 }
 
 export function translate(mailbox) {
-	if (mailbox.specialUse.length > 0) {
+	if (mailbox.specialUse?.length > 0) {
 		try {
 			return translateSpecial(mailbox)
 		} catch (e) {

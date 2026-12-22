@@ -13,12 +13,12 @@ use Exception;
 use Horde_Imap_Client;
 use Horde_Imap_Client_Data_Fetch;
 use Horde_Imap_Client_Fetch_Query;
-use Horde_Mail_Rfc822_Address;
 use Horde_Mime_Exception;
 use Horde_Mime_Headers;
 use Horde_Mime_Headers_ContentParam_ContentType;
 use Horde_Mime_Part;
 use OCA\Mail\AddressList;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\SmimeCertificate;
 use OCA\Mail\Db\SmimeCertificateMapper;
 use OCA\Mail\Exception\ServiceException;
@@ -34,6 +34,7 @@ use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\ICertificateManager;
 use OCP\ITempManager;
 use OCP\Security\ICrypto;
+use Psr\Log\LoggerInterface;
 
 class SmimeService {
 	private ITempManager $tempManager;
@@ -45,6 +46,8 @@ class SmimeService {
 		ICertificateManager $certificateManager,
 		ICrypto $crypto,
 		private SmimeCertificateMapper $certificateMapper,
+		private LoggerInterface $logger,
+		private AuditLogger $auditLogger,
 	) {
 		$this->tempManager = $tempManager;
 		$this->certificateManager = $certificateManager;
@@ -250,6 +253,25 @@ class SmimeService {
 	}
 
 	/**
+	 * Enrich a stored certificate for display, surfacing unreadable certificates
+	 * as an error state instead of throwing.
+	 *
+	 * @param SmimeCertificate $certificate
+	 * @return EnrichedSmimeCertificate
+	 */
+	public function enrichCertificateOrError(SmimeCertificate $certificate): EnrichedSmimeCertificate {
+		try {
+			return $this->enrichCertificate($certificate);
+		} catch (ServiceException|SmimeCertificateParserException $e) {
+			$this->logger->warning('S/MIME certificate {id} cannot be read', [
+				'id' => $certificate->getId(),
+				'exception' => $e,
+			]);
+			return new EnrichedSmimeCertificate($certificate, null, $e->getMessage());
+		}
+	}
+
+	/**
 	 * Check if the given private key corresponds to the given certificate.
 	 *
 	 * @param string $certificate X509 certificate encoded as PEM
@@ -271,28 +293,6 @@ class SmimeService {
 	 */
 	public function findCertificate(int $certificateId, string $userId): SmimeCertificate {
 		return $this->certificateMapper->find($certificateId, $userId);
-	}
-
-	/**
-	 * Get all S/MIME certificates belonging to an email address.
-	 *
-	 * @param string $emailAddress
-	 * @param string $userId
-	 * @return SmimeCertificate[]
-	 *
-	 * @throws ServiceException If the database query fails
-	 */
-	public function findCertificatesByEmailAddress(string $emailAddress,
-		string $userId): array {
-		try {
-			return $this->certificateMapper->findAllByEmailAddress($userId, $emailAddress);
-		} catch (\OCP\DB\Exception $e) {
-			throw new ServiceException(
-				'Failed to fetch certificates by email address: ' . $e->getMessage(),
-				0,
-				$e,
-			);
-		}
 	}
 
 	/**
@@ -350,6 +350,7 @@ class SmimeService {
 	public function deleteCertificate(int $id, string $userId): void {
 		$certificate = $this->certificateMapper->find($id, $userId);
 		$this->certificateMapper->delete($certificate);
+		$this->auditLogger->smimeCertificateDeleted($certificate);
 	}
 
 	/**
@@ -377,7 +378,9 @@ class SmimeService {
 			}
 			$certificate->setPrivateKey($this->crypto->encrypt($privateKeyData));
 		}
-		return $this->certificateMapper->insert($certificate);
+		$certificate = $this->certificateMapper->insert($certificate);
+		$this->auditLogger->smimeCertificateCreated($certificate);
+		return $certificate;
 	}
 
 	/**
@@ -529,7 +532,7 @@ class SmimeService {
 
 	/**
 	 * Try to decrypt a raw data fetch from horde and verify the signed message within.
-	 * The fetch needs to contain at least envelope, headerText and fullText.
+	 * The fetch needs to contain at least headerText and fullText.
 	 * See the addDecryptQueries() method.
 	 *
 	 * This method will do nothing to the full text if the message is not encrypted.
@@ -550,33 +553,24 @@ class SmimeService {
 			return SmimeDecryptionResult::fromPlain($encryptedText);
 		}
 
-		$decryptionResult = null;
-		$envelope = $message->getEnvelope();
-		foreach ($envelope->to as $recipient) {
-			/** @var Horde_Mail_Rfc822_Address $recipient */
-			$recipientAddress = $recipient->bare_address;
-			$certs = $this->findCertificatesByEmailAddress(
-				$recipientAddress,
-				$userId,
-			);
+		try {
+			$certificates = $this->certificateMapper->findAllWithPrivateKey($userId);
+		} catch (\OCP\DB\Exception $e) {
+			throw new ServiceException('Failed to fetch certificates with a private key: ' . $e->getMessage(), 0, $e);
+		}
 
-			foreach ($certs as $cert) {
-				try {
-					$decryptionResult = $this->decryptMimePartText($encryptedText, $cert);
-				} catch (ServiceException|SmimeDecryptException $e) {
-					// Certificate probably didn't match -> continue
-					// TODO: filter a real decryption error
-					// (is hard because openssl doesn't return a proper error code)
-					continue;
-				}
+		foreach ($certificates as $certificate) {
+			try {
+				return $this->decryptMimePartText($encryptedText, $certificate);
+			} catch (ServiceException|SmimeDecryptException $e) {
+				// Certificate probably didn't match -> continue
+				// TODO: filter a real decryption error
+				// (is hard because openssl doesn't return a proper error code)
+				continue;
 			}
 		}
 
-		if ($decryptionResult === null) {
-			throw new SmimeDecryptException('Failed to find a suitable S/MIME certificate for decryption');
-		}
-
-		return $decryptionResult;
+		throw new SmimeDecryptException('Failed to find a suitable S/MIME certificate for decryption');
 	}
 
 	public function addEncryptionCheckQueries(Horde_Imap_Client_Fetch_Query $query,
@@ -591,7 +585,6 @@ class SmimeService {
 	public function addDecryptQueries(Horde_Imap_Client_Fetch_Query $query,
 		bool $peek = true): void {
 		$this->addEncryptionCheckQueries($query, $peek);
-		$query->envelope();
 		if (!$query->contains(Horde_Imap_Client::FETCH_FULLMSG)) {
 			$query->fullText([
 				'peek' => $peek,

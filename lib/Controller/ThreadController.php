@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Controller;
 
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Http\TrapError;
@@ -38,6 +39,7 @@ class ThreadController extends Controller {
 		private AiIntegrationsService $aiIntergrationsService,
 		private LoggerInterface $logger,
 		private DelegationService $delegationService,
+		private AuditLogger $auditLogger,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -77,7 +79,7 @@ class ThreadController extends Controller {
 			$dstMailbox,
 			$threadRootId
 		);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId moved thread <$id> to mailbox <$destMailboxId> on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedThreadMoved($this->userId, $effectiveUserId, $id, $destMailboxId);
 
 		return new JSONResponse();
 	}
@@ -108,7 +110,7 @@ class ThreadController extends Controller {
 		$this->delegationService->assertMailboxAccess($destMailboxId, $this->userId);
 
 		$this->snoozeService->snoozeThread($selectedMessage, $unixTimestamp, $srcAccount, $srcMailbox, $dstAccount, $dstMailbox);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId snoozed thread <$id> until <$unixTimestamp> in mailbox <$destMailboxId> on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedThreadSnoozed($this->userId, $effectiveUserId, $id, $unixTimestamp, $destMailboxId);
 
 		return new JSONResponse();
 	}
@@ -131,7 +133,7 @@ class ThreadController extends Controller {
 		}
 
 		$this->snoozeService->unSnoozeThread($selectedMessage, $effectiveUserId);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId unsnoozed thread <$id> on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedThreadUnsnoozed($this->userId, $effectiveUserId, $id);
 
 		return new JSONResponse();
 	}
@@ -163,6 +165,11 @@ class ThreadController extends Controller {
 				$thread,
 				$this->userId,
 			);
+		} catch (ClientException $e) {
+			$this->logger->info('Summarizing thread failed: ' . $e->getMessage(), [
+				'exception' => $e,
+			]);
+			return new JSONResponse([], Http::STATUS_NOT_FOUND);
 		} catch (\Throwable $e) {
 			$this->logger->error('Summarizing thread failed: ' . $e->getMessage(), [
 				'exception' => $e,
@@ -195,6 +202,11 @@ class ThreadController extends Controller {
 				$thread,
 				$this->userId,
 			);
+		} catch (ClientException $e) {
+			$this->logger->info('Generating event data failed: ' . $e->getMessage(), [
+				'exception' => $e,
+			]);
+			return new JSONResponse([], Http::STATUS_NOT_FOUND);
 		} catch (ServiceException $e) {
 			$this->logger->error('Generating event data failed: ' . $e->getMessage(), [
 				'exception' => $e,
@@ -233,7 +245,7 @@ class ThreadController extends Controller {
 			$mailbox,
 			$threadRootId
 		);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId deleted thread <$id> on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedThreadDeleted($this->userId, $effectiveUserId, $id);
 
 		return new JSONResponse();
 	}

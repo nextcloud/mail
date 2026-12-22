@@ -31,9 +31,9 @@ final class MailboxesApiControllerTest extends TestCase {
 	private MailboxesApiController $controller;
 
 	private IRequest&MockObject $request;
-	private MailManager|MockObject $mailManager;
+	private MailManager&MockObject $mailManager;
 	private AccountService&MockObject $accountService;
-	private MockObject|IMailSearch $mailSearch;
+	private IMailSearch&MockObject $mailSearch;
 	private DelegationService&MockObject $delegationService;
 
 	protected function setUp(): void {

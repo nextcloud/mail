@@ -16,6 +16,7 @@ jobs:
       matrix:
         branches:
           - 'main'
+          - 'stable6.0'
           - 'stable5.13'
 
     name: update-public-suffix-list-${{ matrix.branches }}

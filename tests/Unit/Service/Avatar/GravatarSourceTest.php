@@ -13,6 +13,7 @@ use ChristophWurst\Nextcloud\Testing\TestCase;
 use Exception;
 use OCA\Mail\Service\Avatar\Avatar;
 use OCA\Mail\Service\Avatar\AvatarFactory;
+use OCA\Mail\Service\Avatar\FaviconSource;
 use OCA\Mail\Service\Avatar\GravatarSource;
 use OCP\Http\Client\IClient;
 use OCP\Http\Client\IClientService;
@@ -20,8 +21,7 @@ use OCP\Http\Client\IResponse;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class GravatarSourceTest extends TestCase {
-	/** @var IClientService|MockObject */
-	private $clientService;
+	private IClientService&MockObject $clientService;
 
 	/** @var GravatarSource */
 	private $source;
@@ -44,7 +44,9 @@ final class GravatarSourceTest extends TestCase {
 		$response = $this->createMock(IResponse::class);
 		$client->expects($this->once())
 			->method('get')
-			->with('https://secure.gravatar.com/avatar/2fd3f4d5d762955e5b603794a888fa97?size=128&d=404')
+			->with('https://secure.gravatar.com/avatar/2fd3f4d5d762955e5b603794a888fa97?size=128&d=404', [
+				'timeout' => FaviconSource::REQUEST_TIMEOUT,
+			])
 			->willReturn($response);
 		$response->expects($this->once())
 			->method('getBody')
@@ -69,8 +71,32 @@ final class GravatarSourceTest extends TestCase {
 			->willReturn($client);
 		$client->expects($this->once())
 			->method('get')
-			->with('https://secure.gravatar.com/avatar/2fd3f4d5d762955e5b603794a888fa97?size=128&d=404')
+			->with('https://secure.gravatar.com/avatar/2fd3f4d5d762955e5b603794a888fa97?size=128&d=404', [
+				'timeout' => FaviconSource::REQUEST_TIMEOUT,
+			])
 			->willThrowException(new Exception());
+
+		$actualAvatar = $this->source->fetch('currentUser', $email, $avatarFactory);
+
+		$this->assertNull($actualAvatar);
+	}
+
+	public function testFetchLocalPartTooLong(): void {
+		$email = 'a-very-long-list-name-confirm+0123456789abcdef0123456789abcdef01234567@lists.example';
+		$avatarFactory = $this->createStub(AvatarFactory::class);
+		$this->clientService->expects($this->never())
+			->method('newClient');
+
+		$actualAvatar = $this->source->fetch('currentUser', $email, $avatarFactory);
+
+		$this->assertNull($actualAvatar);
+	}
+
+	public function testFetchNonAsciiDomain(): void {
+		$email = 'user@bücher.example';
+		$avatarFactory = $this->createStub(AvatarFactory::class);
+		$this->clientService->expects($this->never())
+			->method('newClient');
 
 		$actualAvatar = $this->source->fetch('currentUser', $email, $avatarFactory);
 

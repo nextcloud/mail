@@ -17,8 +17,7 @@ use OCA\Mail\Service\ContactsIntegration;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class AddressbookSourceTest extends TestCase {
-	/** @var ContactsIntegration|MockObject */
-	private $ci;
+	private ContactsIntegration&MockObject $ci;
 
 	/** @var AddressbookSource */
 	private $source;

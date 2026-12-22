@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -31,4 +31,13 @@ export function getUpdatedVEvent(vCalendar) {
 		}
 	}
 	return updated
+}
+
+/**
+ * @param {object} vEvent VEVENT component
+ * @return {boolean} False if the organizer disallowed forwarding the invitation
+ */
+export function allowsInvitationForwarding(vEvent) {
+	const value = vEvent?.getFirstPropertyFirstValue('X-NC-INVITATION-FORWARDING')
+	return String(value).toUpperCase() !== 'FALSE'
 }

@@ -18,13 +18,14 @@ use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Service\AccountService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
+use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 
 final class ListMailboxesTest extends TestCase {
-	private AccountService|\PHPUnit\Framework\MockObject\MockObject $accountService;
-	private MailboxMapper|\PHPUnit\Framework\MockObject\MockObject $mailboxMapper;
-	private ITimeFactory|\PHPUnit\Framework\MockObject\MockObject $timeFactory;
+	private AccountService&MockObject $accountService;
+	private MailboxMapper&MockObject $mailboxMapper;
+	private ITimeFactory&MockObject $timeFactory;
 	private ListMailboxes $command;
 
 	protected function setUp(): void {

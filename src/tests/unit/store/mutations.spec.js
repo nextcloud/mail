@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2020 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -722,6 +722,127 @@ describe('Pinia store mutations', () => {
 			},
 			tagList: [],
 			tags: {},
+		})
+	})
+
+	it('keeps the sub-mailboxes and envelope lists of an updated mailbox', () => {
+		store.$patch({
+			accountsUnmapped: {
+				13: {
+					accountId: 13,
+					id: 13,
+					mailboxes: [27],
+				},
+			},
+			mailboxes: {
+				27: {
+					accountId: 13,
+					databaseId: 27,
+					name: 'Work',
+					delimiter: '/',
+					attributes: [],
+					syncInBackground: false,
+					mailboxes: [28],
+					envelopeLists: { '': [100] },
+				},
+			},
+		})
+
+		store.updateMailboxMutation({
+			mailbox: {
+				accountId: 13,
+				databaseId: 27,
+				name: 'Work',
+				delimiter: '/',
+				attributes: ['\\subscribed'],
+				syncInBackground: true,
+				mailboxes: [],
+			},
+		})
+
+		expect(store.mailboxes[27]).toMatchObject({
+			syncInBackground: true,
+			mailboxes: [28],
+			envelopeLists: { '': [100] },
+		})
+		expect(store.mailboxes[27].isSubscribed).toBe(true)
+	})
+
+	it('ignores the update of a mailbox removed in the meantime', () => {
+		store.$patch({
+			accountsUnmapped: {
+				13: {
+					accountId: 13,
+					id: 13,
+					mailboxes: [],
+				},
+			},
+		})
+
+		store.updateMailboxMutation({
+			mailbox: {
+				accountId: 13,
+				databaseId: 27,
+				name: 'Work',
+				delimiter: '/',
+				attributes: [],
+				mailboxes: [],
+			},
+		})
+
+		expect(store.mailboxes[27]).toBeUndefined()
+	})
+
+	describe('removing empty levels without a mailbox of their own', () => {
+		beforeEach(() => {
+			store.$patch({
+				accountsUnmapped: {
+					13: {
+						accountId: 13,
+						id: 13,
+						mailboxes: [26],
+					},
+				},
+				mailboxes: {
+					26: { accountId: 13, databaseId: 26, attributes: ['\\nonexistent', '\\noselect'], mailboxes: [27] },
+					27: { accountId: 13, databaseId: 27, attributes: ['\\nonexistent', '\\noselect'], mailboxes: [] },
+				},
+			})
+		})
+
+		it('removes an empty level and the levels above it that are left empty', () => {
+			store.removeEmptyLevelsMutation({ id: 27 })
+
+			expect(store.mailboxes[26]).toBeUndefined()
+			expect(store.mailboxes[27]).toBeUndefined()
+			expect(store.accountsUnmapped[13].mailboxes).toEqual([])
+		})
+
+		it('keeps a level with another sub-mailbox', () => {
+			store.$patch({
+				mailboxes: {
+					26: { mailboxes: [27, 28] },
+					28: { accountId: 13, databaseId: 28, attributes: [], mailboxes: [] },
+				},
+			})
+
+			store.removeEmptyLevelsMutation({ id: 27 })
+
+			expect(store.mailboxes[26].mailboxes).toEqual([28])
+			expect(store.mailboxes[27]).toBeUndefined()
+		})
+
+		it('keeps an empty mailbox', () => {
+			store.$patch({
+				mailboxes: {
+					27: { attributes: [] },
+				},
+			})
+
+			store.removeEmptyLevelsMutation({ id: 27 })
+
+			expect(store.mailboxes[26].mailboxes).toEqual([27])
+			expect(store.mailboxes[27]).toBeDefined()
 		})
 	})
 

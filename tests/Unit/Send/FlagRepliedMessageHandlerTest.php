@@ -24,11 +24,11 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
 final class FlagRepliedMessageHandlerTest extends TestCase {
-	private MailboxMapper|MockObject $mailboxMapper;
-	private LoggerInterface|MockObject $loggerInterface;
-	private MockObject|MailManager $mailManager;
+	private MailboxMapper&MockObject $mailboxMapper;
+	private LoggerInterface&MockObject $loggerInterface;
+	private MailManager&MockObject $mailManager;
 	private FlagRepliedMessageHandler $handler;
-	private MockObject|DbMessageMapper $dbMessageMapper;
+	private DbMessageMapper&MockObject $dbMessageMapper;
 
 	protected function setUp(): void {
 

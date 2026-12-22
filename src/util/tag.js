@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -36,6 +36,10 @@ export function tagTextColor(color, isDarkTheme) {
  */
 export function tagBackgroundColor(color) {
 	return `color-mix(in srgb, ${color} 20%, var(--color-background-dark))`
+}
+
+export function isExposedTag(tag) {
+	return !!tag.imapLabel && tag.imapLabel !== '$label1' && !(tag.displayName.toLowerCase() in hiddenTags)
 }
 
 export function validateTag(tagId, tagName, otherTags) {

@@ -27,23 +27,18 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class MailSearchTest extends TestCase {
-	/** @var FilterStringParser|MockObject */
-	private $filterStringParser;
+	private FilterStringParser&MockObject $filterStringParser;
 
 	/** @var MailSearch */
 	private $search;
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
-	/** @var PreviewEnhancer|MockObject */
-	private $previewEnhancer;
+	private PreviewEnhancer&MockObject $previewEnhancer;
 
-	/** @var MessageMapper|MockObject */
-	private $messageMapper;
+	private MessageMapper&MockObject $messageMapper;
 
-	/** @var ITimeFactory|MockObject */
-	private $timeFactory;
+	private ITimeFactory&MockObject $timeFactory;
 
 	protected function setUp(): void {
 		parent::setUp();
