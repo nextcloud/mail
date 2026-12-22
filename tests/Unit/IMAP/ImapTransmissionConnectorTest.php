@@ -179,7 +179,6 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$mailAccount->setUserId('bob');
 		$account = new Account($mailAccount);
 		$attachment = new LocalAttachment();
-		$attachment->setFileName(null);
 		$attachment->setMimeType('text/calendar; method=REQUEST; charset="utf-8"; name=event.ics');
 		// iMIP attachments must not carry a Content-Disposition header.
 		// See https://github.com/nextcloud/mail/issues/10416
@@ -205,7 +204,6 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$mailAccount->setUserId('bob');
 		$account = new Account($mailAccount);
 		$attachment = new LocalAttachment();
-		$attachment->setFileName(null);
 		$attachment->setMimeType('text/calendar; method=REQUEST; charset="utf-8"; name=event.ics');
 		// iMIP attachments must not carry a Content-Disposition header.
 		// See https://github.com/nextcloud/mail/issues/10416
