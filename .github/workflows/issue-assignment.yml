@@ -1,0 +1,74 @@
+# SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Issue assignment
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+# Parallel runs would all pick the same person, and without the queue GitHub cancels waiting runs
+concurrency:
+  group: issue-assignment
+  queue: max
+
+jobs:
+  assign:
+    runs-on: ubuntu-latest-low
+
+    steps:
+      # github.token can't read team members
+      - name: Create a token for the team
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.TEAM_READER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TEAM_READER_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-members: read
+
+      - name: Assign the maintainer whose last assignment is the oldest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEAM_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
+          QUERY: |
+            query($owner: String!, $repo: String!, $number: Int!) {
+              organization(login: $owner) {
+                team(slug: "groupware-mail-maintainers") {
+                  members(first: 100) {
+                    nodes { login status { indicatesLimitedAvailability } }
+                  }
+                }
+              }
+              repository(owner: $owner, name: $repo) {
+                issue(number: $number) { assignees { totalCount } }
+                issues(first: 100, orderBy: { field: CREATED_AT, direction: DESC }) {
+                  nodes {
+                    timelineItems(last: 10, itemTypes: [ASSIGNED_EVENT]) {
+                      nodes { ... on AssignedEvent { createdAt assignee { ... on User { login } } } }
+                    }
+                  }
+                }
+              }
+            }
+          FILTER: |
+            select(.data.repository.issue.assignees.totalCount == 0)
+            | [.data.repository.issues.nodes[].timelineItems.nodes[]] as $assignments
+            | [
+                .data.organization.team.members.nodes[]
+                | select(.login != env.ISSUE_AUTHOR and .status.indicatesLimitedAvailability != true)
+                | .login
+              ]
+            | min_by(. as $login | [$assignments[] | select(.assignee.login == $login) | .createdAt] | max)
+            // empty
+        run: |
+          assignee=$(GH_TOKEN="$TEAM_TOKEN" gh api graphql -F owner='{owner}' -F repo='{repo}' -F number="$ISSUE_NUMBER" -f query="$QUERY" --jq "$FILTER")
+          if [ -n "$assignee" ]; then
+            gh api "repos/{owner}/{repo}/issues/$ISSUE_NUMBER/assignees" -f "assignees[]=$assignee" --silent
+          fi
