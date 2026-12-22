@@ -30,6 +30,7 @@ use OCA\Mail\Service\ContextChat\ContextChatSettingsService;
 use OCA\Mail\Service\InternalAddressService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\OutboxService;
+use OCA\Mail\Service\Provisioning\Manager as ProvisioningManager;
 use OCA\Mail\Service\QuickActionsService;
 use OCA\Mail\Service\SmimeService;
 use OCP\App\IAppManager;
@@ -37,8 +38,6 @@ use OCP\AppFramework\Http\ContentSecurityPolicy;
 use OCP\AppFramework\Http\RedirectResponse;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
-use OCP\Authentication\LoginCredentials\ICredentials;
-use OCP\Authentication\LoginCredentials\IStore as ICredentialStore;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IAppConfig;
 use OCP\IConfig;
@@ -107,9 +106,6 @@ class PageControllerTest extends TestCase {
 	/** @var IEventDispatcher|MockObject */
 	private $eventDispatcher;
 
-	/** @var ICredentialStore|MockObject */
-	private $credentialStore;
-
 	/** @var PageController */
 	private $controller;
 
@@ -128,6 +124,7 @@ class PageControllerTest extends TestCase {
 	private ClassificationSettingsService|MockObject $classificationSettingsService;
 
 	private MicrosoftIntegration&MockObject $microsoftIntegration;
+	private ProvisioningManager&MockObject $provisioningManager;
 	protected function setUp(): void {
 		parent::setUp();
 
@@ -148,7 +145,6 @@ class PageControllerTest extends TestCase {
 		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->outboxService = $this->createMock(OutboxService::class);
 		$this->eventDispatcher = $this->createMock(IEventDispatcher::class);
-		$this->credentialStore = $this->createMock(ICredentialStore::class);
 		$this->smimeService = $this->createMock(SmimeService::class);
 		$this->userManager = $this->createMock(IUserManager::class);
 		$this->internalAddressService = $this->createMock(InternalAddressService::class);
@@ -160,6 +156,7 @@ class PageControllerTest extends TestCase {
 
 		$this->classificationSettingsService = $this->createMock(ClassificationSettingsService::class);
 		$this->microsoftIntegration = $this->createMock(MicrosoftIntegration::class);
+		$this->provisioningManager = $this->createMock(ProvisioningManager::class);
 		$this->controller = new PageController(
 			$this->appName,
 			$this->request,
@@ -176,7 +173,6 @@ class PageControllerTest extends TestCase {
 			$this->logger,
 			$this->outboxService,
 			$this->eventDispatcher,
-			$this->credentialStore,
 			$this->smimeService,
 			$this->aiIntegrationsService,
 			$this->userManager,
@@ -187,7 +183,8 @@ class PageControllerTest extends TestCase {
 			$this->contextChatSettingsService,
 			$this->classificationSettingsService,
 			$this->appConfig,
-			$this->microsoftIntegration
+			$this->microsoftIntegration,
+			$this->provisioningManager,
 		);
 	}
 
@@ -226,16 +223,16 @@ class PageControllerTest extends TestCase {
 			->method('findDelegatedAccounts')
 			->with($this->userId)
 			->willReturn([]);
-		$this->mailManager->expects($this->exactly(2))
+		$this->mailManager->expects($this->once())
 			->method('getMailboxes')
-			->withConsecutive(
-				[$account1],
-				[$account2]
-			)
-			->willReturnOnConsecutiveCalls(
-				[$mailbox],
-				[]
-			);
+			->with($account1)
+			->willReturn([$mailbox]);
+		$this->provisioningManager->expects($this->exactly(2))
+			->method('isMissingPassword')
+			->willReturnMap([
+				[$account1, false],
+				[$account2, true],
+			]);
 		$account1->expects($this->once())
 			->method('jsonSerialize')
 			->will($this->returnValue([
@@ -269,6 +266,7 @@ class PageControllerTest extends TestCase {
 					$mailbox,
 				],
 				'isDelegated' => false,
+				'isDisabled' => false,
 			],
 			[
 				'accountId' => 2,
@@ -278,6 +276,7 @@ class PageControllerTest extends TestCase {
 				],
 				'mailboxes' => [],
 				'isDelegated' => false,
+				'isDisabled' => true,
 			],
 		];
 
@@ -329,14 +328,6 @@ class PageControllerTest extends TestCase {
 
 		$this->appManager->method('isEnabledForUser')->willReturn(true);
 
-		$loginCredentials = $this->createMock(ICredentials::class);
-		$loginCredentials->expects($this->once())
-			->method('getPassword')
-			->willReturn(null);
-		$this->credentialStore->expects($this->once())
-			->method('getLoginCredentials')
-			->willReturn($loginCredentials);
-
 		$this->availabilityCoordinator->expects(self::once())
 			->method('isEnabled')
 			->willReturn(true);
@@ -348,7 +339,7 @@ class PageControllerTest extends TestCase {
 		$this->classificationSettingsService->expects(($this->once()))
 			->method(('isClassificationEnabledByDefault'))
 			->willReturn(true);
-		$this->initialState->expects($this->exactly(26))
+		$this->initialState->expects($this->exactly(25))
 			->method('provideInitialState')
 			->withConsecutive(
 				['debug', true],
@@ -360,7 +351,6 @@ class PageControllerTest extends TestCase {
 				['internal-addresses', false],
 				['smime-sign-aliases',[]],
 				['sort-order', 'newest'],
-				['password-is-unavailable', true],
 				['preferences', [
 					'attachment-size-limit' => 123,
 					'external-avatars' => 'true',
