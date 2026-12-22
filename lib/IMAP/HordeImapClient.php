@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace OCA\Mail\IMAP;
 
 use Horde_Imap_Client_Exception;
-use Horde_Imap_Client_Exception_NoSupportExtension;
 use Horde_Imap_Client_Socket;
 use OCA\Mail\Exception\LoginRateLimitedException;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -62,7 +61,6 @@ class HordeImapClient extends Horde_Imap_Client_Socket {
 			);
 		}
 
-		$initiallyAutheticated = $this->_isAuthenticated;
 		try {
 			parent::login();
 		} catch (Horde_Imap_Client_Exception $e) {
@@ -71,16 +69,6 @@ class HordeImapClient extends Horde_Imap_Client_Socket {
 				$this->loginRefused = true;
 			}
 			throw $e;
-		}
-
-		if ($initiallyAutheticated === false && $this->capability->query('ID')) {
-			try {
-				$this->sendID();
-				/* ID is queued - force sending the queued command. */
-				$this->_sendCmd($this->_pipeline());
-			} catch (Horde_Imap_Client_Exception_NoSupportExtension) {
-				// Ignore if server doesn't support ID extension.
-			}
 		}
 	}
 
