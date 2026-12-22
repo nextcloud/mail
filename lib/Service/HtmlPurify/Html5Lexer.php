@@ -34,7 +34,12 @@ final class Html5Lexer extends HTMLPurifier_Lexer_DOMLex {
 
 	#[\Override]
 	public function tokenizeHTML($html, $config, $context) {
-		if (preg_match(self::FLOW_CONTENT_IN_LINK, $html) !== 1) {
+		// The gate scans byte by byte between the anchor and the first
+		// block tag; a large attribute value (embedded base64 image) can
+		// exhaust the PCRE stack and make preg_match return false. An
+		// error is not a no-match: keep the HTML 5 path rather than
+		// detaching the nesting on the HTML 4 code path.
+		if (preg_match(self::FLOW_CONTENT_IN_LINK, $html) === 0) {
 			return parent::tokenizeHTML($html, $config, $context);
 		}
 
