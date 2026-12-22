@@ -28,8 +28,10 @@ use OCA\Mail\Service\HtmlPurify\TransformURLScheme;
 use OCP\IRequest;
 use OCP\IURLGenerator;
 use OCP\Util;
+use Psr\Log\LoggerInterface;
 use Sabberworm\CSS\OutputFormat;
 use Sabberworm\CSS\Parser;
+use Sabberworm\CSS\Parsing\SourceException;
 use Sabberworm\CSS\Value\CSSString;
 use Sabberworm\CSS\Value\URL;
 use Youthweb\UrlLinker\UrlLinker;
@@ -50,6 +52,7 @@ class Html {
 		IURLGenerator $urlGenerator,
 		IRequest $request,
 		private ProxyHmacGenerator $hmacGenerator,
+		private LoggerInterface $logger,
 	) {
 		$this->urlGenerator = $urlGenerator;
 		$this->request = $request;
@@ -227,7 +230,12 @@ class Html {
 	 */
 	public function sanitizeStyleSheet(string $styles): string {
 		$cssParser = new Parser($styles);
-		$css = $cssParser->parse();
+		try {
+			$css = $cssParser->parse();
+		} catch (SourceException|\RuntimeException $e) {
+			$this->logger->info('Could not parse a style sheet of a message, dropping it', ['exception' => $e]);
+			return '';
+		}
 
 		// Replace urls with blocked image
 		$blockedUrl = new CSSString($this->urlGenerator->imagePath('mail', 'blocked-image.png'));
