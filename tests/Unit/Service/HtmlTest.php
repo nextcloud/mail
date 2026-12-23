@@ -665,6 +665,30 @@ final class HtmlTest extends TestCase {
 		$this->assertMatchesRegularExpression('#<li><p>Send the invoice</p></li>#', $result);
 	}
 
+	public function testSanitizeHtmlMailBodyKeepsEuroEntityOnHtml5Path(): void {
+		// documents taking the HTML 5 parse path must not corrupt numeric
+		// entities — PH5P turned "&#x20AC;" into "&x20AC;" (see #14735)
+		$result = $this->sanitizeMailBody(
+			'<a href="https://x.example"><table><tr><td>t</td></tr></table></a>'
+			. '<p>Total: &#x20AC;5 and &#8364;10</p>'
+		);
+
+		$this->assertStringContainsString('€5', $result);
+		$this->assertStringContainsString('€10', $result);
+		$this->assertStringNotContainsString('&x20AC', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyKeepsAmbiguousAmpersandInHref(): void {
+		// "&region" without a semicolon inside an attribute is not an entity;
+		// PH5P decoded it to "®ion" (see #14735), the HTML 5 path must not
+		$result = $this->sanitizeMailBody(
+			'<a href="https://x.example/?a=1&region=us"><table><tr><td>t</td></tr></table></a>'
+		);
+
+		$this->assertMatchesRegularExpression('#href="https://x\.example/\?a=1&(amp;)?region=us"#', $result);
+		$this->assertStringNotContainsString('®ion', $result);
+	}
+
 	public function testSanitizeHtmlMailBodyKeepsLinkAroundTableAfterEmbeddedImage(): void {
 		// a large attribute inside the link (embedded base64 image) can make
 		// the flow-content gate's regex error out; that must still take the
