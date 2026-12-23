@@ -549,6 +549,8 @@ export default function mainStoreActions() {
 				return
 			}
 
+			this.showMessageComposer = true
+
 			// Silently close old session if already saved and show a discard modal otherwise
 			if (this.composerSessionId && !this.composerMessageIsSaved) {
 				// TODO: Nice to have: Add button to save current pending message
@@ -566,10 +568,11 @@ export default function mainStoreActions() {
 					},
 				))
 				if (!discard) {
-					this.showMessageComposer()
 					return
 				}
 			}
+
+			this.composerLoading = true
 
 			return handleHttpAuthErrors(async () => {
 				if (reply) {
@@ -2239,8 +2242,10 @@ export default function mainStoreActions() {
 			originalSendAt,
 			smartReply,
 		}) {
+			this.composerLoading = false
 			this.composerSessionId = this.nextComposerSessionId
 			this.nextComposerSessionId++
+
 			this.newMessage = {
 				type,
 				data,
@@ -2263,6 +2268,7 @@ export default function mainStoreActions() {
 			this.composerSessionId = undefined
 			this.newMessage = undefined
 			this.showMessageComposer = false
+			this.composerLoading = false
 		},
 		/**
 		 * Show composer modal if there is an ongoing session.
@@ -2809,10 +2815,8 @@ export default function mainStoreActions() {
 					FORBID_TAGS: ['style'],
 				})
 			} catch (error) {
-				if (error.response?.status === 404) {
-					showError(t('mail', 'Sorry, the message could not be loaded. The draft may no longer exist. Please refresh the page and try again.'), { timeout: TOAST_DEFAULT_TIMEOUT * 2 })
-				}
-				throw error
+				showError(t('mail', 'Sorry, the message could not be loaded. Please refresh the page and try again.'), { timeout: TOAST_DEFAULT_TIMEOUT * 2 })
+				return ''
 			}
 		},
 	}
