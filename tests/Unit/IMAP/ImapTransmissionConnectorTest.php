@@ -854,33 +854,69 @@ final class ImapTransmissionConnectorTest extends TestCase {
 	}
 
 	public function testSaveMessageAddsReplyHeaders(): void {
-		[$account, $mailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$mailAccount = new MailAccount();
+		$mailAccount->setUserId('bob');
+		$mailAccount->setName('Bob');
+		$mailAccount->setEmail('bob@example.com');
+		$account = new Account($mailAccount);
+		$localMessage = new LocalMessage();
+		$localMessage->setSubject('Re: Hello');
+		$localMessage->setBodyPlain('Body');
 		$localMessage->setInReplyToMessageId('<original@example.com>');
+
+		$this->transmissionService->method('getAddressList')
+			->willReturnCallback(static fn (LocalMessage $message, int $type) => $type === Recipient::TYPE_TO
+				? new AddressList([Address::fromRaw('Alice', 'alice@example.com')])
+				: new AddressList([]));
+		$this->transmissionService->method('getAttachments')
+			->willReturn([]);
+		$this->performanceLogger->method('start')
+			->willReturn($this->createMock(PerformanceLoggerTask::class));
+		$this->protocolFactory->method('imapClient')
+			->willReturn($this->createMock(Horde_Imap_Client_Socket::class));
 		$capturedRaw = null;
 		$this->messageMapper->expects(self::once())
 			->method('save')
-			->willReturnCallback(function ($client, $mailboxArg, $raw) use (&$capturedRaw) {
+			->willReturnCallback(function ($client, $mailboxArg, string $raw) use (&$capturedRaw) {
 				$capturedRaw = $raw;
 				return 1;
 			});
 
-		$this->connector->saveMessage($account, $mailbox, $localMessage, ['$draft']);
+		$this->connector->saveMessage($account, new Mailbox(), $localMessage, ['$draft']);
 
 		$this->assertMatchesRegularExpression('/^In-Reply-To: <original@example\.com>$/mi', $capturedRaw);
 		$this->assertMatchesRegularExpression('/^References: <original@example\.com>$/mi', $capturedRaw);
 	}
 
 	public function testSaveMessageWithoutReplyHeaders(): void {
-		[$account, $mailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$mailAccount = new MailAccount();
+		$mailAccount->setUserId('bob');
+		$mailAccount->setName('Bob');
+		$mailAccount->setEmail('bob@example.com');
+		$account = new Account($mailAccount);
+		$localMessage = new LocalMessage();
+		$localMessage->setSubject('Re: Hello');
+		$localMessage->setBodyPlain('Body');
+
+		$this->transmissionService->method('getAddressList')
+			->willReturnCallback(static fn (LocalMessage $message, int $type) => $type === Recipient::TYPE_TO
+				? new AddressList([Address::fromRaw('Alice', 'alice@example.com')])
+				: new AddressList([]));
+		$this->transmissionService->method('getAttachments')
+			->willReturn([]);
+		$this->performanceLogger->method('start')
+			->willReturn($this->createMock(PerformanceLoggerTask::class));
+		$this->protocolFactory->method('imapClient')
+			->willReturn($this->createMock(Horde_Imap_Client_Socket::class));
 		$capturedRaw = null;
 		$this->messageMapper->expects(self::once())
 			->method('save')
-			->willReturnCallback(function ($client, $mailboxArg, $raw) use (&$capturedRaw) {
+			->willReturnCallback(function ($client, $mailboxArg, string $raw) use (&$capturedRaw) {
 				$capturedRaw = $raw;
 				return 1;
 			});
 
-		$this->connector->saveMessage($account, $mailbox, $localMessage, ['$draft']);
+		$this->connector->saveMessage($account, new Mailbox(), $localMessage, ['$draft']);
 
 		$this->assertDoesNotMatchRegularExpression('/^In-Reply-To:/mi', $capturedRaw);
 		$this->assertDoesNotMatchRegularExpression('/^References:/mi', $capturedRaw);
