@@ -1061,10 +1061,16 @@ export default function mainStoreActions() {
 					}))
 				}
 
+				const runningInitialSync = init ? this.runningInitialSyncs.get(mailboxId) : undefined
+				if (runningInitialSync) {
+					logger.debug(`mailbox ${mailboxId} is already being initialized, waiting for it`)
+					return runningInitialSync
+				}
+
 				const ids = this.getEnvelopes(mailboxId, query).map((env) => env.databaseId)
 				const lastTimestamp = this.getPreference('sort-order') === 'newest' ? null : this.getEnvelopes(mailboxId, query)[0]?.dateInt
 				logger.debug(`mailbox sync of ${mailboxId} (${query}) has ${ids.length} known IDs. ${lastTimestamp} is the last known message timestamp`, { mailbox })
-				return syncEnvelopesExternal(mailbox.accountId, mailboxId, ids, lastTimestamp, query, init, this.getPreference('sort-order'), this.getPreference('layout-message-view'))
+				const sync = syncEnvelopesExternal(mailbox.accountId, mailboxId, ids, lastTimestamp, query, init, this.getPreference('sort-order'), this.getPreference('layout-message-view'))
 					.then((syncData) => {
 						logger.debug(`mailbox ${mailboxId} (${query}) synchronized, ${syncData.newMessages.length} new, ${syncData.changedMessages.length} changed and ${syncData.vanishedMessages.length} vanished messages`)
 
@@ -1107,6 +1113,10 @@ export default function mainStoreActions() {
 						return matchError(error, {
 							[SyncIncompleteError.getName()]: () => {
 								logger.warn(`(initial) sync of mailbox ${mailboxId} (${query}) is incomplete, retriggering`)
+								if (init) {
+									// The retry continues this initialization, so it must not wait for it
+									this.runningInitialSyncs.delete(mailboxId)
+								}
 								return this.syncEnvelopes({
 									mailboxId,
 									query,
@@ -1141,6 +1151,18 @@ export default function mainStoreActions() {
 							},
 						})
 					})
+				if (!init) {
+					return sync
+				}
+
+				this.runningInitialSyncs.set(mailboxId, sync)
+				try {
+					return await sync
+				} finally {
+					if (this.runningInitialSyncs.get(mailboxId) === sync) {
+						this.runningInitialSyncs.delete(mailboxId)
+					}
+				}
 			})
 		},
 		async syncInboxes() {
@@ -2734,6 +2756,15 @@ export default function mainStoreActions() {
 			return head(this.accountsUnmapped[UNIFIED_ACCOUNT_ID].mailboxes
 				.map((id) => this.mailboxes[id])
 				.filter((mailbox) => mailbox.specialRole === specialRole))
+		},
+		getRunningInitialSyncs(mailboxId) {
+			const mailbox = this.getMailbox(mailboxId)
+			const mailboxes = mailbox.isUnified
+				? findIndividualMailboxes(this.getMailboxes, mailbox.specialRole)(this.getAccounts)
+				: [mailbox]
+			return mailboxes
+				.map((mb) => this.runningInitialSyncs.get(mb.databaseId))
+				.filter((sync) => sync !== undefined)
 		},
 		getEnvelope(id) {
 			return this.envelopes[id]
