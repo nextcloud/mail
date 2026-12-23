@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { showError, TOAST_DEFAULT_TIMEOUT } from '@nextcloud/dialogs'
+import { showConfirmation, showError, TOAST_DEFAULT_TIMEOUT } from '@nextcloud/dialogs'
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { curry, range, reverse } from 'ramda'
@@ -24,6 +24,9 @@ import { normalizedEnvelopeListId } from '../../../util/normalization.js'
 vi.mock('@nextcloud/dialogs', async (importOriginal) => ({
 	...await importOriginal(),
 	showError: vi.fn(),
+	showConfirmation: vi.fn((params) => new Promise((resolve) => {
+		resolve(true)
+	})),
 }))
 vi.mock('../../../service/AccountService.js')
 vi.mock('../../../service/DraftService.js')
@@ -2272,7 +2275,6 @@ describe('Vuex store actions', () => {
 			data: { draftId: 42, bodyPlain: 'Draft body' },
 			templateMessageId: 42,
 		})
-		let confirmDestructive
 
 		beforeEach(() => {
 			MessageService.fetchMessage.mockResolvedValue({
@@ -2283,8 +2285,6 @@ describe('Vuex store actions', () => {
 				attachments: [],
 				inlineAttachments: [],
 			})
-			confirmDestructive = vi.fn((message, title, options, callback) => callback(true))
-			global.OC = { dialogs: { confirmDestructive, YES_NO_BUTTONS: 70 } }
 		})
 
 		it('starts as saved', async () => {
@@ -2309,7 +2309,7 @@ describe('Vuex store actions', () => {
 
 			await store.startComposerSession({ data: {}, isBlankMessage: true })
 
-			expect(confirmDestructive).not.toHaveBeenCalled()
+			expect(showConfirmation).not.toHaveBeenCalled()
 		})
 
 		it('asks for confirmation when a new message follows an edited draft', async () => {
@@ -2319,7 +2319,7 @@ describe('Vuex store actions', () => {
 
 			await store.startComposerSession({ data: {}, isBlankMessage: true })
 
-			expect(confirmDestructive).toHaveBeenCalledTimes(1)
+			expect(showConfirmation).toHaveBeenCalledTimes(1)
 		})
 
 		it('stays unsaved when an edit is reverted', async () => {
