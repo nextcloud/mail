@@ -154,6 +154,7 @@
 						@update:smimeEncrypt="patchComposerData({ smimeSign: $event })"
 						@update:requestMdn="patchComposerData({ requestMdn: $event })"
 						@update:isAiGenerated="patchComposerData({ isAiGenerated: $event })"
+						@update:smartReply="patchComposerData({ smartReply: $event }, { edited: false })"
 						@update:governanceLabelId="patchComposerData({ governanceLabelId: $event })"
 						@update:governanceLabelReason="patchComposerData({ governanceLabelReason: $event })"
 						@draft="onDraft"
