@@ -12,6 +12,7 @@ namespace OCA\Mail\Controller;
 
 use OCA\Mail\Account;
 use OCA\Mail\AppInfo\Application;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\ConfigLexicon;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Exception\ClientException;
@@ -61,6 +62,7 @@ class AccountsController extends Controller {
 		private MailboxSync $mailboxSync,
 		private ITimeFactory $timeFactory,
 		private DelegationService $delegationService,
+		private AuditLogger $auditLogger,
 		private IAppConfig $appConfig,
 	) {
 		parent::__construct($appName, $request);
@@ -132,7 +134,6 @@ class AccountsController extends Controller {
 		string $authMethod = 'password',
 		?string $path = null): JSONResponse {
 		try {
-			$effectiveUserId = $this->delegationService->resolveAccountUserId($id, $this->userId);
 			$protocol = $this->accountService->find($this->userId, $id)->getMailAccount()->getProtocol();
 		} catch (ClientException $e) {
 			return new JSONResponse([], Http::STATUS_BAD_REQUEST);
@@ -146,9 +147,7 @@ class AccountsController extends Controller {
 			$account = $protocol === MailAccount::PROTOCOL_JMAP
 				? $this->setup->createNewJmapAccount($accountName, $emailAddress, $imapHost, $imapPort, $imapSslMode, $imapUser, $imapPassword, $path, $this->userId, $id)
 				: $this->setup->createNewImapAccount($accountName, $emailAddress, $imapHost, $imapPort, $imapSslMode, $imapUser, $imapPassword, (string)$smtpHost, (int)$smtpPort, (string)$smtpSslMode, (string)$smtpUser, $smtpPassword, $this->userId, $authMethod, $id);
-			$result = MailJsonResponse::success($account);
-			$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId updated account <$id> on behalf of $effectiveUserId");
-			return $result;
+			return MailJsonResponse::success($account);
 		} catch (CouldNotConnectException $e) {
 			$data = [
 				'error' => $e->getReason(),
@@ -276,7 +275,7 @@ class AccountsController extends Controller {
 		$result = new JSONResponse(
 			new Account($this->accountService->save($dbAccount))
 		);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId patched account <$id> on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedAccountSettingsUpdated($this->userId, $effectiveUserId, $id);
 		return $result;
 	}
 
@@ -295,7 +294,7 @@ class AccountsController extends Controller {
 	public function updateSignature(int $id, ?string $signature = null): JSONResponse {
 		$effectiveUserId = $this->delegationService->resolveAccountUserId($id, $this->userId);
 		$this->accountService->updateSignature($id, $effectiveUserId, $signature);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId updated signature for account <$id> on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedAccountSignatureUpdated($this->userId, $effectiveUserId, $id);
 		return new JSONResponse();
 	}
 
@@ -468,7 +467,7 @@ class AccountsController extends Controller {
 		$account = $this->accountService->find($effectiveUserId, $id)->getMailAccount();
 		$account->setSmimeCertificateId($smimeCertificateId);
 		$this->accountService->update($account);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId updated S/MIME certificate for account <$id> on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedAccountSmimeCertificateUpdated($this->userId, $effectiveUserId, $id);
 		return MailJsonResponse::success();
 	}
 

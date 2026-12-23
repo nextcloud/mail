@@ -18,6 +18,7 @@ use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper as DatabaseMessageMapper;
 use OCA\Mail\Db\Tag;
+use OCA\Mail\Events\MailboxCacheClearedEvent;
 use OCA\Mail\Events\SynchronizationEvent;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Protocol\SyncResult;
@@ -345,11 +346,11 @@ class JmapMessageConnector implements IMessageConnector {
 
 	#[\Override]
 	public function clearCache(Account $account, Mailbox $mailbox): void {
-		$this->atomicRetry(function () use ($mailbox): void {
+		$this->atomicRetry(function () use ($account, $mailbox): void {
 			$this->dbMessageMapper->deleteAll($mailbox);
 			$mailbox->setState(null);
-			$mailbox->setContextChatImportScheduled(false);
 			$this->mailboxMapper->update($mailbox);
+			$this->eventDispatcher->dispatchTyped(new MailboxCacheClearedEvent($account, $mailbox));
 		}, $this->db);
 	}
 
@@ -416,6 +417,8 @@ class JmapMessageConnector implements IMessageConnector {
 		$target->setPreviewText($source->getPreviewText());
 		$target->setFlagAttachments($source->getFlagAttachments());
 		$target->setStructureAnalyzed($source->getStructureAnalyzed() === true);
+		$target->setGovernanceRef($source->getGovernanceRef());
+		$target->setGovernanceSender($source->getGovernanceSender());
 		$target->setUpdatedAt($source->getUpdatedAt());
 		$target->setFrom($source->getFrom());
 		$target->setTo($source->getTo());

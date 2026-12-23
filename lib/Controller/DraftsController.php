@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Controller;
 
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Http\JsonResponse;
@@ -17,6 +18,7 @@ use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\DraftsService;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\SmimeService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -39,7 +41,9 @@ class DraftsController extends Controller {
 		ITimeFactory $timeFactory,
 		private SmimeService $smimeService,
 		private DelegationService $delegationService,
+		private AuditLogger $auditLogger,
 		private AliasesService $aliasesService,
+		private GovernanceLabelService $governanceLabelService,
 	) {
 		parent::__construct($appName, $request);
 		$this->timeFactory = $timeFactory;
@@ -63,6 +67,7 @@ class DraftsController extends Controller {
 	 * @param int|null $smimeCertificateId
 	 * @param int|null $sendAt
 	 * @param int|null $draftId
+	 * @param list<int>|null $forwardedMessageIds database IDs of the forwarded mails
 	 *
 	 * @return JsonResponse
 	 * @throws DoesNotExistException
@@ -90,7 +95,10 @@ class DraftsController extends Controller {
 		?int $draftId = null,
 		bool $requestMdn = false,
 		bool $isPgpMime = false,
-		bool $isAiGenerated = false) : JsonResponse {
+		bool $isAiGenerated = false,
+		?string $governanceLabelId = null,
+		?string $governanceLabelReason = null,
+		?array $forwardedMessageIds = null) : JsonResponse {
 		$effectiveUserId = $this->delegationService->resolveAccountUserId($accountId, $this->userId);
 		$account = $this->accountService->find($effectiveUserId, $accountId);
 		if ($aliasId !== null) {
@@ -113,6 +121,10 @@ class DraftsController extends Controller {
 		$message->setRequestMdn($requestMdn);
 		$message->setPgpMime($isPgpMime);
 		$message->setAiGenerated($isAiGenerated);
+		if ($draftId !== null) {
+			$this->governanceLabelService->restoreDraftLabel($account, $message, $draftId);
+		}
+		$this->governanceLabelService->setRequestedLabel($effectiveUserId, $message, $governanceLabelId, $governanceLabelReason, $forwardedMessageIds, $attachments);
 
 		if (!empty($smimeCertificateId)) {
 			$smimeCertificate = $this->smimeService->findCertificate($smimeCertificateId, $effectiveUserId);
@@ -123,8 +135,7 @@ class DraftsController extends Controller {
 		if ($draftId !== null) {
 			$this->service->handleDraft($account, $draftId);
 		}
-		$id = $message->getId();
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId created draft: $id  on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedDraftCreated($this->userId, $effectiveUserId, $message->getId());
 		return JsonResponse::success($message, Http::STATUS_CREATED);
 	}
 
@@ -144,6 +155,7 @@ class DraftsController extends Controller {
 	 * @param int|null $aliasId
 	 * @param string|null $inReplyToMessageId
 	 * @param int|null $sendAt
+	 * @param list<int>|null $forwardedMessageIds database IDs of the forwarded mails
 	 * @return JsonResponse
 	 */
 	#[NoAdminRequired]
@@ -168,7 +180,10 @@ class DraftsController extends Controller {
 		?int $sendAt = null,
 		bool $requestMdn = false,
 		bool $isPgpMime = false,
-		bool $isAiGenerated = false): JsonResponse {
+		bool $isAiGenerated = false,
+		?string $governanceLabelId = null,
+		?string $governanceLabelReason = null,
+		?array $forwardedMessageIds = null): JsonResponse {
 		$effectiveUserId = $this->delegationService->resolveLocalMessageUserId($id, $this->userId);
 		$message = $this->service->getMessage($id, $effectiveUserId);
 
@@ -195,6 +210,7 @@ class DraftsController extends Controller {
 		$message->setRequestMdn($requestMdn);
 		$message->setPgpMime($isPgpMime);
 		$message->setAiGenerated($isAiGenerated);
+		$this->governanceLabelService->setRequestedLabel($effectiveUserId, $message, $governanceLabelId, $governanceLabelReason, $forwardedMessageIds, $attachments);
 
 		if (!empty($smimeCertificateId)) {
 			$smimeCertificate = $this->smimeService->findCertificate($smimeCertificateId, $effectiveUserId);
@@ -217,7 +233,7 @@ class DraftsController extends Controller {
 		$this->accountService->find($effectiveUserId, $message->getAccountId());
 
 		$this->service->deleteMessage($effectiveUserId, $message);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId deleted draft: $id  on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedDraftDeleted($this->userId, $effectiveUserId, $id);
 		return JsonResponse::success('Message deleted', Http::STATUS_ACCEPTED);
 	}
 
@@ -233,7 +249,7 @@ class DraftsController extends Controller {
 		$account = $this->accountService->find($effectiveUserId, $message->getAccountId());
 
 		$this->service->sendMessage($message, $account);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId moved draft: $id to the IMAP server on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedDraftMoved($this->userId, $effectiveUserId, $id);
 		return  JsonResponse::success(
 			'Message moved to IMAP', Http::STATUS_ACCEPTED
 		);

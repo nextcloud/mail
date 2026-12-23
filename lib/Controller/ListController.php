@@ -11,6 +11,7 @@ namespace OCA\Mail\Controller;
 
 use Exception;
 use OCA\Mail\AppInfo\Application;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Http\JsonResponse;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\DelegationService;
@@ -37,6 +38,7 @@ class ListController extends Controller {
 		private LoggerInterface $logger,
 		private ?string $userId,
 		private DelegationService $delegationService,
+		private AuditLogger $auditLogger,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 		$this->request = $request;
@@ -83,7 +85,7 @@ class ListController extends Controller {
 			]);
 			return JsonResponse::error('Unknown error');
 		}
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId unsubscribed from mailing list: $id on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedMailingListUnsubscribed($this->userId, $effectiveUserId, $id);
 
 		return JsonResponse::success();
 	}

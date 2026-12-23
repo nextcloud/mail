@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Controller;
 
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Http\JsonResponse;
@@ -17,6 +18,7 @@ use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\DraftsService;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\OutboxService;
 use OCA\Mail\Service\SmimeService;
 use OCP\AppFramework\Controller;
@@ -36,7 +38,9 @@ class OutboxController extends Controller {
 		private AccountService $accountService,
 		private SmimeService $smimeService,
 		private DelegationService $delegationService,
+		private AuditLogger $auditLogger,
 		private AliasesService $aliasesService,
+		private GovernanceLabelService $governanceLabelService,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -76,6 +80,7 @@ class OutboxController extends Controller {
 	 * @param int|null $aliasId
 	 * @param string|null $inReplyToMessageId
 	 * @param int|null $sendAt
+	 * @param list<int>|null $forwardedMessageIds database IDs of the forwarded mails
 	 *
 	 * @return JsonResponse
 	 * @throws DoesNotExistException
@@ -104,6 +109,9 @@ class OutboxController extends Controller {
 		bool $requestMdn = false,
 		bool $isPgpMime = false,
 		bool $isAiGenerated = false,
+		?string $governanceLabelId = null,
+		?string $governanceLabelReason = null,
+		?array $forwardedMessageIds = null,
 	): JsonResponse {
 		$effectiveUserId = $this->delegationService->resolveAccountUserId($accountId, $this->userId);
 		$account = $this->accountService->find($effectiveUserId, $accountId);
@@ -111,11 +119,12 @@ class OutboxController extends Controller {
 			$this->aliasesService->findForAccount($aliasId, $accountId);
 		}
 
+		$message = new LocalMessage();
 		if ($draftId !== null) {
+			$this->governanceLabelService->restoreDraftLabel($account, $message, $draftId);
 			$this->service->handleDraft($account, $draftId);
 		}
 
-		$message = new LocalMessage();
 		$message->setType(LocalMessage::TYPE_OUTGOING);
 		$message->setAccountId($accountId);
 		$message->setAliasId($aliasId);
@@ -131,6 +140,7 @@ class OutboxController extends Controller {
 		$message->setSmimeEncrypt($smimeEncrypt);
 		$message->setRequestMdn($requestMdn);
 		$message->setAiGenerated($isAiGenerated);
+		$this->governanceLabelService->setRequestedLabel($effectiveUserId, $message, $governanceLabelId, $governanceLabelReason, $forwardedMessageIds, $attachments);
 
 		if (!empty($smimeCertificateId)) {
 			$smimeCertificate = $this->smimeService->findCertificate($smimeCertificateId, $effectiveUserId);
@@ -138,7 +148,7 @@ class OutboxController extends Controller {
 		}
 
 		$this->service->saveMessage($account, $message, $to, $cc, $bcc, $attachments);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId created an outbox message for account <$accountId> on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedOutboxMessageCreated($this->userId, $effectiveUserId, $accountId);
 
 		return JsonResponse::success($message, Http::STATUS_CREATED);
 	}
@@ -155,7 +165,7 @@ class OutboxController extends Controller {
 		$this->accountService->find($effectiveUserId, $draftMessage->getAccountId());
 
 		$outboxMessage = $this->service->convertDraft($draftMessage, $sendAt);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId created an outbox message from draft <$id> on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedOutboxMessageCreatedFromDraft($this->userId, $effectiveUserId, $id);
 
 		return JsonResponse::success(
 			$outboxMessage,
@@ -177,6 +187,7 @@ class OutboxController extends Controller {
 	 * @param int|null $aliasId
 	 * @param string|null $inReplyToMessageId
 	 * @param int|null $sendAt
+	 * @param list<int>|null $forwardedMessageIds database IDs of the forwarded mails
 	 * @return JsonResponse
 	 */
 	#[NoAdminRequired]
@@ -202,6 +213,9 @@ class OutboxController extends Controller {
 		bool $requestMdn = false,
 		bool $isPgpMime = false,
 		bool $isAiGenerated = false,
+		?string $governanceLabelId = null,
+		?string $governanceLabelReason = null,
+		?array $forwardedMessageIds = null,
 	): JsonResponse {
 		$effectiveUserId = $this->delegationService->resolveLocalMessageUserId($id, $this->userId);
 		$message = $this->service->getMessage($id, $effectiveUserId);
@@ -229,6 +243,7 @@ class OutboxController extends Controller {
 		$message->setSmimeEncrypt($smimeEncrypt);
 		$message->setRequestMdn($requestMdn);
 		$message->setAiGenerated($isAiGenerated);
+		$this->governanceLabelService->setRequestedLabel($effectiveUserId, $message, $governanceLabelId, $governanceLabelReason, $forwardedMessageIds, $attachments);
 
 		// Reset the status to make it retryable.
 		$message->setFailed(false);
@@ -240,7 +255,7 @@ class OutboxController extends Controller {
 		}
 
 		$message = $this->service->updateMessage($account, $message, $to, $cc, $bcc, $attachments);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId updated outbox message <$id> for account <$accountId> on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedOutboxMessageUpdated($this->userId, $effectiveUserId, $id, $accountId);
 
 		return JsonResponse::success($message, Http::STATUS_ACCEPTED);
 	}
@@ -258,10 +273,7 @@ class OutboxController extends Controller {
 
 		$message = $this->service->sendMessage($message, $account);
 		$status = $message->getStatus();
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, match ($status) {
-			LocalMessage::STATUS_PROCESSED => "$this->userId sent outbox message <$id> on behalf of $effectiveUserId",
-			default => "$this->userId attempted sending outbox message <$id> on behalf of $effectiveUserId but sending failed",
-		});
+		$this->auditLogger->delegatedOutboxMessageSendAttempted($this->userId, $effectiveUserId, $id, $status);
 
 		if ($status !== LocalMessage::STATUS_PROCESSED) {
 			return JsonResponse::error('Could not send message', Http::STATUS_INTERNAL_SERVER_ERROR, [$message]);
@@ -281,7 +293,7 @@ class OutboxController extends Controller {
 		$effectiveUserId = $this->delegationService->resolveLocalMessageUserId($id, $this->userId);
 		$message = $this->service->getMessage($id, $effectiveUserId);
 		$this->service->deleteMessage($effectiveUserId, $message);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId deleted outbox message <$id> on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedOutboxMessageDeleted($this->userId, $effectiveUserId, $id);
 		return JsonResponse::success('Message deleted', Http::STATUS_ACCEPTED);
 	}
 }

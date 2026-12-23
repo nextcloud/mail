@@ -12,6 +12,7 @@ namespace OCA\Mail\Service\Provisioning;
 use Horde_Mail_Rfc822_Address;
 use OCA\Mail\Account;
 use OCA\Mail\AppInfo\Application;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\Alias;
 use OCA\Mail\Db\AliasMapper;
 use OCA\Mail\Db\MailAccount;
@@ -63,6 +64,7 @@ class Manager {
 		ICacheFactory $cacheFactory,
 		private AccountService $accountService,
 		private ClassificationSettingsService $classificationSettingsService,
+		private AuditLogger $auditLogger,
 	) {
 		$this->appManager = $appManager;
 		$this->userManager = $userManager;
@@ -136,6 +138,7 @@ class Manager {
 				$counter++;
 			}
 		});
+		$this->auditLogger->provisioningApplied($counter);
 
 		return $counter;
 	}
@@ -262,11 +265,10 @@ class Manager {
 			$mailAccount = new MailAccount();
 			$mailAccount->setUserId($user->getUID());
 			$mailAccount->setClassificationEnabled($this->classificationSettingsService->isClassificationEnabledByDefault());
-			$mailAccount = $this->mailAccountMapper->insert(
+			$mailAccount = $this->accountService->save(
 				$this->updateAccount($user, $mailAccount, $provisioning, $ldapValues)
 			);
 
-			$this->accountService->scheduleBackgroundJobs($mailAccount->getId());
 			$this->tagMapper->createDefaultTags($mailAccount);
 		}
 
@@ -304,6 +306,7 @@ class Manager {
 			$cache = $this->cacheFactory->createDistributed(self::MAIL_PROVISIONINGS);
 			$cache->clear();
 		}
+		$this->auditLogger->provisioningConfigCreated($provisioning);
 		return $provisioning;
 	}
 
@@ -318,6 +321,7 @@ class Manager {
 			$cache = $this->cacheFactory->createDistributed(self::MAIL_PROVISIONINGS);
 			$cache->clear();
 		}
+		$this->auditLogger->provisioningConfigUpdated($provisioning);
 	}
 
 	/**
@@ -426,6 +430,7 @@ class Manager {
 			$cache = $this->cacheFactory->createDistributed(self::MAIL_PROVISIONINGS);
 			$cache->clear();
 		}
+		$this->auditLogger->provisioningConfigDeleted($provisioning);
 	}
 
 	/**

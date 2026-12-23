@@ -136,6 +136,10 @@
 						:isDraft="composerData.draftId !== undefined"
 						:requestMdn="composerData.requestMdn"
 						:isAiGenerated="composerData.isAiGenerated"
+						:governanceLabelId="composerData.governanceLabelId"
+						:governanceLabelReason="composerData.governanceLabelReason"
+						:governanceLabel="composerData.governanceLabel"
+						:governanceLabelLocked="composerData.governanceLabelLocked"
 						:accounts="accounts"
 						@update:fromAccount="patchComposerData({ accountId: $event })"
 						@update:fromAlias="patchComposerData({ aliasId: $event })"
@@ -151,6 +155,8 @@
 						@update:requestMdn="patchComposerData({ requestMdn: $event })"
 						@update:isAiGenerated="patchComposerData({ isAiGenerated: $event })"
 						@update:smartReply="patchComposerData({ smartReply: $event }, { edited: false })"
+						@update:governanceLabelId="patchComposerData({ governanceLabelId: $event })"
+						@update:governanceLabelReason="patchComposerData({ governanceLabelReason: $event })"
 						@draft="onDraft"
 						@discardDraft="discardDraft"
 						@send="onSend" />
@@ -174,6 +180,7 @@ import MinimizeIcon from 'vue-material-design-icons/Minus.vue'
 import Composer from './Composer.vue'
 import RecipientInfo from './RecipientInfo.vue'
 import AttachmentMissingError from '../errors/AttachmentMissingError.js'
+import GovernanceLabelError from '../errors/GovernanceLabelError.js'
 import ManyRecipientsError from '../errors/ManyRecipientsError.js'
 import { matchError } from '../errors/match.js'
 import NoSentMailboxConfiguredError from '../errors/NoSentMailboxConfiguredError.js'
@@ -399,7 +406,9 @@ export default {
 					this.canSaveDraft = false
 					this.mainStore.setComposerIndicatorDisabledMutation(false)
 
-					if (showToast) {
+					if (error instanceof GovernanceLabelError) {
+						showError(error.message)
+					} else if (showToast) {
 						showError(isOutbox ? t('mail', 'Failed to save message') : t('mail', 'Failed to save draft'))
 					}
 
@@ -533,6 +542,10 @@ export default {
 						logger.error('could not send message', { error })
 						return t('mail', 'You are trying to send to many recipients in To and/or Cc. Consider using Bcc to hide recipient addresses.')
 					},
+					[GovernanceLabelError.getName()]() {
+						logger.info('could not send message', { error })
+						showError(error.message, { timeout: TOAST_DEFAULT_TIMEOUT * 4 })
+					},
 					default(error) {
 						logger.error('could not send message', { error })
 					},
@@ -550,7 +563,7 @@ export default {
 						logger.warn('Could not send message', { error })
 					},
 				})
-				if (!this.error && !this.warning) {
+				if (!this.error && !this.warning && !(error instanceof GovernanceLabelError)) {
 					showError(t('mail', 'Could not send message'), { timeout: TOAST_DEFAULT_TIMEOUT * 4 })
 				}
 			} finally {

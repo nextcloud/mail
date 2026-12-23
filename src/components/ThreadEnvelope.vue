@@ -111,6 +111,9 @@
 						</span>
 					</div>
 					<div class="tagline">
+						<GovernanceLabelChip
+							v-if="envelope.governanceLabel"
+							:label="envelope.governanceLabel" />
 						<div
 							v-for="tag in tags"
 							:key="tag.id"
@@ -203,7 +206,7 @@
 							{{ t('mail', 'Reply to sender only') }}
 						</NcActionButton>
 						<NcActionButton
-							v-if="hasWriteAcl && (inlineMenuSize >= 2 || !moreActionsOpen)"
+							v-if="hasWriteAcl && (!moreActionsOpen || isInlineAction('favorite'))"
 							type="tertiary-no-background"
 							class="action--primary"
 							:aria-label="envelope.flags.flagged ? t('mail', 'Mark as unfavorite') : t('mail', 'Mark as favorite')"
@@ -222,7 +225,7 @@
 							{{ envelope.flags.flagged ? t('mail', 'Mark as unfavorite') : t('mail', 'Mark as favorite') }}
 						</NcActionButton>
 						<NcActionButton
-							v-if="hasSeenAcl && (inlineMenuSize >= 3 || !moreActionsOpen)"
+							v-if="hasSeenAcl && (!moreActionsOpen || isInlineAction('seen'))"
 							type="tertiary-no-background"
 							class="action--primary"
 							:aria-label="envelope.flags.seen ? t('mail', 'Mark as unread') : t('mail', 'Mark as read')"
@@ -241,7 +244,7 @@
 							{{ envelope.flags.seen ? t('mail', 'Mark as unread') : t('mail', 'Mark as read') }}
 						</NcActionButton>
 						<NcActionButton
-							v-if="showArchiveButton && hasArchiveAcl && (inlineMenuSize >= 4 || !moreActionsOpen)"
+							v-if="showArchiveButton && hasArchiveAcl && (!moreActionsOpen || isInlineAction('archive'))"
 							:closeAfterClick="true"
 							:disabled="disableArchiveButton"
 							:aria-label="t('mail', 'Archive message')"
@@ -255,7 +258,7 @@
 							{{ t('mail', 'Archive message') }}
 						</NcActionButton>
 						<NcActionButton
-							v-if="hasDeleteAcl && (inlineMenuSize >= 5 || !moreActionsOpen)"
+							v-if="hasDeleteAcl && (!moreActionsOpen || isInlineAction('delete'))"
 							:closeAfterClick="true"
 							:aria-label="t('mail', 'Delete message')"
 							type="tertiary-no-background"
@@ -430,6 +433,7 @@ import Avatar from './Avatar.vue'
 import ConfirmModal from './ConfirmationModal.vue'
 import Error from './Error.vue'
 import EventModal from './EventModal.vue'
+import GovernanceLabelChip from './GovernanceLabelChip.vue'
 import JunkIcon from './icons/JunkIcon.vue'
 import MailboxIcon from './icons/MailboxIcon.vue'
 import MailFilterFromEnvelope from './mailFilter/MailFilterFromEnvelope.vue'
@@ -478,6 +482,7 @@ export default {
 		TranslationModal,
 		ConfirmModal,
 		Avatar,
+		GovernanceLabelChip,
 		RecipientBubble,
 		NcActionButton,
 		NcButton,
@@ -599,18 +604,18 @@ export default {
 				return 0
 			}
 
-			return Math.min(Math.floor(spaceToFill / 44), this.threadActionsCount)
+			return Math.min(Math.floor(spaceToFill / 44), this.headerActions.length)
 		},
 
-		threadActionsCount() {
+		headerActions() {
 			return [
-				true,
-				this.hasMultipleRecipients,
-				this.hasWriteAcl,
-				this.hasSeenAcl,
-				this.showArchiveButton && this.hasArchiveAcl,
-				this.hasDeleteAcl,
-			].filter(Boolean).length
+				'reply',
+				this.hasMultipleRecipients && 'replyToSender',
+				this.hasWriteAcl && 'favorite',
+				this.hasSeenAcl && 'seen',
+				this.showArchiveButton && this.hasArchiveAcl && 'archive',
+				this.hasDeleteAcl && 'delete',
+			].filter(Boolean)
 		},
 
 		account() {
@@ -868,6 +873,10 @@ export default {
 	},
 
 	methods: {
+		isInlineAction(action) {
+			return this.headerActions.indexOf(action) < this.inlineMenuSize
+		},
+
 		tagTextColor,
 		translateTagDisplayName,
 		redrawMenuBar() {

@@ -59,10 +59,6 @@ class MessageMapper extends QBMapper {
 	 */
 	private const MAX_IN_PARAMETERS = 1000;
 
-	/** sent_at is a 4-byte INTEGER column; bounds must stay within its range across all supported DBs */
-	private const SENT_AT_MIN = -2147483648;
-	private const SENT_AT_MAX = 2147483647;
-
 	/** @var ITimeFactory */
 	private $timeFactory;
 
@@ -170,6 +166,36 @@ class MessageMapper extends QBMapper {
 			throw new DoesNotExistException("Message $id does not exist");
 		}
 		return $results[0];
+	}
+
+	/**
+	 * @param list<string> $refs
+	 *
+	 * @return array<string, list<?string>> signed senders of the user's copies, indexed by governance reference
+	 */
+	public function findGovernanceSendersByUserId(string $userId, array $refs): array {
+		$query = $this->db->getQueryBuilder();
+
+		$query->selectDistinct(['m.governance_ref', 'm.governance_sender'])
+			->from($this->getTableName(), 'm')
+			->join('m', 'mail_mailboxes', 'mb', $query->expr()->eq('m.mailbox_id', 'mb.id', IQueryBuilder::PARAM_INT))
+			->join('mb', 'mail_accounts', 'a', $query->expr()->eq('mb.account_id', 'a.id', IQueryBuilder::PARAM_INT))
+			->where(
+				$query->expr()->eq('a.user_id', $query->createNamedParameter($userId)),
+				$query->expr()->in('m.governance_ref', $query->createParameter('refs'))
+			);
+
+		$senders = [];
+		foreach (array_chunk($refs, self::MAX_IN_PARAMETERS) as $chunk) {
+			$query->setParameter('refs', $chunk, IQueryBuilder::PARAM_STR_ARRAY);
+			$result = $query->executeQuery();
+			while ($row = $result->fetch()) {
+				$senders[(string)$row['governance_ref']][] = $row['governance_sender'] === null ? null : (string)$row['governance_sender'];
+			}
+			$result->closeCursor();
+		}
+
+		return $senders;
 	}
 
 	/**
@@ -335,6 +361,8 @@ class MessageMapper extends QBMapper {
 			$qb1->setValue('flag_notjunk', $qb1->createParameter('flag_notjunk'));
 			$qb1->setValue('flag_important', $qb1->createParameter('flag_important'));
 			$qb1->setValue('flag_mdnsent', $qb1->createParameter('flag_mdnsent'));
+			$qb1->setValue('governance_ref', $qb1->createParameter('governance_ref'));
+			$qb1->setValue('governance_sender', $qb1->createParameter('governance_sender'));
 			$qb2 = $this->db->getQueryBuilder();
 
 			$qb2->insert('mail_recipients')
@@ -366,6 +394,10 @@ class MessageMapper extends QBMapper {
 				$qb1->setParameter('flag_notjunk', $message->getFlagNotjunk(), IQueryBuilder::PARAM_BOOL);
 				$qb1->setParameter('flag_important', $message->getFlagImportant(), IQueryBuilder::PARAM_BOOL);
 				$qb1->setParameter('flag_mdnsent', $message->getFlagMdnsent(), IQueryBuilder::PARAM_BOOL);
+				$governanceRef = $message->getGovernanceRef();
+				$qb1->setParameter('governance_ref', $governanceRef, $governanceRef === null ? IQueryBuilder::PARAM_NULL : IQueryBuilder::PARAM_STR);
+				$governanceSender = $message->getGovernanceSender();
+				$qb1->setParameter('governance_sender', $governanceSender, $governanceSender === null ? IQueryBuilder::PARAM_NULL : IQueryBuilder::PARAM_STR);
 				$qb1->executeStatement();
 
 				$message->setId($qb1->getLastInsertId());
@@ -625,6 +657,8 @@ class MessageMapper extends QBMapper {
 				->set('imip_message', $query->createParameter('imip_message'))
 				->set('encrypted', $query->createParameter('encrypted'))
 				->set('mentions_me', $query->createParameter('mentions_me'))
+				->set('governance_ref', $query->createParameter('governance_ref'))
+				->set('governance_sender', $query->createParameter('governance_sender'))
 				->where($query->expr()->andX(
 					$query->expr()->eq('uid', $query->createParameter('uid')),
 					$query->expr()->eq('mailbox_id', $query->createParameter('mailbox_id'))
@@ -657,6 +691,10 @@ class MessageMapper extends QBMapper {
 				$query->setParameter('imip_message', $message->isImipMessage(), IQueryBuilder::PARAM_BOOL);
 				$query->setParameter('encrypted', $message->isEncrypted(), IQueryBuilder::PARAM_BOOL);
 				$query->setParameter('mentions_me', $message->getMentionsMe(), IQueryBuilder::PARAM_BOOL);
+				$governanceRef = $message->getGovernanceRef();
+				$query->setParameter('governance_ref', $governanceRef, $governanceRef === null ? IQueryBuilder::PARAM_NULL : IQueryBuilder::PARAM_STR);
+				$governanceSender = $message->getGovernanceSender();
+				$query->setParameter('governance_sender', $governanceSender, $governanceSender === null ? IQueryBuilder::PARAM_NULL : IQueryBuilder::PARAM_STR);
 
 				$query->executeStatement();
 			}
@@ -1547,60 +1585,44 @@ class MessageMapper extends QBMapper {
 	}
 
 	/**
-	 * @param Mailbox $mailbox
-	 * @param array $ids
-	 * @param int|null $lastMessageTimestamp
+	 * @param int[] $ids
 	 * @param IMailSearch::ORDER_* $sortOrder
 	 *
 	 * @return int[]
 	 */
-	public function findNewIds(Mailbox $mailbox, array $ids, ?int $lastMessageTimestamp, string $sortOrder): array {
-		$select = $this->db->getQueryBuilder();
-		$subSelect = $this->db->getQueryBuilder();
-
-		// MIN/MAX return NULL when no known id matches, so COALESCE to a bound that keeps all rows.
-		// sent_at is a 4-byte INTEGER column, so the bound must stay within its range (PHP_INT_MIN/MAX
-		// overflow PostgreSQL's native integer type and get rejected).
-		if ($sortOrder === IMailSearch::ORDER_NEWEST_FIRST) {
-			$fallback = (string)$select->createNamedParameter(self::SENT_AT_MIN, IQueryBuilder::PARAM_INT);
-			$aggregate = (string)$subSelect->func()->min('sent_at');
-			$sentAtBound = $subSelect->createFunction('COALESCE(' . $aggregate . ', ' . $fallback . ')');
-		} else {
-			$fallback = (string)$select->createNamedParameter(self::SENT_AT_MAX, IQueryBuilder::PARAM_INT);
-			$aggregate = (string)$subSelect->func()->max('sent_at');
-			$sentAtBound = $subSelect->createFunction('COALESCE(' . $aggregate . ', ' . $fallback . ')');
+	public function findNewIds(Mailbox $mailbox, array $ids, ?int $lastMessageTimestamp, string $sortOrder, bool $threaded): array {
+		if ($ids === []) {
+			return [];
 		}
-		$subSelect
-			->select($sentAtBound)
-			->from($this->getTableName())
-			->where(
-				$subSelect->expr()->eq('mailbox_id', $select->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT)),
-				$subSelect->expr()->orX(
-					$subSelect->expr()->in('id', $select->createParameter('ids'), IQueryBuilder::PARAM_INT_ARRAY)
-				)
-			);
 
-		$selfJoin = $select->expr()->andX(
-			$select->expr()->eq('m.mailbox_id', 'm2.mailbox_id', IQueryBuilder::PARAM_INT),
-			$select->expr()->eq('m.thread_root_id', 'm2.thread_root_id', IQueryBuilder::PARAM_INT),
-			$select->expr()->orX(
-				$sortOrder === IMailSearch::ORDER_NEWEST_FIRST
-					? $select->expr()->lt('m.sent_at', 'm2.sent_at', IQueryBuilder::PARAM_INT)
-					: $select->expr()->gt('m.sent_at', 'm2.sent_at', IQueryBuilder::PARAM_INT),
-				$select->expr()->andX(
-					$select->expr()->eq('m.sent_at', 'm2.sent_at', IQueryBuilder::PARAM_INT),
-					$select->expr()->lt('m.message_id', 'm2.message_id', IQueryBuilder::PARAM_STR),
+		$select = $this->db->getQueryBuilder();
+		$select
+			->select(['m.id', 'm.sent_at'])
+			->from($this->getTableName(), 'm');
+		$wheres = [$select->expr()->eq('m.mailbox_id', $select->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT))];
+		if ($threaded) {
+			$selfJoin = $select->expr()->andX(
+				$select->expr()->eq('m.mailbox_id', 'm2.mailbox_id', IQueryBuilder::PARAM_INT),
+				$select->expr()->eq('m.thread_root_id', 'm2.thread_root_id', IQueryBuilder::PARAM_INT),
+				$select->expr()->orX(
+					$sortOrder === IMailSearch::ORDER_NEWEST_FIRST
+						? $select->expr()->lt('m.sent_at', 'm2.sent_at', IQueryBuilder::PARAM_INT)
+						: $select->expr()->gt('m.sent_at', 'm2.sent_at', IQueryBuilder::PARAM_INT),
+					$select->expr()->andX(
+						$select->expr()->eq('m.sent_at', 'm2.sent_at', IQueryBuilder::PARAM_INT),
+						$select->expr()->lt('m.message_id', 'm2.message_id', IQueryBuilder::PARAM_STR),
+					),
 				),
-			),
-		);
-		$wheres = [$select->expr()->eq('m.mailbox_id', $select->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT)),
-			$select->expr()->andX($subSelect->expr()->notIn('m.id', $select->createParameter('ids'), IQueryBuilder::PARAM_INT_ARRAY)),
-			$select->expr()->isNull('m2.id'),
-		];
-		if ($sortOrder === IMailSearch::ORDER_NEWEST_FIRST) {
-			$wheres[] = $select->expr()->gt('m.sent_at', $select->createFunction('(' . $subSelect->getSQL() . ')'), IQueryBuilder::PARAM_INT);
-		} else {
-			$wheres[] = $select->expr()->lt('m.sent_at', $select->createFunction('(' . $subSelect->getSQL() . ')'), IQueryBuilder::PARAM_INT);
+			);
+			$select->leftJoin('m', $this->getTableName(), 'm2', $selfJoin);
+			$wheres[] = $select->expr()->isNull('m2.id');
+		}
+		$sentAtBound = $this->findSentAtBound($mailbox, $ids, $sortOrder);
+		if ($sentAtBound !== null) {
+			$bound = $select->createNamedParameter($sentAtBound, IQueryBuilder::PARAM_INT);
+			$wheres[] = $sortOrder === IMailSearch::ORDER_NEWEST_FIRST
+				? $select->expr()->gt('m.sent_at', $bound, IQueryBuilder::PARAM_INT)
+				: $select->expr()->lt('m.sent_at', $bound, IQueryBuilder::PARAM_INT);
 		}
 
 		if ($lastMessageTimestamp !== null && $sortOrder === IMailSearch::ORDER_OLDEST_FIRST) {
@@ -1609,19 +1631,44 @@ class MessageMapper extends QBMapper {
 		}
 
 		$select
-			->select(['m.id', 'm.sent_at'])
-			->from($this->getTableName(), 'm')
-			->leftJoin('m', $this->getTableName(), 'm2', $selfJoin)
 			->where(...$wheres)
 			->orderBy('m.sent_at', $sortOrder === IMailSearch::ORDER_NEWEST_FIRST ? 'desc' : 'asc');
 
-		$results = [];
-		foreach (array_chunk($ids, 1000) as $chunk) {
-			$select->setParameter('ids', $chunk, IQueryBuilder::PARAM_INT_ARRAY);
-			$results[] = $this->findIds($select);
+		return array_values(array_diff($this->findIds($select), $ids));
+	}
+
+	/**
+	 * @param int[] $ids
+	 * @param IMailSearch::ORDER_* $sortOrder
+	 *
+	 * @return int|null null if none of the messages is in the mailbox
+	 */
+	private function findSentAtBound(Mailbox $mailbox, array $ids, string $sortOrder): ?int {
+		$newestFirst = $sortOrder === IMailSearch::ORDER_NEWEST_FIRST;
+		$select = $this->db->getQueryBuilder();
+		$select
+			->select($newestFirst ? $select->func()->min('sent_at') : $select->func()->max('sent_at'))
+			->from($this->getTableName())
+			->where(
+				$select->expr()->eq('mailbox_id', $select->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
+				$select->expr()->in('id', $select->createParameter(self::PARAM_IDS), IQueryBuilder::PARAM_INT_ARRAY),
+			);
+
+		$bounds = [];
+		foreach (array_chunk($ids, self::MAX_IN_PARAMETERS) as $chunk) {
+			$select->setParameter(self::PARAM_IDS, $chunk, IQueryBuilder::PARAM_INT_ARRAY);
+			$result = $select->executeQuery();
+			$bound = $result->fetchOne();
+			$result->closeCursor();
+			if ($bound !== null) {
+				$bounds[] = (int)$bound;
+			}
 		}
 
-		return array_merge([], ...$results);
+		if ($bounds === []) {
+			return null;
+		}
+		return $newestFirst ? min($bounds) : max($bounds);
 	}
 
 	/**

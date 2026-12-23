@@ -19,6 +19,7 @@ use OCA\Mail\Html\ProxyHmacGenerator;
 use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Service\HtmlPurify\CidURIScheme;
 use OCA\Mail\Service\HtmlPurify\CloseNestedLinks;
+use OCA\Mail\Service\HtmlPurify\NotesURIScheme;
 use OCA\Mail\Service\HtmlPurify\TransformCidDataAttr;
 use OCA\Mail\Service\HtmlPurify\TransformHTMLLinks;
 use OCA\Mail\Service\HtmlPurify\TransformImageSrc;
@@ -28,8 +29,10 @@ use OCA\Mail\Service\HtmlPurify\TransformURLScheme;
 use OCP\IRequest;
 use OCP\IURLGenerator;
 use OCP\Util;
+use Psr\Log\LoggerInterface;
 use Sabberworm\CSS\OutputFormat;
 use Sabberworm\CSS\Parser;
+use Sabberworm\CSS\Parsing\SourceException;
 use Sabberworm\CSS\Value\CSSString;
 use Sabberworm\CSS\Value\URL;
 use Youthweb\UrlLinker\UrlLinker;
@@ -50,6 +53,7 @@ class Html {
 		IURLGenerator $urlGenerator,
 		IRequest $request,
 		private ProxyHmacGenerator $hmacGenerator,
+		private LoggerInterface $logger,
 	) {
 		$this->urlGenerator = $urlGenerator;
 		$this->request = $request;
@@ -152,7 +156,7 @@ class Html {
 		$config->set('HTML.TargetBlank', true);
 
 		// allow cid, http and ftp
-		$config->set('URI.AllowedSchemes', ['cid' => true, 'http' => true, 'https' => true, 'ftp' => true, 'mailto' => true]);
+		$config->set('URI.AllowedSchemes', ['cid' => true, 'http' => true, 'https' => true, 'ftp' => true, 'mailto' => true, 'notes' => true]);
 		$config->set('URI.Host', Util::getServerHostName());
 
 		$config->set('Filter.ExtractStyleBlocks', true);
@@ -196,6 +200,7 @@ class Html {
 
 		$uriSchemeRegistry = HTMLPurifier_URISchemeRegistry::instance();
 		$uriSchemeRegistry->register('cid', new CidURIScheme());
+		$uriSchemeRegistry->register('notes', new NotesURIScheme());
 
 		$uriSchemaData = new \HTMLPurifier_URIScheme_data();
 		$uriSchemaData->allowed_types['image/bmp'] = true;
@@ -231,7 +236,12 @@ class Html {
 	 */
 	public function sanitizeStyleSheet(string $styles): string {
 		$cssParser = new Parser($styles);
-		$css = $cssParser->parse();
+		try {
+			$css = $cssParser->parse();
+		} catch (SourceException|\RuntimeException $e) {
+			$this->logger->info('Could not parse a style sheet of a message, dropping it', ['exception' => $e]);
+			return '';
+		}
 
 		// Replace urls with blocked image
 		$blockedUrl = new CSSString($this->urlGenerator->imagePath('mail', 'blocked-image.png'));

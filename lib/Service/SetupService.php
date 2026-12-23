@@ -16,6 +16,7 @@ use InvalidArgumentException;
 use JmapClient\Exceptions\RequestException;
 use JmapClient\Exceptions\TransportException;
 use OCA\Mail\Account;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\TagMapper;
 use OCA\Mail\Exception\CouldNotConnectException;
@@ -39,6 +40,7 @@ class SetupService {
 		private ProtocolFactory $protocolFactory,
 		private LoggerInterface $logger,
 		private TagMapper $tagMapper,
+		private AuditLogger $auditLogger,
 	) {
 		$this->crypto = $crypto;
 	}
@@ -112,6 +114,9 @@ class SetupService {
 
 		$this->accountService->save($newAccount);
 		$this->logger->debug("account created {$newAccount->getId()}");
+		if ($accountId !== null) {
+			$this->auditLogger->accountUpdated($newAccount);
+		}
 
 		$this->tagMapper->createDefaultTags($newAccount);
 
@@ -171,6 +176,9 @@ class SetupService {
 
 		$this->accountService->save($newAccount);
 		$this->logger->debug("account created {$newAccount->getId()}");
+		if ($accountId !== null) {
+			$this->auditLogger->accountUpdated($newAccount);
+		}
 
 		$this->tagMapper->createDefaultTags($newAccount);
 

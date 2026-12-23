@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Controller;
 
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Contracts\IDkimService;
 use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Exception\ClientException;
@@ -65,6 +66,7 @@ class MessageApiController extends OCSController {
 		private ItineraryService $itineraryService,
 		private TrustedSenderService $trustedSenderService,
 		private DelegationService $delegationService,
+		private AuditLogger $auditLogger,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -202,13 +204,7 @@ class MessageApiController extends OCSController {
 			return new DataResponse('Fatal SMTP error: could not send message, and no resending is possible. Please check the mail server logs.', Http::STATUS_INTERNAL_SERVER_ERROR);
 		}
 		$status = $localMessage->getStatus();
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, match ($status) {
-			LocalMessage::STATUS_PROCESSED => "$this->userId sent a message on behalf of $effectiveUserId",
-			LocalMessage::STATUS_NO_SENT_MAILBOX => "$this->userId attempted sending a message on behalf of $effectiveUserId but no sent mailbox is configured",
-			LocalMessage::STATUS_SMPT_SEND_FAIL => "$this->userId attempted sending a message on behalf of $effectiveUserId but SMTP sending failed",
-			LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL => "$this->userId sent a message on behalf of $effectiveUserId but copying to sent mailbox failed",
-			default => "$this->userId attempted sending a message on behalf of $effectiveUserId but an unknown error occurred",
-		});
+		$this->auditLogger->delegatedMessageSendAttempted($this->userId, $effectiveUserId, $status);
 
 		return match ($status) {
 			LocalMessage::STATUS_PROCESSED => new DataResponse('', Http::STATUS_OK),

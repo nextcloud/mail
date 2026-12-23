@@ -23,6 +23,7 @@ use OCA\Mail\IMAP\MailboxSync;
 use OCA\Mail\IMAP\PreviewEnhancer;
 use OCA\Mail\IMAP\Sync\Response;
 use OCA\Mail\Protocol\ProtocolFactory;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\Search\FilterStringParser;
 use OCA\Mail\Service\Search\SearchQuery;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -46,6 +47,7 @@ class SyncService {
 		private MailboxSync $mailboxSync,
 		private ITimeFactory $timeFactory,
 		private IMailSearch $mailSearch,
+		private GovernanceLabelService $governanceLabelService,
 	) {
 	}
 
@@ -148,6 +150,7 @@ class SyncService {
 		}
 
 		$query = $filter === null ? null : $this->filterStringParser->parse($filter);
+		$query?->setThreaded($threaded);
 		return $this->getDatabaseSyncChanges(
 			$account,
 			$mailbox,
@@ -176,7 +179,7 @@ class SyncService {
 		string $sortOrder,
 		?SearchQuery $query,
 		bool $threaded): Response {
-		$newIds = $this->messageMapper->findNewIds($mailbox, $knownIds, $lastMessageTimestamp, $sortOrder);
+		$newIds = $this->messageMapper->findNewIds($mailbox, $knownIds, $lastMessageTimestamp, $sortOrder, $threaded);
 		$order = $sortOrder === 'oldest' ? IMailSearch::ORDER_OLDEST_FIRST : IMailSearch::ORDER_NEWEST_FIRST;
 		if ($query !== null) {
 			$newIds = $this->messageMapper->findIdsByQuery($mailbox, $query, $order, null, null, $newIds, $threaded);
@@ -202,8 +205,11 @@ class SyncService {
 		$stillKnownIds = array_map(static fn (Message $msg) => $msg->getId(), $changed);
 		$vanished = array_values(array_diff($knownIds, $stillKnownIds));
 
+		$new = $this->previewEnhancer->process($account, $mailbox, $new);
+		$this->governanceLabelService->applyAssignedLabels($account->getUserId(), [...$new, ...$changed]);
+
 		return new Response(
-			$this->previewEnhancer->process($account, $mailbox, $new),
+			$new,
 			$changed,
 			$vanished,
 			$mailbox->getStats()
