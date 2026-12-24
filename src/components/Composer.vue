@@ -622,6 +622,7 @@ import textBlockSvg from './../../img/text_snippet.svg'
 const debouncedSearch = debouncePromise(findRecipient, 500)
 
 const NO_ALIAS_SET = -1
+const normalizeSignatureText = (text) => text.replace(/\s+/g, ' ').trim()
 
 export default {
 	name: 'Composer',
@@ -1475,26 +1476,32 @@ export default {
 			} else {
 				data.bodyPlain = toPlain(html(this.bodyVal)).value
 			}
+			if (data.subject !== ''
+				|| data.cc.length > 0
+				|| data.bcc.length > 0
+				|| data.to.length > 0
+				|| data.attachments.length > 0) {
+				data.bodyIsEmpty = false
+				return data
+			}
+			const body = new DOMParser().parseFromString(this.bodyVal, 'text/html').body
+			const aliasSignature = new DOMParser().parseFromString(
+				toHtml(detect(this.selectedAlias.signature)).value,
+				'text/html',
+			).body
+			const signatureText = normalizeSignatureText(`${this.editorPlainText ? '-- ' : ''}${aliasSignature.textContent}`)
+			body.querySelectorAll('.signature').forEach((signature) => {
+				if (normalizeSignatureText(signature.textContent) === signatureText) {
+					signature.remove()
+				}
+			})
+			data.bodyIsEmpty = body.textContent.trim() === '' && !body.querySelector('img')
 
 			return data
 		},
 
 		saveDraft() {
-			const draftData = this.getMessageData()
-			if (draftData.subject === ''
-				&& draftData.body?.value === ''
-				&& draftData.cc.length === 0
-				&& draftData.bcc.length === 0
-				&& draftData.to.length === 0
-				&& draftData.sendAt === undefined) {
-				// this might happen after a call to reset()
-				// where the text input gets reset as well
-				// and fires an input event
-				logger.debug('Nothing substantial to save, ignoring draft save')
-				return
-			}
-
-			this.$emit('draft', draftData)
+			this.$emit('draft', this.getMessageData())
 		},
 
 		insertSignature() {
