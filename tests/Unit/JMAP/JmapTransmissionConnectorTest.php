@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Unit\JMAP;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use Horde_Mime_Part;
 use JmapClient\Requests\Mail\MailParameters as MailParametersRequest;
 use JmapClient\Responses\Mail\MailIdentityParameters;
 use JmapClient\Responses\ResponseException;
@@ -30,6 +31,7 @@ use OCA\Mail\Service\JMAP\JmapOperationsService;
 use OCA\Mail\Service\TransmissionService;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
 
 final class JmapTransmissionConnectorTest extends TestCase {
 
@@ -304,5 +306,109 @@ final class JmapTransmissionConnectorTest extends TestCase {
 
 		$sentParameters->bind($wire);
 		$this->assertNull($wire->{'header:' . GovernanceLabelService::HEADER . ':asRaw'} ?? null);
+	}
+
+	/**
+	 * @return array{Account, LocalMessage, Mailbox}
+	 */
+	private function prepareSmimeSend(): array {
+		[$account, $message, $sentMailbox] = $this->prepareSend();
+		$message->setBodyPlain('top secret');
+		$plainPart = new Horde_Mime_Part();
+		$plainPart->setType('text/plain');
+		$plainPart->setContents('top secret');
+		$this->transmissionService->method('buildMimePart')->willReturn($plainPart);
+		return [$account, $message, $sentMailbox];
+	}
+
+	private function protectedPart(string $type, string $contents): Horde_Mime_Part {
+		$part = new Horde_Mime_Part();
+		$part->setType($type);
+		$part->setContents($contents);
+		$part->isBasePart(true);
+		return $part;
+	}
+
+	public function testSendMessageEncrypted(): void {
+		[$account, $message, $sentMailbox] = $this->prepareSmimeSend();
+		$message->setSmimeEncrypt(true);
+		$this->transmissionService->method('applySmimeSignature')->willReturnArgument(2);
+		$this->transmissionService->method('applySmimeEncryption')
+			->willReturn($this->protectedPart('application/pkcs7-mime', 'ciphertext'));
+		$this->jmapOperationsService->expects(self::never())->method('entitySend');
+		$raw = null;
+		$this->jmapOperationsService->expects(self::once())
+			->method('entitySendRaw')
+			->with('identity-1', self::isType('string'), 'drafts-remote', 'sent-remote', 'bob@example.com', ['alice@example.com'])
+			->willReturnCallback(function (string $identity, string $content) use (&$raw): void {
+				$raw = $content;
+			});
+
+		$this->connector->sendMessage($account, $message, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_PROCESSED, $message->getStatus());
+		$this->assertStringContainsString('Content-Type: application/pkcs7-mime', $raw);
+		$this->assertStringContainsString('Subject: Test', $raw);
+		$this->assertStringContainsString('alice@example.com', $raw);
+		$this->assertStringContainsString(base64_encode('ciphertext'), $raw);
+		$this->assertStringNotContainsString('top secret', $raw);
+	}
+
+	public function testSendMessageSigned(): void {
+		[$account, $message, $sentMailbox] = $this->prepareSmimeSend();
+		$message->setSmimeSign(true);
+		$message->setAiGenerated(true);
+		$message->setInReplyToMessageId('<parent@example.com>');
+		$message->setGovernanceLabelId('42');
+		$message->setGovernanceRef('abcdefghijklmnopqrstuvwxyz012345');
+		$this->governanceLabelService->method('buildHeaderValue')
+			->with('abcdefghijklmnopqrstuvwxyz012345', 'bob')
+			->willReturn('ref=abcdefghijklmnopqrstuvwxyz012345; by=bob; sig=00');
+		$this->transmissionService->method('applySmimeSignature')
+			->willReturn($this->protectedPart('text/plain', 'signed contents'));
+		$this->transmissionService->method('applySmimeEncryption')->willReturnArgument(5);
+		$this->jmapOperationsService->expects(self::never())->method('entitySend');
+		$raw = null;
+		$this->jmapOperationsService->expects(self::once())
+			->method('entitySendRaw')
+			->willReturnCallback(function (string $identity, string $content) use (&$raw): void {
+				$raw = $content;
+			});
+
+		$this->connector->sendMessage($account, $message, $sentMailbox);
+
+		$this->assertStringContainsString('signed contents', $raw);
+		$this->assertStringContainsString('In-Reply-To: <parent@example.com>', $raw);
+		$this->assertStringContainsString(LocalMessage::HEADER_AI_GENERATED . ': 1', $raw);
+		$this->assertStringContainsString(GovernanceLabelService::HEADER . ': ref=abcdefghijklmnopqrstuvwxyz012345', $raw);
+	}
+
+	public static function smimeFailureProvider(): \Iterator {
+		yield 'first failure' => [LocalMessage::STATUS_RAW, LogLevel::ERROR];
+		yield 'same failure on retry' => [LocalMessage::STATUS_SMIME_ENCRYT_FAIL, LogLevel::INFO];
+	}
+
+	/**
+	 * @dataProvider smimeFailureProvider
+	 */
+	public function testSendMessageIsNotSentWhenEncryptionFails(int $previousStatus, string $expectedLogLevel): void {
+		[$account, $message, $sentMailbox] = $this->prepareSmimeSend();
+		$message->setStatus($previousStatus);
+		$message->setSmimeEncrypt(true);
+		$this->transmissionService->method('applySmimeSignature')->willReturnArgument(2);
+		$this->transmissionService->method('applySmimeEncryption')
+			->willReturnCallback(static function (LocalMessage $message): never {
+				$message->setStatus(LocalMessage::STATUS_SMIME_ENCRYT_FAIL);
+				throw new ServiceException('Failed to encrypt MIME part');
+			});
+		$this->jmapOperationsService->expects(self::never())->method('entitySend');
+		$this->jmapOperationsService->expects(self::never())->method('entitySendRaw');
+		$this->logger->expects(self::once())
+			->method('log')
+			->with($expectedLogLevel, self::anything(), self::anything());
+
+		$this->connector->sendMessage($account, $message, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_SMIME_ENCRYT_FAIL, $message->getStatus());
 	}
 }

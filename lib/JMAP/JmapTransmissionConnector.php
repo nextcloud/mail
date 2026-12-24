@@ -10,6 +10,11 @@ declare(strict_types=1);
 namespace OCA\Mail\JMAP;
 
 use Exception;
+use Horde_Mime_Headers;
+use Horde_Mime_Headers_Addresses;
+use Horde_Mime_Headers_Date;
+use Horde_Mime_Headers_MessageId;
+use Horde_Mime_Part;
 use JmapClient\Requests\Mail\MailParameters as MailParametersRequest;
 use OCA\Mail\Account;
 use OCA\Mail\Address;
@@ -28,6 +33,7 @@ use OCA\Mail\Service\JMAP\JmapOperationsService;
 use OCA\Mail\Service\TransmissionService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
 
 class JmapTransmissionConnector implements ITransmissionConnector {
 
@@ -66,6 +72,21 @@ class JmapTransmissionConnector implements ITransmissionConnector {
 
 		$from = Address::fromRaw($senderName, $senderAddress);
 
+		$raw = null;
+		if ($message->getSmimeSign() || $message->getSmimeEncrypt()) {
+			$previousStatus = $message->getStatus();
+			try {
+				$raw = $this->buildSmimeMessage($account, $message, $from, $to, $cc, $bcc);
+			} catch (ServiceException $e) {
+				$this->logger->log(
+					$message->getStatus() === $previousStatus ? LogLevel::INFO : LogLevel::ERROR,
+					$e->getMessage(),
+					['exception' => $e],
+				);
+				return;
+			}
+		}
+
 		$sentMailboxRid = $sentMailbox->getRemoteId();
 		if ($sentMailboxRid === null) {
 			$this->logger->error('Sent mailbox does not have a JMAP remote ID', ['mailboxId' => $sentMailbox->getId()]);
@@ -91,25 +112,22 @@ class JmapTransmissionConnector implements ITransmissionConnector {
 		}
 
 		$rcptTo = $this->collectEnvelopeRecipients($to, $cc, $bcc);
-		$attachments = $this->collectAttachments($account, $message);
-		$jMessage = $this->convertLocalMessage($from, $to, $cc, $bcc, $message);
-		$jMessage->draft(true)->seen(true);
-		$governanceRef = $message->getGovernanceRef();
-		if ($message->getGovernanceLabelId() !== null && $governanceRef !== null) {
-			// asRaw values start right after the header colon
-			$jMessage->headers([GovernanceLabelService::HEADER => ' ' . $this->governanceLabelService->buildHeaderValue($governanceRef, $account->getUserId())]);
-		}
+		$envelopeFrom = $from->getEmail() ?? $senderAddress;
 
 		try {
-			$this->jmapOperationsService->entitySend(
-				$identityId,
-				$jMessage,
-				$draftsMailboxRid,
-				$sentMailboxRid,
-				$from->getEmail() ?? $senderAddress,
-				$rcptTo,
-				$attachments,
-			);
+			if ($raw !== null) {
+				$this->jmapOperationsService->entitySendRaw($identityId, $raw, $draftsMailboxRid, $sentMailboxRid, $envelopeFrom, $rcptTo);
+			} else {
+				$this->jmapOperationsService->entitySend(
+					$identityId,
+					$this->buildStructuredMessage($account, $message, $from, $to, $cc, $bcc),
+					$draftsMailboxRid,
+					$sentMailboxRid,
+					$envelopeFrom,
+					$rcptTo,
+					$this->collectAttachments($account, $message),
+				);
+			}
 			$message->setStatus(LocalMessage::STATUS_PROCESSED);
 		} catch (JmapException $e) {
 			$this->logger->error('JMAP send failed: ' . $e->getMessage(), ['exception' => $e]);
@@ -118,6 +136,72 @@ class JmapTransmissionConnector implements ITransmissionConnector {
 			$this->logger->error('JMAP send failed: ' . $e->getMessage(), ['exception' => $e]);
 			$message->setStatus(LocalMessage::STATUS_SMPT_SEND_FAIL);
 		}
+	}
+
+	private function buildStructuredMessage(Account $account, LocalMessage $message, Address $from, AddressList $to, AddressList $cc, AddressList $bcc): MailParametersRequest {
+		$jMessage = $this->convertLocalMessage($from, $to, $cc, $bcc, $message);
+		$jMessage->draft(true)->seen(true);
+		$governanceHeader = $this->buildGovernanceHeader($account, $message);
+		if ($governanceHeader !== null) {
+			// asRaw values start right after the header colon
+			$jMessage->headers([GovernanceLabelService::HEADER => ' ' . $governanceHeader]);
+		}
+		return $jMessage;
+	}
+
+	/**
+	 * @throws ServiceException when the message could not be signed or encrypted
+	 */
+	private function buildSmimeMessage(Account $account, LocalMessage $message, Address $from, AddressList $to, AddressList $cc, AddressList $bcc): string {
+		$headers = new Horde_Mime_Headers();
+		$headers->addHeaderOb(Horde_Mime_Headers_Date::create());
+		$headers->addHeaderOb(Horde_Mime_Headers_MessageId::create());
+		$headers->addHeaderOb(new Horde_Mime_Headers_Addresses('From', $from->toHorde()));
+		$headers->addHeaderOb(new Horde_Mime_Headers_Addresses('To', $to->toHorde()));
+		if (count($cc) > 0) {
+			$headers->addHeaderOb(new Horde_Mime_Headers_Addresses('Cc', $cc->toHorde()));
+		}
+		if (count($bcc) > 0) {
+			$headers->addHeaderOb(new Horde_Mime_Headers_Addresses('Bcc', $bcc->toHorde()));
+		}
+		if ($message->getSubject() !== null) {
+			$headers->addHeader('Subject', $message->getSubject());
+		}
+		if (($inReplyTo = $message->getInReplyToMessageId()) !== null) {
+			$headers->addHeader('References', $inReplyTo);
+			$headers->addHeader('In-Reply-To', $inReplyTo);
+		}
+		if ($message->isAiGenerated()) {
+			$headers->addHeader(LocalMessage::HEADER_AI_GENERATED, '1');
+		}
+		$governanceHeader = $this->buildGovernanceHeader($account, $message);
+		if ($governanceHeader !== null) {
+			$headers->addHeader(GovernanceLabelService::HEADER, $governanceHeader);
+		}
+
+		$mimePart = $this->transmissionService->buildMimePart(
+			$account,
+			$message,
+			$this->transmissionService->getAttachments($message),
+			$message->isPgpMime() === true,
+		);
+		$mimePart = $this->transmissionService->applySmimeSignature($message, $account, $mimePart);
+		$mimePart = $this->transmissionService->applySmimeEncryption($message, $to, $cc, $bcc, $account, $mimePart);
+
+		return $mimePart->toString([
+			'canonical' => true,
+			'encode' => Horde_Mime_Part::ENCODE_7BIT | Horde_Mime_Part::ENCODE_8BIT,
+			'headers' => $headers,
+			'stream' => false,
+		]);
+	}
+
+	private function buildGovernanceHeader(Account $account, LocalMessage $message): ?string {
+		$governanceRef = $message->getGovernanceRef();
+		if ($message->getGovernanceLabelId() === null || $governanceRef === null) {
+			return null;
+		}
+		return $this->governanceLabelService->buildHeaderValue($governanceRef, $account->getUserId());
 	}
 
 	#[\Override]

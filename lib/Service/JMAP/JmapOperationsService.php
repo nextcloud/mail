@@ -27,6 +27,7 @@ use JmapClient\Requests\Quota\QuotaGet;
 use JmapClient\Responses\Mail\MailboxParameters as MailboxParametersResponse;
 use JmapClient\Responses\Mail\MailParameters as MailParametersResponse;
 use JmapClient\Responses\Mail\MailPart as MailPartResponse;
+use JmapClient\Responses\Mail\MailSet as MailSetResponse;
 use JmapClient\Responses\Quota\QuotaParameters as QuotaParametersResponse;
 use JmapClient\Responses\ResponseBundle;
 use JmapClient\Responses\ResponseException;
@@ -40,6 +41,7 @@ use OCA\Mail\JMAP\Exception\JmapException;
 use OCA\Mail\JMAP\Exception\JmapUnknownMethod;
 use OCA\Mail\JMAP\JmapMailboxAdapter;
 use OCA\Mail\JMAP\JmapMessageAdapter;
+use OCA\Mail\JMAP\Request\MailImport;
 use OCA\Mail\Protocol\ProtocolFactory;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -1119,6 +1121,43 @@ class JmapOperationsService {
 	 * @throws ServiceException when an attachment could not be uploaded
 	 */
 	public function entitySend(string $identity, MailParametersRequest $message, string $preSendLocation, string $postSentLocation, string $from, array $rcptTo, array $attachments = []): void {
+		$this->assertSendable($preSendLocation, $postSentLocation, $from, $rcptTo);
+		if ($attachments !== []) {
+			$this->attachAttachments($message, $attachments);
+		}
+		$r0 = new MailSet($this->dataAccount);
+		$r0->create('1', $message)
+			->in($preSendLocation);
+		$this->stageAndSubmit($r0, $identity, $preSendLocation, $postSentLocation, $from, $rcptTo);
+	}
+
+	/**
+	 * Send a complete RFC 5322 message without the server rebuilding its MIME structure,
+	 * which would invalidate a signature.
+	 *
+	 * @param string $identity JMAP identity to send from
+	 * @param string $raw RFC 5322 message
+	 * @param string $preSendLocation JMAP remote ID of the staging mailbox
+	 * @param string $postSentLocation JMAP remote ID of the sent mailbox
+	 * @param string $from Envelope From address (bare email)
+	 * @param string[] $rcptTo Envelope recipient addresses
+	 *
+	 * @throws JmapException when the email could not be staged or submitted
+	 * @throws ServiceException when the message could not be uploaded
+	 */
+	public function entitySendRaw(string $identity, string $raw, string $preSendLocation, string $postSentLocation, string $from, array $rcptTo): void {
+		$this->assertSendable($preSendLocation, $postSentLocation, $from, $rcptTo);
+		$blobId = $this->attachmentUpload('message/rfc822', $raw);
+		$r0 = new MailImport($this->dataAccount);
+		$r0->create('1', $blobId, [$preSendLocation], ['$draft', '$seen']);
+		$this->stageAndSubmit($r0, $identity, $preSendLocation, $postSentLocation, $from, $rcptTo);
+	}
+
+	/**
+	 * @param string[] $rcptTo
+	 * @throws JmapException
+	 */
+	private function assertSendable(string $preSendLocation, string $postSentLocation, string $from, array $rcptTo): void {
 		if ($preSendLocation === '') {
 			throw new JmapException('Pre-Send Location is missing', ResponseException::INVALID_ARGUMENTS);
 		}
@@ -1131,12 +1170,14 @@ class JmapOperationsService {
 		if ($rcptTo === []) {
 			throw new JmapException('At least one envelope recipient is required', ResponseException::INVALID_ARGUMENTS);
 		}
-		if ($attachments !== []) {
-			$this->attachAttachments($message, $attachments);
-		}
-		$r0 = new MailSet($this->dataAccount);
-		$r0->create('1', $message)
-			->in($preSendLocation);
+	}
+
+	/**
+	 * @param MailSet|MailImport $r0 Creates the email in the staging mailbox with the creation id "1"
+	 * @param string[] $rcptTo
+	 * @throws JmapException
+	 */
+	private function stageAndSubmit(MailSet|MailImport $r0, string $identity, string $preSendLocation, string $postSentLocation, string $from, array $rcptTo): void {
 		$r1 = new MailSubmissionSet($this->dataAccount);
 		$r1->create('2')
 			->identity($identity)
@@ -1155,6 +1196,10 @@ class JmapOperationsService {
 			throw new JmapException('Email sending request failed: ' . $e->getMessage(), 'requestFailed', true, $e);
 		}
 		$saveResponse = $bundle->response(0);
+		if (is_array($saveResponse)) {
+			// The JMAP client library does not know the Email/import response
+			$saveResponse = new MailSetResponse($saveResponse);
+		}
 		if ($saveResponse instanceof ResponseException) {
 			throw new JmapException('Email saving failed: ' . $saveResponse->type() . ': ' . $saveResponse->description(), $saveResponse->type());
 		}
