@@ -20,7 +20,6 @@ use Horde_Mail_Transport_Smtphorde;
 use Horde_Mime_Exception;
 use Horde_Mime_Headers;
 use Horde_Mime_Headers_Addresses;
-use Horde_Mime_Headers_ContentParam_ContentType;
 use Horde_Mime_Headers_Date;
 use Horde_Mime_Headers_MessageId;
 use Horde_Mime_Headers_Subject;
@@ -36,16 +35,10 @@ use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\Recipient;
-use OCA\Mail\Exception\AttachmentNotFoundException;
 use OCA\Mail\Exception\ServiceException;
-use OCA\Mail\Exception\SmimeEncryptException;
-use OCA\Mail\Exception\SmimeSignException;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\AliasesService;
-use OCA\Mail\Service\Attachment\AttachmentService;
 use OCA\Mail\Service\GovernanceLabelService;
-use OCA\Mail\Service\MimeMessage;
-use OCA\Mail\Service\SmimeService;
 use OCA\Mail\Service\TransmissionService;
 use OCA\Mail\SMTP\SmtpClientFactory;
 use OCA\Mail\Support\PerformanceLogger;
@@ -66,11 +59,8 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 		private TransmissionService $transmissionService,
 		private AliasesService $aliasesService,
 		private SmtpClientFactory $smtpClientFactory,
-		private MimeMessage $mimeMessage,
 		private MessageMapper $messageMapper,
 		private PerformanceLogger $performanceLogger,
-		private SmimeService $smimeService,
-		private AttachmentService $attachmentService,
 		private LoggerInterface $logger,
 		private GovernanceLabelService $governanceLabelService,
 	) {
@@ -162,11 +152,11 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 		$smtpRecipients->add($bccHorde);
 		$smtpRecipients->unique();
 
-		$mimePart = $this->buildMimePart($account, $message, $attachments, $message->isPgpMime() === true);
+		$mimePart = $this->transmissionService->buildMimePart($account, $message, $attachments, $message->isPgpMime() === true);
 
 		try {
-			$mimePart = $this->applySmimeSignature($message, $account, $mimePart);
-			$mimePart = $this->applySmimeEncryption($message, $to, $cc, $bcc, $account, $mimePart);
+			$mimePart = $this->transmissionService->applySmimeSignature($message, $account, $mimePart);
+			$mimePart = $this->transmissionService->applySmimeEncryption($message, $to, $cc, $bcc, $account, $mimePart);
 		} catch (ServiceException $e) {
 			$this->logger->log(
 				$message->getStatus() === $previousStatus ? LogLevel::INFO : LogLevel::ERROR,
@@ -314,7 +304,7 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 			$headers->addHeader(GovernanceLabelService::DRAFT_HEADER, $draftHeader);
 		}
 
-		$mimePart = $this->buildMimePart($account, $message, $attachments, false);
+		$mimePart = $this->transmissionService->buildMimePart($account, $message, $attachments, false);
 		$perfLogger->step('build MIME message');
 
 		$imapFlags = [];
@@ -425,145 +415,5 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 			$this->transmissionService->getAddressList($message, Recipient::TYPE_BCC, $account->getUserId()),
 			$this->transmissionService->getAttachments($message),
 		];
-	}
-
-	private function buildMimePart(Account $account, LocalMessage $message, array $attachments, bool $isPgpMime): Horde_Mime_Part {
-		$attachmentParts = [];
-		foreach ($attachments as $attachment) {
-			$part = $this->buildAttachmentMimePart($account, $attachment);
-			if ($part !== null) {
-				$attachmentParts[] = $part;
-			}
-		}
-
-		return $this->mimeMessage->build(
-			$message->getBodyPlain(),
-			$message->getBodyHtml(),
-			$isPgpMime,
-			$attachmentParts,
-		);
-	}
-
-	private function buildAttachmentMimePart(Account $account, array $attachment): ?Horde_Mime_Part {
-		if (!isset($attachment['id'])) {
-			$this->logger->warning('ignoring local attachment because its id is unknown');
-			return null;
-		}
-
-		try {
-			[$localAttachment, $file] = $this->attachmentService->getAttachment($account->getMailAccount()->getUserId(), (int)$attachment['id']);
-			$part = new Horde_Mime_Part();
-			$part->setCharset('us-ascii');
-
-			if ($localAttachment->isDispositionAttachmentOrInline()) {
-				$part->setDisposition($localAttachment->getDisposition());
-				/*
-				 * Setting a name implicitly adds a Content-Disposition header in Horde,
-				 * which would override the intentional omission. Only set it for attachment/inline dispositions.
-				 */
-				$part->setName($localAttachment->getFileName());
-			}
-
-			if ($localAttachment->getContentId() !== null) {
-				$part->setContentId($localAttachment->getContentId());
-			}
-
-			$part->setContents($file->getContent());
-			/*
-			 * Horde_Mime_Part.setType takes the mimetype (e.g. text/calendar)
-			 * and discards additional parameters (like method=REQUEST).
-			 *
-			 * $part->setType('text/calendar; method=REQUEST')
-			 * $part->getType() => text/calendar
-			 */
-			$contentTypeHeader = Horde_Mime_Headers_ContentParam_ContentType::create();
-			$contentTypeHeader->decode($localAttachment->getMimeType());
-
-			$part->setType($contentTypeHeader->value);
-			foreach ($contentTypeHeader->params as $label => $data) {
-				$part->setContentTypeParameter($label, $data);
-			}
-
-			return $part;
-		} catch (AttachmentNotFoundException $e) {
-			$this->logger->warning('Ignoring local attachment because it does not exist', ['exception' => $e]);
-			return null;
-		}
-	}
-
-	/**
-	 * @throws ServiceException
-	 */
-	private function applySmimeSignature(LocalMessage $localMessage, Account $account, Horde_Mime_Part $mimePart): Horde_Mime_Part {
-		if ($localMessage->getSmimeSign()) {
-			$certificateId = $localMessage->getSmimeCertificateId();
-			if ($certificateId === null) {
-				$localMessage->setStatus(LocalMessage::STATUS_SMIME_SIGN_NO_CERT_ID);
-				throw new ServiceException('Could not send message: Requested S/MIME signature without certificate id');
-			}
-
-			try {
-				$certificate = $this->smimeService->findCertificate(
-					$certificateId,
-					$account->getUserId(),
-				);
-				$mimePart = $this->smimeService->signMimePart($mimePart, $certificate);
-			} catch (DoesNotExistException $e) {
-				$localMessage->setStatus(LocalMessage::STATUS_SMIME_SIGN_CERT);
-				throw new ServiceException(
-					'Could not send message: Certificate does not exist: ' . $e->getMessage(),
-					$e->getCode(),
-					$e,
-				);
-			} catch (SmimeSignException|ServiceException $e) {
-				$localMessage->setStatus(LocalMessage::STATUS_SMIME_SIGN_FAIL);
-				throw new ServiceException(
-					'Could not send message: Failed to sign MIME part: ' . $e->getMessage(),
-					$e->getCode(),
-					$e,
-				);
-			}
-		}
-		return $mimePart;
-	}
-
-	/**
-	 * @throws ServiceException
-	 */
-	private function applySmimeEncryption(LocalMessage $localMessage, AddressList $to, AddressList $cc, AddressList $bcc, Account $account, Horde_Mime_Part $mimePart): Horde_Mime_Part {
-		if ($localMessage->getSmimeEncrypt()) {
-			$certificateId = $localMessage->getSmimeCertificateId();
-			if ($certificateId === null) {
-				$localMessage->setStatus(LocalMessage::STATUS_SMIME_ENCRYPT_NO_CERT_ID);
-				throw new ServiceException('Could not send message: Requested S/MIME signature without certificate id');
-			}
-
-			try {
-				$addressList = $to
-					->merge($cc)
-					->merge($bcc);
-				$certificates = $this->smimeService->findCertificatesByAddressList($addressList, $account->getUserId());
-
-				$senderCertificate = $this->smimeService->findCertificate($certificateId, $account->getUserId());
-				$certificates[] = $senderCertificate;
-
-				$mimePart = $this->smimeService->encryptMimePart($mimePart, $certificates);
-			} catch (DoesNotExistException $e) {
-				$localMessage->setStatus(LocalMessage::STATUS_SMIME_ENCRYPT_CERT);
-				throw new ServiceException(
-					'Could not send message: Certificate does not exist: ' . $e->getMessage(),
-					$e->getCode(),
-					$e,
-				);
-			} catch (SmimeEncryptException|ServiceException $e) {
-				$localMessage->setStatus(LocalMessage::STATUS_SMIME_ENCRYT_FAIL);
-				throw new ServiceException(
-					'Could not send message: Failed to encrypt MIME part: ' . $e->getMessage(),
-					$e->getCode(),
-					$e,
-				);
-			}
-		}
-		return $mimePart;
 	}
 }
