@@ -51,6 +51,7 @@ class IMAPClientFactory {
 		IEventDispatcher $eventDispatcher,
 		ITimeFactory $timeFactory,
 		private HordeCacheFactory $hordeCacheFactory,
+		private ProviderCompatibility $providerCompatibility,
 	) {
 		$this->crypto = $crypto;
 		$this->config = $config;
@@ -127,6 +128,7 @@ class IMAPClientFactory {
 				json_encode($params)
 			]),
 		);
+		$params += $this->providerCompatibility->getClientParams($host);
 		if ($useCache) {
 			$params['cache'] = [
 				'backend' => $this->hordeCacheFactory->newCache($account),
