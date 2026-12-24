@@ -65,6 +65,7 @@ class ImapToDbSynchronizer {
 	public const REFUSAL_SAMPLE_SIZE = 30;
 	/** Longer than Horde's read timeout of two minutes, so that one hanging FETCH does not end the sample */
 	public const REFUSAL_SAMPLE_SECONDS = 180;
+	public const WEB_INITIAL_SYNC_SECONDS = 10;
 
 	/** @var IEventDispatcher */
 	private $dispatcher;
@@ -227,6 +228,8 @@ class ImapToDbSynchronizer {
 		bool $force = false,
 		bool $batchSync = false): bool {
 
+		// Slow mail servers would let web requests run into the timeout of a proxy. The browser continues with the next request.
+		$deadline = $batchSync ? null : $this->timeFactory->getTime() + self::WEB_INITIAL_SYNC_SECONDS;
 		$rebuildThreads = true;
 		try {
 			// Also for folders that can't be selected, so that a successful sync proves the login.
@@ -285,7 +288,7 @@ class ImapToDbSynchronizer {
 				|| $mailbox->getSyncChangedToken() === null
 				|| $mailbox->getSyncVanishedToken() === null) {
 				$logger->debug("Running initial sync for {$mailbox->getId()}");
-				$this->runInitialSync($client, $account, $mailbox, $logger, $criteria);
+				$this->runInitialSync($client, $account, $mailbox, $logger, $criteria, $deadline);
 			} else {
 				try {
 					$logger->debug("Running partial sync for {$mailbox->getId()} with criteria $criteria");
@@ -296,7 +299,7 @@ class ImapToDbSynchronizer {
 					$this->refreshLocks($criteria, $mailbox);
 					$this->resetCache($account, $mailbox);
 					$logger->debug("Running initial sync for {$mailbox->getId()} after cache reset");
-					$this->runInitialSync($client, $account, $mailbox, $logger, $criteria);
+					$this->runInitialSync($client, $account, $mailbox, $logger, $criteria, $deadline);
 				} catch (MailboxDoesNotSupportModSequencesException $e) {
 					$logger->warning("Mailbox does not support mod-sequences error occurred. Wiping cache and performing full sync for {$mailbox->getId()}", [
 						'exception' => $e,
@@ -304,7 +307,7 @@ class ImapToDbSynchronizer {
 					$this->refreshLocks($criteria, $mailbox);
 					$this->resetCache($account, $mailbox);
 					$logger->debug("Running initial sync for {$mailbox->getId()} after cache reset - no mod-sequences error");
-					$this->runInitialSync($client, $account, $mailbox, $logger, $criteria);
+					$this->runInitialSync($client, $account, $mailbox, $logger, $criteria, $deadline);
 				}
 			}
 		} catch (ServiceException|MailboxLockedException $e) {
@@ -369,7 +372,8 @@ class ImapToDbSynchronizer {
 		Account $account,
 		Mailbox $mailbox,
 		LoggerInterface $logger,
-		int $criteria): void {
+		int $criteria,
+		?int $deadline): void {
 		$perf = $this->performanceLogger->startWithLogger(
 			"Initial sync {$account->getId()}:{$mailbox->getName()}",
 			$logger
@@ -409,7 +413,13 @@ class ImapToDbSynchronizer {
 					$nextUid,
 				);
 
+				$complete = $page['all'];
 				foreach (array_chunk($page['uids'], self::SYNC_CHUNK_SIZE) as $chunk) {
+					if ($hasStoredMessages && $deadline !== null && $this->timeFactory->getTime() >= $deadline) {
+						$complete = false;
+						break;
+					}
+
 					$highestKnownUid = max($chunk);
 					$dbMessages = $this->fetchDbMessages($noCacheClient, $account, $mailbox, $chunk, $criteria);
 					if ($dbMessages === []) {
@@ -421,12 +431,12 @@ class ImapToDbSynchronizer {
 					$perf->step(sprintf('fetch and persist %d messages', count($dbMessages)));
 				}
 				// The next run would start at the same page if the server can't read any message of this one
-			} while (!$hasStoredMessages && !$page['all']);
+			} while (!$hasStoredMessages && !$complete);
 		} catch (Horde_Imap_Client_Exception $e) {
 			throw new ServiceException('Can not get messages from mailbox ' . $mailbox->getName() . ': ' . $e->getMessage(), 0, $e);
 		}
 
-		if (!$page['all']) {
+		if (!$complete) {
 			// We might need more attempts to fill the cache
 			$loggingMailboxId = $account->getId() . ':' . $mailbox->getName();
 			$total = $page['total'];
