@@ -59,6 +59,11 @@ final class FilterValidatorTest extends TestCase {
 		yield 'stored without conditions' => [[self::filter(['tests' => []])]];
 		yield 'stored with empty values' => [[self::filter(['tests' => [['field' => 'subject', 'operator' => 'contains', 'values' => []]]])]];
 		yield 'stored with empty mailbox' => [[self::filter(['enable' => false, 'actions' => [['type' => 'fileinto', 'mailbox' => '']]])]];
+		yield 'negated conditions' => [[self::filter(['tests' => [
+			['field' => 'from', 'operator' => 'not_is', 'values' => ['bob@example.org']],
+			['field' => 'subject', 'operator' => 'not_contains', 'values' => ['newsletter']],
+			['field' => 'to', 'operator' => 'not_matches', 'values' => ['*@example.com']],
+		]])]];
 		yield 'all action types' => [[self::filter(['actions' => [
 			['type' => 'fileinto', 'mailbox' => 'Archive'],
 			['type' => 'addflag', 'flag' => 'Important'],
