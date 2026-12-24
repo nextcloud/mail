@@ -10,12 +10,16 @@ declare(strict_types=1);
 namespace OCA\Mail\Service;
 
 use OCA\Mail\Contracts\ITrustedSenderService;
+use OCA\Mail\Db\AddressEntryType;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\TrustedSenderMapper;
+use OCA\Mail\Exception\InvalidAddressException;
+use OCP\DB\Exception;
 
 class TrustedSenderService implements ITrustedSenderService {
 	public function __construct(
 		private TrustedSenderMapper $mapper,
+		private AddressEntryNormalizer $normalizer,
 	) {
 	}
 
@@ -45,25 +49,26 @@ class TrustedSenderService implements ITrustedSenderService {
 		);
 	}
 
+	/**
+	 * @throws InvalidAddressException
+	 */
 	#[\Override]
 	public function trust(string $uid, string $email, string $type, ?bool $trust = true): void {
-		if ($trust && $this->isTrusted($uid, $email)) {
-			// Nothing to do
+		if (!$trust) {
+			$this->mapper->remove($uid, $email, $type);
 			return;
 		}
 
-		if ($trust) {
-			$this->mapper->create(
-				$uid,
-				$email,
-				$type
-			);
-		} else {
-			$this->mapper->remove(
-				$uid,
-				$email,
-				$type
-			);
+		$entryType = AddressEntryType::tryFrom($type) ?? throw new InvalidAddressException('Invalid type');
+		$email = $this->normalizer->normalize($email, $entryType);
+		try {
+			$this->mapper->create($uid, $email, $entryType->value);
+		} catch (Exception $exception) {
+			if ($exception->getReason() !== Exception::REASON_UNIQUE_CONSTRAINT_VIOLATION) {
+				throw $exception;
+			}
+
+			// Already listed, e.g. by a concurrent request
 		}
 	}
 
