@@ -7,6 +7,7 @@ OC.L10N.register(
     "To Do" : "Ad yettwaxdem",
     "Later" : "Ticki",
     "Mail" : "Tirawt",
+    "Email" : "Imayl",
     "Connecting" : "Itteqqen",
     "Sign in with Google" : "Qqen s Google",
     "Save" : "Sekles",

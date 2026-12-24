@@ -5,6 +5,7 @@ OC.L10N.register(
     "Work" : "ที่ทำงาน",
     "Personal" : "ส่วนตัว",
     "Mail" : "จดหมาย",
+    "Email" : "อีเมล",
     "Connecting" : "กำลังเชื่อมต่อ",
     "Save" : "บันทึก",
     "Connect" : "เชื่อมต่อ",
