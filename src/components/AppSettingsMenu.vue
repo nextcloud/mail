@@ -110,41 +110,6 @@
 					<NcRadioGroupButton :label="t('mail', 'Oldest first')" value="oldest" :disabled="hasLoadingState('thread-order')" />
 					<NcRadioGroupButton :label="t('mail', 'Newest first')" value="newest" :disabled="hasLoadingState('thread-order')" />
 				</NcRadioGroup>
-
-				<NcDialog
-					v-model:open="textBlockDialogOpen"
-					:name="t('mail', 'New text block')"
-					:isForm="true"
-					size="normal">
-					<NcInputField v-model="localTextBlock.title" :label="t('mail', 'Title of the text block')" />
-					<TextEditor
-						v-model="localTextBlock.content"
-						:isBordered="true"
-						:html="true"
-						:placeholder="t('mail', 'Content of the text block')"
-						:bus="bus" />
-					<div class="text-block-buttons">
-						<NcButton
-							variant="tertiary"
-							class="text-block-buttons__button"
-							@click="closeTextBlockDialog">
-							<template #icon>
-								<IconClose :size="20" />
-							</template>
-							{{ t('mail', 'Cancel') }}
-						</NcButton>
-						<NcButton
-							variant="primary"
-							class="text-block-buttons__button"
-							:disabled="!localTextBlock.title || !localTextBlock.content"
-							@click="newTextBlock">
-							<template #icon>
-								<IconCheck :size="20" />
-							</template>
-							{{ t('mail', 'Ok') }}
-						</NcButton>
-					</div>
-				</NcDialog>
 			</NcAppSettingsSection>
 
 			<NcAppSettingsSection id="messages" :name="t('mail', 'Messages')">
@@ -185,15 +150,17 @@
 						</template>
 						{{ t('mail', 'New text block') }}
 					</NcButton>
-					<template v-if="getSharedTextBlocks().length > 0">
-						<h6 class="text-blocks-shared-heading">
-							{{ t('mail', 'Shared with me') }}
-						</h6>
-						<List
-							:textBlocks="getSharedTextBlocks()"
-							:shared="true" />
-					</template>
 				</NcFormGroup>
+
+				<NcFormGroup
+					v-if="getSharedTextBlocks().length > 0"
+					:label="t('mail', 'Shared with me')">
+					<List
+						:textBlocks="getSharedTextBlocks()"
+						:shared="true" />
+				</NcFormGroup>
+
+				<TextEditModal v-model:open="textBlockDialogOpen" />
 			</NcAppSettingsSection>
 
 			<NcAppSettingsSection id="privacy" :name="t('mail', 'Privacy')">
@@ -314,26 +281,21 @@
 <script>
 import { showError } from '@nextcloud/dialogs'
 import { generateUrl } from '@nextcloud/router'
-import mitt from 'mitt'
 import { mapState, mapStores } from 'pinia'
 import NcAppSettingsDialog from '@nextcloud/vue/components/NcAppSettingsDialog'
 import NcAppSettingsSection from '@nextcloud/vue/components/NcAppSettingsSection'
 import NcAppSettingsShortcutsSection from '@nextcloud/vue/components/NcAppSettingsShortcutsSection'
 import NcButton from '@nextcloud/vue/components/NcButton'
-import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcFormBox from '@nextcloud/vue/components/NcFormBox'
 import NcFormBoxButton from '@nextcloud/vue/components/NcFormBoxButton'
 import NcFormBoxSwitch from '@nextcloud/vue/components/NcFormBoxSwitch'
 import NcFormGroup from '@nextcloud/vue/components/NcFormGroup'
 import NcHotkey from '@nextcloud/vue/components/NcHotkey'
 import NcHotkeyList from '@nextcloud/vue/components/NcHotkeyList'
-import NcInputField from '@nextcloud/vue/components/NcInputField'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcRadioGroup from '@nextcloud/vue/components/NcRadioGroup'
 import NcRadioGroupButton from '@nextcloud/vue/components/NcRadioGroupButton'
 import IconArrow from 'vue-material-design-icons/ArrowRight.vue'
-import IconCheck from 'vue-material-design-icons/Check.vue'
-import IconClose from 'vue-material-design-icons/Close.vue'
 import HorizontalSplit from 'vue-material-design-icons/DockBottom.vue'
 import VerticalSplit from 'vue-material-design-icons/DockLeft.vue'
 import IconDomain from 'vue-material-design-icons/Domain.vue'
@@ -343,7 +305,7 @@ import IconAdd from 'vue-material-design-icons/Plus.vue'
 import InternalAddress from './InternalAddress.vue'
 import SmimeCertificateModal from './smime/SmimeCertificateModal.vue'
 import List from './textBlocks/List.vue'
-import TextEditor from './TextEditor.vue'
+import TextEditModal from './textBlocks/TextEditModal.vue'
 import TrustedSenders from './TrustedSenders.vue'
 import Logger from '../logger.js'
 import useMainStore from '../store/mainStore.js'
@@ -356,8 +318,6 @@ export default {
 		NcButton,
 		IconAdd,
 		IconMedal,
-		IconClose,
-		IconCheck,
 		SmimeCertificateModal,
 		NcAppSettingsDialog,
 		NcAppSettingsSection,
@@ -368,9 +328,7 @@ export default {
 		VerticalSplit,
 		HorizontalSplit,
 		List,
-		NcDialog,
-		NcInputField,
-		TextEditor,
+		TextEditModal,
 		NcFormBox,
 		NcFormBoxButton,
 		NcFormBoxSwitch,
@@ -416,12 +374,7 @@ export default {
 			selectedAccount: null,
 			mailvelopeIsAvailable: false,
 			trapElements: [],
-			bus: mitt(),
 			textBlockDialogOpen: false,
-			localTextBlock: {
-				title: '',
-				content: '',
-			},
 		}
 	},
 
@@ -898,42 +851,6 @@ export default {
 			iframe.src = 'https://api.mailvelope.com/authorize-domain/?api=true'
 			document.body.append(iframe)
 		},
-
-		newTextBlock() {
-			this.mainStore.createTextBlock({ ...this.localTextBlock })
-			this.textBlockDialogOpen = false
-			this.localTextBlock = {
-				title: '',
-				content: '',
-			}
-		},
-
-		closeTextBlockDialog() {
-			this.textBlockDialogOpen = false
-			this.localTextBlock = {
-				title: '',
-				content: '',
-			}
-		},
 	},
 }
 </script>
-
-<style lang="scss" scoped>
-.text-block-buttons {
-	width: 100%;
-	justify-self: end;
-	display: flex;
-	justify-content: flex-end;
-	&__button {
-		margin: var(--default-grid-baseline);
-	}
-}
-
-.text-blocks-shared-heading {
-	margin: calc(2 * var(--default-grid-baseline)) 0 0;
-	padding-inline: var(--form-element-label-offset);
-	font-size: var(--font-size);
-	font-weight: var(--font-weight-heading, bold);
-}
-</style>

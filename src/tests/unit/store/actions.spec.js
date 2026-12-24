@@ -16,6 +16,7 @@ import * as MessageService from '../../../service/MessageService.js'
 import * as NotificationService from '../../../service/NotificationService.js'
 import * as OutboxService from '../../../service/OutboxService.js'
 import * as PreferenceService from '../../../service/PreferenceService.js'
+import * as TextBlockService from '../../../service/TextBlockService.js'
 import { PAGE_SIZE, PRIORITY_INBOX_ID, UNIFIED_ACCOUNT_ID, UNIFIED_INBOX_ID } from '../../../store/constants.js'
 import useMainStore from '../../../store/mainStore.js'
 import useOutboxStore from '../../../store/outboxStore.js'
@@ -36,6 +37,7 @@ vi.mock('../../../service/MessageService.js')
 vi.mock('../../../service/NotificationService.js')
 vi.mock('../../../service/OutboxService.js')
 vi.mock('../../../service/PreferenceService.js')
+vi.mock('../../../service/TextBlockService.js')
 vi.mock('../../../util/normalization.js', () => ({
 	__esModule: true,
 	// Supply a default list id ('') to prevent annoying errors
@@ -82,6 +84,53 @@ describe('Vuex store actions', () => {
 
 		expect(result).toEqual(mailbox)
 		expect(MailboxService.create).toHaveBeenCalledWith(13, 'Important')
+	})
+
+	describe('createTextBlock', () => {
+		const textBlock = { id: 42, title: 'Greeting', content: 'Hello' }
+		const alice = { shareWith: 'alice', type: 'user' }
+		const staff = { shareWith: 'staff', type: 'group' }
+
+		beforeEach(() => {
+			TextBlockService.createTextBlock.mockResolvedValue(textBlock)
+		})
+
+		it('creates and stores a text block without shares', async () => {
+			const result = await store.createTextBlock({ title: 'Greeting', content: 'Hello' })
+
+			expect(TextBlockService.createTextBlock).toHaveBeenCalledWith('Greeting', 'Hello')
+			expect(TextBlockService.shareTextBlock).not.toHaveBeenCalled()
+			expect(result).toEqual({ textBlock, failedShares: [] })
+			expect(store.getMyTextBlocks()).toEqual([textBlock])
+		})
+
+		it('shares the text block before storing it', async () => {
+			const storedWhileSharing = []
+			TextBlockService.shareTextBlock.mockImplementation(async () => {
+				storedWhileSharing.push(store.getMyTextBlocks().length)
+			})
+
+			await store.createTextBlock({ title: 'Greeting', content: 'Hello', shares: [alice, staff] })
+
+			expect(storedWhileSharing).toEqual([0, 0])
+			expect(TextBlockService.shareTextBlock).toHaveBeenCalledWith(42, 'alice', 'user')
+			expect(TextBlockService.shareTextBlock).toHaveBeenCalledWith(42, 'staff', 'group')
+			expect(store.getMyTextBlocks()).toEqual([textBlock])
+		})
+
+		it('applies the remaining shares when one fails', async () => {
+			TextBlockService.shareTextBlock.mockImplementation(async (id, shareWith) => {
+				if (shareWith === 'alice') {
+					throw new Error('Server error')
+				}
+			})
+
+			const result = await store.createTextBlock({ title: 'Greeting', content: 'Hello', shares: [alice, staff] })
+
+			expect(TextBlockService.shareTextBlock).toHaveBeenCalledWith(42, 'staff', 'group')
+			expect(result).toEqual({ textBlock, failedShares: [alice] })
+			expect(store.getMyTextBlocks()).toEqual([textBlock])
+		})
 	})
 
 	it('unfolds a folded account when a mailbox is created in it', async () => {
