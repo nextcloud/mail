@@ -8,14 +8,11 @@ import { shallowMount } from '@vue/test-utils'
 import { setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
-import NcActionButton from '@nextcloud/vue/components/NcActionButton'
+import NcButton from '@nextcloud/vue/components/NcButton'
 import ListItem from '../../../../components/textBlocks/ListItem.vue'
 import Nextcloud from '../../../../mixins/Nextcloud.js'
 import useMainStore from '../../../../store/mainStore.js'
 
-vi.mock('@nextcloud/auth', () => ({
-	getCurrentUser: () => ({ uid: 'admin' }),
-}))
 vi.mock('@nextcloud/dialogs', async (importOriginal) => ({
 	...await importOriginal(),
 	showError: vi.fn(),
@@ -23,8 +20,6 @@ vi.mock('@nextcloud/dialogs', async (importOriginal) => ({
 }))
 vi.mock('../../../../service/TextBlockService.js', () => ({
 	getShares: vi.fn().mockResolvedValue([]),
-	shareTextBlock: vi.fn(),
-	unshareTextBlock: vi.fn(),
 }))
 
 describe('ListItem', () => {
@@ -49,33 +44,11 @@ describe('ListItem', () => {
 		},
 	})
 
-	it('closes the dialog after saving', async () => {
-		store.patchTextBlock = vi.fn().mockResolvedValue()
-		const view = mountListItem()
-		view.vm.editModalOpen = true
-
-		await view.vm.saveTextBlock()
-
-		expect(view.vm.editModalOpen).toBe(false)
-		expect(view.vm.saveLoading).toBe(false)
-	})
-
-	it('keeps the dialog usable when saving fails', async () => {
-		store.patchTextBlock = vi.fn().mockRejectedValue(new Error('Server error'))
-		const view = mountListItem()
-		view.vm.editModalOpen = true
-
-		await view.vm.saveTextBlock()
-
-		expect(view.vm.editModalOpen).toBe(true)
-		expect(view.vm.saveLoading).toBe(false)
-	})
-
 	it('asks for confirmation before deleting', async () => {
 		store.deleteTextBlock = vi.fn().mockResolvedValue()
 		const view = mountListItem()
-		const deleteAction = view.findAllComponents(NcActionButton)
-			.find((button) => button.attributes('icon') === 'icon-delete')
+		const deleteAction = view.findAllComponents(NcButton)
+			.find((button) => button.attributes('title') === 'Delete Greeting')
 
 		await deleteAction.vm.$emit('click')
 

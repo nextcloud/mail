@@ -115,6 +115,7 @@ import {
 	deleteTextBlock,
 	fetchMyTextBlocks,
 	fetchSharedTextBlocks,
+	shareTextBlock,
 	updateTextBlock,
 } from '../../service/TextBlockService.js'
 import * as ThreadService from '../../service/ThreadService.js'
@@ -2032,9 +2033,29 @@ export default function mainStoreActions() {
 			const textBlocks = await fetchSharedTextBlocks()
 			this.setSharedTextBlocks(textBlocks)
 		},
-		async createTextBlock({ title, content }) {
+		/**
+		 * The text block is added to the store only once shared, so its list
+		 * item loads the shares already applied.
+		 *
+		 * @param {object} data the text block data
+		 * @param {string} data.title title of the text block
+		 * @param {string} data.content content of the text block
+		 * @param {Array<{shareWith: string, type: string}>} data.shares sharees to share the text block with
+		 * @return {Promise<{textBlock: object, failedShares: Array}>}
+		 */
+		async createTextBlock({ title, content, shares = [] }) {
 			const textBlock = await createTextBlock(title, content)
+			const failedShares = []
+			for (const share of shares) {
+				try {
+					await shareTextBlock(textBlock.id, share.shareWith, share.type)
+				} catch (error) {
+					logger.error('failed to share text block', { error })
+					failedShares.push(share)
+				}
+			}
 			this.addTextBlock(textBlock)
+			return { textBlock, failedShares }
 		},
 		async deleteTextBlock({ id }) {
 			await deleteTextBlock(id)
