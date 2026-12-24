@@ -3,11 +3,35 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import escapeHtml from 'escape-html'
 import negate from 'lodash/fp/negate.js'
 import { formatDateTimeFromUnix } from './util/formatDateTime.js'
-import { html } from './util/text.js'
+import { html, isHtml, plain, toHtml, toPlain } from './util/text.js'
 
 /**
+ * Prepare the body of the message that is replied to for buildReplyBody()
+ *
+ * Plain-text messages are returned by the backend HTML-escaped (and with links), so
+ * they are already safe to be embedded in the reply markup. An HTML message that is
+ * converted to plain text yields the raw text instead, which has to be escaped.
+ *
+ * @param {Text} body body of the original message
+ * @param {boolean} plainEditor whether the reply is written in the plain text editor
+ * @return {Text}
+ */
+export function prepareOriginalBody(body, plainEditor) {
+	if (!plainEditor) {
+		return toHtml(body)
+	}
+
+	const converted = toPlain(body)
+	return isHtml(body) ? plain(escapeHtml(converted.value)) : converted
+}
+
+/**
+ * The value of the original is embedded as it is, so it has to be HTML-safe already (see prepareOriginalBody()).
+ * The sender is escaped here.
+ *
  * @param {Text} original original
  * @param {object} from from
  * @param {number} date date
@@ -25,9 +49,12 @@ export function buildReplyBody(original, from, date, replyOnTop = true) {
 		case 'plain':
 			if (from) {
 				const dateString = formatDateTimeFromUnix(date)
+				const fromLabel = escapeHtml(from.label || '')
+				const fromEmail = escapeHtml(from.email || '')
+				const fromHeader = `"${fromLabel}" ${fromEmail} – ${dateString}`
 				return replyOnTop
-					? html(`${startEnd}${quoteStart}"${from.label}" ${from.email} – ${dateString}` + plainBody + quoteEnd)
-					: html(`${quoteStart}"${from.label}" ${from.email} – ${dateString}` + plainBody + quoteEnd + startEnd)
+					? html(`${startEnd}${quoteStart}${fromHeader}` + plainBody + quoteEnd)
+					: html(`${quoteStart}${fromHeader}` + plainBody + quoteEnd + startEnd)
 			} else {
 				return replyOnTop
 					? html(`${startEnd}${quoteStart}${plainBody}${quoteEnd}`)
@@ -36,9 +63,12 @@ export function buildReplyBody(original, from, date, replyOnTop = true) {
 		case 'html':
 			if (from) {
 				const dateString = formatDateTimeFromUnix(date)
+				const fromLabel = escapeHtml(from.label || '')
+				const fromEmail = escapeHtml(from.email || '')
+				const fromHeader = `"${fromLabel}" ${fromEmail} – ${dateString}`
 				return replyOnTop
-					? html(`${startEnd}${quoteStart}"${from.label}" ${from.email} – ${dateString}<br>${htmlBody}${quoteEnd}`)
-					: html(`${quoteStart}"${from.label}" ${from.email} – ${dateString}<br>${htmlBody}${quoteEnd}${startEnd}`)
+					? html(`${startEnd}${quoteStart}${fromHeader}<br>${htmlBody}${quoteEnd}`)
+					: html(`${quoteStart}${fromHeader}<br>${htmlBody}${quoteEnd}${startEnd}`)
 			} else {
 				return replyOnTop
 					? html(`${startEnd}${quoteStart}${htmlBody}${quoteEnd}`)
