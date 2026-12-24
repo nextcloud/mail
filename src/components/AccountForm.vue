@@ -10,7 +10,9 @@
 			:email="emailAddress"
 			:message="loadingMessage"
 			:choices="discoveredProtocols"
-			@choose="onDiscoveryChoice" />
+			:signInLabel="signInLabel"
+			@choose="onDiscoveryChoice"
+			@signIn="onSignIn" />
 		<div v-show="!discoveryProgress" class="account-form__fields">
 			<NcRadioGroup
 				v-if="account?.protocol !== 'jmap'"
@@ -171,7 +173,7 @@ import IconCheck from 'vue-material-design-icons/Check.vue'
 import AccountFormDiscoveryProgress from './AccountFormDiscoveryProgress.vue'
 import AccountFormImap from './AccountFormImap.vue'
 import AccountFormJmap from './AccountFormJmap.vue'
-import { CONSENT_ABORTED, CONSENT_BLOCKED, getUserConsent } from '../integration/oauth.js'
+import { CONSENT_ABORTED, CONSENT_BLOCKED, getUserConsent, openConsentWindow } from '../integration/oauth.js'
 import logger from '../logger.js'
 import { PROTOCOL_IMAP, PROTOCOL_JMAP } from '../models/accountServerConfig.ts'
 import { discover, DiscoveryError } from '../service/DiscoveryService.ts'
@@ -278,6 +280,7 @@ export default {
 			discoveryController: null,
 			discoveryChoices: [],
 			resolveDiscoveryChoice: null,
+			resolveSignIn: null,
 			password: '',
 			oidcProviders: loadOidcProviders(),
 		}
@@ -399,13 +402,20 @@ export default {
 					: t('mail', 'Connect to {provider}', { provider })
 			}
 			if (this.mode === 'manual' && this.useOauth) {
-				if (this.isGoogleAccount) {
-					return this.account ? t('mail', 'Reconnect Google account') : t('mail', 'Sign in with Google')
-				} else {
-					return this.account ? t('mail', 'Reconnect Microsoft account') : t('mail', 'Sign in with Microsoft')
-				}
+				return this.oauthSignInText
 			}
 			return this.account ? t('mail', 'Save') : t('mail', 'Connect')
+		},
+
+		oauthSignInText() {
+			if (this.isGoogleAccount) {
+				return this.account ? t('mail', 'Reconnect Google account') : t('mail', 'Sign in with Google')
+			}
+			return this.account ? t('mail', 'Reconnect Microsoft account') : t('mail', 'Sign in with Microsoft')
+		},
+
+		signInLabel() {
+			return this.resolveSignIn ? this.oauthSignInText : ''
 		},
 	},
 
@@ -480,7 +490,7 @@ export default {
 			this.imapConfig.smtpUser = this.emailAddress
 		},
 
-		async requestOauthConsent(account, isUpdate) {
+		async requestOauthConsent(account, isUpdate, consentWindow) {
 			this.loadingMessage = t('mail', 'Awaiting user consent')
 			if (this.isGoogleAccount) {
 				this.feedback = isUpdate
@@ -488,14 +498,14 @@ export default {
 					: t('mail', 'Account created. Please follow the pop-up instructions to link your Google account')
 				await getUserConsent(this.googleOauthUrl
 					.replace('_state_', await generateOauthState(account.id))
-					.replace('_email_', encodeURIComponent(account.emailAddress)))
+					.replace('_email_', encodeURIComponent(account.emailAddress)), consentWindow)
 			} else if (this.isMicrosoftAccount) {
 				this.feedback = isUpdate
 					? t('mail', 'Account updated. Please follow the pop-up instructions to reconnect your Microsoft account')
 					: t('mail', 'Account created. Please follow the pop-up instructions to link your Microsoft account')
 				await getUserConsent(this.microsoftOauthUrl
 					.replace('_state_', await generateOauthState(account.id))
-					.replace('_email_', encodeURIComponent(account.emailAddress)))
+					.replace('_email_', encodeURIComponent(account.emailAddress)), consentWindow)
 			} else {
 				const provider = this.oidcProvider.name || this.oidcProvider.emailDomain
 				this.feedback = isUpdate
@@ -603,9 +613,11 @@ export default {
 
 			const candidate = usable.length === 1 ? usable[0] : await this.chooseCandidate(usable)
 			this.applyCandidate(candidate)
+			const consentWindow = this.useOauth && !this.isOidcAccount ? await this.waitForSignIn() : null
 			try {
-				await this.saveAccount()
+				await this.saveAccount(consentWindow)
 			} catch (error) {
+				consentWindow?.close()
 				if (error.data?.service !== undefined) {
 					this.mode = 'manual'
 				}
@@ -629,7 +641,25 @@ export default {
 			this.resolveDiscoveryChoice?.(protocol)
 		},
 
-		async saveAccount() {
+		waitForSignIn() {
+			this.loadingMessage = t('mail', 'Sign in to connect your account.')
+			return new Promise((resolve, reject) => {
+				this.resolveSignIn = () => {
+					this.resolveSignIn = null
+					try {
+						resolve(openConsentWindow())
+					} catch (error) {
+						reject(error)
+					}
+				}
+			})
+		},
+
+		onSignIn() {
+			this.resolveSignIn?.()
+		},
+
+		async saveAccount(consentWindow = null) {
 			if (!this.useOauth && this.isSetup) {
 				if (this.mode === 'auto' && this.autoConfig.password === '') {
 					this.feedback = t('mail', 'Password required')
@@ -688,7 +718,7 @@ export default {
 				const account = await this.mainStore.startAccountSetup(data)
 				if (this.useOauth) {
 					try {
-						await this.requestOauthConsent(account, false)
+						await this.requestOauthConsent(account, false, consentWindow)
 					} catch (e) {
 						// Clean up the temporary account before we continue
 						this.mainStore.deleteAccount(account)
@@ -708,7 +738,7 @@ export default {
 				})
 				if (this.useOauth) {
 					try {
-						await this.requestOauthConsent(account, true)
+						await this.requestOauthConsent(account, true, consentWindow)
 					} catch (e) {
 						// Undo changes
 						await this.mainStore.updateAccount({
