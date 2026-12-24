@@ -136,7 +136,7 @@ final class SyncServiceTest extends TestCase {
 			->willReturn($client);
 		$this->synchronizer->expects($this->once())
 			->method('sync')
-			->with($account, $client, $mailbox, $this->isInstanceOf(\Psr\Log\LoggerInterface::class), 0, null, true);
+			->with($account, $client, $mailbox, $this->isInstanceOf(\Psr\Log\LoggerInterface::class), 0, null);
 		$this->mailboxSync->expects($this->once())
 			->method('syncStats')
 			->with($client, $mailbox);
@@ -199,8 +199,7 @@ final class SyncServiceTest extends TestCase {
 				$mailbox,
 				$this->createStub(\Psr\Log\LoggerInterface::class),
 				0,
-				[],
-				true
+				[]
 			);
 		$this->mailboxSync->expects($this->once())
 			->method('syncStats')
@@ -247,6 +246,32 @@ final class SyncServiceTest extends TestCase {
 		);
 
 		$this->assertEquals(new Response([], [], [], new MailboxStats(33000, 24000, null)), $response);
+	}
+
+	public function testInitialSyncRequestForACachedMailboxReadsTheCache(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = $this->createCachedMailbox();
+		$cached = [new Message()];
+		$this->clientFactory
+			->method('getClient')
+			->willReturn($this->createStub(\Horde_Imap_Client_Socket::class));
+		$this->synchronizer->expects($this->once())
+			->method('sync');
+		$this->mailSearch->expects($this->once())
+			->method('findMessages')
+			->willReturn($cached);
+
+		$response = $this->syncService->syncMailbox(
+			$account,
+			$mailbox,
+			0,
+			false,
+			null,
+			[]
+		);
+
+		$this->assertEquals(new Response($cached, [], [], new MailboxStats(20000, 3, null)), $response);
 	}
 
 	/**
