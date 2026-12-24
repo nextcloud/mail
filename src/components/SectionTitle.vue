@@ -4,7 +4,7 @@
 -->
 
 <template>
-	<div id="priority">
+	<div class="section-title">
 		<div class="app-content-list-item">
 			<h2>{{ name }}</h2>
 		</div>
@@ -23,23 +23,23 @@ export default {
 }
 </script>
 
-<style scoped>
-#priority {
+<style lang="scss" scoped>
+.section-title {
 	display: inline-block;
-}
 
-.app-content-list-item {
-	opacity: .8;
-}
+	.app-content-list-item {
+		cursor: auto;
 
-.app-content-list-item:hover {
-	background-color: transparent;
-	opacity: 0.8;
-}
+		&:hover {
+			background-color: transparent;
+		}
 
-h2 {
-	font-weight: normal;
-	font-size: 17px;
-	margin-bottom: 2px;
+		h2 {
+			font-weight: normal;
+			font-size: 17px;
+			margin-bottom: 2px;
+			opacity: .8;
+		}
+	}
 }
 </style>

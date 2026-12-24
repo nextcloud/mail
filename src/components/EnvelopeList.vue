@@ -117,22 +117,44 @@
 		</transition>
 
 		<transition-group :name="listTransitionName">
-			<Envelope
-				v-for="(env, index) in sortedEnvelops"
-				:key="env.databaseId"
-				:data="env"
-				:mailbox="mailbox"
-				:selected="selection.includes(env.databaseId)"
-				:selectMode="selectMode"
-				:hasMultipleAccounts="hasMultipleAccounts"
-				:selectedEnvelopes="selectedEnvelopes"
-				:compactMode="compactMode"
-				:dateGrouped="dateGrouped"
-				@delete="$emit('delete', env.databaseId)"
-				@move="(ids) => $emit('move', ids)"
-				@update:selected="onEnvelopeSelectToggle(env, index, $event)"
-				@selectMultiple="onEnvelopeSelectMultiple(env, index)"
-				@open:quickActionsSettings="showQuickActionsSettings = true" />
+			<template v-if="groupByDate">
+				<template v-for="section in sections" :key="section.label">
+					<SectionTitle :name="section.title" />
+					<Envelope
+						v-for="env in section.envelopes"
+						:key="env.databaseId"
+						:data="env"
+						:mailbox="mailbox"
+						:selected="selection.includes(env.databaseId)"
+						:selectMode="selectMode"
+						:hasMultipleAccounts="hasMultipleAccounts"
+						:selectedEnvelopes="selectedEnvelopes"
+						:compactMode="compactMode"
+						:dateGrouped="true"
+						@delete="$emit('delete', env.databaseId)"
+						@move="(ids) => $emit('move', ids)"
+						@update:selected="onEnvelopeSelectToggle(env, $event)"
+						@selectMultiple="onEnvelopeSelectMultiple(env)"
+						@open:quickActionsSettings="showQuickActionsSettings = true" />
+				</template>
+			</template>
+			<template v-else>
+				<Envelope
+					v-for="env in sortedEnvelops"
+					:key="env.databaseId"
+					:data="env"
+					:mailbox="mailbox"
+					:selected="selection.includes(env.databaseId)"
+					:selectMode="selectMode"
+					:hasMultipleAccounts="hasMultipleAccounts"
+					:selectedEnvelopes="selectedEnvelopes"
+					:compactMode="compactMode"
+					@delete="$emit('delete', env.databaseId)"
+					@move="(ids) => $emit('move', ids)"
+					@update:selected="onEnvelopeSelectToggle(env, $event)"
+					@selectMultiple="onEnvelopeSelectMultiple(env)"
+					@open:quickActionsSettings="showQuickActionsSettings = true" />
+			</template>
 			<div
 				v-if="loadMoreButton && !loadingMore"
 				:key="'list-collapse-' + searchQuery"
@@ -191,6 +213,7 @@ import IconDelete from 'vue-material-design-icons/TrashCanOutline.vue'
 import Settings from '../components/quickActions/Settings.vue'
 import Envelope from './Envelope.vue'
 import MoveModal from './MoveModal.vue'
+import SectionTitle from './SectionTitle.vue'
 import TagModal from './TagModal.vue'
 import dragEventBus from '../directives/drag-and-drop/util/dragEventBus.js'
 import { matchError } from '../errors/match.js'
@@ -198,6 +221,7 @@ import NoTrashMailboxConfiguredError
 	from '../errors/NoTrashMailboxConfiguredError.js'
 import logger from '../logger.js'
 import useMainStore from '../store/mainStore.js'
+import { getGroupLabel, groupEnvelopesByDate } from '../util/groupedEnvelopes.js'
 
 export default {
 	name: 'EnvelopeList',
@@ -222,6 +246,7 @@ export default {
 		AlertOctagonIcon,
 		TagIcon,
 		TagModal,
+		SectionTitle,
 		Settings,
 	},
 
@@ -244,6 +269,14 @@ export default {
 		envelopes: {
 			type: Array,
 			required: true,
+		},
+
+		/**
+		 * Split the envelopes in sections by date, each with its own title
+		 */
+		groupByDate: {
+			type: Boolean,
+			default: false,
 		},
 
 		searchQuery: {
@@ -272,11 +305,6 @@ export default {
 			type: Boolean,
 			default: false,
 		},
-
-		dateGrouped: {
-			type: Boolean,
-			default: false,
-		},
 	},
 
 	emits: ['delete', 'loadMore', 'move'],
@@ -286,7 +314,7 @@ export default {
 			selection: [],
 			showMoveModal: false,
 			showTagModal: false,
-			lastToggledIndex: undefined,
+			lastToggledId: undefined,
 			defaultView: false,
 			showQuickActionsSettings: false,
 		}
@@ -298,13 +326,27 @@ export default {
 			return this.mainStore.getPreference('sort-order', 'newest')
 		},
 
+		dateGroups() {
+			if (!this.groupByDate) {
+				return []
+			}
+			return groupEnvelopesByDate(this.envelopes, this.mainStore.syncTimestamp, this.sortOrder)
+		},
+
 		sortedEnvelops() {
+			if (this.groupByDate) {
+				return this.dateGroups.flatMap(([, group]) => group)
+			}
 			if (this.sortOrder === 'oldest') {
 				return [...this.envelopes].sort((a, b) => {
 					return a.dateInt < b.dateInt ? -1 : 1
 				})
 			}
 			return [...this.envelopes]
+		},
+
+		sections() {
+			return this.dateGroups.map(([label, envelopes]) => ({ label, title: getGroupLabel(label), envelopes }))
 		},
 
 		selectMode() {
@@ -551,26 +593,26 @@ export default {
 			}
 		},
 
-		onEnvelopeSelectToggle(envelope, index, selected) {
-			this.lastToggledIndex = index
+		onEnvelopeSelectToggle(envelope, selected) {
+			this.lastToggledId = envelope.databaseId
 			this.setEnvelopeSelected(envelope, selected)
 		},
 
-		onEnvelopeSelectMultiple(envelope, index) {
-			const lastToggledIndex = this.lastToggledIndex
+		onEnvelopeSelectMultiple(envelope) {
+			const anchorIndex = this.findSelectionIndex(this.lastToggledId)
 				?? this.findSelectionIndex(parseInt(this.$route.params.threadId))
-				?? undefined
-			if (lastToggledIndex === undefined) {
+			const index = this.findSelectionIndex(envelope.databaseId)
+			if (anchorIndex === undefined || index === undefined) {
 				return
 			}
 
-			const start = Math.min(lastToggledIndex, index)
-			const end = Math.max(lastToggledIndex, index)
+			const start = Math.min(anchorIndex, index)
+			const end = Math.max(anchorIndex, index)
 			const selected = this.selection.includes(envelope.databaseId)
 			for (let i = start; i <= end; i++) {
 				this.setEnvelopeSelected(this.sortedEnvelops[i], !selected)
 			}
-			this.lastToggledIndex = index
+			this.lastToggledId = envelope.databaseId
 		},
 
 		unselectAll() {
