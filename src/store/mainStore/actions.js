@@ -169,6 +169,7 @@ function addMailboxesToState(mailboxes, account, newMailboxes) {
 		mailbox.accountId = account.id
 		mailbox.mailboxes = []
 		mailbox.envelopeLists = {}
+		mailbox.syncMarkers = {}
 
 		transformMailboxName(account, mailbox)
 
@@ -884,6 +885,12 @@ export default function mainStoreActions() {
 						envelopes,
 						addToUnifiedMailboxes,
 					}))),
+					andThen(tap(() => {
+						// The browser caches responses with a cache buster, so this one can be older than the sync markers
+						if (includeCacheBuster) {
+							this.resetSyncMarkersMutation({ mailboxId })
+						}
+					})),
 				)(mailbox.accountId, mailboxId, query, undefined, PAGE_SIZE, this.getPreference('sort-order'), this.getPreference('layout-message-view'), includeCacheBuster ? mailbox.cacheBuster : undefined)
 			})
 		},
@@ -1058,8 +1065,11 @@ export default function mainStoreActions() {
 
 				const ids = this.getEnvelopes(mailboxId, query).map((env) => env.databaseId)
 				const lastTimestamp = this.getPreference('sort-order') === 'newest' ? null : this.getEnvelopes(mailboxId, query)[0]?.dateInt
+				const listId = normalizedEnvelopeListId(query)
+				// A reset during the sync replaces the object, so the marker of this sync isn't used then
+				const { syncMarkers } = mailbox
 				logger.debug(`mailbox sync of ${mailboxId} (${query}) has ${ids.length} known IDs. ${lastTimestamp} is the last known message timestamp`, { mailbox })
-				return syncEnvelopesExternal(mailbox.accountId, mailboxId, ids, lastTimestamp, query, init, this.getPreference('sort-order'), this.getPreference('layout-message-view'))
+				return syncEnvelopesExternal(mailbox.accountId, mailboxId, ids, lastTimestamp, query, init, this.getPreference('sort-order'), this.getPreference('layout-message-view'), syncMarkers[listId])
 					.then((syncData) => {
 						logger.debug(`mailbox ${mailboxId} (${query}) synchronized, ${syncData.newMessages.length} new, ${syncData.changedMessages.length} changed and ${syncData.vanishedMessages.length} vanished messages`)
 
@@ -1090,11 +1100,18 @@ export default function mainStoreActions() {
 							})
 							// Already removed from unified inbox
 						})
+						if (syncData.idsInUnreadThreads) {
+							this.setThreadHasUnreadMutation({
+								ids,
+								idsInUnreadThreads: syncData.idsInUnreadThreads,
+							})
+						}
 
 						this.setMailboxUnreadCountMutation({
 							id: mailboxId,
 							unread: syncData.stats.unread,
 						})
+						syncMarkers[listId] = syncData.syncedAt
 
 						return syncData.newMessages
 					})
@@ -2212,6 +2229,7 @@ export default function mainStoreActions() {
 			// Only the store knows the sub-mailboxes and loaded envelopes, the server always sends an empty list of sub-mailboxes
 			mailbox.mailboxes = existing.mailboxes
 			mailbox.envelopeLists = existing.envelopeLists
+			mailbox.syncMarkers = existing.syncMarkers
 			transformMailboxName(account, mailbox)
 			Object.defineProperty(mailbox, 'isSubscribed', {
 				get() {
@@ -2392,6 +2410,28 @@ export default function mainStoreActions() {
 				}
 			}
 			envelope.flags[flag] = value
+			if (flag.startsWith('$')) {
+				this.resetSyncMarkersMutation(envelope)
+			}
+		},
+		/**
+		 * Let the next sync of each list return every envelope, because the browser may show a state that the server
+		 * doesn't have, e.g. from the HTTP cache, or tags and other keywords that the mailbox can't store
+		 */
+		resetSyncMarkersMutation({ mailboxId }) {
+			const mailbox = this.mailboxes[mailboxId]
+			if (mailbox) {
+				mailbox.syncMarkers = {}
+			}
+		},
+		setThreadHasUnreadMutation({ ids, idsInUnreadThreads }) {
+			const inUnreadThread = new Set(idsInUnreadThreads)
+			for (const id of ids) {
+				const envelope = this.envelopes[id]
+				if (envelope) {
+					envelope.threadHasUnread = inUnreadThread.has(id)
+				}
+			}
 		},
 		addTagMutation({ tag }) {
 			this.tags[tag.id] = tag
@@ -2415,6 +2455,7 @@ export default function mainStoreActions() {
 			tagId,
 		}) {
 			envelope.tags = uniq([...envelope.tags, tagId])
+			this.resetSyncMarkersMutation(envelope)
 		},
 		updateTagMutation({
 			tag,
@@ -2429,6 +2470,7 @@ export default function mainStoreActions() {
 			tagId,
 		}) {
 			envelope.tags = envelope.tags.filter((id) => id !== tagId)
+			this.resetSyncMarkersMutation(envelope)
 		},
 		removeEnvelopeMutation({ id }) {
 			const envelope = this.envelopes[id]

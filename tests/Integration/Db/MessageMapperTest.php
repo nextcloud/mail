@@ -22,8 +22,10 @@ use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
+use OCA\Mail\Db\MessageTagChangeMapper;
 use OCA\Mail\Db\Recipient;
 use OCA\Mail\Db\RecipientMapper;
+use OCA\Mail\Db\Tag;
 use OCA\Mail\Db\TagMapper;
 use OCA\Mail\Service\Search\Flag;
 use OCA\Mail\Service\Search\FlagExpression;
@@ -54,19 +56,25 @@ final class MessageMapperTest extends TestCase {
 	/** @var MessageMapper */
 	private $mapper;
 
+	private TagMapper&MockObject $tagMapper;
+
+	private MessageTagChangeMapper $messageTagChangeMapper;
+
 	protected function setUp(): void {
 		parent::setUp();
 
 		$this->db = \OCP\Server::get(\OCP\IDBConnection::class);
 		$this->time = $this->createMock(ITimeFactory::class);
 		$this->time->method('getTime')->willReturnCallback(fn () => $this->timestamp);
-		$tagMapper = $this->createMock(TagMapper::class);
+		$this->tagMapper = $this->createMock(TagMapper::class);
 		$performanceLogger = $this->createMock(PerformanceLogger::class);
+		$this->messageTagChangeMapper = new MessageTagChangeMapper($this->db, $this->time);
 		$this->mapper = new MessageMapper(
 			$this->db,
 			$this->time,
-			$tagMapper,
-			$performanceLogger
+			$this->tagMapper,
+			$performanceLogger,
+			$this->messageTagChangeMapper,
 		);
 
 		$qb = $this->db->getQueryBuilder();
@@ -74,14 +82,15 @@ final class MessageMapperTest extends TestCase {
 		$delete = $qb->delete($this->mapper->getTableName());
 		$delete->executeStatement();
 		$this->db->getQueryBuilder()->delete('mail_recipients')->executeStatement();
+		$this->db->getQueryBuilder()->delete($this->messageTagChangeMapper->getTableName())->executeStatement();
 	}
 
-	private function insertMessage(int $uid, int $mailbox_id): int {
+	private function insertMessage(int $uid, int $mailbox_id, ?string $messageId = null): int {
 		$qb = $this->db->getQueryBuilder();
 		$insert = $qb->insert($this->mapper->getTableName())
 			->values([
 				'uid' => $qb->createNamedParameter($uid, IQueryBuilder::PARAM_INT),
-				'message_id' => $qb->createNamedParameter('<abc' . $uid . $mailbox_id . '@123.com>'),
+				'message_id' => $qb->createNamedParameter($messageId ?? '<abc' . $uid . $mailbox_id . '@123.com>'),
 				'mailbox_id' => $qb->createNamedParameter($mailbox_id, IQueryBuilder::PARAM_INT),
 				'subject' => $qb->createNamedParameter('TEST'),
 				'sent_at' => $qb->createNamedParameter($this->time->getTime(), IQueryBuilder::PARAM_INT),
@@ -661,6 +670,41 @@ final class MessageMapperTest extends TestCase {
 		}
 	}
 
+	public function testFindSyncStateByIdsAcrossSeveralChunks(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$unchanged = $this->insertThreadMessage(1, 'thread-1', 0, true);
+		$deleted = $this->insertThreadMessage(1, 'thread-2', 0, true, deleted: true);
+		$foreign = $this->insertThreadMessage(2, 'thread-2', 0, true);
+		$qb = $this->db->getQueryBuilder();
+		$qb->update($this->mapper->getTableName())
+			->set('updated_at', $qb->createNamedParameter(42, IQueryBuilder::PARAM_INT))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($deleted, IQueryBuilder::PARAM_INT)))
+			->executeStatement();
+		$unknownIds = range($foreign + 1, $foreign + 1000);
+
+		$state = $this->mapper->findSyncStateByIds($mailbox, [$unchanged, ...$unknownIds, $deleted, $foreign]);
+
+		self::assertSame([
+			$unchanged => ['updatedAt' => 0, 'threadRootId' => 'thread-1', 'messageId' => '<thread-1-1-0@example.com>', 'deleted' => false],
+			$deleted => ['updatedAt' => 42, 'threadRootId' => 'thread-2', 'messageId' => '<thread-2-1-0@example.com>', 'deleted' => true],
+		], $state);
+	}
+
+	public function testFindIdsInUnreadThreads(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$this->insertThreadMessage(1, 'unread', 0, false);
+		$inUnreadThread = $this->insertThreadMessage(1, 'unread', 1, true);
+		$inReadThread = $this->insertThreadMessage(1, 'read', 0, true);
+		$this->insertThreadMessage(2, 'read', 1, false);
+		$withoutThread = $this->insertMessage(99, 1);
+
+		$result = $this->mapper->findIdsInUnreadThreads($mailbox, [$inUnreadThread => 'unread', $inReadThread => 'read', $withoutThread => null]);
+
+		self::assertSame([$inUnreadThread], $result);
+	}
+
 	public function testFindIdsGloballyByQueryMatchesTheSender(): void {
 		$user = $this->createMock(IUser::class);
 		$user->method('getUID')->willReturn(self::GLOBAL_SEARCH_USER_ID);
@@ -1031,6 +1075,35 @@ final class MessageMapperTest extends TestCase {
 		[$nowUnread] = $this->mapper->findByUids($mailbox, [2]);
 		self::assertTrue($nowRead->getFlagSeen());
 		self::assertFalse($nowUnread->getFlagSeen());
+	}
+
+	public function testUpdateBulkLogsTheMessageIdsWhoseTagsChange(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$this->insertMessage(1, 1, '<tagged@example.com>');
+		$this->insertMessage(2, 1, '<unchanged@example.com>');
+		$this->insertMessage(3, 1, '<untagged@example.com>');
+		$this->insertMessage(4, 1, '<removed@example.com>');
+		$tag = new Tag();
+		$tag->setImapLabel('$label1');
+		$this->tagMapper->method('getAllTagsForMessages')
+			->willReturn(['<unchanged@example.com>' => [$tag], '<removed@example.com>' => [$tag]]);
+		[$tagged] = $this->mapper->findByUids($mailbox, [1]);
+		[$unchanged] = $this->mapper->findByUids($mailbox, [2]);
+		[$untagged] = $this->mapper->findByUids($mailbox, [3]);
+		[$removed] = $this->mapper->findByUids($mailbox, [4]);
+		$tagged->setTags([$tag]);
+		$unchanged->setTags([$tag]);
+		$untagged->setTags([]);
+		$removed->setTags([]);
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+
+		$this->mapper->updateBulk($account, true, $tagged, $unchanged, $untagged, $removed);
+
+		$changed = $this->messageTagChangeMapper->findMessageIdsChangedSince('user', $this->timestamp);
+		sort($changed);
+		self::assertSame(['<removed@example.com>', '<tagged@example.com>'], $changed);
 	}
 
 	public function testDeleteDuplicateUids(): void {

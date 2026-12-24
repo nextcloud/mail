@@ -75,7 +75,7 @@ export async function fetchThread(id) {
 	return resp.data
 }
 
-export async function syncEnvelopes(accountId, id, ids, lastMessageTimestamp, query, init = false, sortOrder, view) {
+export async function syncEnvelopes(accountId, id, ids, lastMessageTimestamp, query, init = false, sortOrder, view, changedSince) {
 	const url = generateUrl('/apps/mail/api/mailboxes/{id}/sync', {
 		id,
 	})
@@ -88,6 +88,7 @@ export async function syncEnvelopes(accountId, id, ids, lastMessageTimestamp, qu
 			sortOrder,
 			query,
 			view,
+			changedSince,
 		})
 
 		if (response.status === 202) {
@@ -100,6 +101,8 @@ export async function syncEnvelopes(accountId, id, ids, lastMessageTimestamp, qu
 			changedMessages: response.data.changedMessages.map(amend),
 			vanishedMessages: response.data.vanishedMessages,
 			stats: response.data.stats,
+			syncedAt: response.data.syncedAt,
+			idsInUnreadThreads: response.data.idsInUnreadThreads,
 		}
 	} catch (e) {
 		throw convertAxiosError(e)

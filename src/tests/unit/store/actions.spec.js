@@ -645,7 +645,7 @@ describe('Vuex store actions', () => {
 
 		beforeEach(() => {
 			store.addAccountMutation({ id: 13 })
-			store.mailboxes[27] = { databaseId: 27, accountId: 13, unread: 0, envelopeLists: {} }
+			store.mailboxes[27] = { databaseId: 27, accountId: 13, unread: 0, envelopeLists: {}, syncMarkers: {} }
 			store.preferences['layout-message-view'] = 'threaded'
 		})
 
@@ -1109,7 +1109,97 @@ describe('Vuex store actions', () => {
 
 			await store.syncEnvelopes({ mailboxId: 27, query: 'is:unread' })
 
-			expect(MessageService.syncEnvelopes).toHaveBeenCalledWith(13, 27, expect.anything(), undefined, 'is:unread', false, undefined, 'singleton')
+			expect(MessageService.syncEnvelopes).toHaveBeenCalledWith(13, 27, expect.anything(), undefined, 'is:unread', false, undefined, 'singleton', undefined)
+		})
+
+		describe('sync marker', () => {
+			const syncResponse = (extra = {}) => ({ newMessages: [], changedMessages: [], vanishedMessages: [], stats: {}, syncedAt: 1000, idsInUnreadThreads: null, ...extra })
+			const sentMarkers = () => MessageService.syncEnvelopes.mock.calls.map((call) => call[8])
+
+			beforeEach(() => {
+				normalizedEnvelopeListId.mockImplementation((query) => query ?? '')
+				store.mailboxes[27].envelopeLists = { 'is:unread': [1, 2], '': [1, 2] }
+				store.envelopes = { 1: envelope(1, false), 2: envelope(2, false) }
+				MessageService.syncEnvelopes.mockResolvedValue(syncResponse())
+			})
+
+			afterEach(() => {
+				normalizedEnvelopeListId.mockImplementation(() => '')
+			})
+
+			it('sends the marker of the list', async () => {
+				await store.syncEnvelopes({ mailboxId: 27, query: 'is:unread' })
+				await store.syncEnvelopes({ mailboxId: 27 })
+				await store.syncEnvelopes({ mailboxId: 27, query: 'is:unread' })
+
+				expect(sentMarkers()).toEqual([undefined, undefined, 1000])
+			})
+
+			it.each([
+				['a keyword', () => store.flagEnvelopeMutation({ envelope: store.envelopes[2], flag: '$junk', value: true }), undefined],
+				['the seen flag', () => store.flagEnvelopeMutation({ envelope: store.envelopes[2], flag: 'seen', value: true }), 1000],
+				['an added tag', () => store.addEnvelopeTagMutation({ envelope: store.envelopes[2], tagId: 5 }), undefined],
+				['a removed tag', () => store.removeEnvelopeTagMutation({ envelope: store.envelopes[2], tagId: 5 }), undefined],
+				['a fetch from the HTTP cache', () => store.fetchEnvelopes({ mailboxId: 27, includeCacheBuster: true }), undefined],
+				['a fetch from the server', () => store.fetchEnvelopes({ mailboxId: 27 }), 1000],
+			])('sends the expected marker after %s', async (_, change, marker) => {
+				store.envelopes[2].tags = [5]
+				MessageService.fetchEnvelopes.mockResolvedValue([])
+				await store.syncEnvelopes({ mailboxId: 27 })
+				await change()
+
+				await store.syncEnvelopes({ mailboxId: 27 })
+
+				expect(sentMarkers()).toEqual([undefined, marker])
+			})
+
+			it('ignores the marker of a sync that was running during a reset', async () => {
+				MessageService.syncEnvelopes.mockImplementationOnce(async () => {
+					store.resetSyncMarkersMutation({ mailboxId: 27 })
+					return syncResponse()
+				})
+
+				await store.syncEnvelopes({ mailboxId: 27 })
+				await store.syncEnvelopes({ mailboxId: 27 })
+
+				expect(sentMarkers()).toEqual([undefined, undefined])
+			})
+
+			it('keeps the marker when the sync response cannot be applied', async () => {
+				await store.syncEnvelopes({ mailboxId: 27 })
+				MessageService.syncEnvelopes.mockResolvedValueOnce(syncResponse({ syncedAt: 2000, changedMessages: [envelope(1, true)] }))
+				vi.spyOn(store, 'updateEnvelopeMutation').mockImplementationOnce(() => {
+					throw new Error('broken envelope')
+				})
+
+				await expect(store.syncEnvelopes({ mailboxId: 27 })).rejects.toThrow('broken envelope')
+				await store.syncEnvelopes({ mailboxId: 27 })
+
+				expect(sentMarkers()).toEqual([undefined, 1000, 1000])
+			})
+
+			it('sets the thread state of the known envelopes after removing the vanished ones', async () => {
+				store.mailboxes[27].envelopeLists[''] = [1, 3, 5]
+				store.envelopes = {
+					1: envelope(1, false),
+					3: envelope(3, true, { thread: [1, 3], threadHasUnread: true }),
+					5: envelope(5, true, { threadRootId: 'other', threadHasUnread: true }),
+				}
+				MessageService.syncEnvelopes.mockResolvedValue(syncResponse({ vanishedMessages: [1], idsInUnreadThreads: [3] }))
+
+				await store.syncEnvelopes({ mailboxId: 27 })
+
+				expect(store.envelopes[3].threadHasUnread).toBe(true)
+				expect(store.envelopes[5].threadHasUnread).toBe(false)
+			})
+
+			it('keeps the thread state when the sync does not report it', async () => {
+				store.envelopes[2].threadHasUnread = true
+
+				await store.syncEnvelopes({ mailboxId: 27 })
+
+				expect(store.envelopes[2].threadHasUnread).toBe(true)
+			})
 		})
 	})
 
