@@ -32,26 +32,11 @@
 					<template v-if="!mailbox.isPriorityInbox">
 						<div
 							v-if="sortFavorites"
-							v-show="hasFavoriteEnvelopes"
-							class="app-content-list-item">
+							v-show="hasFavoriteEnvelopes">
 							<SectionTitle
-								class="section-title"
-								:name="t('mail', 'Favorites')" />
-							<NcPopover :triggers="['hover', 'focus']">
-								<template #trigger>
-									<NcButton
-										variant="tertiary-no-background"
-										:aria-label="t('mail', 'Favorites info')"
-										class="button">
-										<template #icon>
-											<IconInfo :size="20" />
-										</template>
-									</NcButton>
-								</template>
-								<p class="section-header-info">
-									{{ favoritesInfo }}
-								</p>
-							</NcPopover>
+								:name="t('mail', 'Favorites')"
+								:inlineHelpLabel="t('mail', 'Favorites info')"
+								:inlineHelp="favoritesInfo" />
 						</div>
 						<Mailbox
 							v-if="sortFavorites"
@@ -79,26 +64,11 @@
 					<template v-else>
 						<div
 							v-if="sortFavorites"
-							v-show="hasFavoriteEnvelopes"
-							class="app-content-list-item">
+							v-show="hasFavoriteEnvelopes">
 							<SectionTitle
-								class="section-title"
-								:name="t('mail', 'Favorites')" />
-							<NcPopover :triggers="['hover', 'focus']">
-								<template #trigger>
-									<NcButton
-										variant="tertiary-no-background"
-										:aria-label="t('mail', 'Favorites info')"
-										class="button">
-										<template #icon>
-											<IconInfo :size="20" />
-										</template>
-									</NcButton>
-								</template>
-								<p class="section-header-info">
-									{{ favoritesInfo }}
-								</p>
-							</NcPopover>
+								:name="t('mail', 'Favorites')"
+								:inlineHelpLabel="t('mail', 'Favorites info')"
+								:inlineHelp="favoritesInfo" />
 						</div>
 						<Mailbox
 							v-if="sortFavorites"
@@ -113,26 +83,11 @@
 							:collapsible="true"
 							:bus="bus" />
 						<div
-							v-show="hasFollowUpEnvelopes"
-							class="app-content-list-item">
+							v-show="hasFollowUpEnvelopes">
 							<SectionTitle
-								class="section-title"
-								:name="t('mail', 'Follow up')" />
-							<NcPopover :triggers="['hover', 'focus']">
-								<template #trigger>
-									<NcButton
-										variant="tertiary-no-background"
-										:aria-label="t('mail', 'Follow up info')"
-										class="button">
-										<template #icon>
-											<IconInfo :size="20" />
-										</template>
-									</NcButton>
-								</template>
-								<p class="section-header-info">
-									{{ followupInfo }}
-								</p>
-							</NcPopover>
+								:name="t('mail', 'Follow up')"
+								:inlineHelpLabel="t('mail', 'Follow up info')"
+								:inlineHelp="followupInfo" />
 						</div>
 						<Mailbox
 							v-show="hasFollowUpEnvelopes"
@@ -145,25 +100,11 @@
 							:initialPageSize="followUpMessagesInitialPageSize"
 							:collapsible="true"
 							:bus="bus" />
-						<div v-show="hasImportantEnvelopes" class="app-content-list-item">
+						<div v-show="hasImportantEnvelopes">
 							<SectionTitle
-								class="section-title important"
-								:name="t('mail', 'Important')" />
-							<NcPopover :triggers="['hover', 'focus']">
-								<template #trigger>
-									<NcButton
-										variant="tertiary-no-background"
-										:aria-label="t('mail', 'Important info')"
-										class="button">
-										<template #icon>
-											<IconInfo :size="20" />
-										</template>
-									</NcButton>
-								</template>
-								<p class="section-header-info">
-									{{ importantInfo }}
-								</p>
-							</NcPopover>
+								:name="t('mail', 'Important')"
+								:inlineHelpLabel="t('mail', 'Important info')"
+								:inlineHelp="importantInfo" />
 						</div>
 						<Mailbox
 							v-show="hasImportantEnvelopes"
@@ -179,7 +120,6 @@
 							:bus="bus" />
 						<SectionTitle
 							v-show="hasImportantEnvelopes"
-							class="app-content-list-item section-title other"
 							:name="t('mail', 'Other')" />
 						<Mailbox
 							class="nameother"
@@ -211,9 +151,6 @@ import mitt from 'mitt'
 import { mapStores } from 'pinia'
 import NcAppContent from '@nextcloud/vue/components/NcAppContent'
 import NcAppContentList from '@nextcloud/vue/components/NcAppContentList'
-import NcButton from '@nextcloud/vue/components/NcButton'
-import NcPopover from '@nextcloud/vue/components/NcPopover'
-import IconInfo from 'vue-material-design-icons/InformationOutline.vue'
 import Mailbox from './Mailbox.vue'
 import NoMessageSelected from './NoMessageSelected.vue'
 import SearchMessages from './SearchMessages.vue'
@@ -246,11 +183,8 @@ export default {
 	components: {
 		NcAppContent,
 		NcAppContentList,
-		NcButton,
-		IconInfo,
 		Mailbox,
 		NoMessageSelected,
-		NcPopover,
 		SectionTitle,
 		SearchMessages,
 		Thread,
@@ -605,12 +539,6 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-.section-title {
-	:deep(h2) {
-		margin: 0 !important;
-	}
-}
-
 :deep(.app-content-list) {
 	flex: 1 1 auto;
 	min-height: 0;
@@ -625,33 +553,9 @@ export default {
 	overflow: hidden;
 }
 
-.section-header-info {
-	max-width: 230px;
-	padding: 16px;
-}
-
 .app-content-list {
 	// Required for centering the loading indicator
 	display: flex;
-}
-
-.app-content-list-item:hover {
-	background: transparent;
-}
-
-.app-content-list-item {
-	flex: 0;
-}
-
-.button {
-	background-color: var(--color-main-background);
-	margin-bottom: 3px;
-	inset-inline-end: 2px;
-
-	&:hover,
-	&:focus {
-		background-color: var(--color-background-dark);
-	}
 }
 
 .envelope-list {
