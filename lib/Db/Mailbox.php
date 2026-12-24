@@ -130,6 +130,15 @@ class Mailbox extends Entity implements JsonSerializable {
 		);
 	}
 
+	/**
+	 * An initial sync over IMAP saves its changed token at the start and its new token when it is complete
+	 *
+	 * @return string|null the changed token of an initial sync that is not complete
+	 */
+	public function getInitialSyncToken(): ?string {
+		return $this->getSyncNewToken() === null ? $this->getSyncChangedToken() : null;
+	}
+
 	public function isCached(): bool {
 		// A mailbox that can't hold messages is never synced, so there is nothing to cache
 		if ($this->getSelectable() === false) {
