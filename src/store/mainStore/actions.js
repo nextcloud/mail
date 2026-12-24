@@ -5,7 +5,6 @@
 
 import { showConfirmation, showError, TOAST_DEFAULT_TIMEOUT } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
-import DOMPurify from 'dompurify'
 import escapeRegExp from 'lodash/fp/escapeRegExp.js'
 import flatMapDeep from 'lodash/fp/flatMapDeep.js'
 import isEqual from 'lodash/fp/isEqual.js'
@@ -126,6 +125,7 @@ import {
 	priorityImportantQuery,
 	priorityOtherQuery,
 } from '../../util/priorityInbox.js'
+import { sanitizeQuotedHtml } from '../../util/sanitizeQuotedHtml.js'
 import { isExposedTag } from '../../util/tag.js'
 import { wait } from '../../util/wait.js'
 import {
@@ -2830,9 +2830,7 @@ export default function mainStoreActions() {
 				const body = await handleHttpAuthErrors(async () => {
 					return await fetchMessageHtmlBody(id)
 				})
-				return DOMPurify.sanitize(body, {
-					FORBID_TAGS: ['style'],
-				})
+				return sanitizeQuotedHtml(body)
 			} catch (error) {
 				if (error.response?.status === 404) {
 					showError(t('mail', 'Sorry, the message could not be loaded. The draft may no longer exist. Please refresh the page and try again.'), { timeout: TOAST_DEFAULT_TIMEOUT * 2 })

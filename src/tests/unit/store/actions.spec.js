@@ -2597,4 +2597,29 @@ describe('Vuex store actions', () => {
 			expect(store.getSmimeCertificate(1)).toBeUndefined()
 		})
 	})
+
+	describe('processHtmlBody', () => {
+		it.each([
+			'notes://server/database.nsf',
+			'Notes://somewhere-else',
+			'notes:///C12574E4004C2B5F/0/A1B2C3?OpenDocument',
+		])('keeps the destination of the link %s', async (url) => {
+			MessageService.fetchMessageHtmlBody.mockResolvedValue(`<a href="${url}">Link</a>`)
+
+			const body = await store.processHtmlBody(1)
+
+			expect(body).toContain(`href="${url}"`)
+		})
+
+		it.each([
+			'<a href="obsidian://open">Link</a>',
+			'<img src="notes://server/image.png">',
+		])('strips the destination from %s', async (html) => {
+			MessageService.fetchMessageHtmlBody.mockResolvedValue(html)
+
+			const body = await store.processHtmlBody(1)
+
+			expect(body).not.toContain('://')
+		})
+	})
 })
