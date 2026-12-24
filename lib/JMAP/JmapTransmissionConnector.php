@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Mail\JMAP;
 
 use Exception;
+use Horde_Mime_Part;
 use JmapClient\Requests\Mail\MailParameters as MailParametersRequest;
 use OCA\Mail\Account;
 use OCA\Mail\Address;
@@ -27,6 +28,7 @@ use OCA\Mail\Service\JMAP\JmapOperationsService;
 use OCA\Mail\Service\TransmissionService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
 
 class JmapTransmissionConnector implements ITransmissionConnector {
 
@@ -89,20 +91,37 @@ class JmapTransmissionConnector implements ITransmissionConnector {
 		}
 
 		$rcptTo = $this->collectEnvelopeRecipients($to, $cc, $bcc);
-		$attachments = $this->collectAttachments($account, $message);
-		$jMessage = $this->convertLocalMessage($from, $to, $cc, $bcc, $message);
-		$jMessage->draft(true)->seen(true);
+		$envelopeFrom = $from->getEmail() ?? $senderAddress;
+
+		$raw = null;
+		if ($message->getSmimeSign() || $message->getSmimeEncrypt()) {
+			$previousStatus = $message->getStatus();
+			try {
+				$raw = $this->buildSmimeMessage($account, $message, $from, $to, $cc, $bcc);
+			} catch (ServiceException $e) {
+				$this->logger->log(
+					$message->getStatus() === $previousStatus ? LogLevel::INFO : LogLevel::ERROR,
+					$e->getMessage(),
+					['exception' => $e],
+				);
+				return;
+			}
+		}
 
 		try {
-			$this->jmapOperationsService->entitySend(
-				$identityId,
-				$jMessage,
-				$draftsMailboxRid,
-				$sentMailboxRid,
-				$from->getEmail() ?? $senderAddress,
-				$rcptTo,
-				$attachments,
-			);
+			if ($raw !== null) {
+				$this->jmapOperationsService->entitySendRaw($identityId, $raw, $draftsMailboxRid, $sentMailboxRid, $envelopeFrom, $rcptTo);
+			} else {
+				$this->jmapOperationsService->entitySend(
+					$identityId,
+					$this->buildStructuredMessage($message, $from, $to, $cc, $bcc),
+					$draftsMailboxRid,
+					$sentMailboxRid,
+					$envelopeFrom,
+					$rcptTo,
+					$this->collectAttachments($account, $message),
+				);
+			}
 			$message->setStatus(LocalMessage::STATUS_PROCESSED);
 		} catch (JmapException $e) {
 			$this->logger->error('JMAP send failed: ' . $e->getMessage(), ['exception' => $e]);
@@ -111,6 +130,37 @@ class JmapTransmissionConnector implements ITransmissionConnector {
 			$this->logger->error('JMAP send failed: ' . $e->getMessage(), ['exception' => $e]);
 			$message->setStatus(LocalMessage::STATUS_SMPT_SEND_FAIL);
 		}
+	}
+
+	private function buildStructuredMessage(LocalMessage $message, Address $from, AddressList $to, AddressList $cc, AddressList $bcc): MailParametersRequest {
+		$jMessage = $this->convertLocalMessage($from, $to, $cc, $bcc, $message);
+		$jMessage->draft(true)->seen(true);
+		return $jMessage;
+	}
+
+	/**
+	 * @throws ServiceException when the message could not be signed or encrypted
+	 */
+	private function buildSmimeMessage(Account $account, LocalMessage $message, Address $from, AddressList $to, AddressList $cc, AddressList $bcc): string {
+		$headers = $this->transmissionService->buildHeaders($message, $from, $to, $cc, $bcc);
+
+		$mimePart = $this->transmissionService->buildMimePart(
+			$account,
+			$message,
+			$this->transmissionService->getAttachments($message),
+			$message->isPgpMime() === true,
+		);
+		$mimePart = $this->transmissionService->applySmimeSignature($message, $account, $mimePart);
+		$mimePart = $this->transmissionService->applySmimeEncryption($message, $to, $cc, $bcc, $account, $mimePart);
+		// Horde adds MIME-Version only to the base part, and signing or encrypting returns a new part
+		$mimePart->isBasePart(true);
+
+		return $mimePart->toString([
+			'canonical' => true,
+			'encode' => Horde_Mime_Part::ENCODE_7BIT | Horde_Mime_Part::ENCODE_8BIT,
+			'headers' => $headers,
+			'stream' => false,
+		]);
 	}
 
 	#[\Override]

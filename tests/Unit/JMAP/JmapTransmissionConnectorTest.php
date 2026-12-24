@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Unit\JMAP;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use Horde_Mime_Part;
 use JmapClient\Requests\Mail\MailParameters as MailParametersRequest;
 use JmapClient\Responses\Mail\MailIdentityParameters;
 use JmapClient\Responses\ResponseException;
@@ -25,10 +26,16 @@ use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\JMAP\Exception\JmapException;
 use OCA\Mail\JMAP\JmapTransmissionConnector;
 use OCA\Mail\Service\AliasesService;
+use OCA\Mail\Service\Attachment\AttachmentService;
+use OCA\Mail\Service\DataUri\DataUriParser;
+use OCA\Mail\Service\GroupsIntegration;
 use OCA\Mail\Service\JMAP\JmapOperationsService;
+use OCA\Mail\Service\MimeMessage;
+use OCA\Mail\Service\SmimeService;
 use OCA\Mail\Service\TransmissionService;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
 
 final class JmapTransmissionConnectorTest extends TestCase {
 
@@ -37,16 +44,27 @@ final class JmapTransmissionConnectorTest extends TestCase {
 	private AliasesService|MockObject $aliasesService;
 	private MailboxMapper|MockObject $mailboxMapper;
 	private LoggerInterface|MockObject $logger;
+	private SmimeService|MockObject $smimeService;
 	private JmapTransmissionConnector $connector;
 
 	protected function setUp(): void {
 		parent::setUp();
 
 		$this->jmapOperationsService = $this->createMock(JmapOperationsService::class);
-		$this->transmissionService = $this->createMock(TransmissionService::class);
 		$this->aliasesService = $this->createMock(AliasesService::class);
 		$this->mailboxMapper = $this->createMock(MailboxMapper::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
+		$this->smimeService = $this->createMock(SmimeService::class);
+		$this->transmissionService = $this->getMockBuilder(TransmissionService::class)
+			->setConstructorArgs([
+				$this->createMock(GroupsIntegration::class),
+				$this->createMock(AttachmentService::class),
+				$this->logger,
+				new MimeMessage(new DataUriParser()),
+				$this->smimeService,
+			])
+			->onlyMethods(['getAddressList', 'getAttachments', 'getAttachmentContent'])
+			->getMock();
 
 		$this->connector = new JmapTransmissionConnector(
 			$this->jmapOperationsService,
@@ -231,5 +249,83 @@ final class JmapTransmissionConnectorTest extends TestCase {
 
 		$sentParameters->bind($wire);
 		$this->assertSame(' 1', $wire->{'header:' . LocalMessage::HEADER_AI_GENERATED . ':asRaw'} ?? null);
+	}
+
+	private function captureRawMessage(?string &$raw): void {
+		$this->jmapOperationsService->expects(self::never())->method('entitySend');
+		$this->jmapOperationsService->expects(self::once())
+			->method('entitySendRaw')
+			->with('identity-1', self::isType('string'), 'drafts-remote', 'sent-remote', 'bob@example.com', ['alice@example.com'])
+			->willReturnCallback(function (string $identity, string $content) use (&$raw): void {
+				$raw = $content;
+			});
+	}
+
+	public function testSendMessageEncrypted(): void {
+		[$account, $message, $sentMailbox] = $this->prepareSend();
+		$message->setBodyPlain('top secret');
+		$message->setSmimeEncrypt(true);
+		$message->setSmimeCertificateId(7);
+		$ciphertext = base64_encode('ciphertext');
+		$this->smimeService->expects(self::once())
+			->method('encryptMimePart')
+			->with(self::callback(static fn (Horde_Mime_Part $part): bool => $part->getContents() === 'top secret'))
+			->willReturn(Horde_Mime_Part::parseMessage(
+				"MIME-Version: 1.0\nContent-Type: application/pkcs7-mime; smime-type=enveloped-data\nContent-Transfer-Encoding: base64\n\n$ciphertext",
+				['forcemime' => true],
+			));
+		$this->captureRawMessage($raw);
+
+		$this->connector->sendMessage($account, $message, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_PROCESSED, $message->getStatus());
+		$this->assertStringContainsString('MIME-Version: 1.0', (string)$raw);
+		$this->assertStringContainsString('Content-Type: application/pkcs7-mime', (string)$raw);
+		$this->assertStringContainsString('Subject: Test', (string)$raw);
+		$this->assertStringContainsString('alice@example.com', (string)$raw);
+		$this->assertStringContainsString($ciphertext, (string)$raw);
+		$this->assertStringNotContainsString('top secret', (string)$raw);
+	}
+
+	public function testSendMessageSigned(): void {
+		[$account, $message, $sentMailbox] = $this->prepareSend();
+		$message->setSmimeSign(true);
+		$message->setSmimeCertificateId(7);
+		$this->smimeService->expects(self::once())
+			->method('signMimePart')
+			->willReturn(Horde_Mime_Part::parseMessage(
+				"MIME-Version: 1.0\nContent-Type: multipart/signed; protocol=\"application/pkcs7-signature\"; boundary=\"b\"\n\n--b\nContent-Type: text/plain\n\nsigned contents\n--b\nContent-Type: application/pkcs7-signature\n\nsignature\n--b--\n",
+			));
+		$this->captureRawMessage($raw);
+
+		$this->connector->sendMessage($account, $message, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_PROCESSED, $message->getStatus());
+		$this->assertStringContainsString('MIME-Version: 1.0', (string)$raw);
+		$this->assertStringContainsString('Content-Type: multipart/signed', (string)$raw);
+		$this->assertStringContainsString('signed contents', (string)$raw);
+	}
+
+	public static function smimeFailureProvider(): \Iterator {
+		yield 'first failure' => [LocalMessage::STATUS_RAW, LogLevel::ERROR];
+		yield 'same failure on retry' => [LocalMessage::STATUS_SMIME_ENCRYPT_NO_CERT_ID, LogLevel::INFO];
+	}
+
+	/**
+	 * @dataProvider smimeFailureProvider
+	 */
+	public function testSendMessageIsNotSentWithoutEncryptionCertificate(int $previousStatus, string $expectedLogLevel): void {
+		[$account, $message, $sentMailbox] = $this->prepareSend();
+		$message->setStatus($previousStatus);
+		$message->setSmimeEncrypt(true);
+		$this->jmapOperationsService->expects(self::never())->method('entitySend');
+		$this->jmapOperationsService->expects(self::never())->method('entitySendRaw');
+		$this->logger->expects(self::once())
+			->method('log')
+			->with($expectedLogLevel, self::anything(), self::anything());
+
+		$this->connector->sendMessage($account, $message, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_SMIME_ENCRYPT_NO_CERT_ID, $message->getStatus());
 	}
 }
