@@ -14,7 +14,27 @@ const PDF_HANDLER_ID = 'pdf'
  * @return {boolean} whether files_pdfviewer is registered in the viewer
  */
 function hasPdfViewer() {
-	return (OCA?.Viewer?.availableHandlers ?? []).some((handler) => handler.id === PDF_HANDLER_ID)
+	return (globalThis.OCA?.Viewer?.availableHandlers ?? []).some((handler) => handler.id === PDF_HANDLER_ID)
+}
+
+/**
+ * Whether the Viewer can render a file of this MIME type.
+ *
+ * @param {string} mime the MIME type of the file
+ * @return {boolean} whether the Viewer has a handler for it
+ */
+export function isMimePreviewable(mime) {
+	const viewer = globalThis.OCA?.Viewer
+	if (typeof mime !== 'string' || !viewer) {
+		return false
+	}
+
+	const isSupported = mime.startsWith('image/')
+		|| mime.startsWith('video/')
+		|| mime.startsWith('audio/')
+		|| (mime === PDF_MIME && hasPdfViewer())
+
+	return isSupported && (viewer.mimetypes ?? []).includes(mime)
 }
 
 export default {
@@ -33,15 +53,7 @@ export default {
 		},
 
 		previewableFileInfos() {
-			if (!OCA?.Viewer) {
-				return []
-			}
-
-			return this.fileInfos.filter((fileInfo) => (fileInfo.mime.startsWith('image/')
-				|| fileInfo.mime.startsWith('video/')
-				|| fileInfo.mime.startsWith('audio/')
-				|| (fileInfo.mime === PDF_MIME && hasPdfViewer()))
-			&& OCA.Viewer.mimetypes.includes(fileInfo.mime))
+			return this.fileInfos.filter((fileInfo) => fileInfo.source && isMimePreviewable(fileInfo.mime))
 		},
 	},
 	methods: {
