@@ -3,6 +3,7 @@ OC.L10N.register(
     {
     "Personal" : "व्यक्तिगत",
     "Mail" : "मेल",
+    "Email" : "ईमेल",
     "Save" : "Save",
     "Account updated" : "खाता अपडेट किया गया",
     "Name" : "नाम",

@@ -5,6 +5,7 @@ OC.L10N.register(
     "Work" : "Arbeid",
     "Personal" : "Personleg",
     "Mail" : "Post",
+    "Email" : "Epost",
     "Save" : "Lagre",
     "Connect" : "Kopla til",
     "Name" : "Namn",

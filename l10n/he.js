@@ -12,6 +12,7 @@ OC.L10N.register(
     "To Do" : "מטלות",
     "Later" : "אחר כך",
     "Mail" : "דואר",
+    "Email" : "דוא״ל",
     "Mails" : "פריטי דוא״ל",
     "💌 A mail app for Nextcloud" : "💌 יישומון דוא״ל ל־Nextcloud",
     "Drafts are saved in:" : "הטיוטות נשמרות תחת:",

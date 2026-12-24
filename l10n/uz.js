@@ -5,6 +5,7 @@ OC.L10N.register(
     "Personal" : "Personal",
     "Later" : "Keyinchalik",
     "Mail" : "Mail",
+    "Email" : "E-pochta",
     "Save" : "Saqlash",
     "Connect" : "Connect",
     "Name" : "Name",

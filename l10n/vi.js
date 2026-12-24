@@ -12,6 +12,7 @@ OC.L10N.register(
     "To Do" : "Việc cần làm",
     "Later" : "Để sau",
     "Mail" : "Thư",
+    "Email" : "Thư điện tử",
     "Mails" : "Thư",
     "💌 A mail app for Nextcloud" : "💌 Ứng dụng mail cho vWorkspace",
     "Drafts are saved in:" : "Thư nháp được lưu trong:",

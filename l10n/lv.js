@@ -8,6 +8,7 @@ OC.L10N.register(
     "Personal" : "Personīgs",
     "Later" : "Vēlāk",
     "Mail" : "E-pasts",
+    "Email" : "E-pasts",
     "Mails" : "E-pasta sūtījumi",
     "💌 A mail app for Nextcloud" : "Nextcloud e-pasta lietotne",
     "Your session has expired. The page will be reloaded." : "Sesijai ir beidzies derīgums. Lapa tiks pārlādēta.",
