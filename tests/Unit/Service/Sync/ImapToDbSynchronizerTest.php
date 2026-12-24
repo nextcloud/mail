@@ -224,6 +224,39 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->assertSame(['newToken', 'newToken', 'newToken'], [$mailbox->getSyncNewToken(), $mailbox->getSyncChangedToken(), $mailbox->getSyncVanishedToken()]);
 	}
 
+	public static function provideFetchDurations(): \Iterator {
+		$limit = ImapToDbSynchronizer::WEB_INITIAL_SYNC_SECONDS;
+		yield 'web request, stops at the limit' => [false, 0, intdiv($limit, 2), 2];
+		yield 'web request, counts the time before the first chunk' => [false, intdiv($limit, 2), intdiv($limit, 2), 1];
+		yield 'web request, stores at least one chunk' => [false, $limit, $limit, 1];
+		yield 'background sync, has no limit' => [true, $limit, $limit, 4];
+	}
+
+	/** @dataProvider provideFetchDurations */
+	public function testInitialSyncOfWebRequestsHasATimeLimit(bool $batchSync, int $secondsBeforeFetching, int $secondsPerChunk, int $expectedChunks): void {
+		$total = 4 * ImapToDbSynchronizer::SYNC_CHUNK_SIZE;
+		$initialClient = $this->createInitialSyncFixture(['uids' => range(1, $total), 'all' => true, 'total' => $total]);
+		[$account, $mailbox] = $this->createAccountAndMailbox();
+		$this->mailboxMapper->method('reloadSyncTokens')
+			->willReturnCallback(function () use ($secondsBeforeFetching): void {
+				$this->now += $secondsBeforeFetching;
+			});
+		$this->imapMapper->method('findByIds')
+			->willReturnCallback(function (Horde_Imap_Client_Base $client, string $mailbox, array $uids) use ($secondsPerChunk): array {
+				$this->now += $secondsPerChunk;
+				return $this->stubImapMessages($uids);
+			});
+		$this->dbMapper->expects($this->exactly($expectedChunks))
+			->method('insertBulk');
+
+		try {
+			$this->synchronizer->sync($account, $initialClient, $mailbox, $this->createStub(LoggerInterface::class), batchSync: $batchSync);
+		} catch (IncompleteSyncException) {
+		}
+
+		$this->assertSame($expectedChunks === 4, $mailbox->isCached());
+	}
+
 	public function testInitialSyncStoresAChunkBeforeFetchingTheNext(): void {
 		$chunkSize = ImapToDbSynchronizer::SYNC_CHUNK_SIZE;
 		$initialClient = $this->createInitialSyncFixture(['uids' => range(1, $chunkSize + 1), 'all' => true, 'total' => $chunkSize + 1]);
