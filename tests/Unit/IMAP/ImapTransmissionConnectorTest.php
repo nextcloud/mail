@@ -1013,7 +1013,7 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$capturedRaw = null;
 		$this->messageMapper->expects(self::once())
 			->method('save')
-			->willReturnCallback(function ($client, $mailboxArg, $raw) use (&$capturedRaw) {
+			->willReturnCallback(function ($client, $mailboxArg, string $raw) use (&$capturedRaw) {
 				$capturedRaw = $raw;
 				return 1;
 			});
