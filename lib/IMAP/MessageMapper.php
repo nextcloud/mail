@@ -83,6 +83,8 @@ class MessageMapper {
 	/**
 	 * The UIDs are in ascending order, a failed sync resumes after the highest one it stored
 	 *
+	 * @param int|null $belowUid only UIDs below it, null for no limit
+	 *
 	 * @return array{
 	 *     uids: int[],
 	 *     all: bool,
@@ -98,7 +100,8 @@ class MessageMapper {
 		int $maxResults,
 		int $highestKnownUid,
 		LoggerInterface $logger,
-		PerformanceLoggerTask $perf): array {
+		PerformanceLoggerTask $perf,
+		?int $belowUid = null): array {
 		/**
 		 * To prevent memory exhaustion, we don't want to just ask for a list of
 		 * all UIDs and limit them client-side. Instead, we can (hopefully
@@ -152,6 +155,9 @@ class MessageMapper {
 		// +1 is added to fetch all messages with the rare case of strictly
 		// continuous UIDs and fractions
 		$estimatedPageSize = (int)((float)($totalRange / $total) * (float)$maxResults) + 1;
+		if ($belowUid !== null) {
+			$max = min($max, $belowUid - 1);
+		}
 		// Determine min UID to fetch, but don't exceed the known maximum
 		$lower = max(
 			$min,
@@ -226,7 +232,7 @@ class MessageMapper {
 			// Clean up some unused variables before recursion
 			unset($fetchResult, $idsToFetch, $query);
 			$perf->step('free memory before recursion');
-			return $this->findNextUids($client, $mailbox, $maxResults, $upper, $logger, $perf);
+			return $this->findNextUids($client, $mailbox, $maxResults, $upper, $logger, $perf, $belowUid);
 		}
 		$uidsToFetch = array_slice(
 			$uidCandidates,
@@ -1046,11 +1052,21 @@ class MessageMapper {
 	}
 
 	/**
+	 * @param int[]|Horde_Imap_Client_Ids $ids
+	 *
 	 * @throws Horde_Imap_Client_Exception
 	 */
 	public function countByIds(Horde_Imap_Client_Base $client,
 		string $mailbox,
-		Horde_Imap_Client_Ids $ids): int {
+		array|Horde_Imap_Client_Ids $ids): int {
+		if (is_array($ids)) {
+			// Chunk to prevent overly long IMAP commands
+			return array_sum(array_map(
+				fn (Horde_Imap_Client_Ids $chunk): int => $this->countByIds($client, $mailbox, $chunk),
+				chunk_uid_sequence($ids, 10000),
+			));
+		}
+
 		$rangeSearchQuery = new Horde_Imap_Client_Search_Query();
 		$rangeSearchQuery->ids($ids);
 		$rangeSearchResult = $client->search(
