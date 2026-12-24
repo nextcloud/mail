@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Mail\Command;
 
 use OCA\Mail\Db\MailboxMapper;
+use OCA\Mail\Exception\MailboxLockedException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\Sync\SyncService;
@@ -50,7 +51,7 @@ class ClearMailboxCache extends Command {
 
 		try {
 			$this->syncService->clearCache($account, $mailbox);
-		} catch (ServiceException $e) {
+		} catch (MailboxLockedException|ServiceException $e) {
 			$output->writeln('<error>' . $e->getMessage() . '</error>');
 
 			return self::FAILURE;

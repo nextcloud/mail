@@ -14,6 +14,7 @@ use OCA\Mail\Account;
 use OCA\Mail\Command\ClearMailboxCache;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
+use OCA\Mail\Exception\MailboxLockedException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\Sync\SyncService;
@@ -81,7 +82,17 @@ final class ClearMailboxCacheTest extends TestCase {
 		$this->assertSame(Command::FAILURE, $exitCode);
 	}
 
-	public function testFailsWhenClearingCacheThrows(): void {
+	public static function clearingFailures(): array {
+		return [
+			'failed' => [new ServiceException('clearing failed')],
+			'locked' => [new MailboxLockedException('clearing failed')],
+		];
+	}
+
+	/**
+	 * @dataProvider clearingFailures
+	 */
+	public function testFailsWhenClearingCacheThrows(\Exception $failure): void {
 		$mailbox = new Mailbox();
 		$mailbox->setId(10);
 		$mailbox->setAccountId(1);
@@ -94,11 +105,12 @@ final class ClearMailboxCacheTest extends TestCase {
 			->with(1)
 			->willReturn($account);
 		$this->syncService->method('clearCache')
-			->willThrowException($this->createMock(ServiceException::class));
+			->willThrowException($failure);
 
 		$tester = new CommandTester($this->command);
 		$exitCode = $tester->execute(['mailbox-id' => '10']);
 
 		$this->assertSame(Command::FAILURE, $exitCode);
+		$this->assertStringContainsString('clearing failed', (string)$tester->getDisplay());
 	}
 }
