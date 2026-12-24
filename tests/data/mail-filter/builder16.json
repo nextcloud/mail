@@ -1,0 +1,65 @@
+[
+	{
+		"name": "Negated conditions",
+		"enable": true,
+		"operator": "allof",
+		"tests": [
+			{
+				"operator": "not_is",
+				"values": [
+					"alice@example.org",
+					"bob@example.org"
+				],
+				"field": "from"
+			},
+			{
+				"operator": "not_contains",
+				"values": [
+					"newsletter"
+				],
+				"field": "subject"
+			},
+			{
+				"operator": "not_matches",
+				"values": [
+					"*@example.com"
+				],
+				"field": "to"
+			},
+			{
+				"operator": "contains",
+				"values": [
+					"invoice"
+				],
+				"field": "subject"
+			}
+		],
+		"actions": [
+			{
+				"type": "fileinto",
+				"mailbox": "Invoices"
+			}
+		],
+		"priority": 10
+	},
+	{
+		"name": "Single negated condition",
+		"enable": true,
+		"operator": "anyof",
+		"tests": [
+			{
+				"operator": "not_contains",
+				"values": [
+					"newsletter"
+				],
+				"field": "subject"
+			}
+		],
+		"actions": [
+			{
+				"type": "stop"
+			}
+		],
+		"priority": 20
+	}
+]

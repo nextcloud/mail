@@ -18,6 +18,12 @@ class FilterBuilder {
 	public const OPERATOR_ANY = 'anyof';
 	public const OPERATOR_TRUE = 'true';
 
+	private const NEGATED_OPERATOR_MATCH_TYPES = [
+		'not_is' => 'is',
+		'not_contains' => 'contains',
+		'not_matches' => 'matches',
+	];
+
 	private const SEPARATOR = '### Nextcloud Mail: Filters ### DON\'T EDIT ###';
 	private const DATA_MARKER = '# FILTER: ';
 	/** @deprecated use SieveUtils::NEWLINE */
@@ -160,27 +166,18 @@ class FilterBuilder {
 			if ($test['values'] === []) {
 				continue;
 			}
-			if ($test['field'] === 'subject') {
-				$tests[] = sprintf(
-					'header :%s "Subject" %s',
-					$test['operator'],
-					SieveUtils::stringList($test['values']),
-				);
-			}
-			if ($test['field'] === 'to') {
-				$tests[] = sprintf(
-					'address :%s :all "To" %s',
-					$test['operator'],
-					SieveUtils::stringList($test['values']),
-				);
-			}
-			if ($test['field'] === 'from') {
-				$tests[] = sprintf(
-					'address :%s :all "From" %s',
-					$test['operator'],
-					SieveUtils::stringList($test['values']),
-				);
-			}
+			$matchType = self::NEGATED_OPERATOR_MATCH_TYPES[$test['operator']] ?? $test['operator'];
+			$negation = $matchType === $test['operator'] ? '' : 'not ';
+			$format = match ($test['field']) {
+				'subject' => 'header :%s "Subject" %s',
+				'to' => 'address :%s :all "To" %s',
+				'from' => 'address :%s :all "From" %s',
+			};
+			$tests[] = $negation . sprintf(
+				$format,
+				$matchType,
+				SieveUtils::stringList($test['values']),
+			);
 		}
 
 		if ($filter['operator'] === self::OPERATOR_TRUE) {
