@@ -901,6 +901,21 @@ final class JmapOperationsServiceTest extends TestCase {
 		return new ResponseBundle(['methodResponses' => $responses]);
 	}
 
+	public function testAttachmentUploadRejectsContentOverTheServerLimit(): void {
+		$this->dataStore->method('sessionData')->willReturn(new Session([
+			'capabilities' => ['urn:ietf:params:jmap:core' => ['maxSizeUpload' => 10]],
+		]));
+		$this->dataStore->expects(self::never())
+			->method('upload');
+
+		try {
+			$this->service->attachmentUpload('text/plain', 'hello world');
+			$this->fail('Expected JmapException');
+		} catch (JmapException $e) {
+			$this->assertSame('tooLarge', $e->getType());
+		}
+	}
+
 	private function mockMaxObjectsInSet(?int $limit): void {
 		$capabilities = $limit === null ? [] : ['urn:ietf:params:jmap:core' => ['maxObjectsInSet' => $limit]];
 		$this->dataStore->method('sessionData')

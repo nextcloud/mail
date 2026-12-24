@@ -752,6 +752,7 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
 		$smtpException = new Horde_Smtp_Exception('Mailbox full');
 		$smtpException->setSmtpCode(552);
+		$smtpException->setEnhancedSmtpCode('5.2.2');
 		$this->smtpClientFactory->method('create')
 			->willReturn($this->transportFailingWith($smtpException));
 		$this->logger->expects(self::once())
@@ -767,6 +768,45 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
 
 		$this->assertSame(LocalMessage::STATUS_SMPT_SEND_FAIL, $localMessage->getStatus());
+	}
+
+	/**
+	 * @dataProvider dataMessageTooLarge
+	 */
+	public function testSendMessageTooLarge(string $enhancedCode): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$smtpException = new Horde_Smtp_Exception('Message size exceeds fixed limit');
+		$smtpException->setSmtpCode(552);
+		$smtpException->setEnhancedSmtpCode($enhancedCode);
+		$this->smtpClientFactory->method('create')
+			->willReturn($this->transportFailingWith($smtpException));
+		$this->logger->expects(self::once())
+			->method('error')
+			->with(self::stringStartsWith('SMTP error: '), self::anything());
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_MESSAGE_TOO_LARGE, $localMessage->getStatus());
+	}
+
+	public function testSendMessageTooLargeForRecipient(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$smtpException = new Horde_Smtp_Exception_Recipients('Message too large for this recipient');
+		$smtpException->setSmtpCode(552);
+		$smtpException->setEnhancedSmtpCode('5.2.3');
+		$smtpException->recipients = ['alice@example.com'];
+		$this->smtpClientFactory->method('create')
+			->willReturn($this->transportFailingWith($smtpException));
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_MESSAGE_TOO_LARGE, $localMessage->getStatus());
+		$this->assertSame(['alice@example.com'], $localMessage->getRejectedRecipients());
+	}
+
+	public static function dataMessageTooLarge(): \Iterator {
+		yield 'message too big for system' => ['5.3.4'];
+		yield 'message length exceeds administrative limit' => ['5.2.3'];
 	}
 
 	public function testSendMessageRetriableSmtpErrorIsLoggedAsInfoOnRetry(): void {
