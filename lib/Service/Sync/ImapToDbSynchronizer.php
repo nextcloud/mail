@@ -47,7 +47,6 @@ use Psr\Log\LoggerInterface;
 use Throwable;
 use function array_chunk;
 use function array_diff;
-use function array_filter;
 use function array_map;
 use function register_shutdown_function;
 use function sort;
@@ -449,12 +448,9 @@ class ImapToDbSynchronizer {
 			// Also true for messages that a failed run already stored, so their threads are built
 			$newOrVanished = $newUids !== [];
 
-			$highestKnownUid = $this->dbMapper->findHighestUid($mailbox);
-			if ($highestKnownUid !== null) {
-				// Already stored: mail that arrived while the previous run read its token, or chunks of a failed run
-				$newUids = array_filter($newUids, static fn (int $uid) => $uid > $highestKnownUid);
-			}
-			// Ascending chunks keep the filter above valid when a later chunk fails
+			// Already stored: mail that arrived while the previous run read its token, chunks of a failed run, or moved messages
+			$newUids = array_diff($newUids, $this->dbMapper->findStoredUids($mailbox, $newUids));
+			// Ascending: if a later chunk fails, a forced sync resumes after the highest cached UID and would skip a gap below it
 			sort($newUids);
 
 			$importantTag = null;
