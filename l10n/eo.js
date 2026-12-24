@@ -7,6 +7,7 @@ OC.L10N.register(
     "Personal" : "Persona",
     "Later" : "Poste",
     "Mail" : "Retpoŝtilo",
+    "Email" : "Retpoŝtadreso",
     "Mails" : "Retpoŝtoj",
     "💌 A mail app for Nextcloud" : "Poŝtprogrameto por Nextcloud",
     "Connecting" : "Konektante",

@@ -4,6 +4,7 @@ OC.L10N.register(
     "Work" : "Kerja",
     "Personal" : "Peribadi",
     "Mail" : "Mel",
+    "Email" : "E-mel",
     "Save" : "Simpan",
     "Connect" : "Berhubung",
     "Account updated" : "Akaun dikemas kini",

@@ -12,6 +12,7 @@ OC.L10N.register(
     "To Do" : "De fàghere",
     "Later" : "Luego",
     "Mail" : "Posta ",
+    "Email" : "Posta eletrònica",
     "Mails" : "Messàgios de posta",
     "💌 A mail app for Nextcloud" : "💌 Un'aplicatzione de posta pro Nextcloud",
     "Could not update preference" : "No at fatu a agiornare sa preferèntzia",

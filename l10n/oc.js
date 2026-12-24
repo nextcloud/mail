@@ -8,6 +8,7 @@ OC.L10N.register(
     "Work" : "Professional(a)",
     "Personal" : "Personal",
     "Mail" : "Mail",
+    "Email" : "Adreiça electronica",
     "Mails" : "Mails",
     "Connecting" : "Connexion",
     "Save" : "Salvar",
