@@ -41,12 +41,14 @@ use OCA\Mail\Service\MailManager;
 use OCA\Mail\Support\PerformanceLogger;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\TTransactional;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IDBConnection;
 use Psr\Log\LoggerInterface;
 use Throwable;
 use function array_chunk;
 use function array_diff;
+use function array_keys;
 use function array_map;
 use function register_shutdown_function;
 use function sort;
@@ -58,6 +60,10 @@ class ImapToDbSynchronizer {
 	/** @var int */
 	public const MAX_NEW_MESSAGES = 5000;
 	public const PARTIAL_SYNC_CHUNK_SIZE = 500;
+	public const RETRY_CHUNK_SIZE = 50;
+	public const REFUSAL_SAMPLE_SIZE = 30;
+	/** Longer than Horde's read timeout of two minutes, so that one hanging FETCH does not end the sample */
+	public const REFUSAL_SAMPLE_SECONDS = 180;
 
 	/** @var IEventDispatcher */
 	private $dispatcher;
@@ -76,6 +82,7 @@ class ImapToDbSynchronizer {
 		private TagMapper $tagMapper,
 		private NewMessagesClassifier $newMessagesClassifier,
 		private IDBConnection $db,
+		private ITimeFactory $timeFactory,
 	) {
 		$this->dispatcher = $dispatcher;
 	}
@@ -448,6 +455,7 @@ class ImapToDbSynchronizer {
 		$client->openMailbox($mailbox->getName());
 		$syncToken = $client->getSyncToken($mailbox->getName());
 
+		$fetchClient = $client;
 		$newUids = [];
 		if ($criteria & Horde_Imap_Client::SYNC_NEWMSGSUIDS) {
 			[$newUids] = $this->synchronizer->sync(
@@ -481,8 +489,7 @@ class ImapToDbSynchronizer {
 			}
 
 			foreach (array_chunk($newUids, self::PARTIAL_SYNC_CHUNK_SIZE) as $chunk) {
-				$dbMessages = $this->fetchDbMessages($client, $account, $mailbox, $chunk);
-				$this->refreshLocks($criteria, $mailbox);
+				$dbMessages = $this->fetchDbMessages($fetchClient, $account, $mailbox, $chunk, $criteria);
 				if ($dbMessages === []) {
 					continue;
 				}
@@ -533,8 +540,7 @@ class ImapToDbSynchronizer {
 			$changedUids = array_diff($changedUids, $newUids);
 
 			foreach (array_chunk($changedUids, self::PARTIAL_SYNC_CHUNK_SIZE) as $chunk) {
-				$dbMessages = $this->fetchDbMessages($client, $account, $mailbox, $chunk);
-				$this->refreshLocks($criteria, $mailbox);
+				$dbMessages = $this->fetchDbMessages($fetchClient, $account, $mailbox, $chunk, $criteria);
 				if ($dbMessages === []) {
 					continue;
 				}
@@ -585,14 +591,81 @@ class ImapToDbSynchronizer {
 	}
 
 	/**
+	 * @param Horde_Imap_Client_Base $client replaced by one without cache when a FETCH fails
 	 * @param int[] $uids
 	 * @return Message[]
+	 * @throws Horde_Imap_Client_Exception
+	 * @throws MailboxLockedException
+	 * @throws ServiceException if the server seems to refuse all messages
 	 */
-	private function fetchDbMessages(Horde_Imap_Client_Base $client, Account $account, Mailbox $mailbox, array $uids): array {
+	private function fetchDbMessages(Horde_Imap_Client_Base &$client, Account $account, Mailbox $mailbox, array $uids, int $criteria): array {
+		$imapMessages = [];
+		$remainingUids = $uids;
+		// A single message that the server can't read makes the whole FETCH fail, so smaller groups find the others
+		foreach ([self::PARTIAL_SYNC_CHUNK_SIZE, self::RETRY_CHUNK_SIZE, 1] as $groupSize) {
+			$missingUids = [];
+			foreach (array_chunk($remainingUids, $groupSize) as $group) {
+				$found = $this->imapMapper->findByIds($client, $mailbox->getName(), $group, $account->getUserId());
+				$this->refreshLocks($criteria, $mailbox);
+				if ($found !== []) {
+					array_push($imapMessages, ...$found);
+					continue;
+				}
+
+				// Horde returns nothing when a FETCH fails. After a lost connection it can't open a QRESYNC mailbox with its cache.
+				$client = $this->protocolFactory->imapClient($account, false);
+				if ($this->imapMapper->countByIds($client, $mailbox->getName(), new Horde_Imap_Client_Ids($group)) === 0) {
+					continue;
+				}
+
+				array_push($missingUids, ...$group);
+			}
+			$remainingUids = $missingUids;
+
+			if ($remainingUids !== [] && !$this->canFetchAnyMessage($client, $account, $mailbox, $criteria)) {
+				// The server seems to refuse all messages, not only broken ones. Skipping them would hide them for good.
+				throw new ServiceException("Mail server lists messages of mailbox {$mailbox->getId()}, but does not return them");
+			}
+		}
+
+		if ($remainingUids !== []) {
+			$this->logger->warning("Skipping messages of mailbox {$mailbox->getId()} that the mail server lists but does not return", [
+				'uids' => $remainingUids,
+			]);
+		}
+
 		return array_map(
 			static fn (IMAPMessage $imapMessage) => $imapMessage->toDbMessage($mailbox->getId(), $account->getMailAccount()),
-			$this->imapMapper->findByIds($client, $mailbox->getName(), $uids, $account->getUserId()),
+			$imapMessages,
 		);
+	}
+
+	/**
+	 * Try some random messages of the mailbox, because broken ones are often next to each other
+	 *
+	 * @throws Horde_Imap_Client_Exception
+	 * @throws MailboxLockedException
+	 * @throws ServiceException
+	 */
+	private function canFetchAnyMessage(Horde_Imap_Client_Base $client, Account $account, Mailbox $mailbox, int $criteria): bool {
+		$total = $this->imapMapper->countByIds($client, $mailbox->getName(), new Horde_Imap_Client_Ids(Horde_Imap_Client_Ids::ALL));
+		$sample = [];
+		while (count($sample) < min(self::REFUSAL_SAMPLE_SIZE, $total)) {
+			$sample[random_int(1, $total)] = true;
+		}
+		$deadline = $this->timeFactory->getTime() + self::REFUSAL_SAMPLE_SECONDS;
+		foreach (array_keys($sample) as $sequenceNumber) {
+			$id = new Horde_Imap_Client_Ids($sequenceNumber, true);
+			$found = $this->imapMapper->findByIds($client, $mailbox->getName(), $id, $account->getUserId());
+			$this->refreshLocks($criteria, $mailbox);
+			if ($found !== []) {
+				return true;
+			}
+			if ($this->timeFactory->getTime() >= $deadline) {
+				return false;
+			}
+		}
+		return false;
 	}
 
 	/**
