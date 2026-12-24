@@ -264,5 +264,6 @@ export default {
 .message-frame {
 	width: 100%;
 	border-radius: var(--border-radius-element);
+	color-scheme: light;
 }
 </style>

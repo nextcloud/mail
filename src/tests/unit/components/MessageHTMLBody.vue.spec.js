@@ -326,6 +326,14 @@ describe('MessageHTMLBody', () => {
 		})
 	})
 
+	describe('color scheme', () => {
+		it('renders the message in light mode, matching the white background behind it', () => {
+			const view = mountBody()
+
+			expect(getComputedStyle(view.vm.$refs.iframe).colorScheme).toBe('light')
+		})
+	})
+
 	describe('iframe sandbox', () => {
 		it('allows scripts so the injected resizer can size the frame', () => {
 			const view = mountBody()
