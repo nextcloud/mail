@@ -9,6 +9,7 @@
 		<template v-if="!localMoreActionsOpen && !snoozeActionsOpen">
 			<NcActionButton
 				v-if="hasWriteAcl"
+				key="important"
 				class="action--primary"
 				:closeAfterClick="true"
 				@click.prevent="onToggleImportant">
@@ -21,6 +22,7 @@
 				}}
 			</NcActionButton>
 			<NcActionButton
+				key="forward"
 				:closeAfterClick="true"
 				@click="onForward">
 				<template #icon>
@@ -31,6 +33,7 @@
 				{{ t('mail', 'Forward') }}
 			</NcActionButton>
 			<NcActionButton
+				key="copy-link"
 				:closeAfterClick="false"
 				:description="t('mail', 'Only for message recipients')"
 				@click.prevent="onCopyMessageLink">
@@ -47,6 +50,7 @@
 			</NcActionButton>
 			<NcActionButton
 				v-if="hasWriteAcl"
+				key="junk"
 				:closeAfterClick="true"
 				@click.prevent="onToggleJunk">
 				<template #icon>
@@ -60,6 +64,7 @@
 			</NcActionButton>
 			<NcActionButton
 				v-if="hasWriteAcl"
+				key="tags"
 				:closeAfterClick="true"
 				@click.prevent="$emit('openTagModal')">
 				<template #icon>
@@ -71,6 +76,7 @@
 			</NcActionButton>
 			<NcActionButton
 				v-if="hasDeleteAcl"
+				key="move"
 				:closeAfterClick="true"
 				@click.prevent="$emit('openMoveModal')">
 				<template #icon>
@@ -82,6 +88,7 @@
 			</NcActionButton>
 			<NcActionButton
 				v-if="!isSnoozeDisabled && !isSnoozedMailbox"
+				key="snooze"
 				:closeAfterClick="false"
 				@click="snoozeActionsOpen = true">
 				<template #icon>
@@ -93,6 +100,7 @@
 			</NcActionButton>
 			<NcActionButton
 				v-if="!isSnoozeDisabled && isSnoozedMailbox"
+				key="unsnooze"
 				:closeAfterClick="true"
 				@click="onUnSnooze">
 				<template #icon>
@@ -104,6 +112,7 @@
 			</NcActionButton>
 			<NcActionButton
 				v-if="isTranslationEnabled ?? false"
+				key="translate"
 				:closeAfterClick="true"
 				@click.prevent="$emit('openTranslationModal')">
 				<template #icon>
@@ -114,6 +123,7 @@
 				{{ t('mail', 'Translate') }}
 			</NcActionButton>
 			<NcActionButton
+				key="more"
 				:closeAfterClick="false"
 				@click="localMoreActionsOpen = true">
 				<template #icon>
@@ -126,6 +136,7 @@
 		</template>
 		<template v-if="localMoreActionsOpen">
 			<NcActionButton
+				key="back"
 				:closeAfterClick="false"
 				@click="localMoreActionsOpen = false">
 				<template #icon>
@@ -134,6 +145,7 @@
 				{{ t('mail', 'More actions') }}
 			</NcActionButton>
 			<NcActionButton
+				key="forward-attachment"
 				:closeAfterClick="true"
 				@click.prevent="forwardSelectedAsAttachment">
 				<template #icon>
@@ -144,6 +156,7 @@
 				{{ t('mail', 'Forward message as attachment') }}
 			</NcActionButton>
 			<NcActionButton
+				key="edit-as-new"
 				:closeAfterClick="true"
 				@click="onOpenEditAsNew">
 				<template #icon>
@@ -154,6 +167,7 @@
 				{{ t('mail', 'Edit as new message') }}
 			</NcActionButton>
 			<NcActionButton
+				key="reply-meeting"
 				:closeAfterClick="true"
 				@click.prevent="$emit('openEventModal')">
 				<template #icon>
@@ -165,6 +179,7 @@
 			</NcActionButton>
 			<NcActionButton
 				v-if="tasksEnabled"
+				key="create-task"
 				:closeAfterClick="true"
 				@click.prevent="$emit('openTaskModal')">
 				<template #icon>
@@ -176,6 +191,7 @@
 			</NcActionButton>
 			<NcActionButton
 				v-if="withShowSource"
+				key="view-source"
 				:closeAfterClick="true"
 				@click.prevent="$emit('showSourceModal')">
 				<template #icon>
@@ -186,6 +202,7 @@
 				{{ t('mail', 'View source') }}
 			</NcActionButton>
 			<NcActionButton
+				key="print"
 				:closeAfterClick="true"
 				@click="onPrint">
 				<template #icon>
@@ -194,6 +211,7 @@
 				{{ t('mail', 'Print message') }}
 			</NcActionButton>
 			<NcActionLink
+				key="download"
 				:closeAfterClick="true"
 				:href="exportMessageLink">
 				<template #icon>
@@ -202,6 +220,7 @@
 				{{ t('mail', 'Download message') }}
 			</NcActionLink>
 			<NcActionButton
+				key="save-to-files"
 				class="message-save-to-cloud"
 				:disabled="savingToCloud"
 				:closeAfterClick="true"
@@ -214,6 +233,7 @@
 			</NcActionButton>
 			<NcActionButton
 				v-if="isSieveEnabled"
+				key="create-filter"
 				:closeAfterClick="true"
 				@click.prevent="$emit('openMailFilterFromEnvelope')">
 				<template #icon>
@@ -225,6 +245,7 @@
 			</NcActionButton>
 			<NcActionLink
 				v-if="debug"
+				key="download-thread"
 				:download="threadingFileName"
 				:href="threadingFile"
 				:closeAfterClick="true">
@@ -238,6 +259,7 @@
 		</template>
 		<template v-if="snoozeActionsOpen">
 			<NcActionButton
+				key="snooze-back"
 				:closeAfterClick="false"
 				@click="snoozeActionsOpen = false">
 				<template #icon>
@@ -257,9 +279,10 @@
 				{{ option.label }}
 			</NcActionButton>
 
-			<NcActionSeparator />
+			<NcActionSeparator key="snooze-separator" />
 
 			<NcActionInput
+				key="snooze-date"
 				type="datetime-local"
 				isNativePicker
 				:modelValue="customSnoozeDateTime"
@@ -271,6 +294,7 @@
 			</NcActionInput>
 
 			<NcActionButton
+				key="snooze-custom"
 				:aria-label="t('spreed', 'Set custom snooze')"
 				closeAfterClick
 				@click.stop="setCustomSnooze(customSnoozeDateTime)">
