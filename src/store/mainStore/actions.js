@@ -463,6 +463,10 @@ export default function mainStoreActions() {
 				}))
 			})
 		},
+		getMailboxesToMarkRead(specialRole) {
+			const findIndividual = findIndividualMailboxes(this.getMailboxes, specialRole)
+			return findIndividual(this.getAccounts).filter((mb) => mailboxHasRights(mb, 's'))
+		},
 		async markMailboxRead({
 			accountId,
 			mailboxId,
@@ -471,8 +475,7 @@ export default function mainStoreActions() {
 				const mailbox = this.getMailbox(mailboxId)
 
 				if (mailbox.isUnified) {
-					const findIndividual = findIndividualMailboxes(this.getMailboxes, mailbox.specialRole)
-					const individualMailboxes = findIndividual(this.getAccounts).filter((mb) => mailboxHasRights(mb, 's'))
+					const individualMailboxes = this.getMailboxesToMarkRead(mailbox.specialRole)
 					return Promise.all(individualMailboxes.map((mb) => this.markMailboxRead({
 						accountId: mb.accountId,
 						mailboxId: mb.databaseId,
