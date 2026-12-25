@@ -11,13 +11,22 @@ namespace OCA\Mail\Tests\Unit\Controller;
 
 use ChristophWurst\Nextcloud\Testing\ServiceMockObject;
 use Horde\ManageSieve\Exception;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Controller\SieveController;
 use OCA\Mail\Db\MailAccount;
+use OCA\Mail\Db\MailAccountMapper;
 use OCA\Mail\Exception\CouldNotConnectException;
+use OCA\Mail\Exception\DelegationForbiddenException;
+use OCA\Mail\Service\DelegationService;
+use OCA\Mail\Service\SieveService;
 use OCA\Mail\Sieve\NamedSieveScript;
+use OCA\Mail\Sieve\SieveClientFactory;
 use OCA\Mail\Tests\Integration\TestCase;
+use OCP\IRequest;
+use OCP\Security\ICrypto;
 use OCP\Security\IRemoteHostValidator;
 use PHPUnit\Framework\MockObject\MockObject;
+use Psr\Log\LoggerInterface;
 
 final class SieveControllerTest extends TestCase {
 	private IRemoteHostValidator&MockObject $remoteHostValidator;
@@ -124,6 +133,39 @@ final class SieveControllerTest extends TestCase {
 			->willThrowException(new Exception('Computer says no'));
 
 		$response = $this->sieveController->updateAccount(2, true, 'localhost', 4190, 'user', 'password', '');
+	}
+
+	public function testUpdateAccountIsForbiddenForDelegates(): void {
+		$delegationService = $this->createMock(DelegationService::class);
+		$delegationService->expects($this->once())
+			->method('resolveAccountUserId')
+			->with(2, $this->userId)
+			->willReturn('accountOwner');
+		$mailAccountMapper = $this->createMock(MailAccountMapper::class);
+		$mailAccountMapper->expects($this->never())
+			->method('find');
+		$sieveClientFactory = $this->createMock(SieveClientFactory::class);
+		$sieveClientFactory->expects($this->never())
+			->method('createClient');
+		$hostValidator = $this->createMock(IRemoteHostValidator::class);
+		$hostValidator->method('isValid')
+			->willReturn(true);
+		$controller = new SieveController(
+			$this->createMock(IRequest::class),
+			$this->userId,
+			$mailAccountMapper,
+			$sieveClientFactory,
+			$this->createMock(ICrypto::class),
+			$hostValidator,
+			$this->createMock(LoggerInterface::class),
+			$this->createMock(SieveService::class),
+			$delegationService,
+			$this->createMock(AuditLogger::class),
+		);
+
+		$this->expectException(DelegationForbiddenException::class);
+
+		$controller->updateAccount(2, true, 'sieve.example.com', 4190, 'user', 'password', 'none');
 	}
 
 	public function testGetActiveScript(): void {
