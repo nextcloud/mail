@@ -53,7 +53,7 @@ export function getSendErrorMessage(message) {
 			return t('mail', 'Could not copy to "Sent" folder')
 		case STATUS_GOVERNANCE_LABEL_FAIL:
 			if (message.governanceLabelLocked) {
-				return t('mail', 'The sensitivity label of the forwarded message changed or is no longer available to you, so the message was not sent.')
+				return t('mail', 'The sensitivity label of the forwarded message changed, is no longer available to you or does not allow forwarding, so the message was not sent.')
 			}
 			return t('mail', 'The sensitivity label could not be applied. Choose another label or try again later.')
 	}
