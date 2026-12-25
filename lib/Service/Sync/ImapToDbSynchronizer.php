@@ -89,12 +89,11 @@ class ImapToDbSynchronizer {
 		bool $force = false,
 		int $criteria = Horde_Imap_Client::SYNC_NEWMSGSUIDS | Horde_Imap_Client::SYNC_FLAGSUIDS | Horde_Imap_Client::SYNC_VANISHEDUIDS): void {
 		$rebuildThreads = false;
+		$failure = null;
 		$trashMailboxId = $account->getMailAccount()->getTrashMailboxId();
 		$snoozeMailboxId = $account->getMailAccount()->getSnoozeMailboxId();
 		$sentMailboxId = $account->getMailAccount()->getSentMailboxId();
 		$trashRetentionDays = $account->getMailAccount()->getTrashRetentionDays();
-
-		$client = $this->protocolFactory->imapClient($account);
 
 		foreach ($this->mailboxMapper->findAll($account) as $mailbox) {
 			$syncTrash = $trashMailboxId === $mailbox->getId() && $trashRetentionDays !== null;
@@ -106,6 +105,7 @@ class ImapToDbSynchronizer {
 				continue;
 			}
 			$logger->debug("Syncing {$mailbox->getId()}");
+			$client = $this->protocolFactory->imapClient($account);
 			try {
 				if ($this->sync(
 					$account,
@@ -123,6 +123,20 @@ class ImapToDbSynchronizer {
 				$logger->info("Skipping mailbox {$mailbox->getId()}, another process is syncing it", [
 					'exception' => $e,
 				]);
+			} catch (IncompleteSyncException $e) {
+				// occ mail:account:sync then runs the sync again
+				throw $e;
+			} catch (CouldNotConnectException $e) {
+				// Without a login, all other mailboxes would fail as well
+				$failure = $e;
+				break;
+			} catch (ServiceException $e) {
+				$logger->error("Could not sync mailbox {$mailbox->getId()}, continuing with the next one", [
+					'exception' => $e,
+				]);
+				$failure ??= $e;
+				// Horde doesn't enable QRESYNC again when it reconnects, and the server then refuses to open a mailbox
+				$this->protocolFactory->releaseClients($account);
 			}
 		}
 
@@ -133,6 +147,10 @@ class ImapToDbSynchronizer {
 				$rebuildThreads,
 			)
 		);
+
+		if ($failure !== null) {
+			throw $failure;
+		}
 	}
 
 	/**
