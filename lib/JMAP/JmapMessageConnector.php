@@ -20,6 +20,7 @@ use OCA\Mail\Db\MessageMapper as DatabaseMessageMapper;
 use OCA\Mail\Db\Tag;
 use OCA\Mail\Events\MailboxCacheClearedEvent;
 use OCA\Mail\Events\SynchronizationEvent;
+use OCA\Mail\Exception\MailboxLockedException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Protocol\SyncResult;
 use OCA\Mail\Service\JMAP\JmapOperationsService;
@@ -29,6 +30,7 @@ use OCP\AppFramework\Db\TTransactional;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IDBConnection;
 use Psr\Log\LoggerInterface;
+use Throwable;
 
 /**
  * @psalm-import-type JmapEntityListFilter from JmapOperationsService
@@ -58,7 +60,13 @@ class JmapMessageConnector implements IMessageConnector {
 			}
 
 			$this->logger->debug('Syncing ' . $mailbox->getId());
-			$this->syncMailbox($account, $mailbox, $this->logger, 0, null, $force);
+			try {
+				$this->syncMailbox($account, $mailbox, $this->logger, 0, null, $force);
+			} catch (MailboxLockedException $e) {
+				$this->logger->info("Skipping mailbox {$mailbox->getId()}, another process is syncing it", [
+					'exception' => $e,
+				]);
+			}
 			$rebuildThreads = true;
 		}
 
@@ -67,6 +75,21 @@ class JmapMessageConnector implements IMessageConnector {
 
 	#[\Override]
 	public function syncMailbox(Account $account, Mailbox $mailbox, LoggerInterface $logger, int $criteria, ?array $knownUids = null, bool $force = false): SyncResult {
+		$this->lockMailbox($mailbox);
+		try {
+			return $this->runSync($account, $mailbox);
+		} finally {
+			$this->unlockMailbox($mailbox);
+		}
+	}
+
+	/**
+	 * Warning: the caller has to ensure the mailbox is locked
+	 *
+	 * @throws MailboxLockedException if another process took over the locks
+	 * @throws ServiceException
+	 */
+	private function runSync(Account $account, Mailbox $mailbox): SyncResult {
 		if ($mailbox->getRemoteId() === null || $mailbox->getSelectable() === false) {
 			return new SyncResult(state: $mailbox->getState());
 		}
@@ -89,6 +112,7 @@ class JmapMessageConnector implements IMessageConnector {
 				$deletedUids[] = $message->getUid();
 				unset($deletedMessages[$key]);
 			}
+			$this->refreshLocks($mailbox);
 			$this->dbMessageMapper->deleteByRemoteIds($mailbox, ...$delta['deletions']);
 		}
 
@@ -98,6 +122,7 @@ class JmapMessageConnector implements IMessageConnector {
 		$nextUid = ($this->dbMessageMapper->findHighestUid($mailbox) ?? 0) + 1;
 
 		foreach ($pages as $remoteMessages) {
+			$this->refreshLocks($mailbox);
 			$remoteIds = array_map(static fn (int|string $remoteId): string => (string)$remoteId, array_keys($remoteMessages));
 			$localMessages = $this->dbMessageMapper->findByRemoteIds($mailbox, $remoteIds);
 			$localMessages = $this->mapMessagesByRemoteId(...$localMessages);
@@ -126,6 +151,7 @@ class JmapMessageConnector implements IMessageConnector {
 			}
 		}
 
+		$this->refreshLocks($mailbox);
 		$mailbox->setState($delta['state']);
 		$this->mailboxMapper->update($mailbox);
 
@@ -346,19 +372,75 @@ class JmapMessageConnector implements IMessageConnector {
 
 	#[\Override]
 	public function clearCache(Account $account, Mailbox $mailbox): void {
-		$this->atomicRetry(function () use ($account, $mailbox): void {
-			$this->dbMessageMapper->deleteAll($mailbox);
-			$mailbox->setState(null);
-			$this->mailboxMapper->update($mailbox);
-			$this->eventDispatcher->dispatchTyped(new MailboxCacheClearedEvent($account, $mailbox));
-		}, $this->db);
+		$this->lockMailbox($mailbox);
+		try {
+			$this->resetCache($account, $mailbox);
+		} finally {
+			$this->unlockMailbox($mailbox);
+		}
+	}
+
+	/**
+	 * Warning: the caller has to ensure the mailbox is locked
+	 *
+	 * @throws ServiceException
+	 */
+	private function resetCache(Account $account, Mailbox $mailbox): void {
+		try {
+			$this->atomicRetry(function () use ($account, $mailbox): void {
+				$this->dbMessageMapper->deleteAll($mailbox);
+				$mailbox->setState(null);
+				$this->mailboxMapper->update($mailbox);
+				$this->eventDispatcher->dispatchTyped(new MailboxCacheClearedEvent($account, $mailbox));
+			}, $this->db);
+		} catch (Throwable $e) {
+			// Releasing the locks saves all changed fields, so it would store the cleared state despite the rollback
+			$mailbox->resetUpdatedFields();
+			throw new ServiceException("Could not clear the cache of mailbox {$mailbox->getId()}: " . $e->getMessage(), 0, $e);
+		}
 	}
 
 	#[\Override]
 	public function repairSync(Account $account, Mailbox $mailbox): void {
-		$this->clearCache($account, $mailbox);
-		$this->logger->debug('Repairing JMAP mailbox cache for ' . $mailbox->getId());
-		$this->syncMailbox($account, $mailbox, $this->logger, 0, null, true);
+		$this->lockMailbox($mailbox);
+		try {
+			$this->resetCache($account, $mailbox);
+			$this->logger->debug('Repairing JMAP mailbox cache for ' . $mailbox->getId());
+			$this->runSync($account, $mailbox);
+		} finally {
+			$this->unlockMailbox($mailbox);
+		}
+	}
+
+	/**
+	 * @throws MailboxLockedException if another process is syncing the mailbox
+	 */
+	private function lockMailbox(Mailbox $mailbox): void {
+		$this->mailboxMapper->lockForNewSync($mailbox);
+		$this->mailboxMapper->lockForChangeSync($mailbox);
+		$this->mailboxMapper->lockForVanishedSync($mailbox);
+
+		// Fatal errors, like running out of memory, skip the finally blocks
+		register_shutdown_function($this->unlockMailbox(...), $mailbox);
+	}
+
+	/**
+	 * @throws MailboxLockedException if another process took over the locks
+	 */
+	private function refreshLocks(Mailbox $mailbox): void {
+		$this->mailboxMapper->refreshSyncLocks($mailbox, new: true, changed: true, vanished: true);
+	}
+
+	private function unlockMailbox(Mailbox $mailbox): void {
+		if ($mailbox->getSyncVanishedLock() !== null) {
+			$this->mailboxMapper->unlockFromVanishedSync($mailbox);
+		}
+		if ($mailbox->getSyncChangedLock() !== null) {
+			$this->mailboxMapper->unlockFromChangedSync($mailbox);
+		}
+		if ($mailbox->getSyncNewLock() !== null) {
+			$this->mailboxMapper->unlockFromNewSync($mailbox);
+		}
 	}
 
 	#[\Override]

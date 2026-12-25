@@ -13,11 +13,14 @@ use ChristophWurst\Nextcloud\Testing\TestCase;
 use Generator;
 use JmapClient\Responses\Quota\QuotaParameters;
 use OCA\Mail\Account;
+use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Events\MailboxCacheClearedEvent;
+use OCA\Mail\Events\SynchronizationEvent;
+use OCA\Mail\Exception\MailboxLockedException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\JMAP\JmapMessageAdapter;
 use OCA\Mail\JMAP\JmapMessageConnector;
@@ -28,8 +31,11 @@ use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IDBConnection;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 
 final class JmapMessageConnectorTest extends TestCase {
+	private const NOW = 1000;
+
 	private JmapOperationsService&MockObject $jmapOperationsService;
 	private MessageMapper&MockObject $dbMessageMapper;
 	private MailboxMapper&MockObject $mailboxMapper;
@@ -62,6 +68,34 @@ final class JmapMessageConnectorTest extends TestCase {
 			$this->createMock(LoggerInterface::class),
 			$this->db,
 		);
+	}
+
+	/**
+	 * Makes the mailbox mapper set and clear the locks of the mailbox, like the real one does
+	 */
+	private function trackLocks(): void {
+		$this->mailboxMapper->method('lockForNewSync')->willReturnCallback(static function (Mailbox $mailbox): void {
+			$mailbox->setSyncNewLock(self::NOW);
+		});
+		$this->mailboxMapper->method('lockForChangeSync')->willReturnCallback(static function (Mailbox $mailbox): void {
+			$mailbox->setSyncChangedLock(self::NOW);
+		});
+		$this->mailboxMapper->method('lockForVanishedSync')->willReturnCallback(static function (Mailbox $mailbox): void {
+			$mailbox->setSyncVanishedLock(self::NOW);
+		});
+		$this->mailboxMapper->method('unlockFromNewSync')->willReturnCallback(static function (Mailbox $mailbox): void {
+			$mailbox->setSyncNewLock(null);
+		});
+		$this->mailboxMapper->method('unlockFromChangedSync')->willReturnCallback(static function (Mailbox $mailbox): void {
+			$mailbox->setSyncChangedLock(null);
+		});
+		$this->mailboxMapper->method('unlockFromVanishedSync')->willReturnCallback(static function (Mailbox $mailbox): void {
+			$mailbox->setSyncVanishedLock(null);
+		});
+	}
+
+	private function isFullyLocked(): bool {
+		return $this->mailbox->hasNewLock(self::NOW) && $this->mailbox->hasChangedLock(self::NOW) && $this->mailbox->hasVanishedLock(self::NOW);
 	}
 
 	private static function quota(array $properties): QuotaParameters {
@@ -255,6 +289,207 @@ final class JmapMessageConnectorTest extends TestCase {
 		}
 	}
 
+	public function testSyncMailboxHoldsTheLocksUntilTheStateIsSaved(): void {
+		$this->trackLocks();
+		$locked = [];
+		$this->jmapOperationsService->method('entityDelta')
+			->willReturnCallback(function () use (&$locked): array {
+				$locked['fetch changes'] = $this->isFullyLocked();
+				return ['state' => 'query-state', 'additions' => ['m1'], 'modifications' => [], 'deletions' => []];
+			});
+		$this->jmapOperationsService->method('entityFetchMessagePages')
+			->willReturn($this->pages(['m1' => $this->message('m1')]));
+		$this->dbMessageMapper->method('findByRemoteIds')->willReturn([]);
+		$this->dbMessageMapper->method('insertBulk')
+			->willReturnCallback(function () use (&$locked): void {
+				$locked['store messages'] = $this->isFullyLocked();
+			});
+		$this->mailboxMapper->method('update')
+			->willReturnCallback(function (Mailbox $mailbox) use (&$locked): Mailbox {
+				$locked['save state'] = $this->isFullyLocked();
+				return $mailbox;
+			});
+
+		$this->connector->syncMailbox($this->account, $this->mailbox, $this->createMock(LoggerInterface::class), 0);
+
+		$this->assertSame(['fetch changes' => true, 'store messages' => true, 'save state' => true], $locked);
+		$this->assertFalse($this->mailbox->hasLocks(self::NOW));
+	}
+
+	public function testSyncMailboxReleasesTheLocksWhenItFails(): void {
+		$this->trackLocks();
+		$locked = false;
+		$this->jmapOperationsService->method('entityDelta')
+			->willReturnCallback(function () use (&$locked): never {
+				$locked = $this->isFullyLocked();
+				throw new ServiceException('request failed');
+			});
+
+		try {
+			$this->connector->syncMailbox($this->account, $this->mailbox, $this->createMock(LoggerInterface::class), 0);
+			$this->fail('The failure was not reported');
+		} catch (ServiceException) {
+			$this->assertTrue($locked);
+			$this->assertFalse($this->mailbox->hasLocks(self::NOW));
+		}
+	}
+
+	public static function lockingCalls(): array {
+		return [
+			'sync' => [static fn (JmapMessageConnector $connector, Account $account, Mailbox $mailbox) => $connector->syncMailbox($account, $mailbox, new NullLogger(), 0)],
+			'clearing the cache' => [static fn (JmapMessageConnector $connector, Account $account, Mailbox $mailbox) => $connector->clearCache($account, $mailbox)],
+			'repair' => [static fn (JmapMessageConnector $connector, Account $account, Mailbox $mailbox) => $connector->repairSync($account, $mailbox)],
+		];
+	}
+
+	/** @dataProvider lockingCalls */
+	public function testLeavesALockedMailboxAlone(callable $call): void {
+		$this->mailbox->setSyncNewLock(self::NOW);
+		$this->mailboxMapper->method('lockForNewSync')->willThrowException(MailboxLockedException::from($this->mailbox));
+		$this->jmapOperationsService->expects($this->never())->method('entityDelta');
+		$this->dbMessageMapper->expects($this->never())->method('deleteAll');
+		$this->mailboxMapper->expects($this->never())->method('unlockFromNewSync');
+		$this->expectException(MailboxLockedException::class);
+
+		$call($this->connector, $this->account, $this->mailbox);
+	}
+
+	public static function lastSteps(): array {
+		return [
+			'while fetching the changes' => ['fetch changes'],
+			'while fetching the second page' => ['fetch m2'],
+			'while storing the last page' => ['store m2'],
+		];
+	}
+
+	/**
+	 * @dataProvider lastSteps
+	 */
+	public function testSyncMailboxStopsWhenAnotherProcessTookOverTheLocks(string $lastStep): void {
+		$this->trackLocks();
+		$steps = [];
+		$this->jmapOperationsService->method('entityDelta')
+			->willReturnCallback(static function () use (&$steps): array {
+				$steps[] = 'fetch changes';
+				return ['state' => 'query-state', 'additions' => ['m1', 'm2'], 'modifications' => [], 'deletions' => ['m0']];
+			});
+		$this->jmapOperationsService->method('entityFetchMessagePages')
+			->willReturnCallback(function () use (&$steps): Generator {
+				foreach (['m1', 'm2'] as $remoteId) {
+					$steps[] = "fetch $remoteId";
+					yield [$remoteId => $this->message($remoteId)];
+				}
+			});
+		$this->dbMessageMapper->method('findByRemoteIds')->willReturn([]);
+		$this->dbMessageMapper->method('deleteByRemoteIds')
+			->willReturnCallback(static function () use (&$steps): void {
+				$steps[] = 'delete m0';
+			});
+		$this->dbMessageMapper->method('insertBulk')
+			->willReturnCallback(static function (Account $account, Message $message) use (&$steps): void {
+				$steps[] = 'store ' . $message->getRemoteId();
+			});
+		$this->mailboxMapper->method('refreshSyncLocks')
+			->willReturnCallback(static function (Mailbox $mailbox) use (&$steps, $lastStep): void {
+				if (end($steps) === $lastStep) {
+					$mailbox->setSyncNewLock(null);
+					$mailbox->setSyncChangedLock(null);
+					$mailbox->setSyncVanishedLock(null);
+					throw MailboxLockedException::from($mailbox);
+				}
+			});
+		$this->mailboxMapper->expects($this->never())->method('update');
+		$this->mailboxMapper->expects($this->never())->method('unlockFromNewSync');
+
+		try {
+			$this->connector->syncMailbox($this->account, $this->mailbox, $this->createMock(LoggerInterface::class), 0);
+			$this->fail('The sync went on without the locks');
+		} catch (MailboxLockedException) {
+			$this->assertSame($lastStep, end($steps));
+		}
+	}
+
+	public function testSyncAllSkipsALockedMailbox(): void {
+		$this->account->method('getMailAccount')->willReturn(new MailAccount());
+		$this->mailbox->setName('Archive');
+		$this->mailbox->setSyncInBackground(true);
+		$other = new Mailbox();
+		$other->setId(8);
+		$other->setName('Projects');
+		$other->setRemoteId('mailbox-2');
+		$other->setSyncInBackground(true);
+		$this->mailboxMapper->method('findAll')->willReturn([$this->mailbox, $other]);
+		$this->mailboxMapper->method('lockForNewSync')
+			->willReturnCallback(function (Mailbox $mailbox): void {
+				if ($mailbox === $this->mailbox) {
+					throw MailboxLockedException::from($mailbox);
+				}
+			});
+		$this->jmapOperationsService->expects($this->once())
+			->method('entityDelta')
+			->with('mailbox-2')
+			->willReturn(['state' => 'query-state', 'additions' => [], 'modifications' => [], 'deletions' => []]);
+		$this->eventDispatcher->expects($this->once())
+			->method('dispatchTyped')
+			->with($this->isInstanceOf(SynchronizationEvent::class));
+
+		$this->connector->syncAll($this->account);
+	}
+
+	public function testSyncAllRebuildsThreadsWhenTheOnlyMailboxIsLocked(): void {
+		$this->account->method('getMailAccount')->willReturn(new MailAccount());
+		$this->mailbox->setName('Archive');
+		$this->mailbox->setSyncInBackground(true);
+		$this->mailboxMapper->method('findAll')->willReturn([$this->mailbox]);
+		$this->mailboxMapper->method('lockForNewSync')->willThrowException(MailboxLockedException::from($this->mailbox));
+		$this->eventDispatcher->expects($this->once())
+			->method('dispatchTyped')
+			->with($this->callback(static fn (SynchronizationEvent $event): bool => $event->isRebuildThreads()));
+
+		$this->connector->syncAll($this->account);
+	}
+
+	public function testRepairSyncHoldsTheLocksFromClearingToRefilling(): void {
+		$this->trackLocks();
+		$this->mailbox->setState('state-1');
+		$steps = [];
+		$this->dbMessageMapper->method('deleteAll')
+			->willReturnCallback(function () use (&$steps): void {
+				$steps[] = $this->isFullyLocked() ? 'clear' : 'clear unlocked';
+			});
+		$this->jmapOperationsService->method('entityDelta')
+			->with('mailbox-1', '')
+			->willReturnCallback(function () use (&$steps): array {
+				$steps[] = $this->isFullyLocked() ? 'refill' : 'refill unlocked';
+				return ['state' => 'state-2', 'additions' => [], 'modifications' => [], 'deletions' => []];
+			});
+		$this->mailboxMapper->expects($this->once())->method('unlockFromNewSync');
+
+		$this->connector->repairSync($this->account, $this->mailbox);
+
+		$this->assertSame(['clear', 'refill'], $steps);
+		$this->assertFalse($this->mailbox->hasLocks(self::NOW));
+	}
+
+	public function testRepairSyncReleasesTheLocksWhenRefillingFails(): void {
+		$this->trackLocks();
+		$this->dbMessageMapper->expects($this->once())->method('deleteAll');
+		$locked = false;
+		$this->jmapOperationsService->method('entityDelta')
+			->willReturnCallback(function () use (&$locked): never {
+				$locked = $this->isFullyLocked();
+				throw new ServiceException('request failed');
+			});
+
+		try {
+			$this->connector->repairSync($this->account, $this->mailbox);
+			$this->fail('The failure was not reported');
+		} catch (ServiceException) {
+			$this->assertTrue($locked);
+			$this->assertFalse($this->mailbox->hasLocks(self::NOW));
+		}
+	}
+
 	public function testFindMessagesSearchesEveryIdentifier(): void {
 		$found = $this->message('m2');
 		$found->setUid(12);
@@ -365,6 +600,7 @@ final class JmapMessageConnectorTest extends TestCase {
 	}
 
 	public function testClearCacheClearsAndAnnouncesTheCacheInOneTransaction(): void {
+		$this->trackLocks();
 		$this->mailbox->setState('state-1');
 		$steps = [];
 		$this->db->method('beginTransaction')
@@ -378,7 +614,7 @@ final class JmapMessageConnectorTest extends TestCase {
 		$this->dbMessageMapper->method('deleteAll')
 			->with($this->mailbox)
 			->willReturnCallback(function () use (&$steps): void {
-				$steps[] = 'clear cache';
+				$steps[] = $this->isFullyLocked() ? 'clear cache' : 'clear unlocked cache';
 			});
 		$this->mailboxMapper->method('update')
 			->willReturnCallback(function (Mailbox $mailbox) use (&$steps): Mailbox {
@@ -395,14 +631,23 @@ final class JmapMessageConnectorTest extends TestCase {
 		$this->connector->clearCache($this->account, $this->mailbox);
 
 		$this->assertSame(['begin', 'clear cache', 'save uncached mailbox', 'announce', 'commit'], $steps);
+		$this->assertFalse($this->mailbox->hasLocks(self::NOW));
 	}
 
 	public function testClearCacheRollsBackAFailedStateUpdate(): void {
+		$this->trackLocks();
+		$this->mailbox->setState('state-1');
 		$this->mailboxMapper->method('update')->willThrowException(new DBException('update failed'));
 		$this->db->expects($this->once())->method('rollBack');
 		$this->db->expects($this->never())->method('commit');
-		$this->expectException(DBException::class);
 
-		$this->connector->clearCache($this->account, $this->mailbox);
+		try {
+			$this->connector->clearCache($this->account, $this->mailbox);
+			$this->fail('The failure was not reported');
+		} catch (ServiceException $e) {
+			$this->assertInstanceOf(DBException::class, $e->getPrevious());
+			$this->assertArrayNotHasKey('state', $this->mailbox->getUpdatedFields());
+			$this->assertFalse($this->mailbox->hasLocks(self::NOW));
+		}
 	}
 }
