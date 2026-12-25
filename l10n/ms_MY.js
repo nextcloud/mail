@@ -39,7 +39,6 @@ OC.L10N.register(
     "Accept" : "Terima",
     "Decline" : "Tolak",
     "Remove" : "Buang",
-    "Today" : "Hari ini",
     "Choose" : "Pilih",
     "No results" : "Tiada hasil",
     "Favorites" : "Favorites",
@@ -69,6 +68,7 @@ OC.L10N.register(
     "Shares" : "Kongsi",
     "Account connected" : "Akaun disambungkan",
     "All" : "Semua",
+    "Today" : "Hari ini",
     "Date:" : "Tarikh:"
 },
 "nplurals=1; plural=0;");

@@ -5,6 +5,7 @@ OC.L10N.register(
     "Work" : "İş",
     "Personal" : "Şəxsi",
     "Mail" : "Məktub",
+    "Email" : "Email",
     "Save" : "Saxla",
     "Connect" : "Qoşul",
     "Name" : "Ad",
@@ -41,7 +42,6 @@ OC.L10N.register(
     "Accept" : "Qəbul et",
     "Decline" : "İmtina",
     "Remove" : "Sil",
-    "Today" : "Bu gün",
     "Choose" : "Seç",
     "No results" : "Nəticə yoxdur",
     "Favorites" : "Sevimlilər",
@@ -83,6 +83,7 @@ OC.L10N.register(
     "Junk" : "Önəmsiz",
     "Sent" : "Göndərildi",
     "Trash" : "Zibil",
+    "Today" : "Bu gün",
     "Error loading message" : "Mesajın yüklənməsində səhv baş verdi"
 },
 "nplurals=2; plural=(n != 1);");

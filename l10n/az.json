@@ -3,6 +3,7 @@
     "Work" : "İş",
     "Personal" : "Şəxsi",
     "Mail" : "Məktub",
+    "Email" : "Email",
     "Save" : "Saxla",
     "Connect" : "Qoşul",
     "Name" : "Ad",
@@ -39,7 +40,6 @@
     "Accept" : "Qəbul et",
     "Decline" : "İmtina",
     "Remove" : "Sil",
-    "Today" : "Bu gün",
     "Choose" : "Seç",
     "No results" : "Nəticə yoxdur",
     "Favorites" : "Sevimlilər",
@@ -81,6 +81,7 @@
     "Junk" : "Önəmsiz",
     "Sent" : "Göndərildi",
     "Trash" : "Zibil",
+    "Today" : "Bu gün",
     "Error loading message" : "Mesajın yüklənməsində səhv baş verdi"
 },"pluralForm" :"nplurals=2; plural=(n != 1);"
 }

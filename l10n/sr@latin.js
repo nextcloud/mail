@@ -37,10 +37,6 @@ OC.L10N.register(
     "Comment" : "Komentar",
     "More options" : "Više opcija",
     "Remove" : "Ukloni",
-    "Today" : "Danas",
-    "Yesterday" : "јуче",
-    "This week" : "Ove sedmice",
-    "Last month" : "Prošlog meseca",
     "Choose" : "Odaberi",
     "No results" : "Nema rezultata",
     "Favorites" : "Omiljene",
@@ -83,6 +79,10 @@ OC.L10N.register(
     "Submit" : "Pošalji",
     "Shared" : "Deljeno",
     "All" : "Sve",
-    "Trash" : "Smeće"
+    "Trash" : "Smeće",
+    "Today" : "Danas",
+    "Yesterday" : "јуче",
+    "This week" : "Ove sedmice",
+    "Last month" : "Prošlog meseca"
 },
 "nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);");

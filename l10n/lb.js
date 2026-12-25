@@ -51,8 +51,6 @@ OC.L10N.register(
     "individual" : "individuell",
     "domain" : "Domain",
     "Remove" : "Läschen",
-    "Today" : "Haut",
-    "Yesterday" : "Gëschter",
     "Choose" : "Auswielen",
     "Favorites" : "Favoriten",
     "Other" : "Aner",
@@ -97,6 +95,8 @@ OC.L10N.register(
     "Group" : "Grupp",
     "Shared" : "Gedeelt",
     "All" : "All",
-    "Trash" : "Poubelle"
+    "Trash" : "Poubelle",
+    "Today" : "Haut",
+    "Yesterday" : "Gëschter"
 },
 "nplurals=2; plural=(n != 1);");

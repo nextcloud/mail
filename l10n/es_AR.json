@@ -73,8 +73,6 @@
     "Decline" : "Declinar",
     "More options" : "Más opciones",
     "Remove" : "Borrar",
-    "Today" : "Hoy",
-    "This week" : "Esta semana",
     "Choose" : "Elige",
     "Choose target folder" : "Elegir carpeta destino",
     "No results" : "No hay resultados",
@@ -111,6 +109,7 @@
     "Date" : "Fecha",
     "Tags" : "Etiquetas",
     "Clear" : "Borrar",
+    "More information" : "Más información",
     "Custom" : "Personalizado",
     "Edit" : "Editar",
     "Add tag" : "Añadir etiqueta",
@@ -157,6 +156,8 @@
     "Could not load your message" : "No se pudo cargar tu mensaje",
     "Could not load the desired message" : "No se pudo cargar el mensaje deseado",
     "Could not load the message" : "No se pudo cargar el mensaje.",
+    "Today" : "Hoy",
+    "This week" : "Esta semana",
     "Tag already exists" : "La etiqueta ya existe",
     "Error loading message" : "Se presentó un error al cargar el mensaje"
 },"pluralForm" :"nplurals=3; plural=n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;"

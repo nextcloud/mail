@@ -37,7 +37,6 @@
     "Accept" : "Terima",
     "Decline" : "Tolak",
     "Remove" : "Buang",
-    "Today" : "Hari ini",
     "Choose" : "Pilih",
     "No results" : "Tiada hasil",
     "Favorites" : "Favorites",
@@ -67,6 +66,7 @@
     "Shares" : "Kongsi",
     "Account connected" : "Akaun disambungkan",
     "All" : "Semua",
+    "Today" : "Hari ini",
     "Date:" : "Tarikh:"
 },"pluralForm" :"nplurals=1; plural=0;"
 }

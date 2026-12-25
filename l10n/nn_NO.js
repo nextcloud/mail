@@ -46,8 +46,6 @@ OC.L10N.register(
     "Accept" : "Godta",
     "More options" : "Fleire alternativ",
     "Remove" : "Fjern",
-    "Today" : "I dag",
-    "Yesterday" : "I går",
     "Choose" : "Vel",
     "Favorites" : "Favorit",
     "Other" : "Anna",
@@ -67,6 +65,7 @@ OC.L10N.register(
     "Date" : "Dato",
     "Tags" : "Emneord",
     "Clear" : "Tøm",
+    "More information" : "Meir informasjon",
     "Custom" : "Sjølvvald",
     "Edit" : "Rediger",
     "Red" : "Raud",
@@ -97,6 +96,8 @@ OC.L10N.register(
     "All" : "Alle",
     "Sent" : "Sendt",
     "Trash" : "Papirkorg",
-    "Message sent" : "Melding sendt"
+    "Message sent" : "Melding sendt",
+    "Today" : "I dag",
+    "Yesterday" : "I går"
 },
 "nplurals=2; plural=(n != 1);");
