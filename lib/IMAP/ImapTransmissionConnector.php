@@ -176,6 +176,9 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 			return;
 		}
 
+		// Signing and encrypting return a new part without the base part mark, which Horde needs to add MIME-Version to the Sent copy
+		$mimePart->isBasePart(true);
+
 		// Send the message
 		try {
 			$mimePart->send($smtpRecipients->writeAddress(), $sendHeaders, $transport);

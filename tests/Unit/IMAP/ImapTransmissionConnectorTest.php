@@ -15,6 +15,7 @@ use Horde_Imap_Client_Socket;
 use Horde_Mail_Exception;
 use Horde_Mail_Transport;
 use Horde_Mail_Transport_Null;
+use Horde_Mime_Part;
 use Horde_Smtp_Exception;
 use Horde_Smtp_Exception_Recipients;
 use OCA\Mail\Account;
@@ -818,6 +819,27 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
 
 		$this->assertSame(LocalMessage::STATUS_SMIME_SIGN_NO_CERT_ID, $localMessage->getStatus());
+	}
+
+	public function testSendMessageEncryptedSentCopyHasMimeVersion(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareMessage();
+		$localMessage->setSmimeEncrypt(true);
+		$localMessage->setSmimeCertificateId(1);
+		$this->smimeService->expects(self::once())
+			->method('encryptMimePart')
+			->willReturn(Horde_Mime_Part::parseMessage(
+				"Content-Type: application/pkcs7-mime; smime-type=enveloped-data\nContent-Transfer-Encoding: base64\n\nY2lwaGVydGV4dA==",
+				['forcemime' => true],
+			));
+		$this->smtpClientFactory->method('create')
+			->willReturn(new Horde_Mail_Transport_Null());
+		$this->messageMapper->expects(self::once())
+			->method('save');
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertMatchesRegularExpression('/^MIME-Version: 1\.0$/mi', (string)$localMessage->getRaw());
+		$this->assertMatchesRegularExpression('/^Content-Type: application\/pkcs7-mime/mi', (string)$localMessage->getRaw());
 	}
 
 	public function testSentCopyRetryFailureIsLoggedAsInfo(): void {
