@@ -23,6 +23,7 @@ use OCA\Mail\Service\Attachment\AttachmentService;
 use OCA\Mail\Service\Attachment\AttachmentStorage;
 use OCA\Mail\Service\DraftsService;
 use OCA\Mail\Service\MailManager;
+use OCA\Mail\Service\MessagePermissionService;
 use OCA\Mail\Service\OutboxService;
 use OCA\Mail\Tests\Integration\Framework\ImapTest;
 use OCA\Mail\Tests\Integration\Framework\ImapTestAccount;
@@ -95,7 +96,9 @@ final class DraftServiceIntegrationTest extends TestCase {
 			Server::get(IURLGenerator::class),
 			Server::get(IMimeTypeDetector::class),
 			new NullLogger(),
-			Server::get(ITimeFactory::class)
+			Server::get(ITimeFactory::class),
+			Server::get(MessagePermissionService::class),
+			Server::get(AccountService::class),
 		);
 		$this->client = $this->getClient($this->account);
 		$this->mapper = Server::get(LocalMessageMapper::class);

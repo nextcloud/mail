@@ -31,6 +31,7 @@ use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\DkimService;
 use OCA\Mail\Service\ItineraryService;
 use OCA\Mail\Service\MailManager;
+use OCA\Mail\Service\MessagePermissionService;
 use OCA\Mail\Service\OutboxService;
 use OCA\Mail\Service\TrustedSenderService;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -46,6 +47,8 @@ use Psr\Log\LoggerInterface;
 final class MessageApiControllerTest extends TestCase {
 	private string $appName = 'mail';
 	private string $userId = 'john';
+	private MessagePermissionService&MockObject $messagePermissionService;
+	private bool $downloadAllowed = true;
 	private IRequest&MockObject $request;
 	private AccountService&MockObject $accountService;
 	private AliasesService&MockObject $aliasesService;
@@ -85,6 +88,9 @@ final class MessageApiControllerTest extends TestCase {
 		$this->trustedSenderService = $this->createMock(TrustedSenderService::class);
 		$this->delegationService = $this->createMock(DelegationService::class);
 		$this->auditLogger = $this->createMock(AuditLogger::class);
+		$this->messagePermissionService = $this->createMock(MessagePermissionService::class);
+		$this->messagePermissionService->method('canDownload')->willReturnCallback(fn (): bool => $this->downloadAllowed);
+		$this->messagePermissionService->method('canDownloadAttachment')->willReturnCallback(fn (): bool => $this->downloadAllowed);
 		$this->delegationService->method('resolveAccountUserId')->willReturn($this->userId);
 		$this->delegationService->method('resolveMessageUserId')->willReturn($this->userId);
 
@@ -104,6 +110,7 @@ final class MessageApiControllerTest extends TestCase {
 			$this->trustedSenderService,
 			$this->delegationService,
 			$this->auditLogger,
+			$this->messagePermissionService,
 		);
 
 		$mailAccount = new MailAccount();
@@ -407,6 +414,24 @@ final class MessageApiControllerTest extends TestCase {
 		$actual = $this->controller->get($this->messageId);
 
 		$this->assertEquals($expected, $actual);
+	}
+
+	public function testGetRawWithoutDownloadPermission(): void {
+		$message = new Message();
+		$message->setId($this->messageId);
+		$message->setMailboxId($this->mailboxId);
+		$mailbox = new Mailbox();
+		$mailbox->setAccountId($this->accountId);
+		$this->mailManager->method('getMessage')->willReturn($message);
+		$this->mailManager->method('getMailbox')->willReturn($mailbox);
+		$this->accountService->method('find')->willReturn($this->account);
+		$this->downloadAllowed = false;
+		$this->mailManager->expects(self::never())
+			->method('getSource');
+
+		$actual = $this->controller->getRaw($this->messageId);
+
+		self::assertSame(Http::STATUS_FORBIDDEN, $actual->getStatus());
 	}
 
 	/**

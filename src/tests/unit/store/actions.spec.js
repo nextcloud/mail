@@ -1710,6 +1710,19 @@ describe('Vuex store actions', () => {
 			})
 		})
 
+		it('keeps only inline images when downloading is not allowed', () => {
+			store.$patch({ envelopes: { 7: { databaseId: 7, downloadAllowed: false } } })
+			const inlineAttachments = [
+				{ id: 'img1', messageId: 42, cid: 'abc@x', mime: 'image/png', disposition: 'inline' },
+				{ id: 'pdf1', messageId: 42, cid: 'def@x', mime: 'application/pdf', disposition: 'inline' },
+				{ id: 'img2', messageId: 42, cid: null, mime: 'image/png', fileName: 'photo.png' },
+			]
+
+			const result = store.prepareAttachments({ databaseId: 7, mailboxId: 1, inlineAttachments }, true)
+
+			expect(result.map((attachment) => attachment.id)).toEqual(['img1'])
+		})
+
 		it('returns empty array when message has no attachments', () => {
 			expect(store.prepareAttachments({})).toEqual([])
 		})
@@ -1742,6 +1755,12 @@ describe('Vuex store actions', () => {
 
 			it('reply does not add the invitation', () => {
 				expect(store.prepareAttachments({ mailboxId: 1, attachments: [], scheduling })).toEqual([])
+			})
+
+			it('forward does not add the invitation when downloading is not allowed', () => {
+				store.$patch({ envelopes: { 7: { databaseId: 7, downloadAllowed: false } } })
+
+				expect(store.prepareAttachments({ databaseId: 7, mailboxId: 1, attachments: [], scheduling }, true)).toEqual([])
 			})
 		})
 	})
