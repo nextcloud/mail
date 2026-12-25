@@ -15,6 +15,7 @@ use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\MailAccountMapper;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\CouldNotConnectException;
+use OCA\Mail\Exception\DelegationForbiddenException;
 use OCA\Mail\Http\JsonResponse as MailJsonResponse;
 use OCA\Mail\Http\TrapError;
 use OCA\Mail\Service\DelegationService;
@@ -134,6 +135,9 @@ class SieveController extends Controller {
 			);
 		}
 		$effectiveUserId = $this->delegationService->resolveAccountUserId($id, $this->userId);
+		if ($effectiveUserId !== $this->userId) {
+			throw new DelegationForbiddenException('Only the account owner can change the Sieve configuration');
+		}
 		$mailAccount = $this->mailAccountMapper->find($effectiveUserId, $id);
 
 		if ($sieveEnabled === false) {
