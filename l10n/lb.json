@@ -49,8 +49,6 @@
     "individual" : "individuell",
     "domain" : "Domain",
     "Remove" : "Läschen",
-    "Today" : "Haut",
-    "Yesterday" : "Gëschter",
     "Choose" : "Auswielen",
     "Favorites" : "Favoriten",
     "Other" : "Aner",
@@ -95,6 +93,8 @@
     "Group" : "Grupp",
     "Shared" : "Gedeelt",
     "All" : "All",
-    "Trash" : "Poubelle"
+    "Trash" : "Poubelle",
+    "Today" : "Haut",
+    "Yesterday" : "Gëschter"
 },"pluralForm" :"nplurals=2; plural=(n != 1);"
 }

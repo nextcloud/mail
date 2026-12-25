@@ -34,8 +34,6 @@ OC.L10N.register(
     "Accept" : "स्वीकार करें",
     "Decline" : "अस्वीकार करें",
     "Remove" : "हटाएँ",
-    "Today" : "आज",
-    "Yesterday" : "कल",
     "Choose" : "चुनें",
     "No results" : "कोई परिणाम नहीं",
     "Favorites" : "पसंदीदा",
@@ -62,6 +60,8 @@ OC.L10N.register(
     "Submit" : "सबमिट करें",
     "Group" : "समूह",
     "Account connected" : "खाता कनेक्ट हो गया",
-    "All" : "सभी"
+    "All" : "सभी",
+    "Today" : "आज",
+    "Yesterday" : "कल"
 },
 "nplurals=2; plural=(n != 1);");

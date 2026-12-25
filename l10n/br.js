@@ -7,6 +7,7 @@ OC.L10N.register(
     "Work" : "Labour",
     "Personal" : "Personel",
     "Mail" : "Postel",
+    "Email" : "Postel",
     "Save" : "Enrollañ",
     "Connect" : "Kenstagañ",
     "Password required" : "Ger-tremen ret",
@@ -43,9 +44,6 @@ OC.L10N.register(
     "Comment" : "Displegadenn",
     "Accept" : "Asantiñ",
     "Remove" : "Lemel",
-    "Today" : "Hiziv",
-    "Yesterday" : "Dec'h",
-    "This week" : "Er sizhun-mañ",
     "Choose" : "Dibab",
     "Choose target folder" : "Dibab an teuliad moned",
     "No results" : "Disoc'h ebet",
@@ -89,6 +87,9 @@ OC.L10N.register(
     "Account connected" : "Kont kenstaged",
     "All" : "Pep tra",
     "Error while sharing file" : "Ur fazi a zo bet en ur rannañ ar restr",
+    "Today" : "Hiziv",
+    "Yesterday" : "Dec'h",
+    "This week" : "Er sizhun-mañ",
     "Date:" : "Deiziad:"
 },
 "nplurals=5; plural=((n%10 == 1) && (n%100 != 11) && (n%100 !=71) && (n%100 !=91) ? 0 :(n%10 == 2) && (n%100 != 12) && (n%100 !=72) && (n%100 !=92) ? 1 :(n%10 ==3 || n%10==4 || n%10==9) && (n%100 < 10 || n% 100 > 19) && (n%100 < 70 || n%100 > 79) && (n%100 < 90 || n%100 > 99) ? 2 :(n != 0 && n % 1000000 == 0) ? 3 : 4);");

@@ -35,8 +35,6 @@ OC.L10N.register(
     "Comment" : "Commentario",
     "Accept" : "Acceptar",
     "Decline" : "Refusar",
-    "Today" : "Hodie",
-    "This week" : "Iste septimana",
     "Favorites" : "Favoritos",
     "Other" : "Altere",
     "Unnamed" : "Non nominate",
@@ -72,6 +70,8 @@ OC.L10N.register(
     "All" : "Tote",
     "All inboxes" : "Tote cassas de entrata",
     "Could not load {tag}{name}{endtag}" : "Impossibile cargar {tag}{name}{endtag}",
-    "There was a problem loading {tag}{name}{endtag}" : "Un problema occurreva durante le carga de {tag}{name}{endtag}"
+    "There was a problem loading {tag}{name}{endtag}" : "Un problema occurreva durante le carga de {tag}{name}{endtag}",
+    "Today" : "Hodie",
+    "This week" : "Iste septimana"
 },
 "nplurals=2; plural=(n != 1);");

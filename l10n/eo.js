@@ -101,8 +101,6 @@ OC.L10N.register(
     "Accept" : "Akcepti",
     "Decline" : "Malakcepti",
     "Remove" : "Forigi",
-    "Today" : "Hodiaŭ",
-    "This week" : "Ĉi semajno",
     "Choose" : "Elekti",
     "Choose target folder" : "Elekti celan dosierujon",
     "Favorites" : "Pliŝataĵoj",
@@ -200,6 +198,8 @@ OC.L10N.register(
     "Could not load your message" : "Ne eblis ŝargi vian mesaĝon",
     "Could not load the desired message" : "Ne eblis ŝargi la deziratan mesaĝon",
     "Could not load the message" : "Ne eblis ŝargi la mesaĝon",
+    "Today" : "Hodiaŭ",
+    "This week" : "Ĉi semajno",
     "Date:" : "Dato:",
     "Tag already exists" : "La etikedo jam ekzistas",
     "Error loading message" : "Eraris ŝargi mesaĝon"

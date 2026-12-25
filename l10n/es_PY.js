@@ -75,8 +75,6 @@ OC.L10N.register(
     "Accept" : "Aceptar",
     "Decline" : "Declinar",
     "Remove" : "Eliminar",
-    "Today" : "Hoy",
-    "This week" : "Esta semana",
     "Choose" : "Seleccionar",
     "Choose target folder" : "Seleccionar carpeta destino",
     "No results" : "No hay resultados",
@@ -148,6 +146,8 @@ OC.L10N.register(
     "Nextcloud Mail" : "Correo Nextcloud",
     "Could not load {tag}{name}{endtag}" : "No fue posible cargar {tag}{name}{endtag}",
     "There was a problem loading {tag}{name}{endtag}" : "Se presentó un problema al cargar  {tag}{name}{endtag}",
+    "Today" : "Hoy",
+    "This week" : "Esta semana",
     "Error loading message" : "Se presentó un error al cargar el mensaje"
 },
 "nplurals=3; plural=n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;");

@@ -5,6 +5,7 @@ OC.L10N.register(
     "Work" : "কর্মস্থল",
     "Personal" : "ব্যক্তিগত",
     "Mail" : "মেইল",
+    "Email" : "ইমেইল",
     "Save" : "সংরক্ষণ",
     "Connect" : "সংযুক্ত হও",
     "Name" : "নাম",
@@ -32,7 +33,6 @@ OC.L10N.register(
     "Select" : "সিলেক্ট",
     "Comment" : "মন্তব্য",
     "Remove" : "অপসারণ",
-    "Today" : "আজ",
     "Choose" : "বেছে নিন",
     "Favorites" : "প্রিয়জন",
     "Other" : "অন্যান্য",
@@ -62,6 +62,7 @@ OC.L10N.register(
     "Group" : "গোষ্ঠীসমূহ",
     "Shared" : "ভাগাভাগিকৃত",
     "Shares" : "ভাগাভাগি",
-    "All" : "সবাই"
+    "All" : "সবাই",
+    "Today" : "আজ"
 },
 "nplurals=2; plural=(n != 1);");

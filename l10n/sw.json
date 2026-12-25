@@ -93,12 +93,6 @@
     "Decline" : "Kataa",
     "More options" : "Mibadala zaidi",
     "Remove" : "Ondoa",
-    "Last hour" : "Last hour",
-    "Today" : "Leo",
-    "Yesterday" : "Jana",
-    "This week" : "Wiki hii",
-    "Last week" : "Wiki iliyopita",
-    "Last month" : "Mwezi uliopita",
     "Choose" : "Chagua",
     "Choose target folder" : "Chagua kasha lililolengwa",
     "No results" : "Hakuna matokeo",
@@ -144,6 +138,7 @@
     "Tags" : "Maoni",
     "Select tags" : "Chagua ukumbusho",
     "Clear" : "Futa",
+    "More information" : "Taarifa zaidi",
     "Custom" : "Mteja",
     "Change tag color" : "Badilisha rangi ya lebo",
     "Tag name" : "Jina la lebo",
@@ -200,6 +195,12 @@
     "Nextcloud Mail" : "Nextcloud Mail",
     "Discard changes" : "Discard changes",
     "Message sent" : "Ujumbe umetumwa",
+    "Last hour" : "Last hour",
+    "Today" : "Leo",
+    "Yesterday" : "Jana",
+    "This week" : "Wiki hii",
+    "Last week" : "Wiki iliyopita",
+    "Last month" : "Mwezi uliopita",
     "Date:" : "Tarehe:"
 },"pluralForm" :"nplurals=2; plural=(n != 1);"
 }
