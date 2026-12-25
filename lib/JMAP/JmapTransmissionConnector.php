@@ -186,6 +186,8 @@ class JmapTransmissionConnector implements ITransmissionConnector {
 		}
 
 		if (($inReplyTo = $lMessage->getInReplyToMessageId()) !== null) {
+			// JMAP takes Message-IDs without angle brackets, see RFC 8621, section 4.1.2.5
+			$inReplyTo = trim(trim($inReplyTo), '<>');
 			$jMessage->inReplyTo($inReplyTo);
 			$jMessage->references($inReplyTo);
 		}

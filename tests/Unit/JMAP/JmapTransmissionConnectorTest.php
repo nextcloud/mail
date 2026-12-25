@@ -269,6 +269,23 @@ final class JmapTransmissionConnectorTest extends TestCase {
 		$this->assertSame(' 1', $wire->{'header:' . LocalMessage::HEADER_AI_GENERATED . ':asRaw'} ?? null);
 	}
 
+	public function testSendMessageStripsAngleBracketsFromReplyMessageId(): void {
+		[$account, $message, $sentMailbox] = $this->prepareSend();
+		$message->setInReplyToMessageId('<original@example.com>');
+		$sentParameters = null;
+		$this->jmapOperationsService->expects(self::once())
+			->method('entitySend')
+			->willReturnCallback(function (string $identity, MailParametersRequest $parameters) use (&$sentParameters): void {
+				$sentParameters = $parameters;
+			});
+
+		$this->connector->sendMessage($account, $message, $sentMailbox);
+
+		$sentParameters->bind($wire);
+		$this->assertSame(['original@example.com'], $wire->inReplyTo);
+		$this->assertSame(['original@example.com'], $wire->references);
+	}
+
 	public function testSendMessageAddsGovernanceHeader(): void {
 		[$account, $message, $sentMailbox] = $this->prepareSend();
 		$message->setGovernanceLabelId('42');
