@@ -13,7 +13,6 @@ namespace OCA\Mail\Tests\Unit\Service;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Html\ProxyHmacGenerator;
 use OCA\Mail\Service\Html;
-use OCP\IRequest;
 use OCP\IURLGenerator;
 use OCP\Server;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -35,10 +34,9 @@ final class HtmlTest extends TestCase {
 	 */
 	public function testLinkDetection(string $expected, string $text): void {
 		$urlGenerator = Server::get(IURLGenerator::class);
-		$request = Server::get(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->logger);
+		$html = new Html($urlGenerator, $hmacGenerator, $this->logger);
 		$withLinks = $html->convertLinks($text);
 
 		self::assertSame($expected, $withLinks);
@@ -71,10 +69,9 @@ final class HtmlTest extends TestCase {
 	 */
 	public function testLinkDetectionRepairsInvalidUtf8(string $text, string $expectedSubstring): void {
 		$urlGenerator = Server::get(IURLGenerator::class);
-		$request = Server::get(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->logger);
+		$html = new Html($urlGenerator, $hmacGenerator, $this->logger);
 		$withLinks = $html->convertLinks($text);
 
 		self::assertNotSame('', $withLinks);
@@ -93,10 +90,9 @@ final class HtmlTest extends TestCase {
 
 	public function testLinkDetectionLeavesValidMultibyteTextUnchanged(): void {
 		$urlGenerator = Server::get(IURLGenerator::class);
-		$request = Server::get(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->logger);
+		$html = new Html($urlGenerator, $hmacGenerator, $this->logger);
 		$text = "Hello team, \u{1F609}\r\n\r\nÜmlaut test: äöüß";
 		$withLinks = $html->convertLinks($text);
 
@@ -106,10 +102,9 @@ final class HtmlTest extends TestCase {
 
 	public function testDoNotLinkAmbiguousExtensions(): void {
 		$urlGenerator = Server::get(IURLGenerator::class);
-		$request = Server::get(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->logger);
+		$html = new Html($urlGenerator, $hmacGenerator, $this->logger);
 		$text = '/home/user/something/text.java';
 		$result = $html->convertLinks($text);
 
@@ -124,10 +119,9 @@ final class HtmlTest extends TestCase {
 	 */
 	public function testParseMailBody($expectedBody, $expectedSignature, $text): void {
 		$urlGenerator = \OCP\Server::get(\OCP\IURLGenerator::class);
-		$request = \OCP\Server::get(\OCP\IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->logger);
+		$html = new Html($urlGenerator, $hmacGenerator, $this->logger);
 		[$b, $s] = $html->parseMailBody($text);
 		$this->assertSame($expectedBody, $b);
 		$this->assertSame($expectedSignature, $s);
@@ -152,9 +146,8 @@ final class HtmlTest extends TestCase {
 
 	public function testParseMailBodyKeepsQuotedDelimiterOfConvertedPlainTextBody(): void {
 		$urlGenerator = $this->createStub(IURLGenerator::class);
-		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
-		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->logger);
+		$html = new Html($urlGenerator, $hmacGenerator, $this->logger);
 		$text = "> quote\r\n> -- \r\n> old signature\r\n\r\nBonjour\r\n";
 
 		[$body, $signature] = $html->parseMailBody($html->convertLinks($text));
@@ -165,16 +158,15 @@ final class HtmlTest extends TestCase {
 	}
 
 	public function testSanitizeHtmlMailBodyRewritesCidToUrl(): void {
-		$attachmentUrl = 'https://mail.example.com/index.php/apps/mail/api/messages/42/attachment/7';
+		$attachmentUrl = '/nextcloud/index.php/apps/mail/api/messages/42/attachment/7';
 		$urlGenerator = $this->createMock(IURLGenerator::class);
-		$urlGenerator->expects(self::once())
-			->method('linkToRouteAbsolute')
-			->with('mail.messages.downloadAttachment', ['id' => 42, 'attachmentId' => '7'])
-			->willReturn($attachmentUrl);
-		$request = $this->createStub(IRequest::class);
+		$urlGenerator->expects($this->atLeast(2))->method('linkToRoute')->willReturnMap([
+			['mail.messages.downloadAttachment', ['id' => 42, 'attachmentId' => '7'], $attachmentUrl],
+			['mail.proxy.proxy', [], '/nextcloud/apps/mail/proxy'],
+		]);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->logger);
+		$html = new Html($urlGenerator, $hmacGenerator, $this->logger);
 		$inlineAttachments = [['id' => '7', 'cid' => 'image001@example.com']];
 
 		$result = $html->sanitizeHtmlMailBody(42, '<img src="cid:image001@example.com">', $inlineAttachments);
@@ -183,17 +175,41 @@ final class HtmlTest extends TestCase {
 		$this->assertStringNotContainsString('src="cid:', $result);
 	}
 
+	public function testSanitizeHtmlMailBodyBlocksRelativeProxyUrls(): void {
+		$proxyPath = '/nextcloud/index.php/apps/mail/proxy';
+		$placeholder = '/nextcloud/apps/mail/img/blocked-image.png';
+		$urlGenerator = $this->createStub(IURLGenerator::class);
+		$urlGenerator->method('linkToRoute')->willReturnMap([
+			['mail.proxy.proxy', [], $proxyPath],
+			['mail.proxy.proxy', ['id' => 42, 'hmac' => 'abc'], $proxyPath . '?id=42&hmac=abc'],
+		]);
+		$urlGenerator->method('imagePath')->willReturn($placeholder);
+		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
+		$hmacGenerator->method('generate')->willReturn('abc');
+		$html = new Html($urlGenerator, $hmacGenerator, $this->logger);
+
+		$result = $html->sanitizeHtmlMailBody(
+			42,
+			'<img src="https://example.com/image.png"><p style="background-image: url(https://example.com/bg.png)">Text</p>',
+			[],
+		);
+
+		$this->assertStringContainsString('src="' . $placeholder . '"', $result);
+		$this->assertStringContainsString('data-original-src="' . $proxyPath . '?', $result);
+		$this->assertStringContainsString('style="background-image:url(' . $placeholder . ');"', $result);
+		$this->assertStringContainsString('data-original-style="background-image:url(&quot;' . $proxyPath . '?', $result);
+	}
+
 	public function testSanitizeHtmlMailBodySetsDataCidOnInlineImage(): void {
-		$attachmentUrl = 'https://mail.example.com/index.php/apps/mail/api/messages/42/attachment/7';
+		$attachmentUrl = '/nextcloud/index.php/apps/mail/api/messages/42/attachment/7';
 		$urlGenerator = $this->createMock(IURLGenerator::class);
-		$urlGenerator->expects(self::once())
-			->method('linkToRouteAbsolute')
-			->with('mail.messages.downloadAttachment', ['id' => 42, 'attachmentId' => '7'])
-			->willReturn($attachmentUrl);
-		$request = $this->createStub(IRequest::class);
+		$urlGenerator->expects($this->atLeast(2))->method('linkToRoute')->willReturnMap([
+			['mail.messages.downloadAttachment', ['id' => 42, 'attachmentId' => '7'], $attachmentUrl],
+			['mail.proxy.proxy', [], '/nextcloud/apps/mail/proxy'],
+		]);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->logger);
+		$html = new Html($urlGenerator, $hmacGenerator, $this->logger);
 		$inlineAttachments = [['id' => '7', 'cid' => 'image001@example.com']];
 
 		$result = $html->sanitizeHtmlMailBody(42, '<img src="cid:image001@example.com">', $inlineAttachments);
@@ -207,7 +223,6 @@ final class HtmlTest extends TestCase {
 	 */
 	public function testSanitizeHtmlMailBodyStripsDownlevelRevealedConditionals(): void {
 		$urlGenerator = $this->createStub(IURLGenerator::class);
-		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 		$mailBody = <<<'HTML'
 			<!DOCTYPE html>
@@ -229,7 +244,7 @@ final class HtmlTest extends TestCase {
 			</html>
 			HTML;
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->logger);
+		$html = new Html($urlGenerator, $hmacGenerator, $this->logger);
 		$result = $html->sanitizeHtmlMailBody(42, $mailBody, []);
 
 		self::assertStringNotContainsString('[if !mso]', $result);
@@ -244,10 +259,9 @@ final class HtmlTest extends TestCase {
 	 */
 	public function testSanitizeHtmlMailBodyStripsConditionalVariants(string $conditional): void {
 		$urlGenerator = $this->createStub(IURLGenerator::class);
-		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->logger);
+		$html = new Html($urlGenerator, $hmacGenerator, $this->logger);
 		$result = $html->sanitizeHtmlMailBody(42, "$conditional<p>Kept</p>", []);
 
 		self::assertDoesNotMatchRegularExpression('/<!\[\s*(?:end)?if\b/i', $result);
@@ -270,7 +284,6 @@ final class HtmlTest extends TestCase {
 			->method('imagePath')
 			->with('mail', 'blocked-image.png')
 			->willReturn($blockedUrl);
-		$request = Server::get(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
 		$styleSheet = implode(' ', [
@@ -285,7 +298,7 @@ final class HtmlTest extends TestCase {
 
 		$this->logger->expects(self::never())->method('info');
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->logger);
+		$html = new Html($urlGenerator, $hmacGenerator, $this->logger);
 		$sanitizedStyleSheet = $html->sanitizeStyleSheet($styleSheet);
 		self::assertSame($expected, $sanitizedStyleSheet);
 	}
@@ -295,12 +308,11 @@ final class HtmlTest extends TestCase {
 	 */
 	public function testSanitizeStyleSheetDropsUnparsableStyleSheet(string $styleSheet): void {
 		$urlGenerator = $this->createStub(IURLGenerator::class);
-		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 		$this->logger->expects(self::once())
 			->method('info')
 			->with(self::anything(), self::callback(static fn (array $context): bool => $context['exception'] instanceof \RuntimeException));
-		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->logger);
+		$html = new Html($urlGenerator, $hmacGenerator, $this->logger);
 
 		$result = $html->sanitizeStyleSheet($styleSheet);
 
@@ -315,9 +327,8 @@ final class HtmlTest extends TestCase {
 
 	public function testSanitizeHtmlMailBodyKeepsBodyWhenStyleSheetIsUnparsable(): void {
 		$urlGenerator = $this->createStub(IURLGenerator::class);
-		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
-		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->logger);
+		$html = new Html($urlGenerator, $hmacGenerator, $this->logger);
 
 		$result = $html->sanitizeHtmlMailBody(
 			42,
@@ -332,10 +343,9 @@ final class HtmlTest extends TestCase {
 
 	public function testSanitizeHtmlMailBodyPreservesId(): void {
 		$urlGenerator = $this->createStub(IURLGenerator::class);
-		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->logger);
+		$html = new Html($urlGenerator, $hmacGenerator, $this->logger);
 		$result = $html->sanitizeHtmlMailBody(42, '<p id="target">hello</p>', []);
 
 		$this->assertStringContainsString('id="target"', $result);
@@ -344,10 +354,9 @@ final class HtmlTest extends TestCase {
 	public function testSanitizeHtmlMailBodyPreservesFigure(): void {
 		$urlGenerator = $this->createStub(IURLGenerator::class);
 		$urlGenerator->method('linkToRoute')->willReturn('/apps/mail/proxy?id=42&hmac=abc');
-		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->logger);
+		$html = new Html($urlGenerator, $hmacGenerator, $this->logger);
 		$result = $html->sanitizeHtmlMailBody(
 			42,
 			'<figure class="image image-style-align-center"><img src="https://example.com/i.png" alt=""><figcaption>Caption</figcaption></figure>',
@@ -361,10 +370,9 @@ final class HtmlTest extends TestCase {
 	private function sanitizeMailBody(string $body): string {
 		$urlGenerator = $this->createStub(IURLGenerator::class);
 		$urlGenerator->method('linkToRoute')->willReturn('/apps/mail/proxy?id=42&hmac=abc');
-		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->logger);
+		$html = new Html($urlGenerator, $hmacGenerator, $this->logger);
 
 		return $html->sanitizeHtmlMailBody(42, $body, []);
 	}
@@ -600,7 +608,6 @@ final class HtmlTest extends TestCase {
 	public function testSanitizeHtmlMailBodyKeepsNotesLinks(string $url, string $expected): void {
 		$html = new Html(
 			Server::get(IURLGenerator::class),
-			Server::get(IRequest::class),
 			$this->createStub(ProxyHmacGenerator::class),
 			$this->logger,
 		);
@@ -619,7 +626,6 @@ final class HtmlTest extends TestCase {
 	public function testSanitizeHtmlMailBodyDoesNotLoadImagesFromNotes(): void {
 		$html = new Html(
 			Server::get(IURLGenerator::class),
-			Server::get(IRequest::class),
 			$this->createStub(ProxyHmacGenerator::class),
 			$this->logger,
 		);
