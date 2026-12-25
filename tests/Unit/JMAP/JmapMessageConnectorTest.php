@@ -13,11 +13,13 @@ use ChristophWurst\Nextcloud\Testing\TestCase;
 use Generator;
 use JmapClient\Responses\Quota\QuotaParameters;
 use OCA\Mail\Account;
+use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Events\MailboxCacheClearedEvent;
+use OCA\Mail\Events\SynchronizationEvent;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\JMAP\JmapMessageAdapter;
 use OCA\Mail\JMAP\JmapMessageConnector;
@@ -139,6 +141,20 @@ final class JmapMessageConnectorTest extends TestCase {
 		$this->expectException(ServiceException::class);
 
 		$this->connector->getQuota($this->account);
+	}
+
+	public function testSyncAllDoesNotRebuildThreads(): void {
+		$this->mailbox->setName('INBOX');
+		$this->account->method('getMailAccount')->willReturn(new MailAccount());
+		$this->mailboxMapper->method('findAll')->willReturn([$this->mailbox]);
+		$this->jmapOperationsService->expects(self::once())
+			->method('entityDelta')
+			->willReturn(['state' => 'query-state', 'additions' => [], 'modifications' => [], 'deletions' => []]);
+		$this->eventDispatcher->expects(self::once())
+			->method('dispatchTyped')
+			->with(self::callback(static fn (SynchronizationEvent $event): bool => !$event->isRebuildThreads()));
+
+		$this->connector->syncAll($this->account);
 	}
 
 	public function testSyncMailboxStoresEveryPage(): void {
