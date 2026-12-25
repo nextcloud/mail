@@ -82,7 +82,6 @@
     "Comment" : "Kommentaar",
     "Accept" : "Aanvaar",
     "Remove" : "Verwyder",
-    "This week" : "Vandeesweek",
     "Choose" : "Kies",
     "Choose target folder" : "Kies teikenvouer",
     "Favorites" : "Gunstelinge",
@@ -131,6 +130,7 @@
     "Junk" : "Gemorspos",
     "Sent" : "Gestuur",
     "Trash" : "Asblik",
-    "{from}\n{subject}" : "{from}\n{subject}"
+    "{from}\n{subject}" : "{from}\n{subject}",
+    "This week" : "Vandeesweek"
 },"pluralForm" :"nplurals=2; plural=(n != 1);"
 }

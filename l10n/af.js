@@ -84,7 +84,6 @@ OC.L10N.register(
     "Comment" : "Kommentaar",
     "Accept" : "Aanvaar",
     "Remove" : "Verwyder",
-    "This week" : "Vandeesweek",
     "Choose" : "Kies",
     "Choose target folder" : "Kies teikenvouer",
     "Favorites" : "Gunstelinge",
@@ -133,6 +132,7 @@ OC.L10N.register(
     "Junk" : "Gemorspos",
     "Sent" : "Gestuur",
     "Trash" : "Asblik",
-    "{from}\n{subject}" : "{from}\n{subject}"
+    "{from}\n{subject}" : "{from}\n{subject}",
+    "This week" : "Vandeesweek"
 },
 "nplurals=2; plural=(n != 1);");

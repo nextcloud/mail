@@ -5,6 +5,7 @@ OC.L10N.register(
     "Work" : "Posao",
     "Personal" : "Osobno",
     "Mail" : "E-pošta",
+    "Email" : "E-pošta",
     "Save" : "Spremi",
     "Name" : "Ime",
     "Password" : "Lozinka",
@@ -34,7 +35,6 @@ OC.L10N.register(
     "Decline" : "Odbij",
     "More options" : "Više opcija",
     "Remove" : "Ukloni",
-    "Today" : "Danas",
     "Choose" : "Izaberite",
     "Favorites" : "Favoriti",
     "Other" : "Ostali",
@@ -72,6 +72,7 @@ OC.L10N.register(
     "Shared" : "Podijeljen",
     "All" : "Sve",
     "Trash" : "Smeće",
+    "Today" : "Danas",
     "Tag already exists" : "Oznaka već postoji"
 },
 "nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);");

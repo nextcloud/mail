@@ -50,11 +50,6 @@
     "Accept" : "ยอมรับ",
     "Decline" : "ปฏิเสธ",
     "Remove" : "ลบออก",
-    "Today" : "วันนี้",
-    "Yesterday" : "เมื่อวาน",
-    "This week" : "สัปดาห์นี้",
-    "Last week" : "สัปดาห์ที่แล้ว",
-    "Last month" : "เดือนที่แล้ว",
     "Choose" : "เลือก",
     "Choose target folder" : "เลือกโฟลเดอร์เป้าหมาย",
     "No results" : "ไม่มีผลลัพธ์",
@@ -113,6 +108,11 @@
     "Sent" : "ส่งแล้ว",
     "Trash" : "ถังขยะ",
     "{from}\n{subject}" : "{from}\n{subject}",
+    "Today" : "วันนี้",
+    "Yesterday" : "เมื่อวาน",
+    "This week" : "สัปดาห์นี้",
+    "Last week" : "สัปดาห์ที่แล้ว",
+    "Last month" : "เดือนที่แล้ว",
     "Tag already exists" : "มีแท็กอยู่แล้ว",
     "Error loading message" : "เกิดข้อผิดพลาดขณะโหลดข้อความ"
 },"pluralForm" :"nplurals=1; plural=0;"

@@ -83,8 +83,6 @@ OC.L10N.register(
     "Decline" : "Refuzo",
     "More options" : "Më shumë opsione",
     "Remove" : "Hiq",
-    "Today" : "Sot",
-    "This week" : "Këtë javë",
     "Choose" : "Zgjidhni",
     "No results" : "Asnjë rezultat",
     "Favorites" : "Favorites",
@@ -165,6 +163,8 @@ OC.L10N.register(
     "Message sent" : "Mesazhi u dërgua",
     "Could not load {tag}{name}{endtag}" : "Nuk mund të ngarkohej {tag}{name}{endtag}",
     "There was a problem loading {tag}{name}{endtag}" : "Pati një problem me ngarkimin e {tag}{name}{endtag}",
+    "Today" : "Sot",
+    "This week" : "Këtë javë",
     "Tag already exists" : "Etiketa ekziston",
     "Error loading message" : "Gabim në ngarkimin e kartelës"
 },

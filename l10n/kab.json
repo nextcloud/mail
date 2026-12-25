@@ -96,11 +96,6 @@
     "More options" : "Ugar n textiṛiyin",
     "domain" : "taɣult",
     "Remove" : "Kkes",
-    "Today" : "Ass-a",
-    "Yesterday" : "Iḍelli",
-    "This week" : "Dduṛt-a",
-    "Last week" : "Amalas yezrin",
-    "Last month" : "Ayyur yezrin",
     "Choose" : "Fren",
     "Choose target folder" : "Fren akaram aniccan",
     "No results" : "Ulac igmad",
@@ -147,6 +142,7 @@
     "Select recipients" : "Fren iɣarwaḍen",
     "Tags" : "Tibzimin",
     "Clear" : "Ṣfeḍ",
+    "More information" : "Ugar n yisallen",
     "Custom" : "Udmawan",
     "Tag name" : "Isem n ticṛeṭ",
     "Edit" : "Ẓreg",
@@ -205,6 +201,11 @@
     "Nextcloud Mail" : "Imayl n Nextcloud",
     "Discard changes" : "Sefsex ibeddilen",
     "Message sent" : "Izen yettwazen",
+    "Today" : "Ass-a",
+    "Yesterday" : "Iḍelli",
+    "This week" : "Dduṛt-a",
+    "Last week" : "Amalas yezrin",
+    "Last month" : "Ayyur yezrin",
     "Date:" : "Azemz:"
 },"pluralForm" :"nplurals=2; plural=(n != 1);"
 }

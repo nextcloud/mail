@@ -74,8 +74,6 @@ OC.L10N.register(
     "Accept" : "მიღება",
     "Decline" : "ურაყოფა",
     "Remove" : "წაშლა",
-    "Today" : "დღეს",
-    "This week" : "ამ კვირაში",
     "Choose" : "აირჩიეთ",
     "No results" : "შედეგები არაა",
     "Favorites" : "რჩეულები",
@@ -148,6 +146,8 @@ OC.L10N.register(
     "Could not load your message" : "თქვენი წერილის ჩატვირთვა ვერ მოხერხდა",
     "Could not load the desired message" : "სასურველი წერილის ჩატვირთვა ვერ მოხერხდა",
     "Could not load the message" : "წერილის ჩატვირთვა ვერ მოხერხდა",
+    "Today" : "დღეს",
+    "This week" : "ამ კვირაში",
     "Error loading message" : "წერილის ჩატვირთვისას წარმოიშვა შეცდომა"
 },
 "nplurals=2; plural=(n!=1);");
