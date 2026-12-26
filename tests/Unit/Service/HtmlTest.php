@@ -487,6 +487,21 @@ final class HtmlTest extends TestCase {
 		$this->assertStringContainsString('/apps/mail/proxy?id=42', $result);
 	}
 
+	public function testSanitizeHtmlMailBodyKeepsLinkAroundTable(): void {
+		$result = $this->sanitizeMailBody(
+			'<a href="https://example.com/join"><table><tr><td>Click me</td></tr></table></a>'
+		);
+
+		$this->assertMatchesRegularExpression(
+			'#<a\b(?=[^>]*\bhref="https://example\.com/join")[^>]*><table>#',
+			$result
+		);
+		$this->assertStringContainsString('Click me', $result);
+		$this->assertStringContainsString('target="_blank"', $result);
+		$this->assertStringContainsString('rel="external noopener noreferrer"', $result);
+		$this->assertStringContainsString('</table></a>', $result);
+	}
+
 	public function testSanitizeHtmlMailBodyLeavesSiblingLinksUnchanged(): void {
 		$result = $this->sanitizeMailBody('<p><a href="https://a.example">one</a> and <a href="https://b.example">two</a></p>');
 
@@ -627,5 +642,63 @@ final class HtmlTest extends TestCase {
 		$sanitized = $html->sanitizeHtmlMailBody(1, '<img src="notes://server/image.png">', []);
 
 		self::assertStringNotContainsString('notes:', $sanitized);
+	}
+
+	public function testSanitizeHtmlMailBodyKeepsContentAfterSpacedStyleEndTag(): void {
+		// "</style >" is a valid end tag; the HTML 5 parse must not read the
+		// rest of the message as raw stylesheet text
+		$result = $this->sanitizeMailBody(
+			'<a href="https://x.example"><table><tr><td>t</td></tr></table></a>'
+			. '<style>p { color: red }</style ><p>Your invoice is ready.</p>'
+		);
+
+		$this->assertStringContainsString('Your invoice is ready.', $result);
+		$this->assertStringContainsString('</table></a>', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyClosesImplicitParagraphAndItemTags(): void {
+		// no link wrapping flow content: DOMLex/libxml2 parses this and closes
+		// the implied </p> and </li>, keeping the second step in its own item
+		$result = $this->sanitizeMailBody('<ol><li><p>Approve the draft<li><p>Send the invoice</ol>');
+
+		$this->assertMatchesRegularExpression('#<li><p>Approve the draft</p></li>#', $result);
+		$this->assertMatchesRegularExpression('#<li><p>Send the invoice</p></li>#', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyKeepsEuroEntityOnHtml5Path(): void {
+		// documents taking the HTML 5 parse path must not corrupt numeric
+		// entities — PH5P turned "&#x20AC;" into "&x20AC;" (see #14735)
+		$result = $this->sanitizeMailBody(
+			'<a href="https://x.example"><table><tr><td>t</td></tr></table></a>'
+			. '<p>Total: &#x20AC;5 and &#8364;10</p>'
+		);
+
+		$this->assertStringContainsString('€5', $result);
+		$this->assertStringContainsString('€10', $result);
+		$this->assertStringNotContainsString('&x20AC', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyKeepsAmbiguousAmpersandInHref(): void {
+		// "&region" without a semicolon inside an attribute is not an entity;
+		// PH5P decoded it to "®ion" (see #14735), the HTML 5 path must not
+		$result = $this->sanitizeMailBody(
+			'<a href="https://x.example/?a=1&region=us"><table><tr><td>t</td></tr></table></a>'
+		);
+
+		$this->assertMatchesRegularExpression('#href="https://x\.example/\?a=1&(amp;)?region=us"#', $result);
+		$this->assertStringNotContainsString('®ion', $result);
+	}
+
+	public function testSanitizeHtmlMailBodyKeepsLinkAroundTableAfterEmbeddedImage(): void {
+		// a large attribute inside the link (embedded base64 image) can make
+		// the flow-content gate's regex error out; that must still take the
+		// HTML 5 path and keep the table inside the link
+		$result = $this->sanitizeMailBody(
+			'<a href="https://x.example"><img src="data:image/png;base64,'
+			. str_repeat('QUJD', 12000)
+			. '"><table><tr><td>t</td></tr></table></a>'
+		);
+
+		$this->assertStringContainsString('</table></a>', $result);
 	}
 }
