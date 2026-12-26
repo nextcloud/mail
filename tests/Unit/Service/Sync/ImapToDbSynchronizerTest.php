@@ -664,6 +664,42 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->assertSame(['refresh', 'clear cache', 'refresh'], $steps);
 	}
 
+	public function testSyncUsesTheTokensStoredWhenItGotTheLocks(): void {
+		$client = $this->createInitialSyncFixture(['messages' => [], 'all' => true, 'total' => 0]);
+		[$account, $mailbox] = $this->createAccountAndCachedMailbox();
+		$this->mailboxMapper->method('lockForVanishedSync')
+			->willReturnCallback(function (): void {
+				$this->imapCalls[] = 'lock';
+			});
+		$this->mailboxMapper->method('reloadSyncTokens')
+			->willReturnCallback(function (Mailbox $mailbox): void {
+				$this->imapCalls[] = 'reload';
+				$mailbox->setSyncNewToken(null);
+				$mailbox->setSyncChangedToken(null);
+				$mailbox->setSyncVanishedToken(null);
+			});
+
+		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertSame(['lock', 'reload', 'token INBOX', 'findAll'], $this->imapCalls);
+	}
+
+	public function testClearCacheAlsoClearsTokensStoredSinceTheMailboxWasLoaded(): void {
+		[$account, $mailbox] = $this->createAccountAndMailbox();
+		$this->mailboxMapper->method('reloadSyncTokens')
+			->willReturnCallback(static function (Mailbox $mailbox): void {
+				$mailbox->setSyncNewToken('token');
+				$mailbox->setSyncChangedToken('token');
+				$mailbox->setSyncVanishedToken('token');
+				$mailbox->resetUpdatedFields();
+			});
+
+		$this->synchronizer->clearCache($account, $mailbox);
+
+		$this->assertFalse($mailbox->isCached());
+		$this->assertArrayHasKey('syncNewToken', $mailbox->getUpdatedFields());
+	}
+
 	public function testClearCacheClearsAndAnnouncesTheCacheInOneTransaction(): void {
 		[$account, $mailbox] = $this->createAccountAndCachedMailbox();
 		$steps = [];
