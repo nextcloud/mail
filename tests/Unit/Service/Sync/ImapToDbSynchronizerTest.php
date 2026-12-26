@@ -33,6 +33,7 @@ use OCA\Mail\Exception\MailboxLockedException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\UidValidityChangedException;
 use OCA\Mail\IMAP\MessageMapper as ImapMessageMapper;
+use OCA\Mail\IMAP\Sync\Request;
 use OCA\Mail\IMAP\Sync\Synchronizer;
 use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Protocol\ProtocolFactory;
@@ -511,6 +512,69 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->dispatcher->expects($this->once())
 			->method('dispatchTyped')
 			->with($this->isInstanceOf(SynchronizationEvent::class));
+
+		$this->synchronizer->syncAccount($account, $this->createStub(LoggerInterface::class));
+	}
+
+	public function testSyncAccountContinuesWithANewClientAfterAFailedMailbox(): void {
+		[$account, , $lostClient] = $this->createPartialSyncFixture();
+		[, , $newClient] = $this->createPartialSyncFixture();
+		$working = $this->createBackgroundMailbox(102);
+		$this->mailboxMapper->method('findAll')->willReturn([$this->createBackgroundMailbox(101), $working]);
+		$this->protocolFactory->method('imapClient')->willReturnOnConsecutiveCalls($lostClient, $newClient);
+		$this->protocolFactory->expects($this->once())->method('releaseClients')->with($account);
+		$this->imapSynchronizer->method('sync')
+			->willReturnCallback(static fn (Horde_Imap_Client_Base $client): array => $client === $lostClient
+				? throw new Horde_Imap_Client_Exception('connection lost')
+				: [[], [], []]);
+		$this->dispatcher->expects($this->once())
+			->method('dispatchTyped')
+			->with($this->isInstanceOf(SynchronizationEvent::class));
+
+		try {
+			$this->synchronizer->syncAccount($account, $this->createStub(LoggerInterface::class));
+			$this->fail('Expected a ServiceException');
+		} catch (ServiceException) {
+		}
+
+		$this->assertSame('newToken', $working->getSyncNewToken());
+	}
+
+	public function testSyncAccountLogsAllFailedMailboxesAndReportsTheFirst(): void {
+		[$account, , $client] = $this->createPartialSyncFixture();
+		$this->mailboxMapper->method('findAll')
+			->willReturn([$this->createBackgroundMailbox(101), $this->createBackgroundMailbox(102)]);
+		$this->protocolFactory->method('imapClient')->willReturn($client);
+		$this->imapSynchronizer->method('sync')->willThrowException(new Horde_Imap_Client_Exception('unreadable'));
+		$logger = $this->createMock(LoggerInterface::class);
+		$logger->expects($this->exactly(2))->method('error');
+
+		$this->expectException(ServiceException::class);
+		$this->expectExceptionMessage('Folder 101');
+
+		$this->synchronizer->syncAccount($account, $logger);
+	}
+
+	public static function provideFailuresThatStopTheAccountSync(): \Iterator {
+		yield 'failed login' => [new CouldNotConnectException(new Horde_Imap_Client_Exception('refused'), 'IMAP', 'imap.mail.test', 993), 1];
+		yield 'incomplete initial sync' => [new IncompleteSyncException('5000 of 9000 messages cached'), 0];
+	}
+
+	/** @dataProvider provideFailuresThatStopTheAccountSync */
+	public function testSyncAccountStopsAndReportsTheReason(ServiceException $reason, int $expectedEvents): void {
+		[$account, , $client] = $this->createPartialSyncFixture();
+		$this->mailboxMapper->method('findAll')
+			->willReturn([$this->createBackgroundMailbox(101), $this->createBackgroundMailbox(102), $this->createBackgroundMailbox(103)]);
+		$this->protocolFactory->method('imapClient')->willReturn($client);
+		$this->imapSynchronizer->expects($this->exactly(2))
+			->method('sync')
+			->willReturnCallback(static fn (Horde_Imap_Client_Base $client, Request $request): array => throw match ($request->getMailbox()) {
+				'Folder 101' => new Horde_Imap_Client_Exception('unreadable'),
+				'Folder 102' => $reason,
+			});
+		$this->dispatcher->expects($this->exactly($expectedEvents))->method('dispatchTyped');
+
+		$this->expectExceptionObject($reason);
 
 		$this->synchronizer->syncAccount($account, $this->createStub(LoggerInterface::class));
 	}
