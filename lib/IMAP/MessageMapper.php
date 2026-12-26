@@ -174,7 +174,7 @@ class MessageMapper {
 		}
 
 		$idsToFetch = new Horde_Imap_Client_Ids("$lower:$upper");
-		$actualPageSize = $this->getPageSize($client, $mailbox, $idsToFetch);
+		$actualPageSize = $this->countByIds($client, $mailbox, $idsToFetch);
 		$logger->debug("Built range for findAll: min=$min max=$max total=$total totalRange=$totalRange estimatedPageSize=$estimatedPageSize actualPageSize=$actualPageSize lower=$lower upper=$upper highestKnownUid=$highestKnownUid");
 		while ($actualPageSize > $maxResults) {
 			$logger->debug("Range for findAll matches too many messages: min=$min max=$max total=$total estimatedPageSize=$estimatedPageSize actualPageSize=$actualPageSize");
@@ -187,7 +187,7 @@ class MessageMapper {
 				$lower + 1_000_000, // Somewhat sensible number of UIDs that fit into memory (Horde_Imap_ClientId bloat)
 			);
 			$idsToFetch = new Horde_Imap_Client_Ids("$lower:$upper");
-			$actualPageSize = $this->getPageSize($client, $mailbox, $idsToFetch);
+			$actualPageSize = $this->countByIds($client, $mailbox, $idsToFetch);
 		}
 
 		$query = new Horde_Imap_Client_Fetch_Query();
@@ -199,6 +199,10 @@ class MessageMapper {
 				'ids' => $idsToFetch
 			]
 		);
+		// Horde returns nothing when a FETCH fails, but the messages may also have been deleted since they were counted
+		if ($actualPageSize > 0 && count($fetchResult) === 0 && $this->countByIds($client, $mailbox, $idsToFetch) > 0) {
+			throw new ServiceException("Mail server lists $actualPageSize messages of mailbox $mailbox, but does not return their UIDs");
+		}
 		$perf->step('fetch UIDs');
 		if (count($fetchResult) === 0) {
 			/*
@@ -1048,11 +1052,14 @@ class MessageMapper {
 		return false;
 	}
 
-	private function getPageSize(Horde_Imap_Client_Socket $client,
+	/**
+	 * @throws Horde_Imap_Client_Exception
+	 */
+	public function countByIds(Horde_Imap_Client_Base $client,
 		string $mailbox,
-		Horde_Imap_Client_Ids $idsToFetch): int {
+		Horde_Imap_Client_Ids $ids): int {
 		$rangeSearchQuery = new Horde_Imap_Client_Search_Query();
-		$rangeSearchQuery->ids($idsToFetch);
+		$rangeSearchQuery->ids($ids);
 		$rangeSearchResult = $client->search(
 			$mailbox,
 			$rangeSearchQuery,
