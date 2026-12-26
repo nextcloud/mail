@@ -500,7 +500,7 @@ OC.L10N.register(
     "{attendeeName} declined your invitation" : "{attendeeName} 已拒絕您的邀請",
     "{attendeeName} reacted to your invitation" : "{attendeeName} 已對您的邀請作出回應",
     "Failed to save your participation status" : "儲存您的參與狀態失敗",
-    "You accepted this invitation" : "您接受了此邀请",
+    "You accepted this invitation" : "您接受了此邀請",
     "You tentatively accepted this invitation" : "您暫時接受了此邀請",
     "You declined this invitation" : "您拒絕了此邀請",
     "You already reacted to this invitation" : "您已對此邀請作出回應",

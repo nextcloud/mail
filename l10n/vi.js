@@ -53,6 +53,7 @@ OC.L10N.register(
     "General" : "Tổng hợp",
     "Add mail account" : "Thêm tài khoản mail",
     "Appearance" : "Giao diện",
+    "Layout" : "Bố cục",
     "List" : "Danh sách",
     "Newest first" : "Mới nhất trước",
     "Oldest first" : "Cũ nhất trước",
