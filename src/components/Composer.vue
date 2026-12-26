@@ -1292,20 +1292,23 @@ export default {
 		}
 
 		// Add messages forwarded as attachments
+		const forwardedAttachments = []
 		for (const id of this.forwardedMessages) {
 			const env = this.mainStore.getEnvelope(id)
 			if (!env) {
-				// TODO: also happens when the composer page is reloaded
 				showError(t('mail', 'Message {id} could not be found', {
 					id,
 				}))
 				continue
 			}
 
-			this.bus.emit('on-add-message-as-attachment', {
+			forwardedAttachments.push({
 				id,
 				fileName: env.subject + '.eml',
 			})
+		}
+		if (forwardedAttachments.length > 0) {
+			this.bus.emit('on-add-messages-as-attachments', forwardedAttachments)
 		}
 
 		// Set custom date and time picker value if initialized with custom send at value
