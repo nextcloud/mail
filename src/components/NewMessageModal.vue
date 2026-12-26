@@ -33,6 +33,7 @@
 					variant="tertiary-no-background"
 					:aria-label="largerModal ? t('mail', 'Exit full screen') : t('mail', 'Full screen')"
 					:title="largerModal ? t('mail', 'Exit full screen') : t('mail', 'Full screen')"
+					:disabled="savingModalSize"
 					@click="onMaximize">
 					<template #icon>
 						<MaximizeIcon v-if="!largerModal" :size="20" />
@@ -233,7 +234,7 @@ export default {
 			modalFirstOpen: true,
 			cookedComposerData: undefined,
 			changed: false,
-			largerModal: false,
+			savingModalSize: false,
 			additionalTrapElements: [],
 			recipient: {
 				name: '',
@@ -287,6 +288,10 @@ export default {
 			return this.composerData?.smartReply ?? null
 		},
 
+		largerModal() {
+			return this.mainStore.getPreference('modal-size') === 'large'
+		},
+
 		showRecipientPane() {
 			return this.composerData.to
 				&& this.composerData.to.length > 0
@@ -313,7 +318,6 @@ export default {
 	async mounted() {
 		await this.$nextTick()
 		this.updateCookedComposerData()
-		await this.openModalSize()
 	},
 
 	beforeUnmount() {
@@ -321,24 +325,16 @@ export default {
 	},
 
 	methods: {
-		async openModalSize() {
-			try {
-				const sizePreference = this.mainStore.getPreference('modal-size')
-				this.largerModal = sizePreference === 'large'
-			} catch (error) {
-				logger.error('Error getting modal size preference', { error })
-			}
-		},
-
 		async onMaximize() {
-			this.largerModal = !this.largerModal
+			this.savingModalSize = true
 			try {
-				await this.mainStore.savePreference({
-					key: 'modal-size',
-					value: this.largerModal ? 'large' : 'normal',
-				})
+				await this.mainStore.saveModalSize(this.largerModal ? 'normal' : 'large')
 			} catch (error) {
-				logger.error('Failed to save preference', { error })
+				logger.error('Failed to save the composer size', { error })
+				// TRANSLATORS The composer can be shown in a larger size ("full screen"). This choice is saved on the server.
+				showError(t('mail', 'Could not save the composer size'))
+			} finally {
+				this.savingModalSize = false
 			}
 		},
 
