@@ -1001,6 +1001,24 @@ final class MessageMapperTest extends TestCase {
 		self::assertSame(array_reverse($ids), $byIds);
 	}
 
+	public function testFindDeletedUids(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$this->insertMessage(1, 1);
+		$this->insertMessage(2, 1);
+		$this->insertMessage(3, 1);
+		$this->insertMessage(4, 2);
+		$qb = $this->db->getQueryBuilder();
+		$qb->update($this->mapper->getTableName())
+			->set('flag_deleted', $qb->createNamedParameter(true, IQueryBuilder::PARAM_BOOL))
+			->where($qb->expr()->in('uid', $qb->createNamedParameter([2, 3, 4], IQueryBuilder::PARAM_INT_ARRAY)))
+			->executeStatement();
+
+		$uids = $this->mapper->findDeletedUids($mailbox);
+
+		self::assertEqualsCanonicalizing([2, 3], $uids);
+	}
+
 	public function testDeleteByUid(): void {
 		$mailbox = new Mailbox();
 		$mailbox->setId(1);

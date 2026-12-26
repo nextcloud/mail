@@ -515,8 +515,17 @@ class ImapToDbSynchronizer {
 				Horde_Imap_Client::SYNC_FLAGSUIDS,
 			);
 			$perf->step('get changed message UIDs via Horde');
+			if ($knownUids !== null) {
+				// Cached \Deleted messages are not in $uids, so their changes are not reported. Check those the server
+				// no longer marks as deleted, so an undeleted message does not stay hidden until a full sync.
+				$cachedDeletedUids = $this->dbMapper->findDeletedUids($mailbox);
+				if ($cachedDeletedUids !== []) {
+					$serverDeletedUids = $this->imapMapper->getFlagged($client, $mailbox, Horde_Imap_Client::FLAG_DELETED);
+					$changedUids = array_merge($changedUids, array_diff($cachedDeletedUids, $serverDeletedUids));
+				}
+			}
 			// QRESYNC can report new messages as changed too. They were just stored with their current flags.
-			$changedUids = array_diff($changedUids, $newUids);
+			$changedUids = array_diff(array_unique($changedUids), $newUids);
 
 			foreach (array_chunk($changedUids, self::PARTIAL_SYNC_CHUNK_SIZE) as $chunk) {
 				$dbMessages = $this->fetchDbMessages($client, $account, $mailbox, $chunk);
