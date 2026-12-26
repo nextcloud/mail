@@ -59,7 +59,7 @@ class ImapToDbSynchronizer {
 
 	/** @var int */
 	public const MAX_NEW_MESSAGES = 5000;
-	public const PARTIAL_SYNC_CHUNK_SIZE = 500;
+	public const SYNC_CHUNK_SIZE = 500;
 	public const RETRY_CHUNK_SIZE = 50;
 	public const REFUSAL_SAMPLE_SIZE = 30;
 	/** Longer than Horde's read timeout of two minutes, so that one hanging FETCH does not end the sample */
@@ -382,41 +382,46 @@ class ImapToDbSynchronizer {
 			$this->mailboxMapper->update($mailbox);
 		}
 
-		// Use a no-cache client for findAll. Horde accumulates cache state on
-		// every iteration of the findAll loop, causing a memory leak on large
-		// mailboxes (commit e50c214ff).
+		// Use a no-cache client to fetch the messages. Horde accumulates cache
+		// state with every chunk, causing a memory leak on large mailboxes
+		// (commit e50c214ff).
 		$noCacheClient = $this->protocolFactory->imapClient($account, false);
-		$highestKnownUid = $this->dbMapper->findHighestUid($mailbox);
+		$highestKnownUid = $this->dbMapper->findHighestUid($mailbox) ?? 0;
+		$hasStoredMessages = false;
 		try {
-			$imapMessages = $this->imapMapper->findAll(
-				$noCacheClient,
-				$mailbox->getName(),
-				self::MAX_NEW_MESSAGES,
-				$highestKnownUid ?? 0,
-				$logger,
-				$perf,
-				$account->getUserId(),
-			);
-			$perf->step(sprintf('fetch %d messages from IMAP', count($imapMessages)));
+			do {
+				$page = $this->imapMapper->findNextUids(
+					$noCacheClient,
+					$mailbox->getName(),
+					self::MAX_NEW_MESSAGES,
+					$highestKnownUid,
+					$logger,
+					$perf,
+				);
+
+				foreach (array_chunk($page['uids'], self::SYNC_CHUNK_SIZE) as $chunk) {
+					$highestKnownUid = max($chunk);
+					$dbMessages = $this->fetchDbMessages($noCacheClient, $account, $mailbox, $chunk, $criteria);
+					if ($dbMessages === []) {
+						continue;
+					}
+
+					$this->dbMapper->insertBulk($account, ...$dbMessages);
+					$hasStoredMessages = true;
+					$perf->step(sprintf('fetch and persist %d messages', count($dbMessages)));
+				}
+				// The next run would start at the same page if the server can't read any message of this one
+			} while (!$hasStoredMessages && !$page['all']);
 		} catch (Horde_Imap_Client_Exception $e) {
 			throw new ServiceException('Can not get messages from mailbox ' . $mailbox->getName() . ': ' . $e->getMessage(), 0, $e);
 		}
 
-		foreach (array_chunk($imapMessages['messages'], 500) as $chunk) {
-			$this->refreshLocks($criteria, $mailbox);
-			$messages = array_map(static fn (IMAPMessage $imapMessage) => $imapMessage->toDbMessage($mailbox->getId(), $account->getMailAccount()), $chunk);
-			$this->dbMapper->insertBulk($account, ...$messages);
-			$perf->step(sprintf('persist %d messages in database', count($chunk)));
-			// Free the memory
-			unset($messages);
-		}
-
-		if (!$imapMessages['all']) {
+		if (!$page['all']) {
 			// We might need more attempts to fill the cache
 			$loggingMailboxId = $account->getId() . ':' . $mailbox->getName();
-			$total = $imapMessages['total'];
-			$cached = count($this->dbMapper->findAllUids($mailbox));
-			$perf->step('find number of cached UIDs');
+			$total = $page['total'];
+			$cached = $this->dbMapper->countByMailbox($mailbox);
+			$perf->step('find number of cached messages');
 
 			$perf->end();
 			throw new IncompleteSyncException("Initial sync is not complete for $loggingMailboxId ($cached of $total messages cached).");
@@ -497,7 +502,7 @@ class ImapToDbSynchronizer {
 				]);
 			}
 
-			foreach (array_chunk($newUids, self::PARTIAL_SYNC_CHUNK_SIZE) as $chunk) {
+			foreach (array_chunk($newUids, self::SYNC_CHUNK_SIZE) as $chunk) {
 				$dbMessages = $this->fetchDbMessages($fetchClient, $account, $mailbox, $chunk, $criteria);
 				if ($dbMessages === []) {
 					continue;
@@ -548,7 +553,7 @@ class ImapToDbSynchronizer {
 			// QRESYNC can report new messages as changed too. They were just stored with their current flags.
 			$changedUids = array_diff($changedUids, $newUids);
 
-			foreach (array_chunk($changedUids, self::PARTIAL_SYNC_CHUNK_SIZE) as $chunk) {
+			foreach (array_chunk($changedUids, self::SYNC_CHUNK_SIZE) as $chunk) {
 				$dbMessages = $this->fetchDbMessages($fetchClient, $account, $mailbox, $chunk, $criteria);
 				if ($dbMessages === []) {
 					continue;
@@ -572,7 +577,7 @@ class ImapToDbSynchronizer {
 			);
 			$perf->step('get vanished message UIDs via Horde');
 
-			foreach (array_chunk($vanishedUids, self::PARTIAL_SYNC_CHUNK_SIZE) as $chunk) {
+			foreach (array_chunk($vanishedUids, self::SYNC_CHUNK_SIZE) as $chunk) {
 				$this->refreshLocks($criteria, $mailbox);
 				$this->dbMapper->deleteByUid($mailbox, ...$chunk);
 			}
@@ -611,7 +616,7 @@ class ImapToDbSynchronizer {
 		$imapMessages = [];
 		$remainingUids = $uids;
 		// A single message that the server can't read makes the whole FETCH fail, so smaller groups find the others
-		foreach ([self::PARTIAL_SYNC_CHUNK_SIZE, self::RETRY_CHUNK_SIZE, 1] as $groupSize) {
+		foreach ([self::SYNC_CHUNK_SIZE, self::RETRY_CHUNK_SIZE, 1] as $groupSize) {
 			$missingUids = [];
 			foreach (array_chunk($remainingUids, $groupSize) as $group) {
 				$found = $this->imapMapper->findByIds($client, $mailbox->getName(), $group, $account->getUserId());

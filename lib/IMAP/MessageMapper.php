@@ -81,25 +81,24 @@ class MessageMapper {
 	}
 
 	/**
+	 * The UIDs are in ascending order, a failed sync resumes after the highest one it stored
+	 *
 	 * @return array{
-	 *     messages: list<IMAPMessage>,
+	 *     uids: int[],
 	 *     all: bool,
 	 *     total: int,
 	 * }
 	 *
-	 * @throws DoesNotExistException
 	 * @throws Horde_Imap_Client_Exception
 	 * @throws Horde_Imap_Client_Exception_NoSupportExtension
-	 * @throws Horde_Mime_Exception
 	 * @throws ServiceException
 	 */
-	public function findAll(Horde_Imap_Client_Socket $client,
+	public function findNextUids(Horde_Imap_Client_Base $client,
 		string $mailbox,
 		int $maxResults,
 		int $highestKnownUid,
 		LoggerInterface $logger,
-		PerformanceLoggerTask $perf,
-		string $userId): array {
+		PerformanceLoggerTask $perf): array {
 		/**
 		 * To prevent memory exhaustion, we don't want to just ask for a list of
 		 * all UIDs and limit them client-side. Instead, we can (hopefully
@@ -129,7 +128,7 @@ class MessageMapper {
 			$perf->step('No data in mailbox');
 			// Nothing to fetch for this mailbox
 			return [
-				'messages' => [],
+				'uids' => [],
 				'all' => true,
 				'total' => $total,
 			];
@@ -165,9 +164,9 @@ class MessageMapper {
 			$lower + 1_000_000, // Somewhat sensible number of UIDs that fit into memory (Horde_Imap_ClientId bloat)
 		);
 		if ($lower > $upper) {
-			$logger->debug("Range for findAll did not find any (not already known) messages and all messages of mailbox $mailbox have been fetched.");
+			$logger->debug("Range for findNextUids did not find any (not already known) messages and all messages of mailbox $mailbox have been fetched.");
 			return [
-				'messages' => [],
+				'uids' => [],
 				'all' => true,
 				'total' => 0,
 			];
@@ -175,9 +174,9 @@ class MessageMapper {
 
 		$idsToFetch = new Horde_Imap_Client_Ids("$lower:$upper");
 		$actualPageSize = $this->countByIds($client, $mailbox, $idsToFetch);
-		$logger->debug("Built range for findAll: min=$min max=$max total=$total totalRange=$totalRange estimatedPageSize=$estimatedPageSize actualPageSize=$actualPageSize lower=$lower upper=$upper highestKnownUid=$highestKnownUid");
+		$logger->debug("Built range for findNextUids: min=$min max=$max total=$total totalRange=$totalRange estimatedPageSize=$estimatedPageSize actualPageSize=$actualPageSize lower=$lower upper=$upper highestKnownUid=$highestKnownUid");
 		while ($actualPageSize > $maxResults) {
-			$logger->debug("Range for findAll matches too many messages: min=$min max=$max total=$total estimatedPageSize=$estimatedPageSize actualPageSize=$actualPageSize");
+			$logger->debug("Range for findNextUids matches too many messages: min=$min max=$max total=$total estimatedPageSize=$estimatedPageSize actualPageSize=$actualPageSize");
 
 			$estimatedPageSize = (int)((float)$estimatedPageSize / 2.0);
 
@@ -199,12 +198,22 @@ class MessageMapper {
 				'ids' => $idsToFetch
 			]
 		);
+		$perf->step('fetch UIDs');
+		$uidCandidates = array_filter(
+			array_map(
+				static fn (Horde_Imap_Client_Data_Fetch $data) => $data->getUid(),
+				iterator_to_array($fetchResult)
+			),
+
+			static fn (int $uid)
+				// Don't load the ones we already know. A server may add messages outside of the range if they changed just now.
+				=> $uid > $highestKnownUid && $uid <= $upper
+		);
 		// Horde returns nothing when a FETCH fails, but the messages may also have been deleted since they were counted
-		if ($actualPageSize > 0 && count($fetchResult) === 0 && $this->countByIds($client, $mailbox, $idsToFetch) > 0) {
+		if ($actualPageSize > 0 && $uidCandidates === [] && $this->countByIds($client, $mailbox, $idsToFetch) > 0) {
 			throw new ServiceException("Mail server lists $actualPageSize messages of mailbox $mailbox, but does not return their UIDs");
 		}
-		$perf->step('fetch UIDs');
-		if (count($fetchResult) === 0) {
+		if ($uidCandidates === []) {
 			/*
 			 * There were no messages in this range.
 			 * This means we should try again until there is a
@@ -213,22 +222,12 @@ class MessageMapper {
 			 * We take $upper as the lowest known UID as we just found out that
 			 * there is nothing to fetch in $highestKnownUid:$upper
 			 */
-			$logger->debug('Range for findAll did not find any messages. Trying again with a succeeding range');
+			$logger->debug('Range for findNextUids did not find any messages. Trying again with a succeeding range');
 			// Clean up some unused variables before recursion
 			unset($fetchResult, $idsToFetch, $query);
 			$perf->step('free memory before recursion');
-			return $this->findAll($client, $mailbox, $maxResults, $upper, $logger, $perf, $userId);
+			return $this->findNextUids($client, $mailbox, $maxResults, $upper, $logger, $perf);
 		}
-		$uidCandidates = array_filter(
-			array_map(
-				static fn (Horde_Imap_Client_Data_Fetch $data) => $data->getUid(),
-				iterator_to_array($fetchResult)
-			),
-
-			static fn (int $uid)
-				// Don't load the ones we already know
-				=> $uid > $highestKnownUid
-		);
 		$uidsToFetch = array_slice(
 			$uidCandidates,
 			0,
@@ -236,23 +235,17 @@ class MessageMapper {
 		);
 		$perf->step('calculate UIDs to fetch');
 		$highestUidToFetch = $uidsToFetch[count($uidsToFetch) - 1];
-		$logger->debug(sprintf("Range for findAll min=$min max=$max found %d messages, %d left after filtering. Highest UID to fetch is %d", count($uidCandidates), count($uidsToFetch), $highestUidToFetch));
-		$fetchRange = min($uidsToFetch) . ':' . max($uidsToFetch);
-		if ($highestUidToFetch === $max) {
+		$logger->debug(sprintf("Range for findNextUids min=$min max=$max found %d messages, %d left after filtering. Highest UID to fetch is %d", count($uidCandidates), count($uidsToFetch), $highestUidToFetch));
+		// There may be no message with the UID $max anymore
+		$all = $upper === $max && count($uidCandidates) <= $maxResults;
+		if ($all) {
 			$logger->debug("All messages of mailbox $mailbox have been fetched");
 		} else {
-			$logger->debug("Mailbox $mailbox has more messages to fetch: $fetchRange");
+			$logger->debug("Mailbox $mailbox has more messages to fetch");
 		}
-		$messages = $this->findByIds(
-			$client,
-			$mailbox,
-			new Horde_Imap_Client_Ids($fetchRange),
-			$userId,
-		);
-		$perf->step('find IMAP messages by UID');
 		return [
-			'messages' => $messages,
-			'all' => $highestUidToFetch === $max,
+			'uids' => $uidsToFetch,
+			'all' => $all,
 			'total' => $total,
 		];
 	}
