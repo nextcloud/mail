@@ -579,6 +579,44 @@ final class MessageMapperTest extends TestCase {
 		self::assertSame(['uids' => [1, 2, 3], 'all' => false, 'total' => 90000], $result);
 	}
 
+	public function testFindNextUidsListsFullPagesUpToTheLimit(): void {
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->method('search')
+			->willReturnCallback(static fn (string $mailbox, $query) => $query === null
+				? ['min' => 1, 'max' => 90000, 'count' => 90000]
+				: ['count' => 0]);
+		$ranges = [];
+		$client->method('fetch')
+			->willReturnCallback(function (string $mailbox, Horde_Imap_Client_Fetch_Query $query, array $options) use (&$ranges): Horde_Imap_Client_Fetch_Results {
+				$ranges[] = $options['ids']->tostring;
+				return count($ranges) === 1 ? new Horde_Imap_Client_Fetch_Results() : $this->createUidResults(5500);
+			});
+
+		$result = $this->mapper->findNextUids(
+			$client,
+			'inbox',
+			5000,
+			0,
+			$this->createMock(LoggerInterface::class),
+			$this->createMock(PerformanceLoggerTask::class),
+			6000,
+		);
+
+		self::assertSame(['1:5002', '5003:5999'], $ranges);
+		self::assertSame(['uids' => [5500], 'all' => true, 'total' => 90000], $result);
+	}
+
+	public function testCountByIdsWithManyMessages(): void {
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->expects(self::exactly(3))
+			->method('search')
+			->willReturnOnConsecutiveCalls(['count' => 2000], ['count' => 0], ['count' => 7]);
+
+		$count = $this->mapper->countByIds($client, 'inbox', range(1, 10000, 2));
+
+		self::assertSame(2007, $count);
+	}
+
 	public function testFindNextUidsIsCompleteWhenTheLastUidIsGone(): void {
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);
 		$client->method('search')
