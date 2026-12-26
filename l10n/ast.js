@@ -225,6 +225,7 @@ OC.L10N.register(
     "Tags" : "Etiquetes",
     "Select tags" : "Seleicionar etiquetes",
     "Clear" : "Borrar",
+    "More information" : "Más información",
     "Sieve Port" : "Puertu de sieve",
     "Custom" : "Personalizar",
     "Sieve User" : "Usuariu de sieve",
