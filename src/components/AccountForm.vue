@@ -705,20 +705,38 @@ export default {
 				const account = await this.mainStore.updateAccount({
 					...data,
 					accountId: this.account.id,
+					// An OAuth account whose grant expired has no usable token
+					// yet: syncing here fails before consent can renew it
+					...(this.useOauth ? { sync: false } : {}),
 				})
 				if (this.useOauth) {
 					try {
 						await this.requestOauthConsent(account, true)
 					} catch (e) {
-						// Undo changes
+						// Undo changes — the API expects accountName, the
+						// stored account object carries it as name
 						await this.mainStore.updateAccount({
 							...oldAccountData,
 							accountId: oldAccountData.id,
+							accountName: oldAccountData.name,
+							sync: false,
 						})
 						logger.info(`Account ${account.id} update undone`)
 						throw e
 					}
 					this.clearFeedback()
+
+					// Nothing synced while the grant was dead, so pull mailboxes
+					// now that a fresh token exists. The account is reconnected
+					// either way, a failure here is not a failed reconnect.
+					const stored = this.mainStore.accountsUnmapped[account.id]
+					if (stored) {
+						try {
+							await this.mainStore.syncMailboxesForAccount(stored)
+						} catch (e) {
+							logger.error('Could not sync mailboxes after reconnecting', { error: e })
+						}
+					}
 				}
 				this.feedback = t('mail', 'Account updated')
 			}
