@@ -32,6 +32,7 @@ use OCA\Mail\Service\Html;
 use OCA\Mail\Service\PhishingDetection\PhishingDetectionService;
 use OCA\Mail\Service\SmimeService;
 use OCP\AppFramework\Db\DoesNotExistException;
+use function mb_scrub;
 use function str_starts_with;
 use function strtolower;
 
@@ -256,7 +257,7 @@ class ImapMessageFetcher {
 
 		return new IMAPMessage(
 			$this->uid,
-			$messageId->ids[0] ?? '',
+			mb_scrub($messageId->ids[0] ?? '', 'UTF-8'),
 			$fetch->getFlags(),
 			AddressList::fromHorde($envelope->from),
 			AddressList::fromHorde($envelope->to),
@@ -280,7 +281,7 @@ class ImapMessageFetcher {
 			$this->unsubscribeUrl,
 			$this->isOneClickUnsubscribe,
 			$this->unsubscribeMailto,
-			$inReplyTo->ids[0] ?? '',
+			mb_scrub($inReplyTo->ids[0] ?? '', 'UTF-8'),
 			$isEncrypted,
 			$isSigned,
 			$signatureIsValid,
@@ -569,7 +570,7 @@ class ImapMessageFetcher {
 
 		$references = $parsedHeaders->getHeader('references');
 		if ($references !== null) {
-			$this->rawReferences = $references->value_single;
+			$this->rawReferences = mb_scrub($references->value_single, 'UTF-8');
 		}
 
 		$dispositionNotificationTo = $parsedHeaders->getHeader('disposition-notification-to');

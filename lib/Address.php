@@ -12,6 +12,7 @@ namespace OCA\Mail;
 use Horde_Mail_Rfc822_Address;
 use JsonSerializable;
 use ReturnTypeWillChange;
+use function mb_scrub;
 
 /**
  * @psalm-immutable
@@ -50,7 +51,7 @@ class Address implements JsonSerializable {
 			return $this->getEmail();
 		}
 		$personal = trim(explode('<', $personal)[0]); // Remove the email part if present
-		return $personal;
+		return mb_scrub($personal, 'UTF-8');
 	}
 
 	/**
