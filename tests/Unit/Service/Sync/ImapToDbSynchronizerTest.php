@@ -225,10 +225,9 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	}
 
 	public function testPartialSyncFetchesNewMessagesInAscendingChunks(): void {
-		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture(storedUids: range(1, 100));
 		$chunkSize = ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE;
 		$this->mockImapSync(array_reverse(range(1, 100 + 2 * $chunkSize + 1)), []);
-		$this->dbMapper->method('findHighestUid')->willReturn(100);
 		$this->recordFetchedChunks($client);
 		$this->dbMapper->expects($this->exactly(3))
 			->method('insertBulk');
@@ -248,9 +247,8 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	}
 
 	public function testPartialSyncDoesNotFetchKnownMessagesButRebuildsTheirThreads(): void {
-		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture(storedUids: range(1, 100));
 		$this->mockImapSync(range(1, 100), []);
-		$this->dbMapper->method('findHighestUid')->willReturn(100);
 		$this->imapMapper->expects($this->never())
 			->method('findByIds');
 		$this->dbMapper->expects($this->never())
@@ -268,11 +266,22 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->assertTrue($rebuildThreads);
 	}
 
+	public function testPartialSyncStoresMailThatArrivedBeforeAMovedMessage(): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture(storedUids: [1, 2, 3, 5]);
+		$this->mockImapSync([4, 5], []);
+		$this->recordFetchedChunks($client);
+		$this->dbMapper->expects($this->once())
+			->method('insertBulk');
+
+		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertSame([[4]], $this->fetchedChunks);
+	}
+
 	public function testPartialSyncSkipsNewChunksWithoutMessages(): void {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
 		$chunkSize = ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE;
 		$this->mockImapSync(range(1, $chunkSize + 100), []);
-		$this->dbMapper->method('findHighestUid')->willReturn(null);
 		$this->imapMapper->method('findByIds')
 			->willReturnCallback(fn (Horde_Imap_Client_Base $client, string $mailbox, array $uids): array => match ($uids[0]) {
 				1 => [],
@@ -297,7 +306,6 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
 		$chunkSize = ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE;
 		$this->mockImapSync(range(1, 2 * $chunkSize), []);
-		$this->dbMapper->method('findHighestUid')->willReturn(null);
 		$this->imapMapper->method('findByIds')
 			->willReturnCallback(fn (Horde_Imap_Client_Base $client, string $mailbox, array $uids): array => match ($uids[0]) {
 				1 => $this->stubImapMessages($uids),
@@ -583,7 +591,6 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
 		$chunkSize = ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE;
 		$this->mockImapSync(range(1, 2 * $chunkSize), []);
-		$this->dbMapper->method('findHighestUid')->willReturn(null);
 		$this->recordFetchedChunks($client);
 		$mailbox->setSyncNewLock(1000);
 		$mailbox->setSyncChangedLock(1000);
@@ -655,7 +662,6 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$chunkSize = ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE;
 		$changedStart = $chunkSize + 1;
 		$this->mockImapSync(range(1, 10), range($changedStart, $changedStart + $chunkSize));
-		$this->dbMapper->method('findHighestUid')->willReturn(null);
 		$this->imapMapper->method('findByIds')
 			->willReturnCallback(fn (Horde_Imap_Client_Base $client, string $mailbox, array $uids): array => match ($uids[0]) {
 				1, $changedStart => $this->stubImapMessages($uids),
@@ -683,9 +689,8 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	}
 
 	public function testPartialSyncDoesNotFetchNewMessagesAgainAsChanged(): void {
-		[$account, $mailbox, $client] = $this->createPartialSyncFixture(qresync: true);
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture(qresync: true, storedUids: range(1, 10));
 		$this->mockImapSync(range(11, 30), [5, ...range(11, 30)], hasQresync: true);
-		$this->dbMapper->method('findHighestUid')->willReturn(10);
 		$this->mailManager->method('isPermflagsEnabled')->willReturn(true);
 		$this->recordFetchedChunks($client);
 		$this->recordBulkUpdates();
@@ -704,9 +709,8 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	}
 
 	public function testPartialSyncUpdatesNewMessagesStoredByAnEarlierRun(): void {
-		[$account, $mailbox, $client] = $this->createPartialSyncFixture(qresync: true);
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture(qresync: true, storedUids: range(1, 10));
 		$this->mockImapSync(range(5, 30), range(5, 30), hasQresync: true);
-		$this->dbMapper->method('findHighestUid')->willReturn(10);
 		$this->recordFetchedChunks($client);
 		$this->recordBulkUpdates();
 		$this->dbMapper->expects($this->once())
@@ -724,9 +728,8 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	}
 
 	public function testPartialSyncWithoutQresyncOnlyUpdatesChangedMessages(): void {
-		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture(storedUids: range(1, 10));
 		$this->mockImapSync(range(11, 30), [5]);
-		$this->dbMapper->method('findHighestUid')->willReturn(10);
 		$this->recordFetchedChunks($client);
 		$this->recordBulkUpdates();
 
@@ -787,9 +790,11 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	}
 
 	/**
+	 * @param int[] $storedUids
+	 *
 	 * @return array{Account, Mailbox, Horde_Imap_Client_Socket&MockObject}
 	 */
-	private function createPartialSyncFixture(bool $qresync = false): array {
+	private function createPartialSyncFixture(bool $qresync = false, array $storedUids = []): array {
 		[$account, $mailbox] = $this->createAccountAndCachedMailbox();
 		$capability = $this->createStub(Horde_Imap_Client_Data_Capability_Imap::class);
 		$capability->method('isEnabled')->willReturnCallback(static fn (string $extension): bool => $qresync && $extension === 'QRESYNC');
@@ -797,6 +802,8 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$client->method('__get')->willReturnMap([['capability', $capability]]);
 		$this->recordSyncToken($client);
 		$this->dbMapper->method('findAllUids')->willReturn([]);
+		$this->dbMapper->method('findStoredUids')
+			->willReturnCallback(static fn (Mailbox $mailbox, array $uids): array => array_intersect($uids, $storedUids));
 		return [$account, $mailbox, $client];
 	}
 
