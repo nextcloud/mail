@@ -192,6 +192,7 @@ OC.L10N.register(
     "Pick an end date" : "Выберыце дату заканчэння",
     "Tags" : "Тэгі",
     "Clear" : "Ачысціць",
+    "More information" : "Больш інфармацыі",
     "Custom" : "Карыстальніцкі",
     "Signature …" : "Подпіс …",
     "Change tag color" : "Змяніць колер тэга",
