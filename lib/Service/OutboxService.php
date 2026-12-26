@@ -28,6 +28,10 @@ use Throwable;
 
 class OutboxService {
 	public const MAX_RETRY_PERIOD = 24 * 60 * 60;
+	private const NOT_RETRIED_STATUSES = [
+		LocalMessage::STATUS_ERROR,
+		LocalMessage::STATUS_MESSAGE_TOO_LARGE,
+	];
 
 	/** @var IEventDispatcher */
 	private $eventDispatcher;
@@ -193,8 +197,7 @@ class OutboxService {
 				continue;
 			}
 
-			if ($message->getStatus() === LocalMessage::STATUS_ERROR) {
-				// Skip messages with status error
+			if (in_array($message->getStatus(), self::NOT_RETRIED_STATUSES, true)) {
 				continue;
 			}
 
@@ -210,7 +213,7 @@ class OutboxService {
 				if (in_array($status, [null, LocalMessage::STATUS_RAW, LocalMessage::STATUS_NO_SENT_MAILBOX, LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL], true)) {
 					continue;
 				}
-				if ($status !== LocalMessage::STATUS_ERROR && $now - (int)$message->getSendAt() < self::MAX_RETRY_PERIOD) {
+				if (!in_array($status, self::NOT_RETRIED_STATUSES, true) && $now - (int)$message->getSendAt() < self::MAX_RETRY_PERIOD) {
 					continue;
 				}
 				$result->setFailed(true);

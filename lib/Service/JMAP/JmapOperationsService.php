@@ -1282,9 +1282,14 @@ class JmapOperationsService {
 	/**
 	 * Upload a blob (e.g. attachment content) to the remote storage and return its blob id.
 	 *
+	 * @throws JmapException if the content is larger than the server accepts
 	 * @throws ServiceException if the upload fails or does not return a blob id
 	 */
 	public function attachmentUpload(string $mimeType, string $content): string {
+		$limit = $this->dataStore->sessionData()?->coreCapability()?->maxSizeUpload();
+		if ($limit !== null && strlen($content) > $limit) {
+			throw new JmapException("Upload exceeds the server limit of $limit bytes", 'tooLarge');
+		}
 		try {
 			$response = json_decode($this->dataStore->upload($this->account(), $mimeType, $content), true, 512, JSON_THROW_ON_ERROR);
 		} catch (Throwable $e) {

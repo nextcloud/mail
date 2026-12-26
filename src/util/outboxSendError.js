@@ -7,6 +7,7 @@ import { getLanguage, n, t } from '@nextcloud/l10n'
 import {
 	STATUS_GOVERNANCE_LABEL_FAIL,
 	STATUS_IMAP_SENT_MAILBOX_FAIL,
+	STATUS_MESSAGE_TOO_LARGE,
 	STATUS_NO_SENT_MAILBOX,
 	STATUS_RATELIMIT,
 	STATUS_SMIME_ENCRYPT_CERT,
@@ -37,7 +38,11 @@ const SMIME_STATUSES = [
 export function getSendErrorMessage(message) {
 	const rejectedRecipients = message?.rejectedRecipients ?? []
 	if (rejectedRecipients.length > 0) {
-		return n('mail', 'The mail server rejected the recipient {recipients}. Check the address and try again.', 'The mail server rejected the recipients {recipients}. Check the addresses and try again.', rejectedRecipients.length, { recipients: new Intl.ListFormat(getLanguage(), { type: 'conjunction' }).format(rejectedRecipients) }, { escape: false })
+		const recipients = new Intl.ListFormat(getLanguage(), { type: 'conjunction' }).format(rejectedRecipients)
+		if (message.status === STATUS_MESSAGE_TOO_LARGE) {
+			return t('mail', 'The message is too large for {recipients}. Remove attachments or share them as a link and try again.', { recipients }, { escape: false })
+		}
+		return n('mail', 'The mail server rejected the recipient {recipients}. Check the address and try again.', 'The mail server rejected the recipients {recipients}. Check the addresses and try again.', rejectedRecipients.length, { recipients }, { escape: false })
 	}
 
 	switch (message?.status) {
@@ -47,6 +52,8 @@ export function getSendErrorMessage(message) {
 			return t('mail', 'You are trying to send to many recipients in To and/or Cc. Consider using Bcc to hide recipient addresses.')
 		case STATUS_RATELIMIT:
 			return t('mail', 'You sent too many messages in a short time. Please try again later.')
+		case STATUS_MESSAGE_TOO_LARGE:
+			return t('mail', 'The message is too large for the mail server. Remove attachments or share them as a link and try again.')
 		case STATUS_SMTP_SEND_FAIL:
 			return t('mail', 'The mail server could not accept the message right now. It will be sent again automatically later.')
 		case STATUS_IMAP_SENT_MAILBOX_FAIL:

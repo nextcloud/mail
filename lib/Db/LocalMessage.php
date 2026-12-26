@@ -86,6 +86,7 @@ class LocalMessage extends Entity implements JsonSerializable {
 	public const STATUS_PROCESSED = 12;
 	public const STATUS_ERROR = 13;
 	public const STATUS_GOVERNANCE_LABEL_FAIL = 14;
+	public const STATUS_MESSAGE_TOO_LARGE = 15;
 	/**
 	 * @var int<1,13>
 	 * @psalm-var self::TYPE_*

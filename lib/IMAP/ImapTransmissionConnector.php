@@ -60,6 +60,11 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 		Horde_Smtp_Exception::OVERQUOTA,
 		Horde_Smtp_Exception::LOGIN_REQUIREAUTHENTICATION,
 	];
+	/** @see https://www.rfc-editor.org/rfc/rfc3463 */
+	private const TOO_LARGE_ENHANCED_CODES = [
+		'5.2.3', // Message length exceeds administrative limit
+		'5.3.4', // Message too big for system
+	];
 
 	public function __construct(
 		private ProtocolFactory $protocolFactory,
@@ -198,7 +203,9 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 				$context['smtpErrorCode'] = $smtpException->getSmtpCode();
 			}
 
-			if (in_array($e->getCode(), self::RETRIABLE_CODES, true)) {
+			// A plain SMTP 552 can also mean "mailbox full" and stays retriable
+			$isTooLarge = in_array($smtpException?->getEnhancedSmtpCode(), self::TOO_LARGE_ENHANCED_CODES, true);
+			if (!$isTooLarge && in_array($e->getCode(), self::RETRIABLE_CODES, true)) {
 				$this->logger->log(
 					$previousStatus === LocalMessage::STATUS_SMPT_SEND_FAIL ? LogLevel::INFO : LogLevel::WARNING,
 					$logMessage,
@@ -218,6 +225,11 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 					}
 				}
 				$message->setRejectedRecipients($rejectedRecipients);
+			}
+
+			if ($isTooLarge) {
+				$message->setStatus(LocalMessage::STATUS_MESSAGE_TOO_LARGE);
+				return;
 			}
 
 			try {
