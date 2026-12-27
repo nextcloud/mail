@@ -69,6 +69,7 @@ export default {
 		},
 
 		sync() {
+			// Has to stay longer than RecentSync::MAX_AGE
 			setTimeout(async () => {
 				// Don't sync a previous sync is still running
 				if (this.syncing) {

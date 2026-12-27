@@ -143,10 +143,23 @@ final class MailboxesControllerTest extends TestCase {
 		$this->accountService->method('find')->willReturn($account);
 		$this->syncService->expects($this->once())
 			->method('syncMailbox')
-			->with($account, $mailbox, $this->anything(), true, null, [1], IMailSearch::ORDER_NEWEST_FIRST, 'is:unread', $threaded)
+			->with($account, $mailbox, $this->anything(), true, null, [1], IMailSearch::ORDER_NEWEST_FIRST, 'is:unread', $threaded, false)
 			->willReturn(new Response([], [], [], null));
 
 		$this->controller->sync(99, [1], null, false, 'newest', 'is:unread', $view);
+	}
+
+	public function testSyncCanAcceptARecentSync(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setAccountId(28);
+		$this->mailManager->method('getMailbox')->willReturn($mailbox);
+		$this->accountService->method('find')->willReturn($this->createStub(Account::class));
+		$this->syncService->expects($this->once())
+			->method('syncMailbox')
+			->with($this->anything(), $mailbox, $this->anything(), true, null, [], IMailSearch::ORDER_NEWEST_FIRST, null, false, true)
+			->willReturn(new Response([], [], [], null));
+
+		$this->controller->sync(99, acceptRecent: true);
 	}
 
 	public function testShow(): void {

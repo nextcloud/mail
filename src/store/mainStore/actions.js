@@ -1024,6 +1024,7 @@ export default function mainStoreActions() {
 			mailboxId,
 			query,
 			init = false,
+			acceptRecent = false,
 		}) {
 			return handleHttpAuthErrors(async () => {
 				logger.debug(`starting mailbox sync of ${mailboxId} (${query})`)
@@ -1040,6 +1041,7 @@ export default function mainStoreActions() {
 								mailboxId: mailbox.databaseId,
 								query,
 								init,
+								acceptRecent,
 							})))))
 				} else if (mailbox.isPriorityInbox && query === undefined) {
 					return Promise.all(getPrioritySearchQueries().map((query) => {
@@ -1052,6 +1054,7 @@ export default function mainStoreActions() {
 									mailboxId: mailbox.databaseId,
 									query,
 									init,
+									acceptRecent,
 								})))))
 					}))
 				}
@@ -1059,7 +1062,7 @@ export default function mainStoreActions() {
 				const ids = this.getEnvelopes(mailboxId, query).map((env) => env.databaseId)
 				const lastTimestamp = this.getPreference('sort-order') === 'newest' ? null : this.getEnvelopes(mailboxId, query)[0]?.dateInt
 				logger.debug(`mailbox sync of ${mailboxId} (${query}) has ${ids.length} known IDs. ${lastTimestamp} is the last known message timestamp`, { mailbox })
-				return syncEnvelopesExternal(mailbox.accountId, mailboxId, ids, lastTimestamp, query, init, this.getPreference('sort-order'), this.getPreference('layout-message-view'))
+				return syncEnvelopesExternal(mailbox.accountId, mailboxId, ids, lastTimestamp, query, init, this.getPreference('sort-order'), this.getPreference('layout-message-view'), acceptRecent)
 					.then((syncData) => {
 						logger.debug(`mailbox ${mailboxId} (${query}) synchronized, ${syncData.newMessages.length} new, ${syncData.changedMessages.length} changed and ${syncData.vanishedMessages.length} vanished messages`)
 
@@ -1106,6 +1109,7 @@ export default function mainStoreActions() {
 									mailboxId,
 									query,
 									init,
+									acceptRecent,
 								})
 							},
 							[CouldNotConnectError.getName()]: (error) => {
@@ -1128,6 +1132,7 @@ export default function mainStoreActions() {
 									mailboxId,
 									query,
 									init,
+									acceptRecent,
 								}))
 							},
 							default(error) {
@@ -1157,6 +1162,7 @@ export default function mainStoreActions() {
 
 							return await this.syncEnvelopes({
 								mailboxId: mailbox.databaseId,
+								acceptRecent: true,
 							})
 						}))
 					}))
@@ -1182,6 +1188,7 @@ export default function mainStoreActions() {
 						await this.syncEnvelopes({
 							mailboxId: UNIFIED_INBOX_ID,
 							query,
+							acceptRecent: true,
 						})
 					}
 				} finally {

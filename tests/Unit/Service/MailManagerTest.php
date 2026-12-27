@@ -38,6 +38,7 @@ use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\IMAP\ImapFlag;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\MailManager;
+use OCA\Mail\Service\Sync\RecentSync;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\EventDispatcher\IEventDispatcher;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -63,6 +64,9 @@ final class MailManagerTest extends TestCase {
 
 	private ThreadMapper&MockObject $threadMapper;
 	private AuditLogger&MockObject $auditLogger;
+	private RecentSync&MockObject $recentSync;
+	/** @var list<Mailbox> mailboxes whose recent sync was forgotten */
+	private array $forgotten = [];
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -76,6 +80,11 @@ final class MailManagerTest extends TestCase {
 		$this->messageTagsMapper = $this->createMock(MessageTagsMapper::class);
 		$this->threadMapper = $this->createMock(ThreadMapper::class);
 		$this->auditLogger = $this->createMock(AuditLogger::class);
+		$this->recentSync = $this->createMock(RecentSync::class);
+		$this->recentSync->method('forget')
+			->willReturnCallback(function (Mailbox $mailbox): void {
+				$this->forgotten[] = $mailbox;
+			});
 
 		$this->manager = new MailManager(
 			$this->mailboxMapper,
@@ -88,6 +97,7 @@ final class MailManagerTest extends TestCase {
 			new ImapFlag(),
 			$this->threadMapper,
 			$this->auditLogger,
+			$this->recentSync,
 		);
 	}
 
@@ -197,6 +207,8 @@ final class MailManagerTest extends TestCase {
 			$inbox,
 			$message
 		);
+
+		self::assertSame([$inbox], $this->forgotten);
 	}
 
 	public function testExpungeMessage(): void {
@@ -261,6 +273,8 @@ final class MailManagerTest extends TestCase {
 			->method('dispatchTyped');
 
 		$this->manager->flagMessages($account, $mailbox, 'seen', true, $message);
+
+		self::assertSame([$mailbox], $this->forgotten);
 	}
 
 	public function testFlagMessagesKeepsCacheWhenTheRemoteFails(): void {
@@ -332,6 +346,7 @@ final class MailManagerTest extends TestCase {
 		$this->manager->markFolderAsRead($account, $mailbox);
 
 		self::assertSame(['findHighestId', 'remote', 'markReadUpToId'], $calls);
+		self::assertSame([$mailbox], $this->forgotten);
 	}
 
 	public function testMarkFolderAsReadWithEmptyCacheStillUpdatesTheRemote(): void {
@@ -783,6 +798,8 @@ final class MailManagerTest extends TestCase {
 			$dstMailbox,
 			$threadRootId
 		);
+
+		self::assertSame([$srcMailbox, $dstMailbox], $this->forgotten);
 	}
 
 	public function testMoveTrash(): void {

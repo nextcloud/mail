@@ -41,6 +41,7 @@ use OCA\Mail\Service\MailManager;
 use OCA\Mail\Support\PerformanceLogger;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\TTransactional;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IDBConnection;
 use Psr\Log\LoggerInterface;
@@ -77,6 +78,8 @@ class ImapToDbSynchronizer {
 		private TagMapper $tagMapper,
 		private NewMessagesClassifier $newMessagesClassifier,
 		private IDBConnection $db,
+		private RecentSync $recentSync,
+		private ITimeFactory $timeFactory,
 	) {
 		$this->dispatcher = $dispatcher;
 	}
@@ -199,6 +202,7 @@ class ImapToDbSynchronizer {
 		bool $force = false,
 		bool $batchSync = false): bool {
 
+		$startedAt = $this->timeFactory->getTime();
 		$rebuildThreads = true;
 		try {
 			// Also for folders that can't be selected, so that a successful sync proves the login.
@@ -285,6 +289,14 @@ class ImapToDbSynchronizer {
 			throw new ServiceException("Sync failed for {$account->getId()}:{$mailbox->getName()}: {$e->getMessage()}", 0, $e);
 		} finally {
 			$this->unlockMailbox($criteria, $logger, $mailbox);
+		}
+
+		$isFullCriteria = ($criteria & Horde_Imap_Client::SYNC_NEWMSGSUIDS)
+			&& ($criteria & Horde_Imap_Client::SYNC_FLAGSUIDS)
+			&& ($criteria & Horde_Imap_Client::SYNC_VANISHEDUIDS);
+		// Without QRESYNC, only the known UIDs were checked for changed and vanished messages
+		if ($isFullCriteria && ($hasQresync || $knownUids === null)) {
+			$this->recentSync->remember($mailbox, $startedAt);
 		}
 
 		if (!$batchSync) {

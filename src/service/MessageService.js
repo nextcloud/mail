@@ -75,7 +75,7 @@ export async function fetchThread(id) {
 	return resp.data
 }
 
-export async function syncEnvelopes(accountId, id, ids, lastMessageTimestamp, query, init = false, sortOrder, view) {
+export async function syncEnvelopes(accountId, id, ids, lastMessageTimestamp, query, init = false, sortOrder, view, acceptRecent = false) {
 	const url = generateUrl('/apps/mail/api/mailboxes/{id}/sync', {
 		id,
 	})
@@ -88,6 +88,7 @@ export async function syncEnvelopes(accountId, id, ids, lastMessageTimestamp, qu
 			sortOrder,
 			query,
 			view,
+			acceptRecent,
 		})
 
 		if (response.status === 202) {

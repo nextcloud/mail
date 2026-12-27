@@ -62,4 +62,16 @@ describe('service/MessageService test suite', () => {
 
 		expect(axios.post).toHaveBeenCalledWith('/generated-url', expect.objectContaining({ view: 'threaded' }))
 	})
+
+	it.each([
+		['syncs with the mail server by default', undefined, false],
+		['can accept a recent sync', true, true],
+	])('%s', async (name, acceptRecent, expected) => {
+		generateUrl.mockReturnValueOnce('/generated-url')
+		axios.post.mockResolvedValueOnce({ status: 200, data: { newMessages: [], changedMessages: [], vanishedMessages: [], stats: {} } })
+
+		await MessageService.syncEnvelopes(13, 21, [1], undefined, undefined, false, 'newest', 'threaded', acceptRecent)
+
+		expect(axios.post).toHaveBeenCalledWith('/generated-url', expect.objectContaining({ acceptRecent: expected }))
+	})
 })

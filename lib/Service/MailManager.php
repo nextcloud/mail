@@ -33,6 +33,7 @@ use OCA\Mail\IMAP\ImapFlag;
 use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\Search\SearchQuery;
+use OCA\Mail\Service\Sync\RecentSync;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\EventDispatcher\IEventDispatcher;
 use Psr\Log\LoggerInterface;
@@ -54,6 +55,7 @@ class MailManager {
 		private readonly ImapFlag $imapFlag,
 		private readonly ThreadMapper $threadMapper,
 		private readonly AuditLogger $auditLogger,
+		private readonly RecentSync $recentSync,
 	) {
 	}
 
@@ -257,6 +259,8 @@ class MailManager {
 			->moveMessages($account, $targetMailbox, $sourceMailbox, ...$messages);
 
 		// update local store
+		$this->recentSync->forget($sourceMailbox);
+		$this->recentSync->forget($targetMailbox);
 		$mutatedUids = [];
 		foreach ($mutatedMessages as $mutatedMessage) {
 			$this->dbMessageMapper->update($mutatedMessage);
@@ -319,6 +323,7 @@ class MailManager {
 		};
 
 		// update local store
+		$this->recentSync->forget($sourceMailbox);
 		if ($operation === 'move') {
 			foreach ($mutatedMessages as $mutatedMessage) {
 				$this->dbMessageMapper->update($mutatedMessage);
@@ -348,6 +353,7 @@ class MailManager {
 			->flagMessages($account, $mailbox, $flag, $value, ...$messages);
 
 		// update local store
+		$this->recentSync->forget($mailbox);
 		$this->dbMessageMapper->updateBulk($account, false, ...$mutatedMessages);
 
 		// dispatch events
@@ -388,6 +394,7 @@ class MailManager {
 		$this->protocolFactory
 			->messageConnector($account)
 			->markFolderRead($account, $mailbox);
+		$this->recentSync->forget($mailbox);
 
 		if ($highestId !== null) {
 			$this->dbMessageMapper->markReadUpToId($mailbox, $highestId);

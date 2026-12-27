@@ -48,6 +48,7 @@ class SyncService {
 		private ITimeFactory $timeFactory,
 		private IMailSearch $mailSearch,
 		private GovernanceLabelService $governanceLabelService,
+		private RecentSync $recentSync,
 	) {
 	}
 
@@ -80,6 +81,7 @@ class SyncService {
 	 * @param string|null $filter
 	 *
 	 * @param int[] $knownIds
+	 * @param bool $acceptRecent answer from the database if the mailbox was synchronized a moment ago
 	 *
 	 * @return Response
 	 * @throws ClientException
@@ -96,6 +98,7 @@ class SyncService {
 		string $sortOrder = IMailSearch::ORDER_NEWEST_FIRST,
 		?string $filter = null,
 		bool $threaded = false,
+		bool $acceptRecent = false,
 	): Response {
 		$isCached = $mailbox->isCached();
 		if ($partialOnly && !$isCached) {
@@ -106,19 +109,21 @@ class SyncService {
 			throw MailboxLockedException::from($mailbox);
 		}
 
-		$this->protocolFactory
-			->mailboxConnector($account)
-			->syncOne($account, $mailbox);
+		if (!$acceptRecent || !$isCached || !$this->recentSync->isRecent($mailbox)) {
+			$this->protocolFactory
+				->mailboxConnector($account)
+				->syncOne($account, $mailbox);
 
-		$this->protocolFactory
-			->messageConnector($account)
-			->syncMailbox(
-				$account,
-				$mailbox,
-				$this->logger,
-				$criteria,
-				$knownIds === null ? null : $this->messageMapper->findUidsForIds($mailbox, $knownIds),
-			);
+			$this->protocolFactory
+				->messageConnector($account)
+				->syncMailbox(
+					$account,
+					$mailbox,
+					$this->logger,
+					$criteria,
+					$knownIds === null ? null : $this->messageMapper->findUidsForIds($mailbox, $knownIds),
+				);
+		}
 
 		if (!$isCached) {
 			// The initial sync fills the cache of a mailbox the client has not
