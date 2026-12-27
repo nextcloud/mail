@@ -233,18 +233,13 @@ class ImapToDbSynchronizer {
 				| Horde_Imap_Client::SYNC_VANISHEDUIDS;
 		}
 
-		if ($criteria & Horde_Imap_Client::SYNC_NEWMSGSUIDS) {
-			$logger->debug("Locking mailbox {$mailbox->getId()} for new messages sync");
-			$this->mailboxMapper->lockForNewSync($mailbox);
-		}
-		if ($criteria & Horde_Imap_Client::SYNC_FLAGSUIDS) {
-			$logger->debug("Locking mailbox {$mailbox->getId()} for changed messages sync");
-			$this->mailboxMapper->lockForChangeSync($mailbox);
-		}
-		if ($criteria & Horde_Imap_Client::SYNC_VANISHEDUIDS) {
-			$logger->debug("Locking mailbox {$mailbox->getId()} for vanished messages sync");
-			$this->mailboxMapper->lockForVanishedSync($mailbox);
-		}
+		$logger->debug("Locking mailbox {$mailbox->getId()} for a sync with criteria $criteria");
+		$this->mailboxMapper->lockForSync(
+			$mailbox,
+			($criteria & Horde_Imap_Client::SYNC_NEWMSGSUIDS) !== 0,
+			($criteria & Horde_Imap_Client::SYNC_FLAGSUIDS) !== 0,
+			($criteria & Horde_Imap_Client::SYNC_VANISHEDUIDS) !== 0,
+		);
 
 		register_shutdown_function(function () use ($criteria, $logger, $mailbox) {
 			$this->unlockMailbox($criteria, $logger, $mailbox);
@@ -309,6 +304,21 @@ class ImapToDbSynchronizer {
 			($criteria & Horde_Imap_Client::SYNC_NEWMSGSUIDS) !== 0,
 			($criteria & Horde_Imap_Client::SYNC_FLAGSUIDS) !== 0,
 			($criteria & Horde_Imap_Client::SYNC_VANISHEDUIDS) !== 0,
+		);
+	}
+
+	/**
+	 * @throws MailboxLockedException if another process took over a lock of this sync
+	 */
+	private function finishSync(int $criteria, Mailbox $mailbox, ?string $newToken, ?string $changedToken, ?string $vanishedToken): void {
+		$this->mailboxMapper->finishSync(
+			$mailbox,
+			($criteria & Horde_Imap_Client::SYNC_NEWMSGSUIDS) !== 0,
+			($criteria & Horde_Imap_Client::SYNC_FLAGSUIDS) !== 0,
+			($criteria & Horde_Imap_Client::SYNC_VANISHEDUIDS) !== 0,
+			$newToken,
+			$changedToken,
+			$vanishedToken,
 		);
 	}
 
@@ -389,11 +399,7 @@ class ImapToDbSynchronizer {
 			throw new IncompleteSyncException("Initial sync is not complete for $loggingMailboxId ($cached of $total messages cached).");
 		}
 
-		$this->refreshLocks($criteria, $mailbox);
-		$mailbox->setSyncNewToken($syncToken);
-		$mailbox->setSyncChangedToken($syncToken);
-		$mailbox->setSyncVanishedToken($syncToken);
-		$this->mailboxMapper->update($mailbox);
+		$this->finishSync($criteria, $mailbox, $syncToken, $syncToken, $syncToken);
 
 		$perf->end();
 	}
@@ -552,19 +558,14 @@ class ImapToDbSynchronizer {
 			$newOrVanished = $newOrVanished || $vanishedUids !== [];
 		}
 
-		$this->refreshLocks($criteria, $mailbox);
-		// Unlocking saves the mailbox, so a failed run must not have advanced any token
-		if ($criteria & Horde_Imap_Client::SYNC_NEWMSGSUIDS) {
-			$mailbox->setSyncNewToken($syncToken);
-		}
 		// A provided list of UIDs may hide changes, so the change and vanish tokens wait for a full sync
-		if ($knownUids === null && $syncsChanges) {
-			$mailbox->setSyncChangedToken($syncToken);
-		}
-		if ($knownUids === null && ($criteria & Horde_Imap_Client::SYNC_VANISHEDUIDS)) {
-			$mailbox->setSyncVanishedToken($syncToken);
-		}
-		$this->mailboxMapper->update($mailbox);
+		$this->finishSync(
+			$criteria,
+			$mailbox,
+			newToken: ($criteria & Horde_Imap_Client::SYNC_NEWMSGSUIDS) ? $syncToken : null,
+			changedToken: $knownUids === null && $syncsChanges ? $syncToken : null,
+			vanishedToken: $knownUids === null && ($criteria & Horde_Imap_Client::SYNC_VANISHEDUIDS) ? $syncToken : null,
+		);
 		$perf->end();
 
 		return $newOrVanished;

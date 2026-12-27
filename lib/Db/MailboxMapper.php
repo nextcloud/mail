@@ -21,6 +21,7 @@ use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\DB\QueryBuilder\IQueryFunction;
 use OCP\IDBConnection;
 use function array_filter;
+use function array_key_exists;
 use function array_map;
 
 /**
@@ -235,58 +236,46 @@ class MailboxMapper extends QBMapper {
 	}
 
 	/**
-	 * @throws MailboxLockedException
+	 * Takes all requested sync locks or none of them
+	 *
+	 * @throws MailboxLockedException if another process holds one of them
 	 */
-	private function lockForSync(Mailbox $mailbox, string $attr, ?int $lock): int {
+	public function lockForSync(Mailbox $mailbox, bool $new, bool $changed, bool $vanished): void {
 		$now = $this->timeFactory->getTime();
-
-		if ($lock !== null
-			&& $lock > ($now - Mailbox::LOCK_TIMEOUT)) {
+		if (($new && $mailbox->hasNewLock($now))
+			|| ($changed && $mailbox->hasChangedLock($now))
+			|| ($vanished && $mailbox->hasVanishedLock($now))) {
 			// Another process is syncing
 			throw MailboxLockedException::from($mailbox);
 		}
 
-		$query = $this->db->getQueryBuilder();
-		$query->update($this->getTableName())
-			->set($attr, $query->createNamedParameter($now, IQueryBuilder::PARAM_INT))
-			->where(
-				$query->expr()->eq('id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT)),
-				$this->eqOrNull($query, $attr, $lock, IQueryBuilder::PARAM_INT)
-			);
-		if ($query->executeStatement() === 0) {
+		$locks = $this->getSyncLocks($mailbox, $new, $changed, $vanished);
+		if (!$this->updateSyncLocks($mailbox, $locks, $now)) {
 			// Another process just started syncing
-
 			throw MailboxLockedException::from($mailbox);
 		}
-
-		return $now;
+		$this->setSyncLocks($mailbox, $locks, $now);
 	}
 
 	/**
 	 * @throws MailboxLockedException
 	 */
 	public function lockForNewSync(Mailbox $mailbox): void {
-		$mailbox->setSyncNewLock(
-			$this->lockForSync($mailbox, 'sync_new_lock', $mailbox->getSyncNewLock())
-		);
+		$this->lockForSync($mailbox, new: true, changed: false, vanished: false);
 	}
 
 	/**
 	 * @throws MailboxLockedException
 	 */
 	public function lockForChangeSync(Mailbox $mailbox): void {
-		$mailbox->setSyncChangedLock(
-			$this->lockForSync($mailbox, 'sync_changed_lock', $mailbox->getSyncChangedLock())
-		);
+		$this->lockForSync($mailbox, new: false, changed: true, vanished: false);
 	}
 
 	/**
 	 * @throws MailboxLockedException
 	 */
 	public function lockForVanishedSync(Mailbox $mailbox): void {
-		$mailbox->setSyncVanishedLock(
-			$this->lockForSync($mailbox, 'sync_vanished_lock', $mailbox->getSyncVanishedLock())
-		);
+		$this->lockForSync($mailbox, new: false, changed: false, vanished: true);
 	}
 
 	/**
@@ -295,39 +284,126 @@ class MailboxMapper extends QBMapper {
 	 * @throws MailboxLockedException if another process took them over
 	 */
 	public function refreshSyncLocks(Mailbox $mailbox, bool $new, bool $changed, bool $vanished): void {
-		$locks = array_filter([
-			'sync_new_lock' => $new ? $mailbox->getSyncNewLock() : null,
-			'sync_changed_lock' => $changed ? $mailbox->getSyncChangedLock() : null,
-			'sync_vanished_lock' => $vanished ? $mailbox->getSyncVanishedLock() : null,
-		], static fn (?int $lock): bool => $lock !== null);
+		$locks = $this->getHeldSyncLocks($mailbox, $new, $changed, $vanished);
 		if ($locks === []) {
 			return;
 		}
 
 		$now = $this->timeFactory->getTime();
+		if (!$this->updateSyncLocks($mailbox, $locks, $now)) {
+			$this->dropLostSyncLocks($mailbox, $locks);
+		}
+		$this->setSyncLocks($mailbox, $locks, $now);
+	}
+
+	/**
+	 * Saves the given tokens and releases the given sync locks of this process at once
+	 *
+	 * @throws Exception the locks are still held
+	 * @throws MailboxLockedException if another process took them over, no token is saved
+	 */
+	public function finishSync(Mailbox $mailbox,
+		bool $new,
+		bool $changed,
+		bool $vanished,
+		?string $newToken = null,
+		?string $changedToken = null,
+		?string $vanishedToken = null): void {
+		$locks = $this->getHeldSyncLocks($mailbox, $new, $changed, $vanished);
+		$tokens = array_filter([
+			'sync_new_token' => $newToken,
+			'sync_changed_token' => $changedToken,
+			'sync_vanished_token' => $vanishedToken,
+		], static fn (?string $token): bool => $token !== null);
+		if ($locks === [] || !$this->updateSyncLocks($mailbox, $locks, null, $tokens)) {
+			$this->dropLostSyncLocks($mailbox, $locks);
+		}
+
+		// Only now, so that a failed update leaves the locks to be released by the caller
+		$this->setSyncLocks($mailbox, $locks, null);
+		if ($newToken !== null) {
+			$mailbox->setSyncNewToken($newToken);
+		}
+		if ($changedToken !== null) {
+			$mailbox->setSyncChangedToken($changedToken);
+		}
+		if ($vanishedToken !== null) {
+			$mailbox->setSyncVanishedToken($vanishedToken);
+		}
+	}
+
+	/**
+	 * @return array<string, int|null> lock values by column
+	 */
+	private function getSyncLocks(Mailbox $mailbox, bool $new, bool $changed, bool $vanished): array {
+		$locks = [];
+		if ($new) {
+			$locks['sync_new_lock'] = $mailbox->getSyncNewLock();
+		}
+		if ($changed) {
+			$locks['sync_changed_lock'] = $mailbox->getSyncChangedLock();
+		}
+		if ($vanished) {
+			$locks['sync_vanished_lock'] = $mailbox->getSyncVanishedLock();
+		}
+		return $locks;
+	}
+
+	/**
+	 * @return array<string, int> lock values by column
+	 */
+	private function getHeldSyncLocks(Mailbox $mailbox, bool $new, bool $changed, bool $vanished): array {
+		return array_filter(
+			$this->getSyncLocks($mailbox, $new, $changed, $vanished),
+			static fn (?int $lock): bool => $lock !== null,
+		);
+	}
+
+	/**
+	 * @param array<string, int|null> $locks
+	 */
+	private function setSyncLocks(Mailbox $mailbox, array $locks, ?int $value): void {
+		if (array_key_exists('sync_new_lock', $locks)) {
+			$mailbox->setSyncNewLock($value);
+		}
+		if (array_key_exists('sync_changed_lock', $locks)) {
+			$mailbox->setSyncChangedLock($value);
+		}
+		if (array_key_exists('sync_vanished_lock', $locks)) {
+			$mailbox->setSyncVanishedLock($value);
+		}
+	}
+
+	/**
+	 * Dropping lost locks keeps unlocking from releasing those of the other process
+	 *
+	 * @param array<string, int|null> $locks
+	 *
+	 * @throws MailboxLockedException
+	 */
+	private function dropLostSyncLocks(Mailbox $mailbox, array $locks): never {
+		$this->setSyncLocks($mailbox, $locks, null);
+		throw MailboxLockedException::from($mailbox);
+	}
+
+	/**
+	 * @param array<string, int|null> $locks expected lock values by column
+	 * @param array<string, string> $tokens tokens to save by column
+	 *
+	 * @return bool whether the locks still had the expected values
+	 */
+	private function updateSyncLocks(Mailbox $mailbox, array $locks, ?int $value, array $tokens = []): bool {
 		$query = $this->db->getQueryBuilder();
 		$query->update($this->getTableName())
 			->where($query->expr()->eq('id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT)));
 		foreach ($locks as $column => $lock) {
-			$query->set($column, $query->createNamedParameter($now, IQueryBuilder::PARAM_INT))
-				->andWhere($query->expr()->eq($column, $query->createNamedParameter($lock, IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT));
+			$query->set($column, $query->createNamedParameter($value, $value === null ? IQueryBuilder::PARAM_NULL : IQueryBuilder::PARAM_INT))
+				->andWhere($this->eqOrNull($query, $column, $lock, IQueryBuilder::PARAM_INT));
 		}
-		$refreshed = $query->executeStatement() === 1;
-
-		// Dropping lost locks keeps unlocking from releasing those of the other process
-		$lock = $refreshed ? $now : null;
-		if (isset($locks['sync_new_lock'])) {
-			$mailbox->setSyncNewLock($lock);
+		foreach ($tokens as $column => $token) {
+			$query->set($column, $query->createNamedParameter($token));
 		}
-		if (isset($locks['sync_changed_lock'])) {
-			$mailbox->setSyncChangedLock($lock);
-		}
-		if (isset($locks['sync_vanished_lock'])) {
-			$mailbox->setSyncVanishedLock($lock);
-		}
-		if (!$refreshed) {
-			throw MailboxLockedException::from($mailbox);
-		}
+		return $query->executeStatement() === 1;
 	}
 
 	/**

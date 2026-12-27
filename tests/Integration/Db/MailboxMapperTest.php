@@ -17,6 +17,7 @@ use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Exception\MailboxLockedException;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\DB\Exception;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -246,6 +247,116 @@ final class MailboxMapperTest extends TestCase {
 		$this->assertFalse($this->mapper->findById($mailbox->getId())->getContextChatImportScheduled());
 	}
 
+	public function testLockForSyncTakesTheRequestedLocks(): void {
+		$mailbox = $this->insertMailbox();
+
+		$this->mapper->lockForSync($mailbox, new: true, changed: false, vanished: true);
+
+		$stored = $this->mapper->findById($mailbox->getId());
+		$this->assertSame([$this->now, null, $this->now], $this->getLocks($stored));
+		$this->assertSame([$this->now, null, $this->now], $this->getLocks($mailbox));
+	}
+
+	public function testLockForSyncTakesOverExpiredLocks(): void {
+		$mailbox = $this->insertMailbox();
+		$this->mapper->lockForChangeSync($mailbox);
+		$mailbox = $this->mapper->findById($mailbox->getId());
+		$this->now += Mailbox::LOCK_TIMEOUT;
+
+		$this->mapper->lockForSync($mailbox, new: true, changed: true, vanished: true);
+
+		$this->assertSame([$this->now, $this->now, $this->now], $this->getLocks($this->mapper->findById($mailbox->getId())));
+	}
+
+	public function testLockForSyncTakesNoLockWhenOneIsActive(): void {
+		$mailbox = $this->insertMailbox();
+		$this->mapper->lockForVanishedSync($mailbox);
+		$mailbox = $this->mapper->findById($mailbox->getId());
+
+		try {
+			$this->mapper->lockForSync($mailbox, new: true, changed: true, vanished: true);
+			$this->fail('Expected a MailboxLockedException');
+		} catch (MailboxLockedException) {
+		}
+
+		$this->assertSame([null, null, $this->now], $this->getLocks($this->mapper->findById($mailbox->getId())));
+	}
+
+	public function testLockForSyncTakesNoLockWhenAnotherProcessWasFaster(): void {
+		$mailbox = $this->insertMailbox();
+		$loadedBefore = $this->mapper->findById($mailbox->getId());
+		$this->mapper->lockForVanishedSync($mailbox);
+
+		try {
+			$this->mapper->lockForSync($loadedBefore, new: true, changed: true, vanished: true);
+			$this->fail('Expected a MailboxLockedException');
+		} catch (MailboxLockedException) {
+		}
+
+		$this->assertSame([null, null, null], $this->getLocks($loadedBefore));
+		$this->assertSame([null, null, $this->now], $this->getLocks($this->mapper->findById($mailbox->getId())));
+	}
+
+	public function testFinishSyncSavesTheTokensAndReleasesTheLocks(): void {
+		$mailbox = $this->insertSyncedMailbox();
+		$tokens = $this->getTokens($mailbox);
+		$this->mapper->lockForSync($mailbox, new: true, changed: true, vanished: true);
+
+		$this->mapper->finishSync($mailbox, new: true, changed: true, vanished: true, newToken: 'new2');
+
+		foreach ([$mailbox, $this->mapper->findById($mailbox->getId())] as $finished) {
+			$this->assertSame([null, null, null], $this->getLocks($finished));
+			$this->assertSame(['new2', $tokens[1], $tokens[2]], $this->getTokens($finished));
+		}
+	}
+
+	public function testFinishSyncLeavesLocksItWasNotGiven(): void {
+		$mailbox = $this->insertSyncedMailbox();
+		$this->mapper->lockForSync($mailbox, new: true, changed: false, vanished: true);
+
+		$this->mapper->finishSync($mailbox, new: true, changed: false, vanished: false, newToken: 'new2');
+
+		$this->assertSame([null, null, $this->now], $this->getLocks($this->mapper->findById($mailbox->getId())));
+	}
+
+	public function testFinishSyncLeavesTheMailboxToTheProcessThatTookItOver(): void {
+		$mailbox = $this->insertSyncedMailbox();
+		$tokens = $this->getTokens($mailbox);
+		$this->mapper->lockForSync($mailbox, new: true, changed: true, vanished: true);
+		$this->now += Mailbox::LOCK_TIMEOUT + 1;
+		$this->mapper->lockForVanishedSync($this->mapper->findById($mailbox->getId()));
+		$storedLocks = $this->getLocks($this->mapper->findById($mailbox->getId()));
+
+		try {
+			$this->mapper->finishSync($mailbox, new: true, changed: true, vanished: true, newToken: 'new2', changedToken: 'changed2', vanishedToken: 'vanished2');
+			$this->fail('Expected a MailboxLockedException');
+		} catch (MailboxLockedException) {
+		}
+
+		$stored = $this->mapper->findById($mailbox->getId());
+		$this->assertSame([null, null, null], $this->getLocks($mailbox));
+		$this->assertSame($storedLocks, $this->getLocks($stored));
+		$this->assertSame($tokens, $this->getTokens($stored));
+		$this->assertSame($tokens, $this->getTokens($mailbox));
+	}
+
+	public function testFinishSyncKeepsTheLocksWhenTheDatabaseFails(): void {
+		$mailbox = $this->insertSyncedMailbox();
+		$tokens = $this->getTokens($mailbox);
+		$this->mapper->lockForSync($mailbox, new: true, changed: true, vanished: true);
+		$failingDb = $this->createStub(IDBConnection::class);
+		$failingDb->method('getQueryBuilder')->willThrowException(new Exception('deadlock'));
+
+		try {
+			(new MailboxMapper($failingDb, $this->timeFactory))->finishSync($mailbox, new: true, changed: true, vanished: true, newToken: 'new2');
+			$this->fail('Expected an Exception');
+		} catch (Exception) {
+		}
+
+		$this->assertSame([$this->now, $this->now, $this->now], $this->getLocks($mailbox));
+		$this->assertSame($tokens, $this->getTokens($mailbox));
+	}
+
 	public function testRefreshSyncLocksKeepsTheLocksPastTheTimeout(): void {
 		$mailbox = $this->insertMailbox();
 		$this->mapper->lockForNewSync($mailbox);
@@ -340,5 +451,19 @@ final class MailboxMapperTest extends TestCase {
 		$mailbox->setSyncChangedToken('VTEsVjE0Mjg1OTkxNDk=');
 		$mailbox->setSyncVanishedToken('VTEsVjE0Mjg1OTkxNDk=');
 		return $this->mapper->update($mailbox);
+	}
+
+	/**
+	 * @return list<int|null>
+	 */
+	private function getLocks(Mailbox $mailbox): array {
+		return [$mailbox->getSyncNewLock(), $mailbox->getSyncChangedLock(), $mailbox->getSyncVanishedLock()];
+	}
+
+	/**
+	 * @return list<string|null>
+	 */
+	private function getTokens(Mailbox $mailbox): array {
+		return [$mailbox->getSyncNewToken(), $mailbox->getSyncChangedToken(), $mailbox->getSyncVanishedToken()];
 	}
 }

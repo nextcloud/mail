@@ -80,6 +80,12 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->performanceLogger = $this->createMock(PerformanceLogger::class);
 		$this->performanceLogger->method('startWithLogger')
 			->willReturn($this->createStub(PerformanceLoggerTask::class));
+		$this->mailboxMapper->method('finishSync')
+			->willReturnCallback(static function (Mailbox $mailbox, bool $new, bool $changed, bool $vanished, ?string $newToken, ?string $changedToken, ?string $vanishedToken): void {
+				$mailbox->setSyncNewToken($newToken ?? $mailbox->getSyncNewToken());
+				$mailbox->setSyncChangedToken($changedToken ?? $mailbox->getSyncChangedToken());
+				$mailbox->setSyncVanishedToken($vanishedToken ?? $mailbox->getSyncVanishedToken());
+			});
 		$this->mailManager = $this->createMock(MailManager::class);
 		$this->db = $this->createMock(IDBConnection::class);
 		$this->synchronizer = new ImapToDbSynchronizer(
@@ -115,7 +121,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	public function testIncompleteInitialSyncStoresNoToken(): void {
 		$initialClient = $this->createInitialSyncFixture(['messages' => [], 'all' => false, 'total' => 10]);
 		[$account, $mailbox] = $this->createAccountAndMailbox();
-		$this->mailboxMapper->expects($this->never())->method('update');
+		$this->mailboxMapper->expects($this->never())->method('finishSync');
 
 		try {
 			$this->synchronizer->sync($account, $initialClient, $mailbox, $this->createStub(LoggerInterface::class));
@@ -308,7 +314,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->dispatcher->expects($this->once())
 			->method('dispatch');
 		$this->mailboxMapper->expects($this->never())
-			->method('update');
+			->method('finishSync');
 
 		try {
 			$this->synchronizer->sync(
@@ -333,20 +339,23 @@ final class ImapToDbSynchronizerTest extends TestCase {
 			->willReturn($this->createStub(Horde_Imap_Client_Socket::class));
 		$this->imapMapper->method('findAll')
 			->willReturn(['messages' => $this->stubImapMessages(range(1, 501)), 'all' => true, 'total' => 501]);
-		$this->mailboxMapper->expects($this->exactly(3))
+		$this->mailboxMapper->expects($this->exactly(2))
 			->method('refreshSyncLocks')
+			->with($mailbox, true, true, true);
+		$this->mailboxMapper->expects($this->once())
+			->method('finishSync')
 			->with($mailbox, true, true, true);
 
 		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
 	}
 
-	public function testPartialSyncRefreshesTheLocksBeforeEachWriteAndTheTokens(): void {
+	public function testPartialSyncRefreshesTheLocksBeforeEachWrite(): void {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
 		$chunkSize = ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE;
 		$this->mockImapSync(range(1, $chunkSize + 1), [1000]);
 		$this->recordFetchedChunks($client);
 		$steps = [];
-		$this->mailboxMapper->expects($this->exactly(4))
+		$this->mailboxMapper->expects($this->exactly(3))
 			->method('refreshSyncLocks')
 			->with($mailbox, true, true, true)
 			->willReturnCallback(function () use (&$steps): void {
@@ -361,24 +370,25 @@ final class ImapToDbSynchronizerTest extends TestCase {
 				$steps[] = 'update';
 				return $messages;
 			});
-		$this->mailboxMapper->method('update')
-			->willReturnCallback(function (Mailbox $mailbox) use (&$steps): Mailbox {
-				$steps[] = 'save tokens';
-				return $mailbox;
+		$this->mailboxMapper->method('finishSync')
+			->willReturnCallback(function () use (&$steps): void {
+				$steps[] = 'finish';
 			});
 
 		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
 
-		$this->assertSame(['refresh', 'insert', 'refresh', 'insert', 'refresh', 'update', 'refresh', 'save tokens'], $steps);
+		$this->assertSame(['refresh', 'insert', 'refresh', 'insert', 'refresh', 'update', 'finish'], $steps);
 	}
 
-	public function testPartialSyncOfChangedMessagesRefreshesOnlyItsLock(): void {
+	public function testPartialSyncOfChangedMessagesOnlyUsesItsLock(): void {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
 		$this->mockImapSync([], [5]);
 		$this->recordFetchedChunks($client);
-		$this->mailboxMapper->expects($this->exactly(2))
-			->method('refreshSyncLocks')
-			->with($mailbox, false, true, false);
+		foreach (['lockForSync', 'refreshSyncLocks', 'finishSync'] as $method) {
+			$this->mailboxMapper->expects($this->once())
+				->method($method)
+				->with($mailbox, false, true, false);
+		}
 
 		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class), Horde_Imap_Client::SYNC_FLAGSUIDS);
 	}
@@ -391,10 +401,10 @@ final class ImapToDbSynchronizerTest extends TestCase {
 
 		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
 
-		$this->assertSame(['refresh', 'delete 5,6', 'refresh'], $steps);
+		$this->assertSame(['refresh', 'delete 5,6', 'finish'], $steps);
 	}
 
-	public function testForcedSyncRefreshesAllLocksWhateverTheCriteria(): void {
+	public function testForcedSyncUsesAllLocksWhateverTheCriteria(): void {
 		[$account, $mailbox] = $this->createAccountAndMailbox();
 		$capability = $this->createStub(Horde_Imap_Client_Data_Capability_Imap::class);
 		$client = $this->createStub(Horde_Imap_Client_Socket::class);
@@ -402,12 +412,11 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->protocolFactory->method('imapClient')
 			->willReturn($this->createStub(Horde_Imap_Client_Socket::class));
 		$this->imapMapper->method('findAll')->willReturn(['messages' => [], 'all' => true, 'total' => 0]);
-		$this->mailboxMapper->expects($this->once())->method('lockForNewSync');
-		$this->mailboxMapper->expects($this->once())->method('lockForChangeSync');
-		$this->mailboxMapper->expects($this->once())->method('lockForVanishedSync');
-		$this->mailboxMapper->expects($this->once())
-			->method('refreshSyncLocks')
-			->with($mailbox, true, true, true);
+		foreach (['lockForSync', 'finishSync'] as $method) {
+			$this->mailboxMapper->expects($this->once())
+				->method($method)
+				->with($mailbox, true, true, true);
+		}
 
 		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class), Horde_Imap_Client::SYNC_FLAGSUIDS, force: true);
 	}
@@ -423,7 +432,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 
 		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
 
-		$this->assertSame(['refresh', 'clear cache', 'refresh'], $steps);
+		$this->assertSame(['refresh', 'clear cache', 'finish'], $steps);
 	}
 
 	public function testMissingModSequencesRefreshTheLocksBeforeClearingTheCache(): void {
@@ -437,7 +446,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 
 		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
 
-		$this->assertSame(['refresh', 'clear cache', 'refresh'], $steps);
+		$this->assertSame(['refresh', 'clear cache', 'finish'], $steps);
 	}
 
 	public function testClearCacheClearsAndAnnouncesTheCacheInOneTransaction(): void {
@@ -490,7 +499,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$free = $this->createBackgroundMailbox(102);
 		$this->protocolFactory->method('imapClient')->willReturn($client);
 		$this->mailboxMapper->method('findAll')->willReturn([$locked, $free]);
-		$this->mailboxMapper->method('lockForNewSync')
+		$this->mailboxMapper->method('lockForSync')
 			->willReturnCallback(static function (Mailbox $mailbox) use ($locked): void {
 				if ($mailbox === $locked) {
 					throw MailboxLockedException::from($mailbox);
@@ -498,7 +507,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 			});
 		$this->mockImapSync([], []);
 		$this->mailboxMapper->expects($this->once())
-			->method('update')
+			->method('finishSync')
 			->with($free);
 		$this->dispatcher->expects($this->once())
 			->method('dispatchTyped')
@@ -600,7 +609,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->dbMapper->expects($this->once())
 			->method('insertBulk');
 		$this->mailboxMapper->expects($this->never())
-			->method('update');
+			->method('finishSync');
 		$this->mailboxMapper->expects($this->never())
 			->method('unlockFromNewSync');
 		$this->mailboxMapper->expects($this->never())
@@ -609,6 +618,24 @@ final class ImapToDbSynchronizerTest extends TestCase {
 			->method('unlockFromVanishedSync');
 
 		$this->expectException(MailboxLockedException::class);
+		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+	}
+
+	public function testSyncReleasesTheLocksWhenTheFinalUpdateFails(): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		$this->mockImapSync([], []);
+		$this->mailboxMapper->method('lockForSync')
+			->willReturnCallback(static function (Mailbox $mailbox): void {
+				$mailbox->setSyncNewLock(1000);
+				$mailbox->setSyncChangedLock(1000);
+				$mailbox->setSyncVanishedLock(1000);
+			});
+		$this->mailboxMapper->method('finishSync')->willThrowException(new DBException('deadlock'));
+		$this->mailboxMapper->expects($this->once())->method('unlockFromNewSync')->with($mailbox);
+		$this->mailboxMapper->expects($this->once())->method('unlockFromChangedSync')->with($mailbox);
+		$this->mailboxMapper->expects($this->once())->method('unlockFromVanishedSync')->with($mailbox);
+
+		$this->expectException(ServiceException::class);
 		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
 	}
 
@@ -666,7 +693,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->dbMapper->expects($this->once())
 			->method('updateBulk');
 		$this->mailboxMapper->expects($this->never())
-			->method('update');
+			->method('finishSync');
 
 		try {
 			$this->synchronizer->sync(
@@ -819,7 +846,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	}
 
 	/**
-	 * Records refreshes, cache clears and deletions in $steps
+	 * Records refreshes, cache clears, deletions and the end of the sync in $steps
 	 *
 	 * @param list<string> $steps
 	 */
@@ -827,6 +854,10 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->mailboxMapper->method('refreshSyncLocks')
 			->willReturnCallback(function () use (&$steps): void {
 				$steps[] = 'refresh';
+			});
+		$this->mailboxMapper->method('finishSync')
+			->willReturnCallback(function () use (&$steps): void {
+				$steps[] = 'finish';
 			});
 		$this->dbMapper->method('deleteAll')
 			->willReturnCallback(function () use (&$steps): void {
