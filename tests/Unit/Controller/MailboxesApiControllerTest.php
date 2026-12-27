@@ -17,6 +17,7 @@ use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message as DbMessage;
 use OCA\Mail\Folder;
+use OCA\Mail\Service\AccessibleMailbox;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\MailManager;
@@ -45,8 +46,6 @@ final class MailboxesApiControllerTest extends TestCase {
 		$this->mailSearch = $this->createMock(IMailSearch::class);
 		$this->delegationService = $this->createMock(DelegationService::class);
 		$this->delegationService->method('resolveAccountUserId')
-			->willReturn(self::USER_ID);
-		$this->delegationService->method('resolveMailboxUserId')
 			->willReturn(self::USER_ID);
 
 		$this->controller = new MailboxesApiController(
@@ -121,20 +120,13 @@ final class MailboxesApiControllerTest extends TestCase {
 	}
 
 	public function testListMessages(): void {
-		$accountId = 100;
 		$mailboxId = 101;
 		$mailbox = new Mailbox();
-		$mailbox->setAccountId($accountId);
-		$this->mailManager->expects(self::once())
-			->method('getMailbox')
-			->with(SELF::USER_ID, $mailboxId)
-			->willReturn($mailbox);
-		$mailAccount = new MailAccount();
-		$account = new Account($mailAccount);
-		$this->accountService->expects(self::once())
-			->method('find')
-			->with(SELF::USER_ID, $accountId)
-			->willReturn($account);
+		$account = new Account(new MailAccount());
+		$this->delegationService->expects(self::once())
+			->method('findMailbox')
+			->with($mailboxId, self::USER_ID)
+			->willReturn(new AccessibleMailbox($mailbox, $account, self::USER_ID));
 
 		$messages = [
 			new DbMessage(),
@@ -160,16 +152,13 @@ final class MailboxesApiControllerTest extends TestCase {
 	}
 
 	public function testListMessagesInvalidMailbox(): void {
-		$accountId = 100;
 		$mailboxId = 101;
-		$mailbox = new Mailbox();
-		$mailbox->setAccountId($accountId);
-		$this->mailManager->expects(self::once())
-			->method('getMailbox')
-			->with(SELF::USER_ID, $mailboxId)
+		$this->delegationService->expects(self::once())
+			->method('findMailbox')
+			->with($mailboxId, self::USER_ID)
 			->willThrowException(new DoesNotExistException(''));
-		$this->accountService->expects(self::never())
-			->method('find');
+		$this->mailSearch->expects(self::never())
+			->method('findMessages');
 
 		$actual = $this->controller->listMessages($mailboxId);
 
@@ -184,20 +173,13 @@ final class MailboxesApiControllerTest extends TestCase {
 
 	/** @dataProvider provideLimitData */
 	public function testRestrictLimit(?int $limit, int $expectedLimit): void {
-		$accountId = 100;
 		$mailboxId = 101;
 		$mailbox = new Mailbox();
-		$mailbox->setAccountId($accountId);
-		$this->mailManager->expects(self::once())
-			->method('getMailbox')
-			->with(SELF::USER_ID, $mailboxId)
-			->willReturn($mailbox);
-		$mailAccount = new MailAccount();
-		$account = new Account($mailAccount);
-		$this->accountService->expects(self::once())
-			->method('find')
-			->with(SELF::USER_ID, $accountId)
-			->willReturn($account);
+		$account = new Account(new MailAccount());
+		$this->delegationService->expects(self::once())
+			->method('findMailbox')
+			->with($mailboxId, self::USER_ID)
+			->willReturn(new AccessibleMailbox($mailbox, $account, self::USER_ID));
 		$this->mailSearch->expects(self::once())
 			->method('findMessages')
 			->with(

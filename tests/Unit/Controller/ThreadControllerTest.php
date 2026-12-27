@@ -70,7 +70,6 @@ final class ThreadControllerTest extends TestCase {
 		$this->delegationService = $this->createMock(DelegationService::class);
 		$this->auditLogger = $this->createMock(AuditLogger::class);
 		$this->delegationService->method('resolveMessageUserId')->willReturn($this->userId);
-		$this->delegationService->method('resolveMailboxUserId')->willReturn($this->userId);
 
 		$this->controller = new ThreadController(
 			$this->appName,

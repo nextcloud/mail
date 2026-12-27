@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Controller;
 
-use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Db\ThreadMapper;
 use OCA\Mail\Http\JsonResponse;
@@ -31,7 +30,6 @@ class FollowUpController extends Controller {
 		private ?string $userId,
 		private ThreadMapper $threadMapper,
 		private MessageMapper $messageMapper,
-		private MailboxMapper $mailboxMapper,
 		private DelegationService $delegationService,
 	) {
 		parent::__construct($appName, $request);
@@ -56,8 +54,7 @@ class FollowUpController extends Controller {
 			$mailboxId = $message->getMailboxId();
 			if (!isset($mailboxes[$mailboxId])) {
 				try {
-					$effectiveUserId = $this->delegationService->resolveMailboxUserId($mailboxId, $userId);
-					$mailboxes[$mailboxId] = $this->mailboxMapper->findByUid($mailboxId, $effectiveUserId);
+					$mailboxes[$mailboxId] = $this->delegationService->findMailbox($mailboxId, $userId)->mailbox;
 				} catch (DoesNotExistException $e) {
 					continue;
 				}

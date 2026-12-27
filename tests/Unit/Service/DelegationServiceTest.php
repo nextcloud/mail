@@ -17,6 +17,7 @@ use OCA\Mail\Db\Delegation;
 use OCA\Mail\Db\DelegationMapper;
 use OCA\Mail\Db\LocalMessageMapper;
 use OCA\Mail\Db\MailAccount;
+use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Exception\ClientException;
@@ -265,24 +266,62 @@ final class DelegationServiceTest extends TestCase {
 		$this->service->resolveAccountUserId(1, 'stranger');
 	}
 
-	public function testResolveMailboxUserId(): void {
-		$mailAccount = new MailAccount();
-		$mailAccount->setId(1);
-		$mailAccount->setUserId('owner');
-
-		$this->mailboxMapper->expects($this->once())
-			->method('findAccountIdForMailbox')
-			->with(42)
-			->willReturn(1);
-
+	public function testFindMailboxOfTheOwner(): void {
+		$mailbox = $this->mockMailbox();
 		$this->accountService->expects($this->once())
 			->method('find')
 			->with('owner', 1)
-			->willReturn(new Account($mailAccount));
+			->willReturn($this->account);
+		$this->delegationMapper->expects($this->never())->method('findAccountOwnerForDelegatedUser');
 
-		$result = $this->service->resolveMailboxUserId(42, 'owner');
+		$access = $this->service->findMailbox(42, 'owner');
 
-		$this->assertEquals('owner', $result);
+		$this->assertSame($mailbox, $access->mailbox);
+		$this->assertSame($this->account, $access->account);
+		$this->assertSame('owner', $access->effectiveUserId);
+	}
+
+	public function testFindMailboxOfADelegatedAccount(): void {
+		$mailbox = $this->mockMailbox();
+		$this->accountService->method('find')
+			->willReturnCallback(fn (string $userId, int $accountId): Account => match ([$userId, $accountId]) {
+				['owner', 1] => $this->account,
+				['delegatee', 1] => throw new ClientException('Not found'),
+			});
+		$this->delegationMapper->expects($this->once())
+			->method('findAccountOwnerForDelegatedUser')
+			->with(1, 'delegatee')
+			->willReturn('owner');
+
+		$access = $this->service->findMailbox(42, 'delegatee');
+
+		$this->assertSame($mailbox, $access->mailbox);
+		$this->assertSame($this->account, $access->account);
+		$this->assertSame('owner', $access->effectiveUserId);
+	}
+
+	public function testFindMailboxOfAnotherUser(): void {
+		$this->mockMailbox();
+		$this->accountService->expects($this->once())
+			->method('find')
+			->with('stranger', 1)
+			->willThrowException(new ClientException('Not found'));
+		$this->delegationMapper->expects($this->once())
+			->method('findAccountOwnerForDelegatedUser')
+			->with(1, 'stranger')
+			->willThrowException(new DoesNotExistException('No delegation found'));
+
+		$this->expectException(ClientException::class);
+
+		$this->service->findMailbox(42, 'stranger');
+	}
+
+	public function testFindMailboxThatDoesNotExist(): void {
+		$this->mailboxMapper->method('findById')->willThrowException(new DoesNotExistException(''));
+
+		$this->expectException(DoesNotExistException::class);
+
+		$this->service->findMailbox(42, 'owner');
 	}
 
 	public function testResolveMessageUserId(): void {
@@ -507,5 +546,15 @@ final class DelegationServiceTest extends TestCase {
 			->with($notification);
 
 		$this->service->unDelegate($this->account, 'delegatee', 'owner');
+	}
+
+	private function mockMailbox(): Mailbox {
+		$mailbox = new Mailbox();
+		$mailbox->setAccountId(1);
+		$this->mailboxMapper->expects($this->once())
+			->method('findById')
+			->with(42)
+			->willReturn($mailbox);
+		return $mailbox;
 	}
 }

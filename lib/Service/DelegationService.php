@@ -20,6 +20,7 @@ use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\DelegationExistsException;
 use OCA\Mail\Exception\DelegationForbiddenException;
+use OCA\Mail\Exception\ServiceException;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IUserManager;
@@ -98,6 +99,13 @@ class DelegationService {
 		} catch (ClientException) {
 			// Not the owner — check delegation
 		}
+		return $this->findDelegatingUserId($accountId, $currentUserId);
+	}
+
+	/**
+	 * @throws ClientException
+	 */
+	private function findDelegatingUserId(int $accountId, string $currentUserId): string {
 		try {
 			return $this->delegationMapper->findAccountOwnerForDelegatedUser($accountId, $currentUserId);
 		} catch (DoesNotExistException) {
@@ -106,12 +114,22 @@ class DelegationService {
 	}
 
 	/**
-	 * @throws DoesNotExistException
-	 * @throws ClientException
+	 * Find a mailbox with its account if the current user may access them
+	 *
+	 * @throws DoesNotExistException if there is no such mailbox
+	 * @throws ClientException if the current user neither owns the account nor has it delegated
+	 * @throws ServiceException
 	 */
-	public function resolveMailboxUserId(int $mailboxId, string $currentUserId): string {
-		$accountId = $this->mailboxMapper->findAccountIdForMailbox($mailboxId);
-		return $this->resolveAccountUserId($accountId, $currentUserId);
+	public function findMailbox(int $mailboxId, string $currentUserId): AccessibleMailbox {
+		$mailbox = $this->mailboxMapper->findById($mailboxId);
+		$accountId = $mailbox->getAccountId();
+		try {
+			return new AccessibleMailbox($mailbox, $this->accountService->find($currentUserId, $accountId), $currentUserId);
+		} catch (ClientException) {
+			// Not the owner — check delegation
+		}
+		$ownerId = $this->findDelegatingUserId($accountId, $currentUserId);
+		return new AccessibleMailbox($mailbox, $this->accountService->find($ownerId, $accountId), $ownerId);
 	}
 
 	/**
