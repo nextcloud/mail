@@ -420,7 +420,8 @@ class ImapToDbSynchronizer {
 			$logger
 		);
 
-		$uids = $knownUids ?? $this->dbMapper->findAllUids($mailbox);
+		// With QRESYNC the server knows the changes since the token without a list of UIDs
+		$uids = $knownUids ?? ($hasQresync ? [] : $this->dbMapper->findAllUids($mailbox));
 		$perf->step('get all known UIDs');
 
 		$requestId = base64_encode(random_bytes(16));
