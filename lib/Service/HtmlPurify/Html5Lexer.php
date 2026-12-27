@@ -54,14 +54,17 @@ final class Html5Lexer extends HTMLPurifier_Lexer_DOMLex {
 		// HTML 5 permits whitespace before ">" in end tags, but the parser's
 		// raw-text scanner only stops at the exact "</style>" spelling and
 		// would swallow the rest of the message as stylesheet
-		$html = preg_replace('/<\/([a-zA-Z][a-zA-Z0-9-]*)[\t\n\f\r ]+>/', '</$1>', $html);
+		$html = preg_replace('/<\/([a-zA-Z][a-zA-Z0-9-]*)[\t\n\f\r ]+>/', '</$1>', $html) ?? $html;
 
 		$doc = (new HTML5())->loadHTML($html);
 
-		$body = $doc->getElementsByTagName('html')->item(0) // <html>
-			->getElementsByTagName('body')->item(0);         // <body>
-
-		$div = $body->getElementsByTagName('div')->item(0); // <div>
+		// The wrapper markup comes from wrapHTML, so the document always
+		// has this shape; the guard only exists for the static analyzer.
+		$body = $doc->getElementsByTagName('html')->item(0)?->getElementsByTagName('body')->item(0);
+		$div = $body?->getElementsByTagName('div')->item(0);
+		if (!$body instanceof \DOMElement || !$div instanceof \DOMElement) {
+			throw new \RuntimeException('HTML 5 parser did not produce the wrapped document structure');
+		}
 		$tokens = [];
 		$this->tokenizeDOM($div, $tokens, $config);
 		// If the div has a sibling, that means we tripped across
