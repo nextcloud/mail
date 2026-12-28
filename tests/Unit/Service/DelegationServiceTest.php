@@ -358,6 +358,89 @@ final class DelegationServiceTest extends TestCase {
 		$this->service->assertMailboxAccess(42, 'delegatee');
 	}
 
+	public function testAssertAttachmentSourceAccessAllowsTheOwnersOtherAccounts(): void {
+		$this->mailboxMapper->method('findAccountIdForMailbox')
+			->with(42)
+			->willReturn(2);
+		$this->messageMapper->method('findAccountIdForMessage')
+			->with(99)
+			->willReturn(3);
+		$this->accountService->expects($this->exactly(2))
+			->method('find')
+			->willReturnCallback(fn (string $userId, int $accountId) => match ([$userId, $accountId]) {
+				['owner', 2], ['owner', 3] => new Account(new MailAccount()),
+			});
+		$this->delegationMapper->expects($this->never())
+			->method('findAccountOwnerForDelegatedUser');
+
+		$this->service->assertAttachmentSourceAccess([
+			['type' => 'local', 'id' => 5],
+			['type' => 'message-attachment', 'mailboxId' => 42, 'uid' => 7, 'id' => '2'],
+			['type' => 'message', 'id' => 99],
+		], 'owner');
+	}
+
+	public function testAssertAttachmentSourceAccessDeniesAccountNotDelegated(): void {
+		$this->mailboxMapper->method('findAccountIdForMailbox')
+			->with(42)
+			->willReturn(2);
+		$this->accountService->method('find')
+			->with('delegatee', 2)
+			->willThrowException(new ClientException('Not found'));
+		$this->delegationMapper->method('findAccountOwnerForDelegatedUser')
+			->with(2, 'delegatee')
+			->willThrowException(new DoesNotExistException('No delegation found'));
+
+		$this->expectException(DelegationForbiddenException::class);
+
+		$this->service->assertAttachmentSourceAccess([
+			['type' => 'message-attachment-inline', 'mailboxId' => 42, 'uid' => 7, 'id' => '2'],
+		], 'delegatee');
+	}
+
+	public static function forwardedMessageTypeProvider(): \Iterator {
+		yield 'message' => ['message'];
+		yield 'message/rfc822' => ['message/rfc822'];
+	}
+
+	/**
+	 * @dataProvider forwardedMessageTypeProvider
+	 */
+	public function testAssertAttachmentSourceAccessDeniesForwardedMessageOfAccountNotDelegated(string $type): void {
+		$this->messageMapper->method('findAccountIdForMessage')
+			->with(99)
+			->willReturn(2);
+		$this->accountService->method('find')
+			->with('delegatee', 2)
+			->willThrowException(new ClientException('Not found'));
+		$this->delegationMapper->method('findAccountOwnerForDelegatedUser')
+			->with(2, 'delegatee')
+			->willThrowException(new DoesNotExistException('No delegation found'));
+
+		$this->expectException(DelegationForbiddenException::class);
+
+		$this->service->assertAttachmentSourceAccess([
+			['type' => $type, 'id' => 99],
+		], 'delegatee');
+	}
+
+	public function testAssertAttachmentSourceAccessSkipsAttachmentsWithoutSource(): void {
+		$this->messageMapper->expects($this->never())
+			->method('findAccountIdForMessage');
+		$this->mailboxMapper->expects($this->never())
+			->method('findAccountIdForMailbox');
+		$this->accountService->expects($this->never())
+			->method('find');
+
+		$this->service->assertAttachmentSourceAccess([
+			['type' => 'message'],
+			['type' => 'message/rfc822'],
+			['type' => 'message-attachment', 'uid' => 7, 'id' => '2'],
+			['type' => 'message-attachment-inline', 'uid' => 7, 'id' => '2'],
+			['id' => 99],
+		], 'delegatee');
+	}
+
 	public function testAssertMessageAccessDenied(): void {
 		$this->messageMapper->expects($this->once())
 			->method('findAccountIdForMessage')
