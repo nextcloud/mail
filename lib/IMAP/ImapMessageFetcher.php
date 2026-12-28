@@ -156,6 +156,8 @@ class ImapMessageFetcher {
 			}
 
 			$isEncrypted = $this->smimeService->isEncrypted($fetch);
+			$isDetachedSigned = $structure->getType() === 'multipart/signed'
+				&& strtolower($structure->getContentTypeParameter('protocol') ?? '') !== 'application/pgp-signature';
 			$isOpaqueSigned = $structure->getContentTypeParameter('smime-type') === 'signed-data'
 				&& ($structure->getType() === 'application/pkcs7-mime'
 					|| $structure->getType() === 'application/x-pkcs7-mime');
@@ -181,7 +183,7 @@ class ImapMessageFetcher {
 					$decryptionResult->getDecryptedMessage(),
 					['forcemime' => true],
 				);
-			} elseif ($isOpaqueSigned || $structure->getType() === 'multipart/signed') {
+			} elseif ($isOpaqueSigned || $isDetachedSigned) {
 				$query = new Horde_Imap_Client_Fetch_Query();
 				$query->fullText([
 					'peek' => true,
