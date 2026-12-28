@@ -881,6 +881,30 @@ final class MessageMapperTest extends TestCase {
 		$this->assertEquals($bodyContent, $attachment->getContent());
 	}
 
+	public function testGetAttachmentKeepsItsId(): void {
+		$messageUid = 1;
+		$attachmentId = '1.2';
+		$fetchData = new Horde_Imap_Client_Data_Fetch();
+		$fetchData->setMimeHeader($attachmentId, "Content-Type: image/png\r\nContent-ID: <logo@example.com>\r\nContent-Disposition: inline\r\n");
+		$fetchData->setBodyPart($attachmentId, 'image');
+		$fetchData->setUid($messageUid);
+		$fetchResult = new Horde_Imap_Client_Fetch_Results();
+		$fetchResult[$messageUid] = $fetchData;
+		$imapClient = $this->createMock(Horde_Imap_Client_Base::class);
+		$imapClient->method('fetch')->willReturn($fetchResult);
+		$this->sMimeService->method('isEncrypted')->willReturn(false);
+
+		$attachment = $this->mapper->getAttachment(
+			$imapClient,
+			'INBOX',
+			$messageUid,
+			$attachmentId,
+			'alice',
+		);
+
+		$this->assertSame($attachmentId, $attachment->getId());
+	}
+
 	public function testGetAttachmentFilenameFromContentTypeName(): void {
 		$messageUid = 1;
 		$attachmentId = '2';
@@ -1057,6 +1081,7 @@ final class MessageMapperTest extends TestCase {
 		$this->assertEquals('nextcloud.png', $attachment->getName());
 		$this->assertEquals('image/png', $attachment->getType());
 		$this->assertEquals('inline', $attachment->disposition);
+		$this->assertSame($attachmentId, $attachment->getId());
 	}
 
 	public function testMoveReturnsNewUidsOfAllMessages(): void {

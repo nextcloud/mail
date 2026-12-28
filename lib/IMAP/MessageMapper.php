@@ -802,6 +802,7 @@ class MessageMapper {
 		}
 
 		$mimePart = new Horde_Mime_Part();
+		$mimePart->setMimeId($attachmentId);
 
 		$contentId = $mimeHeaders['content-id']?->value_single;
 		if ($contentId !== null) {
