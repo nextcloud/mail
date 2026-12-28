@@ -293,7 +293,7 @@ class JmapMessageAdapter {
 			if ($type === 'multipart/encrypted' || $type === 'application/pkcs7-mime' || $type === 'application/x-pkcs7-mime') {
 				$state['isEncrypted'] = true;
 			}
-			if ($type === 'multipart/signed' || $type === 'application/pkcs7-signature' || $type === 'application/x-pkcs7-signature' || $type === 'application/pgp-signature') {
+			if ($type === 'application/pkcs7-signature' || $type === 'application/x-pkcs7-signature') {
 				$state['isSigned'] = true;
 			}
 			if ($type === 'application/pgp-encrypted') {
