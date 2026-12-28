@@ -1,0 +1,15 @@
+diff --git a/lib/Horde/Imap/Client/Socket.php b/lib/Horde/Imap/Client/Socket.php
+--- a/lib/Horde/Imap/Client/Socket.php
++++ b/lib/Horde/Imap/Client/Socket.php
+@@ -3646,9 +3646,10 @@ class Horde_Imap_Client_Socket extends Horde_Imap_Client_Base
+                 !empty($options['sequence']) &&
+                 ($e->status === Horde_Imap_Client_Interaction_Server::NO)) {
+                 $this->noop();
++                return $pipeline->data['modified'];
+             }
+ 
+-            return $pipeline->data['modified'];
++            throw $e;
+         }
+     }
+ 

@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Service;
 
+use Horde_Imap_Client_Exception_ServerResponse;
 use OCA\Mail\Account;
 use OCA\Mail\Contracts\IMailManager;
 use OCA\Mail\Db\MailAccountMapper;
@@ -320,7 +321,15 @@ class SnoozeService {
 					}
 				}
 
-				$this->mailManager->flagMessage($account, $snoozeMailbox->getName(), $message->getUid(), 'seen', false);
+				try {
+					$this->mailManager->flagMessage($account, $snoozeMailbox->getName(), $message->getUid(), 'seen', false);
+				} catch (ServiceException $e) {
+					if (!($e->getPrevious() instanceof Horde_Imap_Client_Exception_ServerResponse)) {
+						throw $e;
+					}
+					// Waking must not depend on the unread flag, a rejection would block every later message too
+					$this->logger->info('The IMAP server rejected marking a woken message as unread', ['exception' => $e]);
+				}
 
 				$this->mailManager->moveMessage(
 					$account,

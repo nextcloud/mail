@@ -11,7 +11,12 @@ namespace OCA\Mail\Tests\Unit\Service;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use Horde_Imap_Client_Exception;
+use Horde_Imap_Client_Exception_ServerResponse;
+use Horde_Imap_Client_Fetch_Results;
+use Horde_Imap_Client_Interaction_Pipeline;
+use Horde_Imap_Client_Interaction_Server;
 use Horde_Imap_Client_Socket;
+use Horde_Imap_Client_Tokenize;
 use OCA\Mail\Account;
 use OCA\Mail\Attachment;
 use OCA\Mail\Db\MailAccount;
@@ -19,6 +24,7 @@ use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper as DbMessageMapper;
+use OCA\Mail\Db\MessageTags;
 use OCA\Mail\Db\MessageTagsMapper;
 use OCA\Mail\Db\Tag;
 use OCA\Mail\Db\TagMapper;
@@ -76,6 +82,8 @@ class MailManagerTest extends TestCase {
 
 	/** @var ThreadMapper|MockObject */
 	private $threadMapper;
+
+	private Account&MockObject $deleteTagAccount;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -610,6 +618,51 @@ class MailManagerTest extends TestCase {
 		$this->manager->tagMessage($account, 'INBOX', $message, $tag, true);
 	}
 
+	public function testFlagMessageKeepsCacheWhenTheRemoteFails(): void {
+		$client = $this->createStub(Horde_Imap_Client_Socket::class);
+		$account = $this->createStub(Account::class);
+		$this->imapClientFactory->method('getClient')
+			->willReturn($client);
+		$this->mailboxMapper->method('find')
+			->willReturn(new Mailbox());
+		$this->imapMessageMapper->method('addFlag')
+			->willThrowException(new Horde_Imap_Client_Exception('remote failed'));
+		$this->dbMessageMapper->expects(self::never())
+			->method('findByUids');
+		$this->eventDispatcher->expects(self::never())
+			->method('dispatch');
+
+		$this->expectException(ServiceException::class);
+
+		$this->manager->flagMessage($account, 'INBOX', 123, 'seen', true);
+	}
+
+	public function testTagMessageKeepsCacheWhenTheRemoteFails(): void {
+		$client = $this->createStub(Horde_Imap_Client_Socket::class);
+		$client->method('status')
+			->willReturn(['permflags' => ['11' => "\*"]]);
+		$account = $this->createStub(Account::class);
+		$tag = new Tag();
+		$tag->setImapLabel(Tag::LABEL_IMPORTANT);
+		$message = new Message();
+		$message->setUid(123);
+		$message->setMessageId('<jhfjkhdsjkfhdsjkhfjkdsh@test.com>');
+		$this->imapClientFactory->method('getClient')
+			->willReturn($client);
+		$mb = new Mailbox();
+		$mb->setName('INBOX');
+		$this->mailboxMapper->method('find')
+			->willReturn($mb);
+		$this->imapMessageMapper->method('addFlag')
+			->willThrowException(new Horde_Imap_Client_Exception('remote failed'));
+		$this->tagMapper->expects(self::never())
+			->method('tagMessage');
+
+		$this->expectException(ServiceException::class);
+
+		$this->manager->tagMessage($account, 'INBOX', $message, $tag, true);
+	}
+
 	public function testUntagMessage(): void {
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);
 		$account = $this->createMock(Account::class);
@@ -1059,6 +1112,64 @@ class MailManagerTest extends TestCase {
 			$account,
 			$mailbox,
 			$threadRootId
+		);
+	}
+
+	public function testDeleteTagDeletesTheTagWhenTheServerRejectsTheKeywordRemoval(): void {
+		$tag = $this->arrangeDeleteTagRemoteFailure($this->createServerResponseException());
+		$this->tagMapper->expects(self::once())
+			->method('delete')
+			->with($tag)
+			->willReturn($tag);
+
+		$this->manager->deleteTag(5, 'user', [$this->deleteTagAccount]);
+	}
+
+	public function testDeleteTagKeepsTheTagWhenTheServerIsUnreachable(): void {
+		$this->arrangeDeleteTagRemoteFailure(new Horde_Imap_Client_Exception('Error connecting to mail server.', Horde_Imap_Client_Exception::SERVER_CONNECT));
+		$this->tagMapper->expects(self::never())
+			->method('delete');
+
+		$this->expectException(ServiceException::class);
+
+		$this->manager->deleteTag(5, 'user', [$this->deleteTagAccount]);
+	}
+
+	private function arrangeDeleteTagRemoteFailure(Horde_Imap_Client_Exception $failure): Tag {
+		$this->deleteTagAccount = $this->createMock(Account::class);
+		$this->deleteTagAccount->method('getUserId')->willReturn('user');
+		$tag = new Tag();
+		$tag->setImapLabel('$toolong');
+		$this->tagMapper->method('getTagForUser')->willReturn($tag);
+		$messageTag = new MessageTags();
+		$messageTag->setImapMessageId('<msg@id>');
+		$this->messageTagsMapper->method('getMessagesByTag')->willReturn([$messageTag]);
+		$message = new Message();
+		$message->setMessageId('<msg@id>');
+		$message->setMailboxId(1);
+		$message->setUid(123);
+		$this->dbMessageMapper->method('findByMessageId')->willReturn([$message]);
+		$mailbox = new Mailbox();
+		$mailbox->setName('INBOX');
+		$this->mailboxMapper->method('findByUid')->willReturn($mailbox);
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->method('status')
+			->willReturn(['permflags' => ['11' => '\\*']]);
+		$client->expects(self::once())
+			->method('logout');
+		$this->imapClientFactory->method('getClient')->willReturn($client);
+		$this->imapMessageMapper->method('removeFlag')
+			->willThrowException($failure);
+
+		return $tag;
+	}
+
+	private function createServerResponseException(): Horde_Imap_Client_Exception_ServerResponse {
+		return new Horde_Imap_Client_Exception_ServerResponse(
+			'IMAP error reported by server.',
+			0,
+			Horde_Imap_Client_Interaction_Server::create(new Horde_Imap_Client_Tokenize('1 NO [CANNOT] Keyword length too long')),
+			new Horde_Imap_Client_Interaction_Pipeline(new Horde_Imap_Client_Fetch_Results()),
 		);
 	}
 }
