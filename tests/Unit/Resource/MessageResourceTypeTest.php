@@ -51,13 +51,14 @@ final class MessageResourceTypeTest extends TestCase {
 	private static function senderAccess(string $userId): array {
 		return [new AccessEntry(AccessEntry::RECIPIENT_USER, $userId, [
 			CorePermission::Read->value,
+			CorePermission::DOWNLOAD,
 			CorePermission::Update->value,
 			CorePermission::Delete->value,
 		])];
 	}
 
 	private static function recipientAccess(string $userId): array {
-		return [new AccessEntry(AccessEntry::RECIPIENT_USER, $userId, [CorePermission::Read->value])];
+		return [new AccessEntry(AccessEntry::RECIPIENT_USER, $userId, [CorePermission::Read->value, CorePermission::DOWNLOAD])];
 	}
 
 	public function testGetAccess(): void {

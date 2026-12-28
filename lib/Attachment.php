@@ -48,6 +48,15 @@ class Attachment {
 		);
 	}
 
+	/**
+	 * Whether the part is an image the HTML body can display by its Content-ID.
+	 */
+	public function isInlineImage(): bool {
+		return $this->contentId !== null
+			&& $this->disposition !== 'attachment'
+			&& str_starts_with($this->type, 'image/');
+	}
+
 	public function getId(): ?string {
 		return $this->id;
 	}

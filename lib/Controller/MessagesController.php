@@ -31,6 +31,7 @@ use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\ItineraryService;
 use OCA\Mail\Service\MailManager;
+use OCA\Mail\Service\MessagePermissionService;
 use OCA\Mail\Service\SmimeService;
 use OCA\Mail\Service\SnoozeService;
 use OCP\App\IAppManager;
@@ -93,6 +94,7 @@ class MessagesController extends Controller {
 		private AuditLogger $auditLogger,
 		private IAppManager $appManager,
 		private GovernanceLabelService $governanceLabelService,
+		private MessagePermissionService $messagePermissionService,
 	) {
 		parent::__construct($appName, $request);
 		$this->l10n = $l10n;
@@ -366,6 +368,7 @@ class MessagesController extends Controller {
 
 		$thread = $this->mailManager->getThread($account, (string)$message->getThreadRootId());
 		$this->governanceLabelService->applyAssignedLabels($effectiveUserId, $thread);
+		$this->messagePermissionService->applyDownloadAllowed($effectiveUserId, $thread);
 
 		return new JSONResponse($thread);
 	}
@@ -527,6 +530,9 @@ class MessagesController extends Controller {
 		} catch (DoesNotExistException $e) {
 			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
+		if (!$this->messagePermissionService->canDownload($effectiveUserId, $message)) {
+			return new JSONResponse([], Http::STATUS_FORBIDDEN);
+		}
 
 		$response = new JSONResponse([
 			'source' => $this->mailManager->getSource(
@@ -563,6 +569,9 @@ class MessagesController extends Controller {
 			$mailbox = $this->mailManager->getMailbox($effectiveUserId, $message->getMailboxId());
 			$account = $this->accountService->find($effectiveUserId, $mailbox->getAccountId());
 		} catch (DoesNotExistException $e) {
+			return new JSONResponse([], Http::STATUS_FORBIDDEN);
+		}
+		if (!$this->messagePermissionService->canDownload($effectiveUserId, $message)) {
 			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
 
@@ -614,6 +623,9 @@ class MessagesController extends Controller {
 			$mailbox = $this->mailManager->getMailbox($effectiveUserId, $message->getMailboxId());
 			$account = $this->accountService->find($effectiveUserId, $mailbox->getAccountId());
 		} catch (DoesNotExistException $e) {
+			return new JSONResponse([], Http::STATUS_FORBIDDEN);
+		}
+		if (!$this->messagePermissionService->canDownload($effectiveUserId, $message)) {
 			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
 
@@ -762,6 +774,9 @@ class MessagesController extends Controller {
 			$message,
 			$attachmentId,
 		);
+		if (!$this->messagePermissionService->canDownloadAttachment($effectiveUserId, $message, $attachment)) {
+			return new JSONResponse([], Http::STATUS_FORBIDDEN);
+		}
 
 		// Body party and embedded messages do not have a name
 		$attachmentName = $attachment->getName();
@@ -805,6 +820,9 @@ class MessagesController extends Controller {
 			$mailbox = $this->mailManager->getMailbox($effectiveUserId, $message->getMailboxId());
 			$account = $this->accountService->find($effectiveUserId, $mailbox->getAccountId());
 		} catch (DoesNotExistException $e) {
+			return new JSONResponse([], Http::STATUS_FORBIDDEN);
+		}
+		if (!$this->messagePermissionService->canDownload($effectiveUserId, $message)) {
 			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
 
@@ -860,6 +878,9 @@ class MessagesController extends Controller {
 			$mailbox = $this->mailManager->getMailbox($effectiveUserId, $message->getMailboxId());
 			$account = $this->accountService->find($effectiveUserId, $mailbox->getAccountId());
 		} catch (DoesNotExistException $e) {
+			return new JSONResponse([], Http::STATUS_FORBIDDEN);
+		}
+		if (!$this->messagePermissionService->canDownload($effectiveUserId, $message)) {
 			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
 
