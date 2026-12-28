@@ -162,6 +162,8 @@ class Message extends Entity implements JsonSerializable {
 
 	private bool $downloadAllowed = true;
 
+	private bool $forwardAllowed = true;
+
 	public function __construct() {
 		$this->from = new AddressList([]);
 		$this->to = new AddressList([]);
@@ -364,6 +366,14 @@ class Message extends Entity implements JsonSerializable {
 		$this->downloadAllowed = $downloadAllowed;
 	}
 
+	public function isForwardAllowed(): bool {
+		return $this->forwardAllowed;
+	}
+
+	public function setForwardAllowed(bool $forwardAllowed): void {
+		$this->forwardAllowed = $forwardAllowed;
+	}
+
 	#[\Override]
 	#[ReturnTypeWillChange]
 	public function jsonSerialize() {
@@ -414,6 +424,7 @@ class Message extends Entity implements JsonSerializable {
 			'attachments' => $this->getAttachments(),
 			'governanceLabel' => $this->governanceLabel,
 			'downloadAllowed' => $this->downloadAllowed,
+			'forwardAllowed' => $this->forwardAllowed,
 		];
 	}
 }

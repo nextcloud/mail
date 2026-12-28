@@ -56,6 +56,7 @@ final class AttachmentServiceTest extends TestCase {
 	private MessagePermissionService&MockObject $messagePermissionService;
 	private bool $downloadAllowed = true;
 	private AccountService&MockObject $accountService;
+	private bool $forwardAllowed = true;
 	private AttachmentService $service;
 
 	protected function setUp(): void {
@@ -73,8 +74,8 @@ final class AttachmentServiceTest extends TestCase {
 		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->timeFactory = $this->createMock(ITimeFactory::class);
 		$this->messagePermissionService = $this->createMock(MessagePermissionService::class);
-		$this->messagePermissionService->method('canDownload')->willReturnCallback(fn (): bool => $this->downloadAllowed);
-		$this->messagePermissionService->method('canDownloadAttachment')->willReturnCallback(fn (): bool => $this->downloadAllowed);
+		$this->messagePermissionService->method('canForwardAsAttachment')->willReturnCallback(fn (): bool => $this->forwardAllowed);
+		$this->messagePermissionService->method('canForwardAttachment')->willReturnCallback(fn (): bool => $this->forwardAllowed);
 		$this->timeFactory->method('getTime')->willReturn(123456);
 		$this->accountService = $this->createMock(AccountService::class);
 
@@ -372,13 +373,13 @@ final class AttachmentServiceTest extends TestCase {
 		$this->service->handleAttachments($account, [$attachments]);
 	}
 
-	public function testHandleAttachmentsForwardedMessageAttachmentWithoutDownloadPermission(): void {
+	public function testHandleAttachmentsForwardedMessageAttachmentWithoutForwardPermission(): void {
 		$account = $this->createConfiguredMock(Account::class, [
 			'getUserId' => 'linus',
 		]);
 		$this->mailManager->method('getMessage')
 			->willReturn(new Message());
-		$this->downloadAllowed = false;
+		$this->forwardAllowed = false;
 		$this->mailManager->expects(self::never())
 			->method('getSource');
 		$this->mapper->expects(self::never())
@@ -389,7 +390,7 @@ final class AttachmentServiceTest extends TestCase {
 		self::assertSame([], $result);
 	}
 
-	public function testHandleAttachmentsForwardedAttachmentWithoutDownloadPermission(): void {
+	public function testHandleAttachmentsForwardedAttachmentWithoutForwardPermission(): void {
 		$account = $this->createConfiguredMock(Account::class, [
 			'getUserId' => 'linus',
 		]);
@@ -403,7 +404,7 @@ final class AttachmentServiceTest extends TestCase {
 			->willReturn(new Message());
 		$this->mailManager->method('getMailAttachment')
 			->willReturn(new \OCA\Mail\Attachment('2', 'cat.jpg', 'image/jpeg', 'bytes', 5, null, 'attachment'));
-		$this->downloadAllowed = false;
+		$this->forwardAllowed = false;
 		$this->mapper->expects(self::never())
 			->method('insert');
 

@@ -77,6 +77,7 @@ class GovernanceLabelService {
 		private MessageMapper $messageMapper,
 		private MailManager $mailManager,
 		private IL10N $l10n,
+		private MessagePermissionService $messagePermissionService,
 	) {
 	}
 
@@ -160,6 +161,7 @@ class GovernanceLabelService {
 	 *
 	 * The forward is rejected if:
 	 * - a forwarded mail does not belong to the user
+	 * - the user may not forward a forwarded mail, e.g. because its label restricts sharing
 	 * - the forwarded mails carry different sensitivity labels
 	 * - the inherited label is not published to the user by a governance policy, so they could not assign it
 	 * - a forwarded mail has a governance reference but the user sees no sensitivity label on it: governance
@@ -205,8 +207,8 @@ class GovernanceLabelService {
 	/**
 	 * Check before sending that a forward still carries the label of the forwarded mails.
 	 *
-	 * Between composing and sending, the label of a forwarded mail may change, or the label may be
-	 * unpublished for the user or become unavailable together with governance.
+	 * Between composing and sending, the label of a forwarded mail may change or stop allowing the user
+	 * to forward it, or the label may be unpublished for the user or become unavailable together with governance.
 	 *
 	 * @throws ServiceException if the label of the forward is no longer the one of the forwarded mails
 	 */
@@ -464,6 +466,10 @@ class GovernanceLabelService {
 	 * @throws GovernanceLabelNotInheritableException
 	 */
 	private function resolveInheritedLabelId(string $userId, array $refs): string {
+		if (!$this->messagePermissionService->canForward($userId, $refs)) {
+			throw new GovernanceLabelNotInheritableException($this->l10n->t('The sensitivity label of the message does not allow you to forward it.'));
+		}
+
 		$labelManager = $this->getLabelManager();
 		if ($labelManager === null) {
 			throw new GovernanceLabelNotInheritableException($this->l10n->t('The sensitivity label of the forwarded message cannot be read right now. Please try again later.'));

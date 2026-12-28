@@ -29,6 +29,7 @@ use Psr\Container\ContainerInterface;
 
 final class MessagePermissionServiceTest extends TestCase {
 	private IPermissionManager&MockObject $permissionManager;
+	private MessageMapper&MockObject $messageMapper;
 	private MessagePermissionService $service;
 
 	protected function setUp(): void {
@@ -46,7 +47,8 @@ final class MessagePermissionServiceTest extends TestCase {
 				IPermissionManager::class => $this->permissionManager,
 				MessageResourceType::class => $resourceType,
 			});
-		$this->service = new MessagePermissionService($container);
+		$this->messageMapper = $this->createMock(MessageMapper::class);
+		$this->service = new MessagePermissionService($container, $this->messageMapper);
 	}
 
 	private function createMessage(int $id, ?string $sender = 'bob'): Message {
@@ -67,8 +69,15 @@ final class MessagePermissionServiceTest extends TestCase {
 	 * @param list<int> $restrictedIds
 	 */
 	private function restrictDownload(array $restrictedIds): void {
+		$this->restrict($restrictedIds, CorePermission::DOWNLOAD);
+	}
+
+	/**
+	 * @param list<int> $restrictedIds
+	 */
+	private function restrict(array $restrictedIds, string $permissionId): void {
 		$this->permissionManager->method('checkAll')
-			->willReturnCallback(static function (Actor $actor, array $accesses) use ($restrictedIds): array {
+			->willReturnCallback(static function (Actor $actor, array $accesses) use ($restrictedIds, $permissionId): array {
 				$result = [];
 				/** @var ResourceAccess $access */
 				foreach ($accesses as $access) {
@@ -77,7 +86,7 @@ final class MessagePermissionServiceTest extends TestCase {
 						$permissionIds = [...$permissionIds, ...$entry->permissionIds];
 					}
 					if (in_array((int)rtrim($access->resource->id, 'r'), $restrictedIds, true)) {
-						$permissionIds = array_values(array_diff($permissionIds, [CorePermission::DOWNLOAD]));
+						$permissionIds = array_values(array_diff($permissionIds, [$permissionId]));
 					}
 					$result[$access->resource->key()] = new EffectivePermissions($permissionIds);
 				}
@@ -115,7 +124,7 @@ final class MessagePermissionServiceTest extends TestCase {
 						&& $accesses[0]->entries !== null
 						&& $accesses[0]->entries[0]->recipientKind === AccessEntry::RECIPIENT_USER
 						&& $accesses[0]->entries[0]->recipientId === 'alice'
-						&& $accesses[0]->entries[0]->permissionIds === [CorePermission::Read->value, CorePermission::DOWNLOAD];
+						&& $accesses[0]->entries[0]->permissionIds === [CorePermission::Read->value, CorePermission::DOWNLOAD, CorePermission::Share->value];
 				}),
 			)
 			->willReturn([$key => new EffectivePermissions([CorePermission::DOWNLOAD])]);
@@ -143,7 +152,7 @@ final class MessagePermissionServiceTest extends TestCase {
 		$archive = $this->createMessage(12);
 		$archive->setId(13);
 
-		$this->service->applyDownloadAllowed('alice', [$inbox, $archive]);
+		$this->service->applyPermissions('alice', [$inbox, $archive]);
 
 		self::assertFalse($inbox->isDownloadAllowed());
 		self::assertFalse($archive->isDownloadAllowed());
@@ -167,22 +176,124 @@ final class MessagePermissionServiceTest extends TestCase {
 		self::assertFalse($canDownload);
 	}
 
-	public function testApplyDownloadAllowed(): void {
+	public function testApplyPermissionsRestrictsDownload(): void {
 		$this->restrictDownload([13]);
 		$allowed = $this->createMessage(12);
 		$restricted = $this->createMessage(13);
 
-		$this->service->applyDownloadAllowed('alice', [$allowed, $restricted]);
+		$this->service->applyPermissions('alice', [$allowed, $restricted]);
 
 		self::assertTrue($allowed->isDownloadAllowed());
 		self::assertFalse($restricted->isDownloadAllowed());
+		self::assertTrue($restricted->isForwardAllowed());
 		self::assertFalse($restricted->jsonSerialize()['downloadAllowed']);
 	}
 
-	public function testApplyDownloadAllowedWithoutMessages(): void {
+	public function testApplyPermissionsRestrictsForwarding(): void {
+		$this->restrict([13], CorePermission::Share->value);
+		$allowed = $this->createMessage(12);
+		$restricted = $this->createMessage(13);
+
+		$this->service->applyPermissions('alice', [$allowed, $restricted]);
+
+		self::assertTrue($allowed->isForwardAllowed());
+		self::assertFalse($restricted->isForwardAllowed());
+		self::assertTrue($restricted->isDownloadAllowed());
+		self::assertFalse($restricted->jsonSerialize()['forwardAllowed']);
+	}
+
+	public function testApplyPermissionsWithoutMessages(): void {
 		$this->permissionManager->expects(self::never())
 			->method('checkAll');
 
-		$this->service->applyDownloadAllowed('alice', []);
+		$this->service->applyPermissions('alice', []);
+	}
+
+	public function testCanForwardAsAttachmentRestrictedForwarding(): void {
+		$this->restrict([12], CorePermission::Share->value);
+
+		$canForward = $this->service->canForwardAsAttachment('alice', $this->createMessage(12));
+
+		self::assertFalse($canForward);
+	}
+
+	public function testCanForwardAsAttachmentRestrictedDownload(): void {
+		$this->restrictDownload([12]);
+
+		$canForward = $this->service->canForwardAsAttachment('alice', $this->createMessage(12));
+
+		self::assertFalse($canForward);
+	}
+
+	public function testCanForwardAsAttachment(): void {
+		$this->restrict([], CorePermission::Share->value);
+
+		$canForward = $this->service->canForwardAsAttachment('alice', $this->createMessage(12));
+
+		self::assertTrue($canForward);
+	}
+
+	public function testCanForwardInlineAttachmentOfRestrictedMessage(): void {
+		$this->restrict([12], CorePermission::Share->value);
+		$attachment = new Attachment('2', null, 'image/png', 'bytes', 5, '<logo@example.com>', 'inline');
+
+		$canForward = $this->service->canForwardAttachment('alice', $this->createMessage(12), $attachment);
+
+		self::assertTrue($canForward);
+	}
+
+	public function testCanForwardAttachmentOfRestrictedMessage(): void {
+		$this->restrict([12], CorePermission::Share->value);
+		$attachment = new Attachment('2', 'report.pdf', 'application/pdf', 'bytes', 5, '<report@example.com>', 'attachment');
+
+		$canForward = $this->service->canForwardAttachment('alice', $this->createMessage(12), $attachment);
+
+		self::assertFalse($canForward);
+	}
+
+	public function testCanForwardRestricted(): void {
+		$this->messageMapper->method('findGovernanceSendersByUserId')
+			->willReturn([self::ref(12) => ['bob'], self::ref(13) => ['bob']]);
+		$this->restrict([13], CorePermission::Share->value);
+
+		$canForward = $this->service->canForward('alice', [self::ref(12), self::ref(13)]);
+
+		self::assertFalse($canForward);
+	}
+
+	public function testCanForwardPassesSenderAccessOfOwnMail(): void {
+		$this->messageMapper->expects(self::once())
+			->method('findGovernanceSendersByUserId')
+			->with('alice', [self::ref(12)])
+			->willReturn([self::ref(12) => ['bob', 'alice']]);
+		$key = MessageResourceType::ID . '/' . self::ref(12);
+		$this->permissionManager->expects(self::once())
+			->method('checkAll')
+			->with(
+				self::anything(),
+				self::callback(static function (array $accesses): bool {
+					/** @var list<ResourceAccess> $accesses */
+					return count($accesses) === 1
+						&& $accesses[0]->resource->owner?->equals(Principal::user('alice')) === true
+						&& $accesses[0]->entries !== null
+						&& in_array(CorePermission::Update->value, $accesses[0]->entries[0]->permissionIds, true);
+				}),
+			)
+			->willReturn([$key => new EffectivePermissions([CorePermission::Share->value])]);
+
+		$canForward = $this->service->canForward('alice', [self::ref(12)]);
+
+		self::assertTrue($canForward);
+	}
+
+	public function testCanForwardWithoutReferences(): void {
+		$this->messageMapper->expects(self::never())
+			->method('findGovernanceSendersByUserId');
+		$this->permissionManager->expects(self::never())
+			->method('checkAll');
+
+		$canForward = $this->service->canForward('alice', []);
+
+		self::assertTrue($canForward);
 	}
 }

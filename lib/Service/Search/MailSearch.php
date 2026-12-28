@@ -56,7 +56,7 @@ class MailSearch implements IMailSearch {
 			throw new DoesNotExistException('Message does not exist');
 		}
 		$this->governanceLabelService->applyAssignedLabels($account->getUserId(), $processed);
-		$this->messagePermissionService->applyDownloadAllowed($account->getUserId(), $processed);
+		$this->messagePermissionService->applyPermissions($account->getUserId(), $processed);
 		return $processed[0];
 	}
 
@@ -123,7 +123,7 @@ class MailSearch implements IMailSearch {
 			$userId
 		);
 		$this->governanceLabelService->applyAssignedLabels($accountUserId, $messages);
-		$this->messagePermissionService->applyDownloadAllowed($accountUserId, $messages);
+		$this->messagePermissionService->applyPermissions($accountUserId, $messages);
 
 		return $messages;
 	}

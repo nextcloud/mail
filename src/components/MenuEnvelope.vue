@@ -21,6 +21,7 @@
 				}}
 			</NcActionButton>
 			<NcActionButton
+				v-if="forwardAllowed"
 				:closeAfterClick="true"
 				@click="onForward">
 				<template #icon>
@@ -134,7 +135,7 @@
 				{{ t('mail', 'More actions') }}
 			</NcActionButton>
 			<NcActionButton
-				v-if="downloadAllowed"
+				v-if="downloadAllowed && forwardAllowed"
 				:closeAfterClick="true"
 				@click.prevent="forwardSelectedAsAttachment">
 				<template #icon>
@@ -145,6 +146,7 @@
 				{{ t('mail', 'Forward message as attachment') }}
 			</NcActionButton>
 			<NcActionButton
+				v-if="forwardAllowed"
 				:closeAfterClick="true"
 				@click="onOpenEditAsNew">
 				<template #icon>
@@ -497,6 +499,10 @@ export default {
 		 */
 		downloadAllowed() {
 			return this.envelope.downloadAllowed !== false
+		},
+
+		forwardAllowed() {
+			return this.envelope.forwardAllowed !== false
 		},
 
 		exportMessageLink() {

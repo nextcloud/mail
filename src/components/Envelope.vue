@@ -412,6 +412,7 @@
 					{{ t('mail', 'More actions') }}
 				</NcActionButton>
 				<NcActionButton
+					v-if="data.forwardAllowed !== false"
 					:closeAfterClick="true"
 					@click.prevent="onOpenEditAsNew">
 					<template #icon>
