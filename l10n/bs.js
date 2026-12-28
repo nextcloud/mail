@@ -45,6 +45,7 @@ OC.L10N.register(
     "Move up" : "Pomjeri gore",
     "Move down" : "Pomjeri dolje",
     "Rename" : "Preimenuj",
+    "Retry" : "Retry",
     "Copy to clipboard" : "Kopiraj u međuspremnik",
     "Add" : "Dodaj",
     "Collapse" : "Proširi",

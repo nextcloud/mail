@@ -54,6 +54,7 @@ OC.L10N.register(
     "Mark all as read" : "Hamısını oxunulmuş kimi qeydə al",
     "Rename" : "Adı dəyiş",
     "Clear cache" : "Keşi təmizlə",
+    "Retry" : "Retry",
     "Add" : "Əlavə etmək",
     "Collapse" : "Yığılma",
     "Close" : "Bağla",

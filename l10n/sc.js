@@ -26,6 +26,7 @@ OC.L10N.register(
     "Name" : "Nùmene",
     "Password" : "Crae",
     "Not found" : "No agatadu",
+    "Continue" : "Continue",
     "None" : "Perunu",
     "SSL/TLS" : "SSL/TLS",
     "STARTTLS" : "STARTTLS",

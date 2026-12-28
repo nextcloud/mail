@@ -815,7 +815,7 @@ OC.L10N.register(
     "Disable reminder" : "Herinnering uitschakelen",
     "Contains AI content" : "Bevat AI-inhoud",
     "Unsubscribe" : "Uitschrijven",
-    "Mark as unfavorite" : "Niet meer als favoriet markeren",
+    "Mark as unfavorite" : "Niet meer markeren als favoriet",
     "Mark as favorite" : "Markeren als favoriet",
     "From:" : "Van:",
     "To:" : "Aan:",
