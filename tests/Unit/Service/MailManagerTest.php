@@ -277,6 +277,19 @@ final class MailManagerTest extends TestCase {
 		self::assertSame([$mailbox], $this->forgotten);
 	}
 
+	public function testOtherFlagsKeepTheRecentSync(): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = new Mailbox();
+		$message = new Message();
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
+		$messageConnector->method('flagMessages')->willReturn([$message]);
+
+		$this->manager->flagMessages($account, $mailbox, Tag::LABEL_IMPORTANT, true, $message);
+
+		self::assertSame([], $this->forgotten);
+	}
+
 	public function testFlagMessagesKeepsCacheWhenTheRemoteFails(): void {
 		$account = $this->createStub(Account::class);
 		$mailbox = new Mailbox();

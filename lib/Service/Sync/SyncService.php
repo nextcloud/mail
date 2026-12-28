@@ -16,6 +16,7 @@ use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Exception\ClientException;
+use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Exception\MailboxLockedException;
 use OCA\Mail\Exception\MailboxNotCachedException;
 use OCA\Mail\Exception\ServiceException;
@@ -81,7 +82,7 @@ class SyncService {
 	 * @param string|null $filter
 	 *
 	 * @param int[] $knownIds
-	 * @param bool $acceptRecent answer from the database if the mailbox was synchronized a moment ago
+	 * @param bool $acceptRecent answer from the database if another poll synchronized the mailbox a moment ago
 	 *
 	 * @return Response
 	 * @throws ClientException
@@ -110,19 +111,28 @@ class SyncService {
 		}
 
 		if (!$acceptRecent || !$isCached || !$this->recentSync->isRecent($mailbox)) {
-			$this->protocolFactory
-				->mailboxConnector($account)
-				->syncOne($account, $mailbox);
+			$startedAt = $this->timeFactory->getTime();
+			try {
+				$this->protocolFactory
+					->mailboxConnector($account)
+					->syncOne($account, $mailbox);
 
-			$this->protocolFactory
-				->messageConnector($account)
-				->syncMailbox(
-					$account,
-					$mailbox,
-					$this->logger,
-					$criteria,
-					$knownIds === null ? null : $this->messageMapper->findUidsForIds($mailbox, $knownIds),
-				);
+				$result = $this->protocolFactory
+					->messageConnector($account)
+					->syncMailbox(
+						$account,
+						$mailbox,
+						$this->logger,
+						$criteria,
+						$knownIds === null ? null : $this->messageMapper->findUidsForIds($mailbox, $knownIds),
+					);
+			} catch (CouldNotConnectException $e) {
+				$this->recentSync->forget($mailbox);
+				throw $e;
+			}
+			if ($acceptRecent && $result->complete) {
+				$this->recentSync->remember($mailbox, $startedAt);
+			}
 		}
 
 		if (!$isCached) {

@@ -13,16 +13,17 @@ use OCA\Mail\Db\Mailbox;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\ICache;
 use OCP\ICacheFactory;
+use OCP\IConfig;
 
 /**
- * Remembers for a short time that a mailbox was synchronized completely
+ * Remembers for a short time that a poll synchronized a mailbox completely
  *
  * Without a distributed cache no mailbox is ever recent.
  */
 class RecentSync {
 	/**
 	 * Has to be shorter than the interval of the inbox poll in src/App.vue. A
-	 * single client then never reuses its own previous sync.
+	 * single client then never reuses its own previous poll.
 	 */
 	public const MAX_AGE = 25;
 
@@ -31,12 +32,18 @@ class RecentSync {
 	public function __construct(
 		ICacheFactory $cacheFactory,
 		private ITimeFactory $timeFactory,
+		IConfig $config,
 	) {
-		$this->cache = $cacheFactory->createDistributed('mail_recent_sync');
+		// The distributed cache falls back to the local one, which other servers and cron can't invalidate
+		$this->cache = $config->getSystemValueString('memcache.distributed') === ''
+			? $cacheFactory->createInMemory()
+			: $cacheFactory->createDistributed('mail_recent_sync');
 	}
 
 	public function isRecent(Mailbox $mailbox): bool {
-		return $this->cache->get((string)$mailbox->getId()) !== null;
+		$startedAt = $this->cache->get('synced-' . $mailbox->getId());
+		return $startedAt !== null
+			&& $startedAt > ($this->cache->get('changed-' . $mailbox->getId()) ?? 0);
 	}
 
 	/**
@@ -45,11 +52,14 @@ class RecentSync {
 	public function remember(Mailbox $mailbox, int $startedAt): void {
 		$ttl = $startedAt + self::MAX_AGE - $this->timeFactory->getTime();
 		if ($ttl > 0) {
-			$this->cache->set((string)$mailbox->getId(), $startedAt, $ttl);
+			$this->cache->set('synced-' . $mailbox->getId(), $startedAt, $ttl);
 		}
 	}
 
+	/**
+	 * Also applies to a sync that is still running
+	 */
 	public function forget(Mailbox $mailbox): void {
-		$this->cache->remove((string)$mailbox->getId());
+		$this->cache->set('changed-' . $mailbox->getId(), $this->timeFactory->getTime(), self::MAX_AGE);
 	}
 }

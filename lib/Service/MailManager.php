@@ -353,7 +353,9 @@ class MailManager {
 			->flagMessages($account, $mailbox, $flag, $value, ...$messages);
 
 		// update local store
-		$this->recentSync->forget($mailbox);
+		if ($flag === 'seen') {
+			$this->recentSync->forget($mailbox);
+		}
 		$this->dbMessageMapper->updateBulk($account, false, ...$mutatedMessages);
 
 		// dispatch events

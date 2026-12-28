@@ -10,6 +10,8 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Unit\IMAP;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use Horde_Imap_Client;
+use Horde_Imap_Client_Data_Capability_Imap;
 use Horde_Imap_Client_Exception;
 use Horde_Imap_Client_Mailbox;
 use Horde_Imap_Client_Socket;
@@ -348,6 +350,24 @@ final class ImapMessageConnectorTest extends TestCase {
 		$result = $this->connector->isPermflagsEnabled($this->account, $mailbox);
 
 		self::assertTrue($result);
+	}
+
+	public static function qresyncProvider(): \Iterator {
+		yield 'with QRESYNC' => [true];
+		yield 'without QRESYNC' => [false];
+	}
+
+	/** @dataProvider qresyncProvider */
+	public function testSyncIsOnlyCompleteWithQresync(bool $qresync): void {
+		$capability = $this->createStub(Horde_Imap_Client_Data_Capability_Imap::class);
+		$capability->method('isEnabled')->willReturnMap([['QRESYNC', $qresync]]);
+		$this->client->expects(self::atLeastOnce())
+			->method('__get')
+			->willReturnMap([['capability', $capability]]);
+
+		$result = $this->connector->syncMailbox($this->account, new Mailbox(), $this->logger, Horde_Imap_Client::SYNC_ALL, [1, 2]);
+
+		self::assertSame($qresync, $result->complete);
 	}
 
 	public function testGetQuotaSkipsNoSelectFolders(): void {

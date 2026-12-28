@@ -39,10 +39,8 @@ use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\Classification\NewMessagesClassifier;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\Sync\ImapToDbSynchronizer;
-use OCA\Mail\Service\Sync\RecentSync;
 use OCA\Mail\Support\PerformanceLogger;
 use OCA\Mail\Support\PerformanceLoggerTask;
-use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception as DBException;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IDBConnection;
@@ -63,8 +61,6 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	private PerformanceLogger&MockObject $performanceLogger;
 	private MailManager&MockObject $mailManager;
 	private IDBConnection&MockObject $db;
-	private RecentSync&MockObject $recentSync;
-	private ITimeFactory&MockObject $timeFactory;
 	private ImapToDbSynchronizer $synchronizer;
 	/** @var list<int[]> UID chunks passed to findByIds, in call order */
 	private array $fetchedChunks = [];
@@ -86,8 +82,6 @@ final class ImapToDbSynchronizerTest extends TestCase {
 			->willReturn($this->createStub(PerformanceLoggerTask::class));
 		$this->mailManager = $this->createMock(MailManager::class);
 		$this->db = $this->createMock(IDBConnection::class);
-		$this->recentSync = $this->createMock(RecentSync::class);
-		$this->timeFactory = $this->createMock(ITimeFactory::class);
 		$this->synchronizer = new ImapToDbSynchronizer(
 			$this->dbMapper,
 			$this->protocolFactory,
@@ -102,8 +96,6 @@ final class ImapToDbSynchronizerTest extends TestCase {
 			$this->createStub(TagMapper::class),
 			$this->createStub(NewMessagesClassifier::class),
 			$this->db,
-			$this->recentSync,
-			$this->timeFactory,
 		);
 	}
 
@@ -766,37 +758,6 @@ final class ImapToDbSynchronizerTest extends TestCase {
 
 		$this->assertSame([[5, 6]], $this->fetchedChunks);
 		$this->assertSame([[false, 2]], $this->bulkUpdates);
-	}
-
-	public static function completeSyncProvider(): \Iterator {
-		$all = Horde_Imap_Client::SYNC_NEWMSGSUIDS | Horde_Imap_Client::SYNC_FLAGSUIDS | Horde_Imap_Client::SYNC_VANISHEDUIDS;
-		yield 'background sync' => [$all, false, null, true];
-		yield 'client with known messages' => [$all, false, [1, 2], false];
-		yield 'client with known messages and QRESYNC' => [$all, true, [1, 2], true];
-		yield 'new messages only' => [Horde_Imap_Client::SYNC_NEWMSGSUIDS, false, null, false];
-	}
-
-	/**
-	 * @dataProvider completeSyncProvider
-	 */
-	public function testRemembersOnlyACompleteSync(int $criteria, bool $qresync, ?array $knownUids, bool $complete): void {
-		[$account, $mailbox, $client] = $this->createPartialSyncFixture($qresync);
-		$this->mockImapSync([], [], $qresync);
-		$this->timeFactory->method('getTime')->willReturnOnConsecutiveCalls(1000, 1005);
-		$this->recentSync->expects($complete ? $this->once() : $this->never())
-			->method('remember')
-			->with($mailbox, 1000);
-
-		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class), $criteria, $knownUids);
-	}
-
-	public function testDoesNotRememberAFailedSync(): void {
-		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
-		$this->imapSynchronizer->method('sync')->willThrowException(new Horde_Imap_Client_Exception('failed'));
-		$this->recentSync->expects($this->never())->method('remember');
-		$this->expectException(ServiceException::class);
-
-		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
 	}
 
 	/**
