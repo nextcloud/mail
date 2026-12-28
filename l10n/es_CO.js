@@ -16,6 +16,7 @@ OC.L10N.register(
     "Password" : "Contraseña",
     "Not found" : "No encontrado",
     "Setting up your account" : "Configura tu cuenta",
+    "Continue" : "Continue",
     "None" : "Ninguno",
     "SSL/TLS" : "SSL/TLS",
     "STARTTLS" : "STARTTLS",

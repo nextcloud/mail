@@ -14,6 +14,7 @@ OC.L10N.register(
     "Mail address" : "ფოსტის მისამართი",
     "Password" : "პაროლი",
     "Setting up your account" : "ანგარიშის დაყენება",
+    "Continue" : "Continue",
     "None" : "არც ერთი",
     "SSL/TLS" : "SSL/TLS",
     "STARTTLS" : "STARTTLS",
