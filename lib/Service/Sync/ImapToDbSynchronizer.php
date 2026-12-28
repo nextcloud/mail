@@ -424,6 +424,9 @@ class ImapToDbSynchronizer {
 		$uids = $knownUids ?? ($hasQresync ? [] : $this->dbMapper->findAllUids($mailbox));
 		$perf->step('get all known UIDs');
 
+		// Read first, because selecting the mailbox already deletes vanished messages
+		$highestUidBeforeSync = $this->dbMapper->findHighestUid($mailbox) ?? 0;
+
 		$requestId = base64_encode(random_bytes(16));
 		$syncsChanges = ($criteria & Horde_Imap_Client::SYNC_FLAGSUIDS) !== 0;
 		$permflagsEnabled = $syncsChanges && $this->mailManager->isPermflagsEnabled($account, $mailbox);
@@ -544,13 +547,15 @@ class ImapToDbSynchronizer {
 			);
 			$perf->step('get vanished message UIDs via Horde');
 
-			foreach (array_chunk($vanishedUids, self::PARTIAL_SYNC_CHUNK_SIZE) as $chunk) {
+			$storedUids = $vanishedUids === [] ? [] : $this->dbMapper->findStoredUids($mailbox, $vanishedUids);
+			foreach (array_chunk($storedUids, self::PARTIAL_SYNC_CHUNK_SIZE) as $chunk) {
 				$this->refreshLocks($criteria, $mailbox);
 				$this->dbMapper->deleteByUid($mailbox, ...$chunk);
 			}
 			$perf->step('delete vanished messages');
 
-			$newOrVanished = $newOrVanished || $vanishedUids !== [];
+			// Higher UIDs belong to messages that came and went since the last sync
+			$newOrVanished = $newOrVanished || ($vanishedUids !== [] && min($vanishedUids) <= $highestUidBeforeSync);
 		}
 
 		$this->refreshLocks($criteria, $mailbox);

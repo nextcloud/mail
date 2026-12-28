@@ -130,7 +130,9 @@ class Cache extends Horde_Imap_Client_Cache_Backend {
 	#[\Override]
 	public function deleteMsgs($mailbox, $uids) {
 		$mailboxEntity = $this->mailboxMapper->find($this->account, $mailbox);
-		$this->dbMessageMapper->deleteByUid($mailboxEntity, ...$uids);
+		// A server that lost its history of deletions reports every unused UID
+		$storedUids = $this->dbMessageMapper->findStoredUids($mailboxEntity, $uids);
+		$this->dbMessageMapper->deleteByUid($mailboxEntity, ...$storedUids);
 
 		if (!isset($this->cachedMailboxes[$mailbox])) {
 			return;

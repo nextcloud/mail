@@ -405,12 +405,55 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	public function testPartialSyncRefreshesTheLocksBeforeDeletingVanishedMessages(): void {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
 		$this->mockImapSync([], [], vanishedUids: [5, 6]);
+		$this->dbMapper->method('findStoredUids')->with($mailbox, [5, 6])->willReturn([5, 6]);
 		$steps = [];
 		$this->recordLockSteps($steps);
 
 		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
 
 		$this->assertSame(['refresh', 'delete 5,6', 'refresh'], $steps);
+	}
+
+	public function testPartialSyncDeletesOnlyStoredVanishedMessages(): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture(qresync: true);
+		$vanishedUids = range(1, 2 * ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE);
+		$this->mockImapSync([], [], hasQresync: true, vanishedUids: $vanishedUids);
+		$this->dbMapper->method('findStoredUids')->with($mailbox, $vanishedUids)->willReturn([7]);
+		$steps = [];
+		$this->recordLockSteps($steps);
+
+		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertSame(['refresh', 'delete 7', 'refresh'], $steps);
+	}
+
+	/**
+	 * @dataProvider vanishedUidsProvider
+	 */
+	public function testPartialSyncRebuildsThreadsOnlyForKnownVanishedMessages(array $vanishedUids, bool $expected): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture(qresync: true);
+		$this->mockImapSync([], [], hasQresync: true, vanishedUids: $vanishedUids);
+		$highestUid = 100;
+		$this->dbMapper->method('findHighestUid')->willReturnCallback(static function () use (&$highestUid): int {
+			return $highestUid;
+		});
+		$this->mailManager->method('isPermflagsEnabled')->willReturnCallback(static function () use (&$highestUid): bool {
+			$highestUid = 99;
+			return true;
+		});
+
+		$rebuildThreads = $this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertSame($expected, $rebuildThreads);
+	}
+
+	public static function vanishedUidsProvider(): array {
+		return [
+			'nothing vanished' => [[], false],
+			'came and went since the last sync' => [[101, 102], false],
+			'highest stored message vanished' => [[100], true],
+			'one of them was stored' => [[102, 50], true],
+		];
 	}
 
 	public function testForcedSyncRefreshesAllLocksWhateverTheCriteria(): void {

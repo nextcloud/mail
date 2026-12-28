@@ -67,4 +67,11 @@ final class CacheTest extends TestCase {
 
 		$this->assertSame([3], $uids);
 	}
+
+	public function testDeletesOnlyStoredMessages(): void {
+		$this->messageMapper->method('findStoredUids')->with($this->isInstanceOf(Mailbox::class), [1, 2, 3])->willReturn([2]);
+		$this->messageMapper->expects($this->once())->method('deleteByUid')->with($this->isInstanceOf(Mailbox::class), 2);
+
+		$this->cache->deleteMsgs('INBOX', [1, 2, 3]);
+	}
 }
