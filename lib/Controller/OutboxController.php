@@ -106,6 +106,7 @@ class OutboxController extends Controller {
 		bool $isAiGenerated = false,
 	): JsonResponse {
 		$effectiveUserId = $this->delegationService->resolveAccountUserId($accountId, $this->userId);
+		$this->delegationService->assertAttachmentSourceAccess($attachments, $this->userId);
 		$account = $this->accountService->find($effectiveUserId, $accountId);
 		if ($aliasId !== null) {
 			$this->aliasesService->findForAccount($aliasId, $accountId);
@@ -210,6 +211,7 @@ class OutboxController extends Controller {
 		}
 
 		$this->delegationService->assertAccountAccess($accountId, $this->userId);
+		$this->delegationService->assertAttachmentSourceAccess($attachments, $this->userId);
 		$account = $this->accountService->find($effectiveUserId, $accountId);
 		if ($aliasId !== null) {
 			$this->aliasesService->findForAccount($aliasId, $accountId);

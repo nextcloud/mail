@@ -24,7 +24,9 @@ use OCA\Mail\Exception\AttachmentNotFoundException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Exception\UploadException;
+use OCA\Mail\IMAP\IMAPClientFactory;
 use OCA\Mail\IMAP\MessageMapper;
+use OCA\Mail\Service\AccountService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\File;
@@ -57,6 +59,8 @@ class AttachmentService implements IAttachmentService {
 		private IMimeTypeDetector $mimeTypeDetector,
 		private LoggerInterface $logger,
 		private ITimeFactory $timeFactory,
+		private AccountService $accountService,
+		private IMAPClientFactory $clientFactory,
 	) {
 		$this->userFolder = $userFolder;
 	}
@@ -313,12 +317,12 @@ class AttachmentService implements IAttachmentService {
 	private function handleForwardedMessageAttachment(Account $account, array $attachment, \Horde_Imap_Client_Socket $client): ?int {
 		$attachmentMessage = $this->mailManager->getMessage($account->getUserId(), (int)$attachment['id']);
 		$mailbox = $this->mailManager->getMailbox($account->getUserId(), $attachmentMessage->getMailboxId());
-		$fullText = $this->messageMapper->getFullText(
-			$client,
+		$fullText = $this->withSourceClient($account, $mailbox, $client, fn (\Horde_Imap_Client_Socket $sourceClient) => $this->messageMapper->getFullText(
+			$sourceClient,
 			$mailbox->getName(),
 			$attachmentMessage->getUid(),
 			$account->getUserId()
-		);
+		));
 
 		// detect mime type
 		$mime = 'application/octet-stream';
@@ -351,13 +355,13 @@ class AttachmentService implements IAttachmentService {
 	private function handleForwardedAttachment(Account $account, array $attachment, \Horde_Imap_Client_Socket $client): ?int {
 		$mailbox = $this->mailManager->getMailbox($account->getUserId(), $attachment['mailboxId']);
 
-		$imapAttachment = $this->messageMapper->getAttachment(
-			$client,
+		$imapAttachment = $this->withSourceClient($account, $mailbox, $client, fn (\Horde_Imap_Client_Socket $sourceClient) => $this->messageMapper->getAttachment(
+			$sourceClient,
 			$mailbox->getName(),
 			(int)$attachment['uid'],
 			$attachment['id'],
 			$account->getUserId(),
-		);
+		));
 
 		try {
 			$localAttachment = $this->addFileFromString(
@@ -373,6 +377,27 @@ class AttachmentService implements IAttachmentService {
 			return null;
 		}
 		return $localAttachment->getId();
+	}
+
+	/**
+	 * Run a fetch with a client of the account that owns the mailbox
+	 *
+	 * @template T
+	 * @param callable(\Horde_Imap_Client_Socket): T $fetch
+	 * @return T
+	 */
+	private function withSourceClient(Account $account, Mailbox $mailbox, \Horde_Imap_Client_Socket $client, callable $fetch) {
+		if ($mailbox->getAccountId() === $account->getId()) {
+			return $fetch($client);
+		}
+
+		$sourceAccount = $this->accountService->find($account->getUserId(), $mailbox->getAccountId());
+		$sourceClient = $this->clientFactory->getClient($sourceAccount);
+		try {
+			return $fetch($sourceClient);
+		} finally {
+			$sourceClient->logout();
+		}
 	}
 
 	private function hasDownloadPermissions(File $file, string $fileName): bool {

@@ -102,7 +102,9 @@ class OutboxServiceIntegrationTest extends TestCase {
 			Server::get(IURLGenerator::class),
 			Server::get(IMimeTypeDetector::class),
 			new NullLogger(),
-			Server::get(ITimeFactory::class)
+			Server::get(ITimeFactory::class),
+			Server::get(AccountService::class),
+			Server::get(IMAPClientFactory::class),
 		);
 		$this->client = $this->getClient($this->account);
 		$this->mapper = Server::get(LocalMessageMapper::class);

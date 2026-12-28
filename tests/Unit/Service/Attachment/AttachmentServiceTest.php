@@ -23,8 +23,10 @@ use OCA\Mail\Db\Message;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Exception\UploadException;
+use OCA\Mail\IMAP\IMAPClientFactory;
 use OCA\Mail\IMAP\MessageMapper;
 use OCA\Mail\Model\IMAPMessage;
+use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\Attachment\AttachmentService;
 use OCA\Mail\Service\Attachment\AttachmentStorage;
 use OCA\Mail\Service\Attachment\UploadedFile;
@@ -53,6 +55,8 @@ class AttachmentServiceTest extends TestCase {
 	private IMimeTypeDetector&MockObject $mimeTypeDetector;
 	private LoggerInterface&MockObject $logger;
 	private ITimeFactory&MockObject $timeFactory;
+	private AccountService&MockObject $accountService;
+	private IMAPClientFactory&MockObject $clientFactory;
 	private AttachmentService $service;
 
 	protected function setUp(): void {
@@ -71,6 +75,9 @@ class AttachmentServiceTest extends TestCase {
 		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->timeFactory = $this->createMock(ITimeFactory::class);
 		$this->timeFactory->method('getTime')->willReturn(123456);
+		$this->accountService = $this->createMock(AccountService::class);
+
+		$this->clientFactory = $this->createMock(IMAPClientFactory::class);
 
 		$this->service = new AttachmentService(
 			$this->userFolder,
@@ -83,6 +90,8 @@ class AttachmentServiceTest extends TestCase {
 			$this->mimeTypeDetector,
 			$this->logger,
 			$this->timeFactory,
+			$this->accountService,
+			$this->clientFactory,
 		);
 	}
 
@@ -322,13 +331,15 @@ class AttachmentServiceTest extends TestCase {
 			'mimeType' => 'text/plain',
 		]);
 		$account = $this->createConfiguredMock(Account::class, [
-			'getUserId' => $userId
+			'getUserId' => $userId,
+			'getId' => 1,
 		]);
 		$message = new Message();
 		$message->setUid(123);
 		$message->setMailboxId(1);
 		$mailbox = new Mailbox();
 		$mailbox->setName('INBOX');
+		$mailbox->setAccountId(1);
 		$client = $this->createStub(Horde_Imap_Client_Socket::class);
 		$attachments = [
 			'type' => 'message',
@@ -356,6 +367,8 @@ class AttachmentServiceTest extends TestCase {
 		$this->storage->expects($this->once())
 			->method('saveContent')
 			->with($this->equalTo($userId), $this->equalTo(123), $this->equalTo('Lorem ipsum dolor sit amet'));
+		$this->clientFactory->expects(self::never())
+			->method('getClient');
 		$this->service->handleAttachments($account, [$attachments], $client);
 	}
 
@@ -376,12 +389,14 @@ class AttachmentServiceTest extends TestCase {
 			'mimeType' => 'text/plain',
 		]);
 		$account = $this->createConfiguredMock(Account::class, [
-			'getUserId' => $userId
+			'getUserId' => $userId,
+			'getId' => 1,
 		]);
 
 		$mailbox = new Mailbox();
 		$mailbox->setId(9);
 		$mailbox->setName('INBOX');
+		$mailbox->setAccountId(1);
 		$client = $this->createStub(Horde_Imap_Client_Socket::class);
 		$attachments = [
 			'type' => 'message-attachment',
@@ -417,6 +432,8 @@ class AttachmentServiceTest extends TestCase {
 			->method('saveContent')
 			->with($this->equalTo($userId), $this->equalTo(123), $this->equalTo('Lorem ipsum dolor sit amet'));
 
+		$this->clientFactory->expects(self::never())
+			->method('getClient');
 		$this->service->handleAttachments($account, [$attachments], $client);
 	}
 
@@ -437,12 +454,14 @@ class AttachmentServiceTest extends TestCase {
 			'mimeType' => 'image/png',
 		]);
 		$account = $this->createConfiguredMock(Account::class, [
-			'getUserId' => $userId
+			'getUserId' => $userId,
+			'getId' => 1,
 		]);
 
 		$mailbox = new Mailbox();
 		$mailbox->setId(9);
 		$mailbox->setName('INBOX');
+		$mailbox->setAccountId(1);
 		$client = $this->createStub(Horde_Imap_Client_Socket::class);
 		$attachments = [
 			'type' => 'message-attachment-inline',
@@ -478,7 +497,82 @@ class AttachmentServiceTest extends TestCase {
 			->method('saveContent')
 			->with($this->equalTo($userId), $this->equalTo(456), $this->equalTo('fake png content'));
 
+		$this->clientFactory->expects(self::never())
+			->method('getClient');
 		$this->service->handleAttachments($account, [$attachments], $client);
+	}
+
+	public function testHandleAttachmentsForwardedMessageOfOtherAccount(): void {
+		$account = $this->createConfiguredMock(Account::class, ['getUserId' => 'linus', 'getId' => 1]);
+		$sourceAccount = $this->createStub(Account::class);
+		$message = new Message();
+		$message->setUid(123);
+		$message->setMailboxId(9);
+		$mailbox = new Mailbox();
+		$mailbox->setName('INBOX');
+		$mailbox->setAccountId(2);
+		$client = $this->createStub(Horde_Imap_Client_Socket::class);
+		$sourceClient = $this->createMock(Horde_Imap_Client_Socket::class);
+		$this->mailManager->method('getMessage')->willReturn($message);
+		$this->mailManager->method('getMailbox')->willReturn($mailbox);
+		$this->accountService->expects(self::once())
+			->method('find')
+			->with('linus', 2)
+			->willReturn($sourceAccount);
+		$this->clientFactory->expects(self::once())
+			->method('getClient')
+			->with(self::identicalTo($sourceAccount))
+			->willReturn($sourceClient);
+		$this->messageMapper->expects(self::once())
+			->method('getFullText')
+			->with(self::identicalTo($sourceClient), 'INBOX', 123, 'linus')
+			->willReturn('Lorem ipsum');
+		$this->mapper->method('insert')
+			->willReturnCallback(function (LocalAttachment $attachment) {
+				$attachment->setId(5);
+				return $attachment;
+			});
+		$sourceClient->expects(self::once())
+			->method('logout');
+
+		$result = $this->service->handleAttachments($account, [['type' => 'message', 'id' => 123]], $client);
+
+		$this->assertEquals([5], $result);
+	}
+
+	public function testHandleAttachmentsForwardedAttachmentOfOtherAccount(): void {
+		$account = $this->createConfiguredMock(Account::class, ['getUserId' => 'linus', 'getId' => 1]);
+		$sourceAccount = $this->createStub(Account::class);
+		$mailbox = new Mailbox();
+		$mailbox->setId(9);
+		$mailbox->setName('INBOX');
+		$mailbox->setAccountId(2);
+		$client = $this->createStub(Horde_Imap_Client_Socket::class);
+		$sourceClient = $this->createMock(Horde_Imap_Client_Socket::class);
+		$this->mailManager->method('getMailbox')->willReturn($mailbox);
+		$this->accountService->expects(self::once())
+			->method('find')
+			->with('linus', 2)
+			->willReturn($sourceAccount);
+		$this->clientFactory->expects(self::once())
+			->method('getClient')
+			->with(self::identicalTo($sourceAccount))
+			->willReturn($sourceClient);
+		$this->messageMapper->expects(self::once())
+			->method('getAttachment')
+			->with(self::identicalTo($sourceClient), 'INBOX', 999, '2', 'linus')
+			->willReturn(new \OCA\Mail\Attachment('2', 'cat.jpg', 'text/plain', 'Lorem ipsum', 11, null, 'attachment'));
+		$this->mapper->method('insert')
+			->willReturnCallback(function (LocalAttachment $attachment) {
+				$attachment->setId(5);
+				return $attachment;
+			});
+		$sourceClient->expects(self::once())
+			->method('logout');
+
+		$result = $this->service->handleAttachments($account, [['type' => 'message-attachment', 'mailboxId' => 9, 'uid' => 999, 'id' => '2']], $client);
+
+		$this->assertEquals([5], $result);
 	}
 
 	public function testHandleAttachmentsCloudAttachmentNoDownloadPermission(): void {
