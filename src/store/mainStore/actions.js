@@ -159,7 +159,7 @@ const findIndividualMailboxes = curry((getMailboxes, specialRole) => pipe(
 ))
 
 /**
- * Whether the part is an image the HTML body displays by its Content-ID, see `Attachment::isInlineImage`
+ * Whether the part is an image the HTML body displays by its Content-ID
  *
  * @param {object} attachment inline part of a message
  * @return {boolean}

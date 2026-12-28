@@ -15,11 +15,15 @@ use NCU\Resource\Permission\CorePermission;
 use NCU\Resource\Permission\EffectivePermissions;
 use NCU\Resource\Permission\IPermissionManager;
 use NCU\Resource\Permission\ResourceAccess;
+use OCA\Mail\Account;
 use OCA\Mail\Attachment;
 use OCA\Mail\Db\LocalMessageMapper;
+use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
+use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Resource\MessageResourceType;
+use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\MessagePermissionService;
 use OCP\Actor\Actor;
 use OCP\Actor\Principal;
@@ -29,6 +33,9 @@ use Psr\Container\ContainerInterface;
 
 final class MessagePermissionServiceTest extends TestCase {
 	private IPermissionManager&MockObject $permissionManager;
+	private MailManager&MockObject $mailManager;
+	private Account&MockObject $account;
+	private Mailbox $mailbox;
 	private MessagePermissionService $service;
 
 	protected function setUp(): void {
@@ -46,7 +53,11 @@ final class MessagePermissionServiceTest extends TestCase {
 				IPermissionManager::class => $this->permissionManager,
 				MessageResourceType::class => $resourceType,
 			});
-		$this->service = new MessagePermissionService($container);
+		$this->mailManager = $this->createMock(MailManager::class);
+		$this->account = $this->createMock(Account::class);
+		$this->account->method('getId')->willReturn(3);
+		$this->mailbox = new Mailbox();
+		$this->service = new MessagePermissionService($container, $this->mailManager);
 	}
 
 	private function createMessage(int $id, ?string $sender = 'bob'): Message {
@@ -149,22 +160,61 @@ final class MessagePermissionServiceTest extends TestCase {
 		self::assertFalse($archive->isDownloadAllowed());
 	}
 
-	public function testCanDownloadInlineAttachmentOfRestrictedMessage(): void {
+	/**
+	 * @param list<string> $displayedIds
+	 */
+	private function displayInlineAttachments(Message $message, array $displayedIds): void {
+		$imapMessage = $this->createMock(IMAPMessage::class);
+		$imapMessage->method('getDisplayedInlineAttachmentIds')
+			->with($message->getId())
+			->willReturn($displayedIds);
+		$this->mailManager->method('getImapMessage')
+			->with($this->account, $this->mailbox, $message, true)
+			->willReturn($imapMessage);
+	}
+
+	public function testCanDownloadDisplayedInlineAttachmentOfRestrictedMessage(): void {
 		$this->restrictDownload([12]);
+		$message = $this->createMessage(12);
+		$this->displayInlineAttachments($message, ['2']);
 		$attachment = new Attachment('2', null, 'image/png', 'bytes', 5, '<logo@example.com>', 'inline');
 
-		$canDownload = $this->service->canDownloadAttachment('alice', $this->createMessage(12), $attachment);
+		$canDownload = $this->service->canDownloadAttachment('alice', $this->account, $this->mailbox, $message, $attachment);
 
 		self::assertTrue($canDownload);
 	}
 
-	public function testCanDownloadAttachmentOfRestrictedMessage(): void {
+	public function testCanDownloadUndisplayedInlineImageOfRestrictedMessage(): void {
 		$this->restrictDownload([12]);
-		$attachment = new Attachment('2', 'report.pdf', 'application/pdf', 'bytes', 5, '<report@example.com>', 'attachment');
+		$message = $this->createMessage(12);
+		$this->displayInlineAttachments($message, ['2']);
+		$attachment = new Attachment('2.1.2', null, 'image/png', 'bytes', 5, '<nested@example.com>', 'inline');
 
-		$canDownload = $this->service->canDownloadAttachment('alice', $this->createMessage(12), $attachment);
+		$canDownload = $this->service->canDownloadAttachment('alice', $this->account, $this->mailbox, $message, $attachment);
 
 		self::assertFalse($canDownload);
+	}
+
+	public function testCanDownloadAttachmentOfRestrictedMessage(): void {
+		$this->restrictDownload([12]);
+		$message = $this->createMessage(12);
+		$this->displayInlineAttachments($message, []);
+		$attachment = new Attachment('2', 'report.pdf', 'application/pdf', 'bytes', 5, '<report@example.com>', 'attachment');
+
+		$canDownload = $this->service->canDownloadAttachment('alice', $this->account, $this->mailbox, $message, $attachment);
+
+		self::assertFalse($canDownload);
+	}
+
+	public function testCanDownloadAttachmentOfAllowedMessageWithoutLoadingBody(): void {
+		$this->restrictDownload([]);
+		$this->mailManager->expects(self::never())
+			->method('getImapMessage');
+		$attachment = new Attachment('2', 'report.pdf', 'application/pdf', 'bytes', 5, null, 'attachment');
+
+		$canDownload = $this->service->canDownloadAttachment('alice', $this->account, $this->mailbox, $this->createMessage(12), $attachment);
+
+		self::assertTrue($canDownload);
 	}
 
 	public function testApplyDownloadAllowed(): void {

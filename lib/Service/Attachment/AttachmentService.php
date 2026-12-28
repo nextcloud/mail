@@ -379,7 +379,7 @@ class AttachmentService implements IAttachmentService {
 			$message,
 			$attachment['id'],
 		);
-		if (!$this->messagePermissionService->canDownloadAttachment($account->getUserId(), $message, $imapAttachment)) {
+		if (!$this->messagePermissionService->canDownloadAttachment($account->getUserId(), $sourceAccount, $mailbox, $message, $imapAttachment)) {
 			$this->logger->info('Could not forward attachment, downloading it is not allowed', ['messageId' => $message->getId()]);
 			return null;
 		}

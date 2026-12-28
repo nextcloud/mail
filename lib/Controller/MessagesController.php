@@ -774,7 +774,7 @@ class MessagesController extends Controller {
 			$message,
 			$attachmentId,
 		);
-		if (!$this->messagePermissionService->canDownloadAttachment($effectiveUserId, $message, $attachment)) {
+		if (!$this->messagePermissionService->canDownloadAttachment($effectiveUserId, $account, $mailbox, $message, $attachment)) {
 			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
 

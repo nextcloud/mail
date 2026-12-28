@@ -26,7 +26,7 @@ final class TransformURLSchemeTest extends TestCase {
 	private ProxyHmacGenerator&MockObject $hmacGenerator;
 
 	private array $inlineAttachments = [
-		['cid' => 'valid-cid', 'url' => 'https://mail.example.com/index.php/apps/mail/api/messages/42/attachment/123'],
+		['id' => '123', 'cid' => 'valid-cid', 'url' => 'https://mail.example.com/index.php/apps/mail/api/messages/42/attachment/123'],
 	];
 
 	protected function setUp(): void {
@@ -231,6 +231,42 @@ final class TransformURLSchemeTest extends TestCase {
 
 		$this->assertTrue($result);
 		$this->assertSame('cid', $uri->scheme);
+	}
+
+	public function testCidSchemeInSrcIsDisplayed(): void {
+		$uri = new HTMLPurifier_URI('cid', null, null, null, 'valid-cid', null, null);
+		$config = HTMLPurifier_Config::createDefault();
+		$context = new HTMLPurifier_Context();
+		$attr = 'src';
+		$context->register('CurrentAttr', $attr);
+
+		$this->filter->filter($uri, $config, $context);
+
+		$this->assertSame(['123'], $this->filter->getDisplayedInlineAttachmentIds());
+	}
+
+	public function testCidSchemeInHrefIsNotDisplayed(): void {
+		$uri = new HTMLPurifier_URI('cid', null, null, null, 'valid-cid', null, null);
+		$config = HTMLPurifier_Config::createDefault();
+		$context = new HTMLPurifier_Context();
+		$attr = 'href';
+		$context->register('CurrentAttr', $attr);
+
+		$this->filter->filter($uri, $config, $context);
+
+		$this->assertSame([], $this->filter->getDisplayedInlineAttachmentIds());
+	}
+
+	public function testUnknownCidIsNotDisplayed(): void {
+		$uri = new HTMLPurifier_URI('cid', null, null, null, 'invalid-cid', null, null);
+		$config = HTMLPurifier_Config::createDefault();
+		$context = new HTMLPurifier_Context();
+		$attr = 'src';
+		$context->register('CurrentAttr', $attr);
+
+		$this->filter->filter($uri, $config, $context);
+
+		$this->assertSame([], $this->filter->getDisplayedInlineAttachmentIds());
 	}
 
 	public function testUnsupportedSchemeUnchanged(): void {

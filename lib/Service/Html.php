@@ -17,6 +17,7 @@ use HTMLPurifier_URIDefinition;
 use HTMLPurifier_URISchemeRegistry;
 use OCA\Mail\Html\ProxyHmacGenerator;
 use OCA\Mail\Model\IMAPMessage;
+use OCA\Mail\Model\SanitizedHtmlBody;
 use OCA\Mail\Service\HtmlPurify\CidURIScheme;
 use OCA\Mail\Service\HtmlPurify\CloseNestedLinks;
 use OCA\Mail\Service\HtmlPurify\NotesURIScheme;
@@ -148,6 +149,21 @@ class Html {
 	 * @param list<IMAPAttachment> $inlineAttachments
 	 */
 	public function sanitizeHtmlMailBody(int $messageId, string $mailBody, array $inlineAttachments): string {
+		return $this->purifyMailBody($messageId, $mailBody, $inlineAttachments)->html;
+	}
+
+	/**
+	 * @param list<IMAPAttachment> $inlineAttachments
+	 * @return list<string>
+	 */
+	public function getDisplayedInlineAttachmentIds(int $messageId, string $mailBody, array $inlineAttachments): array {
+		return $this->purifyMailBody($messageId, $mailBody, $inlineAttachments)->displayedInlineAttachmentIds;
+	}
+
+	/**
+	 * @param list<IMAPAttachment> $inlineAttachments
+	 */
+	private function purifyMailBody(int $messageId, string $mailBody, array $inlineAttachments): SanitizedHtmlBody {
 		$inlineAttachments = $this->addAttachmentUrl($messageId, $inlineAttachments);
 
 		$config = HTMLPurifier_Config::createDefault();
@@ -187,16 +203,14 @@ class Html {
 
 		/** @var HTMLPurifier_URIDefinition $uri */
 		$uri = $config->getURIDefinition(true);
-		$uri->addFilter(
-			new TransformURLScheme(
-				$messageId,
-				$inlineAttachments,
-				$this->urlGenerator,
-				$this->request,
-				$this->hmacGenerator,
-			),
-			$config
+		$urlScheme = new TransformURLScheme(
+			$messageId,
+			$inlineAttachments,
+			$this->urlGenerator,
+			$this->request,
+			$this->hmacGenerator,
 		);
+		$uri->addFilter($urlScheme, $config);
 
 		$uriSchemeRegistry = HTMLPurifier_URISchemeRegistry::instance();
 		$uriSchemeRegistry->register('cid', new CidURIScheme());
@@ -225,7 +239,7 @@ class Html {
 			$joinedStyles = implode("\n", $styles);
 			$result = $this->sanitizeStyleSheet($joinedStyles) . $result;
 		}
-		return $result;
+		return new SanitizedHtmlBody($result, $urlScheme->getDisplayedInlineAttachmentIds());
 	}
 
 	/**

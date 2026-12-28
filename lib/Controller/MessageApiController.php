@@ -421,7 +421,7 @@ class MessageApiController extends OCSController {
 			return new DataResponse('Could not find attachment', Http::STATUS_NOT_FOUND);
 		}
 
-		if (!$this->messagePermissionService->canDownloadAttachment($effectiveUserId, $message, $attachment)) {
+		if (!$this->messagePermissionService->canDownloadAttachment($effectiveUserId, $account, $mailbox, $message, $attachment)) {
 			return new DataResponse('Downloading the attachment is not allowed', Http::STATUS_FORBIDDEN);
 		}
 

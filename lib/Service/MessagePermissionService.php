@@ -14,12 +14,18 @@ use NCU\Resource\Permission\CorePermission;
 use NCU\Resource\Permission\IPermissionManager;
 use NCU\Resource\Permission\ResourceAccess;
 use NCU\Resource\ResourceReference;
+use OCA\Mail\Account;
 use OCA\Mail\Attachment;
+use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
+use OCA\Mail\Exception\ClientException;
+use OCA\Mail\Exception\ServiceException;
+use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Resource\MessageResourceType;
 use OCP\Actor\Actor;
 use OCP\Actor\Principal;
 use Psr\Container\ContainerInterface;
+use function in_array;
 use function interface_exists;
 
 /**
@@ -30,6 +36,7 @@ use function interface_exists;
 class MessagePermissionService {
 	public function __construct(
 		private ContainerInterface $container,
+		private MailManager $mailManager,
 	) {
 	}
 
@@ -44,9 +51,20 @@ class MessagePermissionService {
 	/**
 	 * Whether the user may download the attachment. Inline parts referenced by the
 	 * HTML body can always be fetched, as they are displayed with the message.
+	 *
+	 * @throws ClientException
+	 * @throws ServiceException
+	 * @throws SmimeDecryptException
 	 */
-	public function canDownloadAttachment(string $userId, Message $message, Attachment $attachment): bool {
-		return $attachment->isInlineImage() || $this->canDownload($userId, $message);
+	public function canDownloadAttachment(string $userId, Account $account, Mailbox $mailbox, Message $message, Attachment $attachment): bool {
+		if ($this->canDownload($userId, $message)) {
+			return true;
+		}
+
+		$displayedIds = $this->mailManager
+			->getImapMessage($account, $mailbox, $message, true)
+			->getDisplayedInlineAttachmentIds($message->getId());
+		return in_array($attachment->getId(), $displayedIds, true);
 	}
 
 	/**
