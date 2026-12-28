@@ -19,6 +19,7 @@ use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper as DbMessageMapper;
+use OCA\Mail\Db\MessageTags;
 use OCA\Mail\Db\MessageTagsMapper;
 use OCA\Mail\Db\Tag;
 use OCA\Mail\Db\TagMapper;
@@ -1105,5 +1106,41 @@ class MailManagerTest extends TestCase {
 			$mailbox,
 			$threadRootId
 		);
+	}
+
+	public function testDeleteTagDeletesTheTagWhenTheServerRejectsTheKeywordRemoval(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$tag = new Tag();
+		$tag->setImapLabel('$toolong');
+		$this->tagMapper->method('getTagForUser')->willReturn($tag);
+		$messageTag = new MessageTags();
+		$messageTag->setImapMessageId('<msg@id>');
+		$this->messageTagsMapper->method('getMessagesByTag')->willReturn([$messageTag]);
+		$message = new Message();
+		$message->setMessageId('<msg@id>');
+		$message->setMailboxId(1);
+		$message->setUid(123);
+		$this->dbMessageMapper->method('findByMessageId')->willReturn([$message]);
+		$mailbox = new Mailbox();
+		$mailbox->setName('INBOX');
+		$this->mailboxMapper->method('findByUid')->willReturn($mailbox);
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->method('status')
+			->willReturn(['permflags' => ['11' => '\\*']]);
+		$client->expects(self::once())
+			->method('logout');
+		$this->imapClientFactory->method('getClient')->willReturn($client);
+		$this->imapMessageMapper->method('removeFlag')
+			->willThrowException(new Horde_Imap_Client_Exception('store rejected'));
+		$this->messageTagsMapper->expects(self::once())
+			->method('delete')
+			->with($messageTag);
+		$this->tagMapper->expects(self::once())
+			->method('delete')
+			->with($tag)
+			->willReturn($tag);
+
+		$this->manager->deleteTag(5, 'user', [$account]);
 	}
 }

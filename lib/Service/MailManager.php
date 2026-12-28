@@ -867,7 +867,12 @@ class MailManager implements IMailManager {
 		try {
 			foreach ($groupedMessages as $mailboxId => $messages) {
 				$mailbox = $this->getMailbox($userId, $mailboxId);
-				$this->tagMessagesWithClient($client, $account, $mailbox, $messages, $tag, false);
+				try {
+					$this->tagMessagesWithClient($client, $account, $mailbox, $messages, $tag, false);
+				} catch (ServiceException $e) {
+					// The server may reject the keyword (e.g. too long), which must not keep the tag from being deleted
+					$this->logger->info('Could not remove keyword from messages of deleted tag', ['exception' => $e, 'tagId' => $id]);
+				}
 			}
 		} finally {
 			$client->logout();
