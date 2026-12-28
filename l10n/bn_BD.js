@@ -42,6 +42,7 @@ OC.L10N.register(
     "Mark all as read" : "সব পঠিত হিসেবে চিহ্নিত কর",
     "Rename" : "পূনঃনামকরণ",
     "Clear cache" : "ক্যাশে পরিষ্কার কর",
+    "Retry" : "Retry",
     "Add" : "যোগ করুন",
     "Collapse" : "ভাঙো",
     "Close" : "বন্ধ",
