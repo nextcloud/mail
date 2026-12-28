@@ -516,7 +516,8 @@ class SmimeService {
 					$e,
 				);
 			}
-		} elseif ($contentTypeString === 'multipart/signed') {
+		} elseif ($contentTypeString === 'multipart/signed'
+			&& strtolower($contentType['protocol'] ?? '') !== 'application/pgp-signature') {
 			// Clear signed data just needs to be verified
 			$isSigned = true;
 			$signatureIsValid = $this->verifyMessage($decryptedMessage);
