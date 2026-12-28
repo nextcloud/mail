@@ -1,3 +1,30 @@
+## [5.13.9](https://github.com/nextcloud/mail/compare/v5.13.8...v5.13.9) (2026-12-28)
+
+
+### Bug Fixes
+
+* **attachments:** use the original mail's account to forward ([ea9ad24](https://github.com/nextcloud/mail/commit/ea9ad247e0c667bed6aeba0cbdc737df5f18cdde))
+* **composer:** insert the smart reply only once ([2482710](https://github.com/nextcloud/mail/commit/2482710a2c862ae04d44dc9c6ad70261a35e657d)), closes [#14485](https://github.com/nextcloud/mail/issues/14485) [#14488](https://github.com/nextcloud/mail/issues/14488)
+* **delegation:** load proxied images in shared mailboxes ([843e606](https://github.com/nextcloud/mail/commit/843e606bc7cd0cca6c48180d39c95fb7086d799a))
+* **deps:** Fix npm audit ([f1a9773](https://github.com/nextcloud/mail/commit/f1a9773f0f88c07aaed817994fb485b1d745a424))
+* **imap:** carry the Horde fix for rejected stores in a patch ([044f1c2](https://github.com/nextcloud/mail/commit/044f1c2faa15935607d944af341bf90edab50a48)), closes [#14355](https://github.com/nextcloud/mail/issues/14355)
+* **imap:** keep tag deletion and snooze wake-up working on rejected flags ([4585e4b](https://github.com/nextcloud/mail/commit/4585e4b571d8898487e7d0b6e48e3bb40ce4b0e2)), closes [#14355](https://github.com/nextcloud/mail/issues/14355)
+* **imap:** only ignore a server rejection when removing tags and waking snoozed messages ([0bdff5e](https://github.com/nextcloud/mail/commit/0bdff5e4af2eb1378d88346f361884a3baee2704)), closes [#14355](https://github.com/nextcloud/mail/issues/14355)
+* **imap:** send a client ID to NetEase servers ([5b1fed2](https://github.com/nextcloud/mail/commit/5b1fed2fe4528992dab50852e1fbc7fdbd08c38d))
+* **imap:** skip previously marked important messages during classification ([960bfa2](https://github.com/nextcloud/mail/commit/960bfa267ca2f799025279f3d3fb0a8361d5a40d))
+* **imap:** stop caching flag changes the server rejected ([3eec21f](https://github.com/nextcloud/mail/commit/3eec21f7d148a080a50b4459a1a1172d2c7ec205)), closes [#14328](https://github.com/nextcloud/mail/issues/14328) [#14355](https://github.com/nextcloud/mail/issues/14355)
+* keep non-ASCII file names of text attachments ([1d5858b](https://github.com/nextcloud/mail/commit/1d5858bdf637a0fd5cc9f835cfb283c4d329d290))
+* **l10n:** Update translations from Transifex ([b57a32a](https://github.com/nextcloud/mail/commit/b57a32a1bebe2b8cebda3d9f1d23fcc1f1c40f44))
+* **l10n:** Update translations from Transifex ([a4f4ebf](https://github.com/nextcloud/mail/commit/a4f4ebf2a3a440d1430001528d9b5057ad3124dd))
+* **l10n:** Update translations from Transifex ([938f411](https://github.com/nextcloud/mail/commit/938f411c1cc1f82c2815c8d04397aced22b363ab))
+* **l10n:** Update translations from Transifex ([b8ef65d](https://github.com/nextcloud/mail/commit/b8ef65d5380a163fafeb990edc86d3b23a973bab))
+* **l10n:** Update translations from Transifex ([95fc6ac](https://github.com/nextcloud/mail/commit/95fc6ac4d2dbcf7da465b85549322c1d1e137d46))
+* **l10n:** Update translations from Transifex ([97507e0](https://github.com/nextcloud/mail/commit/97507e0cf3b7cc1ac897c4c7568c467882eb7c19))
+* **sync:** run a partial sync for an init request on a cached mailbox ([bc89c45](https://github.com/nextcloud/mail/commit/bc89c45a54b1501e74c90a3431f0b2ad7968f84b))
+* **ui:** load priority inbox sections when their initial sync is locked ([816b408](https://github.com/nextcloud/mail/commit/816b408738832b7a802a363acade26dd9d443e1f)), closes [#13846](https://github.com/nextcloud/mail/issues/13846)
+
+
+
 ## [5.13.8](https://github.com/nextcloud/mail/compare/v5.13.7...v5.13.8) (2026-12-22)
 
 
