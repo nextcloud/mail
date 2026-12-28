@@ -92,6 +92,7 @@ class DraftsController extends Controller {
 		bool $isPgpMime = false,
 		bool $isAiGenerated = false) : JsonResponse {
 		$effectiveUserId = $this->delegationService->resolveAccountUserId($accountId, $this->userId);
+		$this->delegationService->assertAttachmentSourceAccess($attachments, $this->userId);
 		$account = $this->accountService->find($effectiveUserId, $accountId);
 		if ($aliasId !== null) {
 			$this->aliasesService->findForAccount($aliasId, $accountId);
@@ -173,6 +174,7 @@ class DraftsController extends Controller {
 		$message = $this->service->getMessage($id, $effectiveUserId);
 
 		$this->delegationService->assertAccountAccess($accountId, $this->userId);
+		$this->delegationService->assertAttachmentSourceAccess($attachments, $this->userId);
 		$account = $this->accountService->find($effectiveUserId, $accountId);
 		if ($aliasId !== null) {
 			$this->aliasesService->findForAccount($aliasId, $accountId);
