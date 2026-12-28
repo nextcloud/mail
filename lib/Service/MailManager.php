@@ -254,13 +254,16 @@ class MailManager {
 		}
 
 		// update remote store
-		$mutatedMessages = $this->protocolFactory
-			->messageConnector($account)
-			->moveMessages($account, $targetMailbox, $sourceMailbox, ...$messages);
+		try {
+			$mutatedMessages = $this->protocolFactory
+				->messageConnector($account)
+				->moveMessages($account, $targetMailbox, $sourceMailbox, ...$messages);
+		} finally {
+			$this->recentSync->forget($sourceMailbox);
+			$this->recentSync->forget($targetMailbox);
+		}
 
 		// update local store
-		$this->recentSync->forget($sourceMailbox);
-		$this->recentSync->forget($targetMailbox);
 		$mutatedUids = [];
 		foreach ($mutatedMessages as $mutatedMessage) {
 			$this->dbMessageMapper->update($mutatedMessage);
@@ -313,17 +316,20 @@ class MailManager {
 		}
 
 		// update remote store
-		$mutatedMessages = match ($operation) {
-			'move' => $this->protocolFactory
-				->messageConnector($account)
-				->moveMessages($account, $trashMailbox, $sourceMailbox, ...$messages),
-			'delete' => $this->protocolFactory
-				->messageConnector($account)
-				->deleteMessages($account, $sourceMailbox, ...$messages),
-		};
+		try {
+			$mutatedMessages = match ($operation) {
+				'move' => $this->protocolFactory
+					->messageConnector($account)
+					->moveMessages($account, $trashMailbox, $sourceMailbox, ...$messages),
+				'delete' => $this->protocolFactory
+					->messageConnector($account)
+					->deleteMessages($account, $sourceMailbox, ...$messages),
+			};
+		} finally {
+			$this->recentSync->forget($sourceMailbox);
+		}
 
 		// update local store
-		$this->recentSync->forget($sourceMailbox);
 		if ($operation === 'move') {
 			foreach ($mutatedMessages as $mutatedMessage) {
 				$this->dbMessageMapper->update($mutatedMessage);
@@ -348,14 +354,17 @@ class MailManager {
 			return;
 		}
 		// update remote store
-		$mutatedMessages = $this->protocolFactory
-			->messageConnector($account)
-			->flagMessages($account, $mailbox, $flag, $value, ...$messages);
+		try {
+			$mutatedMessages = $this->protocolFactory
+				->messageConnector($account)
+				->flagMessages($account, $mailbox, $flag, $value, ...$messages);
+		} finally {
+			if ($flag === 'seen') {
+				$this->recentSync->forget($mailbox);
+			}
+		}
 
 		// update local store
-		if ($flag === 'seen') {
-			$this->recentSync->forget($mailbox);
-		}
 		$this->dbMessageMapper->updateBulk($account, false, ...$mutatedMessages);
 
 		// dispatch events
@@ -393,10 +402,13 @@ class MailManager {
 		// messages synced while the remote is updated may not be read on the remote
 		$highestId = $this->dbMessageMapper->findHighestId($mailbox);
 
-		$this->protocolFactory
-			->messageConnector($account)
-			->markFolderRead($account, $mailbox);
-		$this->recentSync->forget($mailbox);
+		try {
+			$this->protocolFactory
+				->messageConnector($account)
+				->markFolderRead($account, $mailbox);
+		} finally {
+			$this->recentSync->forget($mailbox);
+		}
 
 		if ($highestId !== null) {
 			$this->dbMessageMapper->markReadUpToId($mailbox, $highestId);

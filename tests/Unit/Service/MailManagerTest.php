@@ -378,6 +378,42 @@ final class MailManagerTest extends TestCase {
 		$this->manager->markFolderAsRead($account, $mailbox);
 	}
 
+	public static function remoteChangeProvider(): \Iterator {
+		yield 'move' => ['moveMessages', [1, 2], static fn (MailManager $manager, Account $account, Mailbox $inbox, Mailbox $archive, Message $message): array => $manager->moveMessages($account, $archive, $inbox, $message)];
+		yield 'move to trash' => ['moveMessages', [1], static fn (MailManager $manager, Account $account, Mailbox $inbox, Mailbox $archive, Message $message) => $manager->deleteMessages($account, $inbox, $message)];
+		yield 'read state' => ['flagMessages', [1], static fn (MailManager $manager, Account $account, Mailbox $inbox, Mailbox $archive, Message $message) => $manager->flagMessages($account, $inbox, 'seen', true, $message)];
+		yield 'read state of a folder' => ['markFolderRead', [1], static fn (MailManager $manager, Account $account, Mailbox $inbox) => $manager->markFolderAsRead($account, $inbox)];
+	}
+
+	/**
+	 * @dataProvider remoteChangeProvider
+	 */
+	public function testForgetsTheRecentSyncWhenTheRemoteFails(string $method, array $forgottenIds, \Closure $change): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setTrashMailboxId(3);
+		$inbox = new Mailbox();
+		$inbox->setId(1);
+		$archive = new Mailbox();
+		$archive->setId(2);
+		$trash = new Mailbox();
+		$trash->setId(3);
+		$this->mailboxMapper->method('findById')->willReturn($trash);
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
+		$messageConnector->method($method)
+			->willThrowException(new ServiceException('connection lost'));
+		$message = new Message();
+		$message->setUid(123);
+
+		try {
+			$change($this->manager, new Account($mailAccount), $inbox, $archive, $message);
+			self::fail('The error of the mail server was hidden');
+		} catch (ServiceException) {
+		}
+
+		self::assertSame($forgottenIds, array_map(static fn (Mailbox $mailbox): int => $mailbox->getId(), $this->forgotten));
+	}
+
 	public function testMarkFolderAsReadKeepsCacheWhenTheRemoteFails(): void {
 		$account = $this->createStub(Account::class);
 		$mailbox = new Mailbox();
