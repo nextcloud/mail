@@ -32,7 +32,6 @@ use OCA\Mail\Tests\Integration\Framework\ImapTestAccount;
 use OCA\Mail\Tests\Integration\TestCase;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
-use OCP\EventDispatcher\IEventDispatcher;
 use OCP\Files\Folder;
 use OCP\Files\IMimeTypeDetector;
 use OCP\Files\IRootFolder;
@@ -60,9 +59,6 @@ final class OutboxServiceIntegrationTest extends TestCase {
 
 	/** @var OutboxService */
 	private $outbox;
-
-	/** @var IEventDispatcher */
-	private $eventDispatcher;
 
 	/** @var LocalMessageMapper */
 	private $mapper;
@@ -103,7 +99,6 @@ final class OutboxServiceIntegrationTest extends TestCase {
 		);
 		$this->client = $this->getClient($this->account);
 		$this->mapper = Server::get(LocalMessageMapper::class);
-		$this->eventDispatcher = Server::get(IEventDispatcher::class);
 		$this->accountService = Server::get(AccountService::class);
 		$this->timeFactory = Server::get(ITimeFactory::class);
 		$this->chain = Server::get(Chain::class);
@@ -116,8 +111,6 @@ final class OutboxServiceIntegrationTest extends TestCase {
 		$this->outbox = new OutboxService(
 			$this->mapper,
 			$this->attachmentService,
-			$this->eventDispatcher,
-			$mailManager,
 			$this->accountService,
 			$this->timeFactory,
 			$this->createMock(LoggerInterface::class),

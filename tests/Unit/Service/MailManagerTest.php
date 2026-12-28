@@ -39,6 +39,7 @@ use OCA\Mail\IMAP\ImapFlag;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\MailManager;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\EventDispatcher\Event;
 use OCP\EventDispatcher\IEventDispatcher;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
@@ -197,6 +198,60 @@ final class MailManagerTest extends TestCase {
 			$inbox,
 			$message
 		);
+	}
+
+	public function testPurgeMessages(): void {
+		$account = new Account(new MailAccount());
+		$mailbox = new Mailbox();
+		$deleted = new Message();
+		$deleted->setUid(7);
+		$notDeleted = new Message();
+		$notDeleted->setUid(8);
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->expects($this->once())
+			->method('messageConnector')
+			->with($account)
+			->willReturn($messageConnector);
+		$messageConnector->expects($this->once())
+			->method('deleteMessages')
+			->with($account, $mailbox, $deleted, $notDeleted)
+			->willReturn([$deleted]);
+		$messageConnector->expects($this->never())
+			->method('moveMessages');
+		$this->dbMessageMapper->expects($this->once())
+			->method('deleteByUid')
+			->with($mailbox, 7);
+		$events = [];
+		$this->eventDispatcher->method('dispatchTyped')
+			->willReturnCallback(static function (Event $event) use (&$events): void {
+				$events[] = $event;
+			});
+
+		$this->manager->purgeMessages($account, $mailbox, $deleted, $notDeleted);
+
+		$this->assertEquals([
+			new BeforeMessageDeletedEvent($account, $mailbox, 7),
+			new BeforeMessageDeletedEvent($account, $mailbox, 8),
+			new MessageDeletedEvent($account, $mailbox, 7),
+		], $events);
+	}
+
+	public function testPurgeMessagesNothingDeletedRemotely(): void {
+		$message = new Message();
+		$message->setUid(7);
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')
+			->willReturn($messageConnector);
+		$messageConnector->expects($this->once())
+			->method('deleteMessages')
+			->willReturn([]);
+		$this->dbMessageMapper->expects($this->never())
+			->method('deleteByUid');
+		$this->eventDispatcher->expects($this->once())
+			->method('dispatchTyped')
+			->with($this->isInstanceOf(BeforeMessageDeletedEvent::class));
+
+		$this->manager->purgeMessages(new Account(new MailAccount()), new Mailbox(), $message);
 	}
 
 	public function testExpungeMessage(): void {

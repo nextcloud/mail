@@ -13,7 +13,6 @@ use OCA\Mail\Account;
 use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Db\LocalMessageMapper;
 use OCA\Mail\Db\Recipient;
-use OCA\Mail\Events\OutboxMessageCreatedEvent;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Protocol\ProtocolFactory;
@@ -22,7 +21,6 @@ use OCA\Mail\Service\Attachment\AttachmentService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
-use OCP\EventDispatcher\IEventDispatcher;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -33,24 +31,18 @@ class OutboxService {
 		LocalMessage::STATUS_MESSAGE_TOO_LARGE,
 	];
 
-	/** @var IEventDispatcher */
-	private $eventDispatcher;
-
 	/** @var ITimeFactory */
 	private $timeFactory;
 
 	public function __construct(
 		private LocalMessageMapper $mapper,
 		private AttachmentService $attachmentService,
-		IEventDispatcher $eventDispatcher,
-		private MailManager $mailManager,
 		private AccountService $accountService,
 		ITimeFactory $timeFactory,
 		private LoggerInterface $logger,
 		private Chain $sendChain,
 		private ProtocolFactory $protocolFactory,
 	) {
-		$this->eventDispatcher = $eventDispatcher;
 		$this->timeFactory = $timeFactory;
 	}
 
@@ -152,19 +144,6 @@ class OutboxService {
 		$attachmentIds = $this->attachmentService->handleAttachments($account, $attachments);
 		$message->setAttachments($this->attachmentService->updateLocalMessageAttachments($account->getUserId(), $message, $attachmentIds));
 		return $message;
-	}
-
-	/**
-	 * @param Account $account
-	 * @param int $draftId
-	 * @return void
-	 */
-	public function handleDraft(Account $account, int $draftId): void {
-		$message = $this->mailManager->getMessage($account->getUserId(), $draftId);
-		$this->eventDispatcher->dispatch(
-			OutboxMessageCreatedEvent::class,
-			new OutboxMessageCreatedEvent($account, $message)
-		);
 	}
 
 	/**

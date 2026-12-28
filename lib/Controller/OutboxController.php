@@ -41,6 +41,7 @@ class OutboxController extends Controller {
 		private AuditLogger $auditLogger,
 		private AliasesService $aliasesService,
 		private GovernanceLabelService $governanceLabelService,
+		private DraftsService $draftsService,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -123,7 +124,7 @@ class OutboxController extends Controller {
 		$message = new LocalMessage();
 		if ($draftId !== null) {
 			$this->governanceLabelService->restoreDraftLabel($account, $message, $draftId);
-			$this->service->handleDraft($account, $draftId);
+			$this->draftsService->handleDraft($account, $draftId);
 		}
 
 		$message->setType(LocalMessage::TYPE_OUTGOING);
@@ -159,9 +160,9 @@ class OutboxController extends Controller {
 	 */
 	#[NoAdminRequired]
 	#[TrapError]
-	public function createFromDraft(DraftsService $draftsService, int $id, int $sendAt): JsonResponse {
+	public function createFromDraft(int $id, int $sendAt): JsonResponse {
 		$effectiveUserId = $this->delegationService->resolveLocalMessageUserId($id, $this->userId);
-		$draftMessage = $draftsService->getMessage($id, $effectiveUserId);
+		$draftMessage = $this->draftsService->getMessage($id, $effectiveUserId);
 		// Locate the account to check authorization
 		$this->accountService->find($effectiveUserId, $draftMessage->getAccountId());
 
