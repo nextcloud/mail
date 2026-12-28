@@ -222,6 +222,19 @@ class MessageMapper extends QBMapper {
 		return $this->findUids($query);
 	}
 
+	public function countMessages(Mailbox $mailbox): int {
+		$query = $this->db->getQueryBuilder();
+		$query->select($query->func()->count('*'))
+			->from($this->getTableName())
+			->where($query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT));
+
+		$result = $query->executeQuery();
+		$count = (int)$result->fetchOne();
+		$result->closeCursor();
+
+		return $count;
+	}
+
 	/**
 	 * @param int[] $uids can be far more than the mailbox has messages, e.g. every unused UID
 	 *

@@ -424,8 +424,8 @@ class ImapToDbSynchronizer {
 		$uids = $knownUids ?? ($hasQresync ? [] : $this->dbMapper->findAllUids($mailbox));
 		$perf->step('get all known UIDs');
 
-		// Read first, because selecting the mailbox already deletes vanished messages
-		$highestUidBeforeSync = $this->dbMapper->findHighestUid($mailbox) ?? 0;
+		// Counted first, because selecting the mailbox already deletes vanished messages
+		$storedBeforeSync = $this->dbMapper->countMessages($mailbox);
 
 		$requestId = base64_encode(random_bytes(16));
 		$syncsChanges = ($criteria & Horde_Imap_Client::SYNC_FLAGSUIDS) !== 0;
@@ -554,8 +554,8 @@ class ImapToDbSynchronizer {
 			}
 			$perf->step('delete vanished messages');
 
-			// Higher UIDs belong to messages that came and went since the last sync
-			$newOrVanished = $newOrVanished || ($vanishedUids !== [] && min($vanishedUids) <= $highestUidBeforeSync);
+			// The server also reports messages that were never stored or that the app deleted itself
+			$newOrVanished = $newOrVanished || ($vanishedUids !== [] && $this->dbMapper->countMessages($mailbox) < $storedBeforeSync);
 		}
 
 		$this->refreshLocks($criteria, $mailbox);

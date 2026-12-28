@@ -1014,6 +1014,18 @@ final class MessageMapperTest extends TestCase {
 		self::assertCount(8, $messages);
 	}
 
+	public function testCountMessages(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$this->insertMessage(2, 1);
+		$this->insertMessage(4, 1);
+		$this->insertMessage(3, 2);
+
+		$count = $this->mapper->countMessages($mailbox);
+
+		self::assertSame(2, $count);
+	}
+
 	/**
 	 * @dataProvider givenUidsProvider
 	 */

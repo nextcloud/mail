@@ -428,17 +428,17 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	}
 
 	/**
-	 * @dataProvider vanishedUidsProvider
+	 * @dataProvider vanishedMessagesProvider
 	 */
-	public function testPartialSyncRebuildsThreadsOnlyForKnownVanishedMessages(array $vanishedUids, bool $expected): void {
+	public function testPartialSyncRebuildsThreadsOnlyIfAStoredMessageVanished(array $vanishedUids, int $storedAfterSelect, bool $expected): void {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture(qresync: true);
 		$this->mockImapSync([], [], hasQresync: true, vanishedUids: $vanishedUids);
-		$highestUid = 100;
-		$this->dbMapper->method('findHighestUid')->willReturnCallback(static function () use (&$highestUid): int {
-			return $highestUid;
+		$stored = 60;
+		$this->dbMapper->method('countMessages')->with($mailbox)->willReturnCallback(static function () use (&$stored): int {
+			return $stored;
 		});
-		$this->mailManager->method('isPermflagsEnabled')->willReturnCallback(static function () use (&$highestUid): bool {
-			$highestUid = 99;
+		$this->mailManager->method('isPermflagsEnabled')->willReturnCallback(static function () use (&$stored, $storedAfterSelect): bool {
+			$stored = $storedAfterSelect;
 			return true;
 		});
 
@@ -447,12 +447,11 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->assertSame($expected, $rebuildThreads);
 	}
 
-	public static function vanishedUidsProvider(): array {
+	public static function vanishedMessagesProvider(): array {
 		return [
-			'nothing vanished' => [[], false],
-			'came and went since the last sync' => [[101, 102], false],
-			'highest stored message vanished' => [[100], true],
-			'one of them was stored' => [[102, 50], true],
+			'nothing vanished' => [[], 60, false],
+			'never stored or already deleted' => [[30, 101], 60, false],
+			'stored until this sync' => [[30, 101], 59, true],
 		];
 	}
 
