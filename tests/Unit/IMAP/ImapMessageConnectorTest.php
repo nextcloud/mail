@@ -208,6 +208,47 @@ final class ImapMessageConnectorTest extends TestCase {
 		$this->connector->flagMessages($this->account, $mailbox, 'seen', true, $message);
 	}
 
+	public function testFlagMessagesKeepsTheFlagWhenTheServerRejectsIt(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setName('INBOX');
+		$message = new Message();
+		$message->setUid(1);
+		$message->setFlagSeen(false);
+		$this->imapMessageMapper->method('addFlag')
+			->willThrowException(new Horde_Imap_Client_Exception('store rejected'));
+
+		try {
+			$this->connector->flagMessages($this->account, $mailbox, 'seen', true, $message);
+			self::fail('A rejected flag change should cause an exception');
+		} catch (ServiceException) {
+		}
+
+		self::assertFalse($message->getFlagSeen());
+	}
+
+	public function testTagMessagesKeepsTheTagsWhenTheServerRejectsThem(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setName('INBOX');
+		$tag = new Tag();
+		$tag->setDisplayName('Important');
+		$tag->setImapLabel('$important');
+		$message = new Message();
+		$message->setUid(1);
+		$message->setTags([]);
+		$this->client->method('status')
+			->willReturn(['permflags' => ['\\*']]);
+		$this->imapMessageMapper->method('addFlag')
+			->willThrowException(new Horde_Imap_Client_Exception('store rejected'));
+
+		try {
+			$this->connector->tagMessages($this->account, $mailbox, $tag, true, $message);
+			self::fail('A rejected keyword change should cause an exception');
+		} catch (ServiceException) {
+		}
+
+		self::assertSame([], $message->getTags());
+	}
+
 	public function testMarkFolderReadUsesTheClientWithoutCache(): void {
 		$protocolFactory = $this->createMock(ProtocolFactory::class);
 		$connector = new ImapMessageConnector(
