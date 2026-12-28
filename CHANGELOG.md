@@ -1,7 +1,7 @@
 # Changelog
 All notable changes to this project will be documented in this file.
 
-## 6.0.0 – unreleased
+## 6.0.0 – 2026-12-28
 ### Added
 * Continued JMAP support: account discovery and setup, and storage quota reporting
 * Generic XOAUTH2 support for mail accounts
@@ -43,7 +43,6 @@ All notable changes to this project will be documented in this file.
 * Send calendar invitations from an alias that is set as the user's email address
 * Keep edits of outbox messages
 * Selection of default folders
-* Load priority inbox sections when their initial sync is locked
 * Allow closing the remove account modal
 * Report failed one-click unsubscribe requests
 * Show progress while sending and saving a message
@@ -72,6 +71,10 @@ All notable changes to this project will be documented in this file.
 * Rich text colors are written as hex by the editor
 * Summarize a thread when one of its messages is gone from the server
 * Reset the mailbox cache of JMAP accounts in one transaction
+* Keep the reply headers when saving a draft to IMAP
+* Lower the timeout of favicon requests
+* Keep the header buttons while more actions are open
+* Envelope drag and drop ghost and its colors on the dark theme
 
 ## 5.13.0 – 2026-11-02
 ### Added
