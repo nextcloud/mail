@@ -604,6 +604,7 @@ import MailvelopeEditor from './MailvelopeEditor.vue'
 import RecipientListItem from './RecipientListItem.vue'
 import TextBlockModal from './textBlocks/TextBlockModal.vue'
 import TextEditor from './TextEditor.vue'
+import { plainTextToLines } from '../ckeditor/mail/clipboard.js'
 import { TRIGGER_CHANGE_ALIAS, TRIGGER_EDITOR_READY } from '../ckeditor/signature/InsertSignatureCommand.js'
 import { getMailvelope } from '../crypto/mailvelope.js'
 import { isPgpgMessage } from '../crypto/pgp.js'
@@ -1558,7 +1559,7 @@ export default {
 
 		onPicked(content) {
 			this.closePicker()
-			this.bus.emit('append-to-body-at-cursor', content)
+			this.bus.emit('append-to-body-at-cursor', plainTextToLines(content))
 		},
 
 		onTextBlockInsert(content) {

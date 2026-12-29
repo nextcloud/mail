@@ -1145,6 +1145,37 @@ describe('Composer', () => {
 		})
 	})
 
+	describe('smart picker', () => {
+		it('inserts the picked text with its line breaks and special characters', () => {
+			const view = shallowMount(Composer, {
+				props: {
+					isFirstOpen: true,
+					accounts: [
+						{
+							id: 123,
+							editorMode: 'plaintext',
+							isUnified: false,
+							aliases: [],
+						},
+					],
+				},
+				global: {
+					mixins: [Nextcloud],
+					mocks: {
+						$route,
+					},
+				},
+			})
+			const emit = vi.spyOn(view.vm.bus, 'emit')
+			view.vm.openPicker()
+
+			view.vm.onPicked('Dear <all>,\n\nBye')
+
+			expect(view.vm.isPickerOpen).toBe(false)
+			expect(emit).toHaveBeenCalledWith('append-to-body-at-cursor', '<p>Dear &lt;all&gt;,</p><p></p><p>Bye</p>')
+		})
+	})
+
 	describe('smart reply', () => {
 		const mountWithSmartReply = (smartReply) => {
 			const view = shallowMount(Composer, {
