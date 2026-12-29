@@ -430,6 +430,94 @@ final class JmapOperationsServiceTest extends TestCase {
 		}
 	}
 
+	public function testEntitySendMdn(): void {
+		$this->dataStore->method('sessionCapable')->with('mdn')->willReturn(true);
+		$request = null;
+		$this->dataStore->expects(self::once())
+			->method('perform')
+			->willReturnCallback(function (array $commands) use (&$request) {
+				$request = $commands[0];
+				return new ResponseBundle([
+					'methodResponses' => [
+						['MDN/send', ['sent' => ['1' => ['finalRecipient' => 'rfc822; bob@example.com']]], 'c0'],
+						['Email/set', ['updated' => ['message-1' => null]], 'c0'],
+					],
+				]);
+			});
+
+		$this->service->entitySendMdn('identity-1', 'message-1');
+
+		[$method, $arguments] = json_decode(json_encode($request), true);
+		$this->assertSame('MDN/send', $method);
+		$this->assertSame('account1', $arguments['accountId']);
+		$this->assertSame('identity-1', $arguments['identityId']);
+		$this->assertSame('message-1', $arguments['send']['1']['forEmailId']);
+		$this->assertEquals([
+			'actionMode' => 'manual-action',
+			'sendingMode' => 'mdn-sent-manually',
+			'type' => 'displayed',
+		], $arguments['send']['1']['disposition']);
+		$this->assertSame(['#1' => ['keywords/$mdnsent' => true]], $arguments['onSuccessUpdateEmail']);
+	}
+
+	public function testEntitySendMdnUnsupported(): void {
+		$this->dataStore->method('sessionCapable')->with('mdn')->willReturn(false);
+		$this->dataStore->expects(self::never())->method('perform');
+
+		$this->expectException(ServiceException::class);
+		$this->expectExceptionMessage('JMAP server does not support sending read receipts');
+
+		$this->service->entitySendMdn('identity-1', 'message-1');
+	}
+
+	public static function mdnFailureProvider(): \Iterator {
+		yield 'receipt rejected' => [['MDN/send', ['notSent' => ['1' => ['type' => 'mdnAlreadySent']]], 'c0'], 'mdnAlreadySent'];
+		yield 'method rejected' => [['error', ['type' => ResponseException::INVALID_ARGUMENTS, 'description' => 'unknown identity'], 'c0'], ResponseException::INVALID_ARGUMENTS];
+	}
+
+	/**
+	 * @dataProvider mdnFailureProvider
+	 */
+	public function testEntitySendMdnFailure(array $response, string $expectedType): void {
+		$this->dataStore->method('sessionCapable')->willReturn(true);
+		$this->dataStore->method('perform')
+			->willReturn(new ResponseBundle(['methodResponses' => [$response]]));
+
+		try {
+			$this->service->entitySendMdn('identity-1', 'message-1');
+			$this->fail('Expected JmapException');
+		} catch (JmapException $e) {
+			$this->assertSame($expectedType, $e->getType());
+			$this->assertFalse($e->isOutcomeUncertain());
+		}
+	}
+
+	public function testEntitySendMdnUnconfirmedIsUncertain(): void {
+		$this->dataStore->method('sessionCapable')->willReturn(true);
+		$this->dataStore->method('perform')
+			->willReturn(new ResponseBundle(['methodResponses' => [['MDN/send', ['sent' => null, 'notSent' => null], 'c0']]]));
+
+		try {
+			$this->service->entitySendMdn('identity-1', 'message-1');
+			$this->fail('Expected JmapException');
+		} catch (JmapException $e) {
+			$this->assertTrue($e->isOutcomeUncertain());
+		}
+	}
+
+	public function testEntitySendMdnRequestFailureIsUncertain(): void {
+		$this->dataStore->method('sessionCapable')->willReturn(true);
+		$this->dataStore->method('perform')
+			->willThrowException(new RuntimeException('connection reset'));
+
+		try {
+			$this->service->entitySendMdn('identity-1', 'message-1');
+			$this->fail('Expected JmapException');
+		} catch (JmapException $e) {
+			$this->assertTrue($e->isOutcomeUncertain());
+		}
+	}
+
 	private function account(int $id): Account {
 		$mailAccount = new MailAccount();
 		$mailAccount->setId($id);
