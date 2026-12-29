@@ -430,6 +430,60 @@ final class JmapOperationsServiceTest extends TestCase {
 		}
 	}
 
+	public function testEntitySendRaw(): void {
+		$raw = "Subject: Test\r\n\r\nciphertext";
+		$this->dataStore->expects(self::once())
+			->method('upload')
+			->with('account1', 'message/rfc822', $raw)
+			->willReturn(json_encode(['blobId' => 'blob123']));
+		$requests = [];
+		$this->dataStore->expects(self::once())
+			->method('perform')
+			->willReturnCallback(function (array $commands) use (&$requests) {
+				$requests = $commands;
+				return new ResponseBundle([
+					'methodResponses' => [
+						['Email/import', ['created' => ['1' => ['id' => 'staged-1']]], 'c0'],
+						['EmailSubmission/set', ['created' => ['2' => ['id' => 'submission-1']]], 'c1'],
+					],
+				]);
+			});
+
+		$this->service->entitySendRaw('identity-1', $raw, 'drafts-remote', 'sent-remote', 'bob@example.com', ['alice@example.com']);
+
+		[$method, $arguments] = json_decode(json_encode($requests[0]), true);
+		$this->assertSame('Email/import', $method);
+		$this->assertSame([
+			'accountId' => 'account1',
+			'emails' => ['1' => [
+				'mailboxIds' => ['drafts-remote' => true],
+				'keywords' => ['$draft' => true, '$seen' => true],
+				'blobId' => 'blob123',
+			]],
+		], $arguments);
+		$this->assertSame('#1', json_decode(json_encode($requests[1]), true)[1]['create']['2']['emailId']);
+	}
+
+	public function testEntitySendRawImportFailure(): void {
+		$this->dataStore->method('upload')->willReturn(json_encode(['blobId' => 'blob123']));
+		$this->dataStore->expects(self::once())
+			->method('perform')
+			->willReturnCallback(static fn () => new ResponseBundle([
+				'methodResponses' => [
+					['Email/import', ['notCreated' => ['1' => ['type' => 'overQuota']]], 'c0'],
+					['error', ['type' => 'invalidResultReference'], 'c1'],
+				],
+			]));
+
+		try {
+			$this->service->entitySendRaw('identity-1', 'raw', 'drafts-remote', 'sent-remote', 'bob@example.com', ['alice@example.com']);
+			$this->fail('Expected JmapException');
+		} catch (JmapException $e) {
+			$this->assertSame('overQuota', $e->getType());
+			$this->assertFalse($e->isOutcomeUncertain());
+		}
+	}
+
 	private function account(int $id): Account {
 		$mailAccount = new MailAccount();
 		$mailAccount->setId($id);
