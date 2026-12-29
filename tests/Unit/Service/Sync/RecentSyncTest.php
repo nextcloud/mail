@@ -130,13 +130,22 @@ final class RecentSyncTest extends TestCase {
 		$this->assertGreaterThan($syncTtl, $changeTtl);
 	}
 
-	public function testDoesNotUseTheLocalCacheAsAFallback(): void {
+	public static function localCacheProvider(): \Iterator {
+		yield 'fallback to the local cache' => [''];
+		yield 'APCu' => ['\OC\Memcache\APCu'];
+		yield 'APCu without a leading backslash' => ['OC\Memcache\APCu'];
+	}
+
+	/**
+	 * @dataProvider localCacheProvider
+	 */
+	public function testDoesNotUseALocalCache(string $distributedCache): void {
 		$this->cacheFactory->expects($this->never())->method('createDistributed');
 		$this->cacheFactory->expects($this->once())
 			->method('createInMemory')
 			->willReturn($this->createStub(ICache::class));
 
-		$recentSync = $this->createRecentSync('');
+		$recentSync = $this->createRecentSync($distributedCache);
 
 		$this->assertFalse($recentSync->isRecent($this->mailbox));
 	}

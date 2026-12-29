@@ -34,8 +34,9 @@ class RecentSync {
 		private ITimeFactory $timeFactory,
 		IConfig $config,
 	) {
-		// The distributed cache falls back to the local one, which other servers and cron can't invalidate
-		$this->cache = $config->getSystemValueString('memcache.distributed') === ''
+		// The distributed cache can be APCu or fall back to the local cache, which other servers and cron can't invalidate
+		$distributedCache = ltrim($config->getSystemValueString('memcache.distributed'), '\\');
+		$this->cache = in_array($distributedCache, ['', 'OC\Memcache\APCu'], true)
 			? $cacheFactory->createInMemory()
 			: $cacheFactory->createDistributed('mail_recent_sync');
 	}
