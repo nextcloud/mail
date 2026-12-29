@@ -398,7 +398,6 @@ class JmapMessageConnector implements IMessageConnector {
 
 	private function mergeMessage(Message $target, Message $source): Message {
 		$target->setRemoteId($source->getRemoteId());
-		$target->setMessageId($source->getMessageId());
 		$target->setInReplyTo($source->getInReplyTo());
 		$target->setReferences($source->getReferences());
 		$target->setThreadRootId($source->getThreadRootId());
