@@ -201,9 +201,39 @@ class Manager {
 
 		$ldapProvider = $this->ldapProviderFactory->getLDAPProvider();
 		/** @psalm-suppress UndefinedInterfaceMethod */
-		$provisioning->setAliases($ldapProvider->getMultiValueUserAttribute($user->getUID(), $provisioning->getLdapAliasesAttribute()));
+		$values = $ldapProvider->getMultiValueUserAttribute($user->getUID(), $provisioning->getLdapAliasesAttribute());
+		$provisioning->setAliases($this->normalizeLdapAliases($values));
 
 		return $provisioning;
+	}
+
+	/**
+	 * Multi-value attributes like proxyAddresses prefix each entry with its protocol.
+	 *
+	 * @param string[] $values
+	 * @return string[]
+	 */
+	private function normalizeLdapAliases(array $values): array {
+		$aliases = [];
+		foreach ($values as $value) {
+			$value = trim((string)$value);
+			if (preg_match('/^([a-z0-9+.-]+):(.*)$/i', $value, $matches) === 1) {
+				if (strtolower($matches[1]) !== 'smtp') {
+					$this->logger->debug('Skipping LDAP alias with unsupported prefix', ['value' => $value]);
+					continue;
+				}
+				$value = trim($matches[2]);
+			}
+
+			if (filter_var($value, FILTER_VALIDATE_EMAIL) === false) {
+				$this->logger->debug('Skipping LDAP alias that is not a valid email address', ['value' => $value]);
+				continue;
+			}
+
+			$aliases[] = $value;
+		}
+
+		return $aliases;
 	}
 
 	/**
