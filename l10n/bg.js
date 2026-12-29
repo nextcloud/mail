@@ -365,6 +365,7 @@ OC.L10N.register(
     "Marked as" : "Маркиран/о като",
     "Has attachments" : "Има прикачени файлове",
     "Clear" : "Изчистване",
+    "More information" : "Повече информация",
     "Sieve Port" : "Порт на Сито",
     "Custom" : "Персонализиран",
     "Sieve User" : "Потребител на Сито",
@@ -557,13 +558,6 @@ OC.L10N.register(
     "Date:" : "Дата:",
     "Tag name is a hidden system tag" : "Името на етикета е скрит системен етикет",
     "Tag already exists" : "Етикетът вече съществува",
-    "Error loading message" : "Грешка при зареждане съобщението",
-    "Checking mail host connectivity" : "Проверка на сврзаност с пощенския сървър",
-    "You have been invited to an event" : "Поканени сте на събитие",
-    "Autoresponder off" : "Автоматичният отговор е изключен",
-    "Autoresponder on" : "Автоматичният отговор е включен",
-    "Set tag" : "Задаване на етикет",
-    "Unset tag" : "Отмяна на етикет",
-    "Add default tags" : "Добавяне на етикети по подразбиране"
+    "Error loading message" : "Грешка при зареждане съобщението"
 },
 "nplurals=2; plural=(n != 1);");

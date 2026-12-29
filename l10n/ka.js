@@ -612,15 +612,6 @@ OC.L10N.register(
     "Tag name cannot be empty" : "Tag name cannot be empty",
     "Tag name is a hidden system tag" : "Tag name is a hidden system tag",
     "Tag already exists" : "Tag already exists",
-    "Error loading message" : "Error loading message",
-    "Checking mail host connectivity" : "Checking mail host connectivity",
-    "You have been invited to an event" : "You have been invited to an event",
-    "Autoresponder off" : "Autoresponder off",
-    "Autoresponder on" : "Autoresponder on",
-    "Autoresponder follows system settings" : "Autoresponder follows system settings",
-    "Edit name or color" : "Edit name or color",
-    "Set tag" : "Set tag",
-    "Unset tag" : "Unset tag",
-    "Add default tags" : "Add default tags"
+    "Error loading message" : "Error loading message"
 },
 "nplurals=2; plural=(n!=1);");

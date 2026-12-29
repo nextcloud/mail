@@ -934,19 +934,6 @@ OC.L10N.register(
     "Tag name cannot be empty" : "Το όνομα ετικέτας δεν μπορεί να είναι κενό",
     "Tag name is a hidden system tag" : "Το όνομα ετικέτας είναι κρυφή ετικέτα συστήματος",
     "Tag already exists" : "Υπάρχει ήδη η ετικέτα",
-    "Error loading message" : "Σφάλμα φόρτωσης μηνύματος",
-    "Checking mail host connectivity" : "Έλεγχος σύνδεσης με τον εξυπηρετητή αλληλογραφίας",
-    "Move Message" : "Μετακίνηση μηνύματος",
-    "You have been invited to an event" : "Έχετε προσκληθεί σε μια εκδήλωση",
-    "Autoresponder off" : "Αυτόματη απάντηση απενεργοποιημένη",
-    "Autoresponder on" : "Αυτόματη απάντηση ενεργοποιημένη",
-    "Autoresponder follows system settings" : "Η αυτόματη απάντηση ακολουθεί τις ρυθμίσεις συστήματος",
-    "Edit name or color" : "Επεξεργασία ονόματος ή χρώματος",
-    "Saving new tag name …" : "Αποθήκευση νέου ονόματος ετικέτας …",
-    "Set tag" : "Ορισμός ετικέτας",
-    "Unset tag" : "Αφαίρεση ετικέτας",
-    "Add default tags" : "Προσθήκη προεπιλεγμένων ετικετών",
-    "Saving tag …" : "Αποθήκευση ετικέτας …",
-    "Sending message…" : "Αποστολή μηνύματος…"
+    "Error loading message" : "Σφάλμα φόρτωσης μηνύματος"
 },
 "nplurals=2; plural=(n != 1);");

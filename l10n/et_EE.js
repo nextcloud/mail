@@ -1137,19 +1137,6 @@ OC.L10N.register(
     "Tag name cannot be empty" : "Sildi nimi ei saa jääda tühjaks",
     "Tag name is a hidden system tag" : "Sildi nimi on peidetud süsteemne silt",
     "Tag already exists" : "Silt on juba olemas",
-    "Error loading message" : "Viga kirja laadimisel",
-    "Checking mail host connectivity" : "Tuvastan postiserveri ühendusi",
-    "Move Message" : "Teisalda kiri",
-    "You have been invited to an event" : "Sa said kutse sündmusele",
-    "Autoresponder off" : "Automaatvastaja on sees",
-    "Autoresponder on" : "Automaatvastaja on väljas",
-    "Autoresponder follows system settings" : "Automaatvastaja järgib süsteemi seadistusi",
-    "Edit name or color" : "Muuda nime või värvi",
-    "Saving new tag name …" : "Salvestan sildi uut nime…",
-    "Set tag" : "Lisa silt kirjale",
-    "Unset tag" : "Eemalda silt kirjalt",
-    "Add default tags" : "Lisa vaikimisi sildid",
-    "Saving tag …" : "Salvestan silti…",
-    "Sending message…" : "Saadan kirja…"
+    "Error loading message" : "Viga kirja laadimisel"
 },
 "nplurals=2; plural=(n != 1);");

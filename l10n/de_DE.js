@@ -1163,19 +1163,6 @@ OC.L10N.register(
     "Tag name cannot be empty" : "Schlagwort darf nicht leer sein",
     "Tag name is a hidden system tag" : "Schlagwortname ist ein verstecktes System-Schlagwort",
     "Tag already exists" : "Schlagwort existiert bereits",
-    "Error loading message" : "Fehler beim Laden der Nachricht",
-    "Checking mail host connectivity" : "Konnektivität des Mail-Hosts wird geprüft",
-    "Move Message" : "Nachricht verschieben",
-    "You have been invited to an event" : "Sie wurden zu einem Termin eingeladen",
-    "Autoresponder off" : "Abwesenheitsantwort deaktiviert",
-    "Autoresponder on" : "Abwesenheitsantwort aktiviert",
-    "Autoresponder follows system settings" : "Der Autoresponder folgt den Systemeinstellungen",
-    "Edit name or color" : "Name oder Farbe bearbeiten",
-    "Saving new tag name …" : "Speichere neues Schlagwort …",
-    "Set tag" : "Schlagwort setzen",
-    "Unset tag" : "Schlagwort entfernen",
-    "Add default tags" : "Standard-Schlagworte hinzufügen",
-    "Saving tag …" : "Speichere Schlagwort …",
-    "Sending message…" : "Nachricht wird gesendet …"
+    "Error loading message" : "Fehler beim Laden der Nachricht"
 },
 "nplurals=2; plural=(n != 1);");

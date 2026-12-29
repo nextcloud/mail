@@ -884,19 +884,6 @@
     "Tag name cannot be empty" : "Naziv oznake ne može biti prazan",
     "Tag name is a hidden system tag" : "Naziv oznake je skrivena sistemska oznaka",
     "Tag already exists" : "Oznaka već postoji",
-    "Error loading message" : "Pogreška pri učitavanju poruke",
-    "Checking mail host connectivity" : "Provjera povezivosti s poslužiteljem pošte",
-    "Move Message" : "Premjesti poruku",
-    "You have been invited to an event" : "Pozvani ste na događaj",
-    "Autoresponder off" : "Automatski odgovor isključen",
-    "Autoresponder on" : "Automatski odgovor uključen",
-    "Autoresponder follows system settings" : "Automatski odgovor slijedi postavke sustava",
-    "Edit name or color" : "Uredi naziv ili boju",
-    "Saving new tag name …" : "Spremanje novog naziva oznake …",
-    "Set tag" : "Postavi oznaku",
-    "Unset tag" : "Ukloni oznaku",
-    "Add default tags" : "Dodaj zadane oznake",
-    "Saving tag …" : "Spremanje oznake …",
-    "Sending message…" : "Slanje poruke…"
+    "Error loading message" : "Pogreška pri učitavanju poruke"
 },"pluralForm" :"nplurals=3; plural=n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2;"
 }

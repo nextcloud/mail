@@ -706,15 +706,6 @@
     "Tag name cannot be empty" : "Nafn merkis má ekki vera tómt",
     "Tag name is a hidden system tag" : "Heiti merkis er falið merki kerfisins",
     "Tag already exists" : "Merki er þegar til",
-    "Error loading message" : "Villa við hleðslu á skilaboðum",
-    "Checking mail host connectivity" : "Athuga tengingar póstþjónustunnar",
-    "You have been invited to an event" : "Þér hefur verið boðið að taka þátt í atburði",
-    "Autoresponder off" : "Sjálfvirk svörun óvirk",
-    "Autoresponder on" : "Sjálfvirk svörun virk",
-    "Autoresponder follows system settings" : "Sjálfvirka svörunin fylgir stillingum kerfisins",
-    "Edit name or color" : "Breyta heiti eða lit",
-    "Set tag" : "Setja merki",
-    "Unset tag" : "Afsetja merki",
-    "Add default tags" : "Bæta við sjálfgefnum merkjum"
+    "Error loading message" : "Villa við hleðslu á skilaboðum"
 },"pluralForm" :"nplurals=2; plural=(n % 10 != 1 || n % 100 == 11);"
 }

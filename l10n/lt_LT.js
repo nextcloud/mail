@@ -950,19 +950,6 @@ OC.L10N.register(
     "Tag name cannot be empty" : "Žymos pavadinimas negali būti tuščias",
     "Tag name is a hidden system tag" : "Žymos pavadinimas yra paslėpta sistemos žyma",
     "Tag already exists" : "Žyma jau yra",
-    "Error loading message" : "Klaida įkeliant laišką",
-    "Checking mail host connectivity" : "Tikrinamas jungiamumas su pašto serveriu",
-    "Move Message" : "Perkelti laišką",
-    "You have been invited to an event" : "Buvote pakviesti į renginį",
-    "Autoresponder off" : "Atsakiklis išjungtas",
-    "Autoresponder on" : "Atsakiklis įjungtas",
-    "Autoresponder follows system settings" : "Automatinis atsakiklis seka sistemos nustatymus",
-    "Edit name or color" : "Redaguoti pavadinimą arba spalvą",
-    "Saving new tag name …" : "Įrašomas naujas žymės pavadinimas  …",
-    "Set tag" : "Nustatyti žymę",
-    "Unset tag" : "Atšaukti žymę",
-    "Add default tags" : "Pridėti numatytąsias žymas",
-    "Saving tag …" : "Įrašoma žyma  …",
-    "Sending message…" : "Siunčiama žinutė…"
+    "Error loading message" : "Klaida įkeliant laišką"
 },
 "nplurals=4; plural=(n % 10 == 1 && (n % 100 > 19 || n % 100 < 11) ? 0 : (n % 10 >= 2 && n % 10 <=9) && (n % 100 > 19 || n % 100 < 11) ? 1 : n % 1 != 0 ? 2: 3);");

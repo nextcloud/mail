@@ -640,15 +640,6 @@
     "Tag name cannot be empty" : "태그 이름을 비울 수 없음",
     "Tag name is a hidden system tag" : "태그 이름이 숨겨진 시스템 태그입니다",
     "Tag already exists" : "태그가 이미 존재합니다.",
-    "Error loading message" : "메시지 불러오기 오류",
-    "Checking mail host connectivity" : "메일 호스트 연결 체크 중",
-    "You have been invited to an event" : "일정에 초대됨",
-    "Autoresponder off" : "자동 응답 끄기",
-    "Autoresponder on" : "자동 응답 켜기",
-    "Autoresponder follows system settings" : "자동 응답은 시스템 설정을 따릅니다",
-    "Edit name or color" : "이름 또는 색깔 편집",
-    "Set tag" : "태그 설정",
-    "Unset tag" : "태그 설정 해제",
-    "Add default tags" : "기본 태그 추가"
+    "Error loading message" : "메시지 불러오기 오류"
 },"pluralForm" :"nplurals=1; plural=0;"
 }

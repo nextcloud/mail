@@ -1163,19 +1163,6 @@ OC.L10N.register(
     "Tag name cannot be empty" : "Labelnaam kan niet leeg zijn",
     "Tag name is a hidden system tag" : "Labelnaam is een verborgen systeemlabel",
     "Tag already exists" : "Label bestaat al",
-    "Error loading message" : "Fout bij het laden van het bericht",
-    "Checking mail host connectivity" : "Verbinding met de mailhost controleren",
-    "Move Message" : "Bericht verplaatsen",
-    "You have been invited to an event" : "Je bent uitgenodigd voor een afspraak",
-    "Autoresponder off" : "Automatisch antwoord uit",
-    "Autoresponder on" : "Automatisch antwoord aan",
-    "Autoresponder follows system settings" : "Automatisch antwoord volgt systeeminstellingen",
-    "Edit name or color" : "Naam of kleur wijzigen",
-    "Saving new tag name …" : "Nieuwe labelnaam opslaan …",
-    "Set tag" : "Label instellen",
-    "Unset tag" : "Label opheffen",
-    "Add default tags" : "Standaardlabels toevoegen",
-    "Saving tag …" : "Label opslaan …",
-    "Sending message…" : "Bericht wordt verzonden…"
+    "Error loading message" : "Fout bij het laden van het bericht"
 },
 "nplurals=2; plural=(n != 1);");

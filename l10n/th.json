@@ -1161,19 +1161,6 @@
     "Tag name cannot be empty" : "ชื่อแท็กต้องไม่ว่างเปล่า",
     "Tag name is a hidden system tag" : "ชื่อแท็กเป็นแท็กระบบที่ซ่อนอยู่",
     "Tag already exists" : "มีแท็กอยู่แล้ว",
-    "Error loading message" : "เกิดข้อผิดพลาดขณะโหลดข้อความ",
-    "Checking mail host connectivity" : "กำลังตรวจสอบการเชื่อมต่อกับโฮสต์อีเมล",
-    "Move Message" : "ย้ายข้อความ",
-    "You have been invited to an event" : "คุณได้รับเชิญเข้าร่วมกิจกรรม",
-    "Autoresponder off" : "ปิดการตอบกลับอัตโนมัติ",
-    "Autoresponder on" : "เปิดการตอบกลับอัตโนมัติ",
-    "Autoresponder follows system settings" : "การตอบกลับอัตโนมัติตามการตั้งค่าระบบ",
-    "Edit name or color" : "แก้ไขชื่อหรือสี",
-    "Saving new tag name …" : "กำลังบันทึกชื่อแท็กใหม่ …",
-    "Set tag" : "ตั้งแท็ก",
-    "Unset tag" : "ยกเลิกแท็ก",
-    "Add default tags" : "เพิ่มแท็กเริ่มต้น",
-    "Saving tag …" : "กำลังบันทึกแท็ก …",
-    "Sending message…" : "กำลังส่งข้อความ…"
+    "Error loading message" : "เกิดข้อผิดพลาดขณะโหลดข้อความ"
 },"pluralForm" :"nplurals=1; plural=0;"
 }

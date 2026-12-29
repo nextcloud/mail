@@ -855,19 +855,6 @@ OC.L10N.register(
     "Tag name cannot be empty" : "Назив ознаке не може бити празан",
     "Tag name is a hidden system tag" : "Назив ознаке је скривена системска ознака",
     "Tag already exists" : "Ознака већ постоји",
-    "Error loading message" : "Грешка при учитавању поруке",
-    "Checking mail host connectivity" : "Проверава се повезаност са мејл хостом",
-    "Move Message" : "Премести поруку",
-    "You have been invited to an event" : "Позвани сте на догађај",
-    "Autoresponder off" : "Аутоматско слање одговора искључено",
-    "Autoresponder on" : "Аутоматско слање одговора укључено",
-    "Autoresponder follows system settings" : "Аутоматско одговарање следи системска подешавања",
-    "Edit name or color" : "Уреди назив или боју",
-    "Saving new tag name …" : "Чува се ново име ознаке…",
-    "Set tag" : "Постави ознаку",
-    "Unset tag" : "Уклони ознаку",
-    "Add default tags" : "Додај подразумеване ознаке",
-    "Saving tag …" : "Чува се ознака…",
-    "Sending message…" : "Порука се шаље"
+    "Error loading message" : "Грешка при учитавању поруке"
 },
 "nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);");

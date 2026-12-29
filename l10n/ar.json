@@ -1161,19 +1161,6 @@
     "Tag name cannot be empty" : "اسم السِّمَة لا يمكن أن يكون فارغاً",
     "Tag name is a hidden system tag" : "اسم الوَسْم هو وَسْمٌ نِظَامِيٌّ مَخْفِيٌّ hidden system tag",
     "Tag already exists" : "الوَسْمُ موجود سلفاً",
-    "Error loading message" : "حدث خطأ أثناء تحميل الرسالة",
-    "Checking mail host connectivity" : "التحقق من اتصال خادم البريد",
-    "Move Message" : "نقل الرسالة",
-    "You have been invited to an event" : "أنت مدعُوٌّ إلى حدثٍ",
-    "Autoresponder off" : "تعطيل المُجِيب الآلي Autoresponde",
-    "Autoresponder on" : "تفعيل المُجِيب الآلي Autoresponde",
-    "Autoresponder follows system settings" : "الرَّدّ الآلي يتبع إعدادات النظام",
-    "Edit name or color" : "عدِّل الاسم أو اللون",
-    "Saving new tag name …" : "جارٍ حفظ اسم الوسم الجديد …",
-    "Set tag" : "تعيين وسم",
-    "Unset tag" : "إلغاء تعيين الوَسْم",
-    "Add default tags" : "إضافة الوسوم التلقائية",
-    "Saving tag …" : "جارٍ حفظ الوسم …",
-    "Sending message…" : "جارٍ إرسال الرسالة…"
+    "Error loading message" : "حدث خطأ أثناء تحميل الرسالة"
 },"pluralForm" :"nplurals=6; plural=n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 && n%100<=99 ? 4 : 5;"
 }

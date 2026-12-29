@@ -928,19 +928,6 @@
     "Tag name cannot be empty" : "Štítek je třeba nějak nazvat",
     "Tag name is a hidden system tag" : "Takto nazvaný štítek už existuje v podobě skrytého systémového štítku",
     "Tag already exists" : "Štítek už existuje",
-    "Error loading message" : "Chyba při načtení zprávy",
-    "Checking mail host connectivity" : "Kontrola připojení k hostiteli e-mailové služby",
-    "Move Message" : "Přesunout zprávu",
-    "You have been invited to an event" : "Byly jste pozvání do události",
-    "Autoresponder off" : "Automatické odpovědi vypnuty",
-    "Autoresponder on" : "Automatické odpovědi zapnuty",
-    "Autoresponder follows system settings" : "Automatický odpovídač následuje nastavení systému",
-    "Edit name or color" : "Upravit název nebo barvu",
-    "Saving new tag name …" : "Ukládání nového názvu štítku …",
-    "Set tag" : "Nastavit štítek",
-    "Unset tag" : "Zrušit nastavení štítku",
-    "Add default tags" : "Přidat výchozí štítky",
-    "Saving tag …" : "Ukládání štítku …",
-    "Sending message…" : "Odesílání zprávy …"
+    "Error loading message" : "Chyba při načtení zprávy"
 },"pluralForm" :"nplurals=4; plural=(n == 1 && n % 1 == 0) ? 0 : (n >= 2 && n <= 4 && n % 1 == 0) ? 1: (n % 1 != 0 ) ? 2 : 3;"
 }

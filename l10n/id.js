@@ -1083,19 +1083,6 @@ OC.L10N.register(
     "Tag name cannot be empty" : "Nama tag tidak boleh kosong",
     "Tag name is a hidden system tag" : "Nama tag adalah tag sistem tersembunyi",
     "Tag already exists" : "Tag sudah ada",
-    "Error loading message" : "Kesalahan saat memuat pesan",
-    "Checking mail host connectivity" : "Memeriksa konektivitas host email",
-    "Move Message" : "Pindahkan pesan",
-    "You have been invited to an event" : "Anda diundang ke sebuah acara",
-    "Autoresponder off" : "Balasan otomatis mati",
-    "Autoresponder on" : "Balasan otomatis aktif",
-    "Autoresponder follows system settings" : "Balasan otomatis mengikuti pengaturan sistem",
-    "Edit name or color" : "Edit nama atau warna",
-    "Saving new tag name …" : "Menyimpan nama tag baru …",
-    "Set tag" : "Tetapkan tag",
-    "Unset tag" : "Hapus tag",
-    "Add default tags" : "Tambahkan tag default",
-    "Saving tag …" : "Menyimpan tag …",
-    "Sending message…" : "Mengirim pesan…"
+    "Error loading message" : "Kesalahan saat memuat pesan"
 },
 "nplurals=1; plural=0;");

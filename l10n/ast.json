@@ -329,9 +329,6 @@
     "Date:" : "Data:",
     "Tag name cannot be empty" : "El nome de la etiqueta nun pue tar baleru",
     "Tag already exists" : "La etiqueta yá esiste",
-    "Error loading message" : "Hebo un error al cargar el mensaxe",
-    "You have been invited to an event" : "Convidáronte a un eventu",
-    "Set tag" : "Afitar la etiqueta",
-    "Unset tag" : "Quitar la etiqueta"
+    "Error loading message" : "Hebo un error al cargar el mensaxe"
 },"pluralForm" :"nplurals=2; plural=(n != 1);"
 }

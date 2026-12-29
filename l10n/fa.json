@@ -1161,19 +1161,6 @@
     "Tag name cannot be empty" : "نام برچسب نمی‌تواند خالی باشد",
     "Tag name is a hidden system tag" : "نام برچسب یک برچسب سیستمی مخفی است",
     "Tag already exists" : "برچسب از قبل وجود دارد",
-    "Error loading message" : "خطا در بارگذاری پیام",
-    "Checking mail host connectivity" : "در حال بررسی اتصال میزبان ایمیل",
-    "Move Message" : "انتقال پیام",
-    "You have been invited to an event" : "شما به یک رویداد دعوت شده‌اید",
-    "Autoresponder off" : "پاسخ‌دهنده خودکار خاموش",
-    "Autoresponder on" : "پاسخ‌دهنده خودکار روشن",
-    "Autoresponder follows system settings" : "پاسخ‌دهنده خودکار از تنظیمات سیستم پیروی می‌کند",
-    "Edit name or color" : "ویرایش نام یا رنگ",
-    "Saving new tag name …" : "در حال ذخیره نام جدید برچسب …",
-    "Set tag" : "تنظیم برچسب",
-    "Unset tag" : "لغو تنظیم برچسب",
-    "Add default tags" : "افزودن برچسب‌های پیش‌فرض",
-    "Saving tag …" : "در حال ذخیره برچسب …",
-    "Sending message…" : "در حال ارسال پیام…"
+    "Error loading message" : "خطا در بارگذاری پیام"
 },"pluralForm" :"nplurals=2; plural=(n > 1);"
 }

@@ -703,15 +703,6 @@
     "Tag name cannot be empty" : "Navn for merkelapp kan ikke være tom",
     "Tag name is a hidden system tag" : "Tagnavn er en skjult systemtag",
     "Tag already exists" : "Merkelappen finnes allerede",
-    "Error loading message" : "Feil ved innlasting av melding",
-    "Checking mail host connectivity" : "Sjekker e-postvertens tilkobling",
-    "You have been invited to an event" : "Du har blitt invitert til en hendelsen",
-    "Autoresponder off" : "Autosvar av",
-    "Autoresponder on" : "Autosvar på",
-    "Autoresponder follows system settings" : "Autosvar følger systeminnstillingene",
-    "Edit name or color" : "Rediger navn eller farge",
-    "Set tag" : "Sett merkelapp",
-    "Unset tag" : "Opphev merkelapp",
-    "Add default tags" : "Legg til standardtags"
+    "Error loading message" : "Feil ved innlasting av melding"
 },"pluralForm" :"nplurals=2; plural=(n != 1);"
 }

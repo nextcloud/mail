@@ -1079,19 +1079,6 @@
     "Tag name cannot be empty" : "タグ名は空にできません",
     "Tag name is a hidden system tag" : "タグ名は非表示のシステムタグです",
     "Tag already exists" : "タグはすでに存在します",
-    "Error loading message" : "メッセージ読み込みエラー",
-    "Checking mail host connectivity" : "メールホストの接続を確認しています",
-    "Move Message" : "メッセージを移動",
-    "You have been invited to an event" : "あなたはイベントに招待されました",
-    "Autoresponder off" : "自動応答オフ",
-    "Autoresponder on" : "自動応答オン",
-    "Autoresponder follows system settings" : "自動応答はシステム設定に従います",
-    "Edit name or color" : "名前または色を編集する",
-    "Saving new tag name …" : "新しいタグ名を保存しています…",
-    "Set tag" : "タグを設定する",
-    "Unset tag" : "タグを削除する",
-    "Add default tags" : "デフォルトのタグを追加する",
-    "Saving tag …" : "タグを保存しています…",
-    "Sending message…" : "メッセージを送信しています…"
+    "Error loading message" : "メッセージ読み込みエラー"
 },"pluralForm" :"nplurals=1; plural=0;"
 }

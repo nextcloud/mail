@@ -649,14 +649,6 @@
     "Tag name cannot be empty" : "A címkenév nem lehet üres",
     "Tag name is a hidden system tag" : "A címkenév egy rejtett rendszercímke",
     "Tag already exists" : "A címke már létezik",
-    "Error loading message" : "Hiba történt az üzenet betöltése közben",
-    "Checking mail host connectivity" : "Levelezőkiszolgáló kapcsolódásának ellenőrzése",
-    "You have been invited to an event" : "Meghívták egy eseményre",
-    "Autoresponder off" : "Automatikus válaszoló ki",
-    "Autoresponder on" : "Automatikus válaszoló be",
-    "Edit name or color" : "Név vagy szín szerkesztése",
-    "Set tag" : "Címke beállítása",
-    "Unset tag" : "Címke eltávolítása",
-    "Add default tags" : "Alapértelmezett címkék hozzáadása"
+    "Error loading message" : "Hiba történt az üzenet betöltése közben"
 },"pluralForm" :"nplurals=2; plural=(n != 1);"
 }

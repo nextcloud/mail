@@ -875,19 +875,6 @@
     "Tag name cannot be empty" : "بەلگە ئىسمى قۇرۇق بولمايدۇ",
     "Tag name is a hidden system tag" : "بەلگە ئىسمى يوشۇرۇن سىستېما بەلگىسى",
     "Tag already exists" : "خەتكۈچ مەۋجۇت",
-    "Error loading message" : "ئۇچۇر يۈكلەشتە خاتالىق",
-    "Checking mail host connectivity" : "خەت ساندۇقىنىڭ ئۇلىنىشىنى تەكشۈرۈش",
-    "Move Message" : "ئۇچۇر يۆتكە",
-    "You have been invited to an event" : "سىزنى بىر پائالىيەتكە تەكلىپ قىلدىڭىز",
-    "Autoresponder off" : "ئاپتۇماتىك جاۋاپ بەرگۈچ ئىتىك",
-    "Autoresponder on" : "ئاپتۇماتىك جاۋاپ بەرگۈچ ئوچۇق",
-    "Autoresponder follows system settings" : "Autoresponder سىستېما تەڭشىكىگە ئەگىشىدۇ",
-    "Edit name or color" : "ئىسىم ياكى رەڭنى تەھرىرلەڭ",
-    "Saving new tag name …" : "يېڭى خەتكۈچ نامىنى ساقلاۋاتىدۇ …",
-    "Set tag" : "بەلگە بەلگىلەڭ",
-    "Unset tag" : "خەتكۈچنى تەڭشەش",
-    "Add default tags" : "سۈكۈتتىكى بەلگىلەرنى قوشۇڭ",
-    "Saving tag …" : "خەتكۈچنى ساقلاۋاتىدۇ …",
-    "Sending message…" : "ئۇچۇرنى يوللاۋاتىدۇ..."
+    "Error loading message" : "ئۇچۇر يۈكلەشتە خاتالىق"
 },"pluralForm" :"nplurals=2; plural=(n != 1);"
 }
