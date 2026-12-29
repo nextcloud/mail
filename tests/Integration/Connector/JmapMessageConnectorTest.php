@@ -27,6 +27,7 @@ final class JmapMessageConnectorTest extends TestCase {
 	use JmapTestAccount;
 
 	private JmapMessageConnector $connector;
+	private JmapOperationsService $operations;
 	private Account $account;
 	private Mailbox $inbox;
 
@@ -42,33 +43,67 @@ final class JmapMessageConnectorTest extends TestCase {
 		);
 		self::assertNotEmpty($inboxes, 'The test account has no inbox');
 		$this->inbox = reset($inboxes);
+		$this->operations = Server::get(JmapOperationsService::class);
+		$this->operations->connect($this->account);
 	}
 
 	public function testFetchedMessageHasListUnsubscribeTargets(): void {
-		$operations = Server::get(JmapOperationsService::class);
-		$operations->connect($this->account);
-		$created = $operations->entityCreate($this->inbox->getRemoteId(), [
+		$remoteId = $this->createMessage([
 			'subject' => 'List-Unsubscribe ' . uniqid(),
-			'from' => [['email' => 'list@example.org']],
 			'header:List-Unsubscribe:asURLs' => ['https://example.org/unsubscribe', 'mailto:unsubscribe@example.org'],
 			'header:List-Unsubscribe-Post:asText' => 'List-Unsubscribe=One-Click',
-			'bodyValues' => ['body' => ['value' => 'Hello']],
-			'textBody' => [['partId' => 'body', 'type' => 'text/plain']],
 		]);
-		self::assertNotNull($created, 'The JMAP server did not create the message');
 
 		try {
 			$this->connector->syncMailbox($this->account, $this->inbox, new NullLogger(), 0, null, true);
-			$messages = Server::get(MessageMapper::class)->findByRemoteIds($this->inbox, [$created['id']]);
+			$messages = Server::get(MessageMapper::class)->findByRemoteIds($this->inbox, [$remoteId]);
 			self::assertCount(1, $messages, 'The synced inbox does not contain the message');
 			$fetched = $this->connector->fetchMessages($this->account, $this->inbox, true, ...$messages);
 		} finally {
-			$operations->entityDelete($created['id']);
+			$this->operations->entityDelete($remoteId);
 		}
 
 		$json = reset($fetched)->jsonSerialize();
 		self::assertSame('https://example.org/unsubscribe', $json['unsubscribeUrl']);
 		self::assertSame('mailto:unsubscribe@example.org', $json['unsubscribeMailto']);
 		self::assertTrue($json['isOneClickUnsubscribe']);
+	}
+
+	public function testSyncAllPutsReplyIntoThreadOfOriginal(): void {
+		$subject = 'Thread ' . uniqid();
+		$messageId = uniqid() . '@example.org';
+		$originalRemoteId = $this->createMessage([
+			'subject' => $subject,
+			'messageId' => [$messageId],
+		]);
+		$replyRemoteId = $this->createMessage([
+			'subject' => 'Re: ' . $subject,
+			'messageId' => ['reply-' . $messageId],
+			'inReplyTo' => [$messageId],
+			'references' => [$messageId],
+		]);
+
+		try {
+			$this->connector->syncAll($this->account);
+			$messages = Server::get(MessageMapper::class)->findByRemoteIds($this->inbox, [$originalRemoteId, $replyRemoteId]);
+		} finally {
+			$this->operations->entityDelete($originalRemoteId, $replyRemoteId);
+		}
+
+		self::assertCount(2, $messages);
+		self::assertNotNull($messages[0]->getThreadRootId());
+		self::assertSame($messages[0]->getThreadRootId(), $messages[1]->getThreadRootId());
+	}
+
+	private function createMessage(array $properties): string {
+		$created = $this->operations->entityCreate($this->inbox->getRemoteId(), [
+			'from' => [['email' => 'sender@example.org']],
+			'bodyValues' => ['body' => ['value' => 'Hello']],
+			'textBody' => [['partId' => 'body', 'type' => 'text/plain']],
+			...$properties,
+		]);
+		self::assertNotNull($created, 'The JMAP server did not create the message');
+
+		return $created['id'];
 	}
 }

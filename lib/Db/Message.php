@@ -203,7 +203,7 @@ class Message extends Entity implements JsonSerializable {
 	}
 
 	private function parseMessageId(?string $id): ?string {
-		if (empty($id)) {
+		if ($id === null || $id === '') {
 			return null;
 		}
 
