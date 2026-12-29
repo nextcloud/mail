@@ -1194,6 +1194,10 @@ export default {
 	},
 
 	mounted() {
+		if (this.mainStore.highlightExternalAddresses) {
+			this.mainStore.refreshInternalAddresses()
+		}
+
 		if (!this.isReply && this.isFirstOpen) {
 			this.$nextTick(() => {
 				const toField = this.$refs.toLabel
