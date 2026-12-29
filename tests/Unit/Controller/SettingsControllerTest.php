@@ -10,8 +10,12 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Unit\Controller;
 
 use ChristophWurst\Nextcloud\Testing\ServiceMockObject;
+use OCA\Mail\AppInfo\Application;
+use OCA\Mail\ConfigLexicon;
 use OCA\Mail\Controller\SettingsController;
 use OCA\Mail\Db\Provisioning;
+use OCA\Mail\Exception\ValidationException;
+use OCA\Mail\Http\JsonResponse as HttpJsonResponse;
 use OCA\Mail\Tests\Integration\TestCase;
 use OCP\AppFramework\Http\JSONResponse;
 
@@ -65,5 +69,74 @@ final class SettingsControllerTest extends TestCase {
 		$response = $this->controller->deprovision(1);
 
 		$this->assertInstanceOf(JSONResponse::class, $response);
+	}
+
+	public function testIndex(): void {
+		$provisionings = [new Provisioning()];
+		$this->mock->getParameter('provisioningManager')
+			->expects(self::once())
+			->method('getConfigs')
+			->willReturn($provisionings);
+
+		$response = $this->controller->index();
+
+		self::assertEquals(new JSONResponse($provisionings), $response);
+	}
+
+	public function testUpdateProvisioning(): void {
+		$this->mock->getParameter('provisioningManager')
+			->expects(self::once())
+			->method('updateProvisioning')
+			->with(['provisioningDomain' => 'example.com', 'id' => 3]);
+
+		$response = $this->controller->updateProvisioning(3, ['provisioningDomain' => 'example.com']);
+
+		self::assertEquals(new JSONResponse([]), $response);
+	}
+
+	public function testUpdateProvisioningWithInvalidData(): void {
+		$exception = new ValidationException();
+		$exception->setField('imapHost', false);
+		$this->mock->getParameter('provisioningManager')
+			->expects(self::once())
+			->method('updateProvisioning')
+			->willThrowException($exception);
+
+		$response = $this->controller->updateProvisioning(3, []);
+
+		self::assertEquals(HttpJsonResponse::fail([['imapHost' => false]]), $response);
+	}
+
+	public function testUpdateProvisioningWithFailure(): void {
+		$this->mock->getParameter('provisioningManager')
+			->expects(self::once())
+			->method('updateProvisioning')
+			->willThrowException(new \Exception('boom'));
+
+		$response = $this->controller->updateProvisioning(3, []);
+
+		self::assertEquals(HttpJsonResponse::fail(['boom']), $response);
+	}
+
+	public function testSetLayoutMessageView(): void {
+		$this->mock->getParameter('appConfig')
+			->expects(self::once())
+			->method('setValueString')
+			->with(Application::APP_ID, ConfigLexicon::LAYOUT_MESSAGE_VIEW, 'singleton');
+
+		$response = $this->controller->setLayoutMessageView('singleton');
+
+		self::assertEquals(new JSONResponse([]), $response);
+	}
+
+	public function testSetImportanceClassificationEnabledByDefault(): void {
+		$this->mock->getParameter('classificationSettingsService')
+			->expects(self::once())
+			->method('setClassificationEnabledByDefault')
+			->with(false);
+
+		$response = $this->controller->setImportanceClassificationEnabledByDefault(false);
+
+		self::assertEquals(new JSONResponse([]), $response);
 	}
 }
