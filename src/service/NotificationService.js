@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { getCapabilities } from '@nextcloud/capabilities'
 import { n, t } from '@nextcloud/l10n'
 import { generateFilePath } from '@nextcloud/router'
 import uniq from 'lodash/fp/uniq.js'
@@ -80,4 +81,12 @@ export function showNewMessagesNotification(messages) {
 		getNotificationBody(messages),
 		generateFilePath('mail', 'img', 'mail-notification.png'),
 	)
+}
+
+/**
+ * @param {string} preference value of the new-mail-notifications preference
+ * @return {boolean} whether the server already notifies the user about new mail
+ */
+export function serverNotifiesNewMessages(preference) {
+	return preference !== 'false' && getCapabilities().notifications !== undefined
 }

@@ -160,6 +160,12 @@
 						:disabled="hasLoadingState('search-priority-body')">
 						{{ prioritySettingsText }}
 					</NcFormBoxSwitch>
+
+					<NcFormBoxSwitch
+						v-model="newMailNotifications"
+						:disabled="hasLoadingState('new-mail-notifications')">
+						{{ t('mail', 'Notifications for new messages') }}
+					</NcFormBoxSwitch>
 				</NcFormBox>
 
 				<NcRadioGroup :modelValue="autoMarkAsRead" :label="t('mail', 'Mark messages as read')" @update:modelValue="onToggleAutoMarkAsRead">
@@ -483,6 +489,16 @@ export default {
 			},
 		},
 
+		newMailNotifications: {
+			get() {
+				return this.mainStore.getPreference('new-mail-notifications', 'true') === 'true'
+			},
+
+			set(value) {
+				this.onToggleNewMailNotifications(value)
+			},
+		},
+
 		autoMarkAsRead: {
 			get() {
 				return this.mainStore.getPreference('auto-mark-as-read', '3000')
@@ -732,6 +748,21 @@ export default {
 				Logger.error('could not save preferences', { error })
 			} finally {
 				this.setLoadingState('search-priority-body', false)
+			}
+		},
+
+		async onToggleNewMailNotifications(enabled) {
+			this.setLoadingState('new-mail-notifications', true)
+
+			try {
+				await this.mainStore.savePreference({
+					key: 'new-mail-notifications',
+					value: enabled ? 'true' : 'false',
+				})
+			} catch (error) {
+				Logger.error('could not save preferences', { error })
+			} finally {
+				this.setLoadingState('new-mail-notifications', false)
 			}
 		},
 

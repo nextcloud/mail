@@ -43,6 +43,10 @@ export default function initAfterAppCreation() {
 		value: preferences['search-priority-body'],
 	})
 	mainStore.savePreferenceMutation({
+		key: 'new-mail-notifications',
+		value: preferences['new-mail-notifications'],
+	})
+	mainStore.savePreferenceMutation({
 		key: 'sort-favorites',
 		value: preferences['sort-favorites'],
 	})

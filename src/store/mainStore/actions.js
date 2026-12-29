@@ -98,7 +98,7 @@ import {
 	unSnoozeMessage,
 	updateEnvelopeTag,
 } from '../../service/MessageService.js'
-import { showNewMessagesNotification } from '../../service/NotificationService.js'
+import { serverNotifiesNewMessages, showNewMessagesNotification } from '../../service/NotificationService.js'
 import { savePreference } from '../../service/PreferenceService.js'
 import {
 	createQuickAction,
@@ -1212,7 +1212,9 @@ export default function mainStoreActions() {
 						})
 					}
 				} finally {
-					showNewMessagesNotification(newMessages)
+					if (!serverNotifiesNewMessages(this.getPreference('new-mail-notifications', 'true'))) {
+						showNewMessagesNotification(newMessages)
+					}
 				}
 			})
 		},
