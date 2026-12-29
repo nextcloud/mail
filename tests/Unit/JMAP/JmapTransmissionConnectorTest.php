@@ -228,6 +228,7 @@ final class JmapTransmissionConnectorTest extends TestCase {
 	}
 
 	public static function sendFailureProvider(): \Iterator {
+		yield 'message too large' => [new JmapException('', 'tooLarge'), LocalMessage::STATUS_MESSAGE_TOO_LARGE];
 		yield 'transient server error' => [new JmapException('', ResponseException::SERVER_UNAVAILABLE), LocalMessage::STATUS_SMPT_SEND_FAIL];
 		yield 'rate limit' => [new JmapException('', 'rateLimit'), LocalMessage::STATUS_RATELIMIT];
 		yield 'too many recipients' => [new JmapException('', 'tooManyRecipients'), LocalMessage::STATUS_TOO_MANY_RECIPIENTS];

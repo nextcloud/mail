@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
 	STATUS_IMAP_SENT_MAILBOX_FAIL,
+	STATUS_MESSAGE_TOO_LARGE,
 	STATUS_NO_SENT_MAILBOX,
 	STATUS_RATELIMIT,
 	STATUS_SMIME_ENCRYPT_FAIL,
@@ -22,6 +23,16 @@ vi.mock('@nextcloud/l10n', async (importOriginal) => ({
 }))
 
 describe('getSendErrorMessage', () => {
+	it('tells that the message is too large for the mail server', () => {
+		expect(getSendErrorMessage({ status: STATUS_MESSAGE_TOO_LARGE })).toBe('The message is too large for the mail server. Remove attachments or share them as a link and try again.')
+	})
+
+	it('names the recipients the message is too large for', () => {
+		const message = { status: STATUS_MESSAGE_TOO_LARGE, rejectedRecipients: ['a@example.test', 'b@example.test'] }
+
+		expect(getSendErrorMessage(message)).toBe('The message is too large for a@example.test and b@example.test. Remove attachments or share them as a link and try again.')
+	})
+
 	it('names a single rejected recipient', () => {
 		const message = { status: STATUS_SMTP_ERROR, rejectedRecipients: ['a@example.test'] }
 

@@ -318,6 +318,9 @@ class JmapTransmissionConnector implements ITransmissionConnector {
 		if ($e->getType() === 'tooManyRecipients') {
 			return LocalMessage::STATUS_TOO_MANY_RECIPIENTS;
 		}
+		if ($e->getType() === 'tooLarge') {
+			return LocalMessage::STATUS_MESSAGE_TOO_LARGE;
+		}
 		return $e->isTransient() ? LocalMessage::STATUS_SMPT_SEND_FAIL : LocalMessage::STATUS_ERROR;
 	}
 }

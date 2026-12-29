@@ -28,6 +28,7 @@ export const STATUS_SMTP_SEND_FAIL = 10
 export const STATUS_IMAP_SENT_MAILBOX_FAIL = 11
 export const STATUS_SMTP_ERROR = 13
 export const STATUS_GOVERNANCE_LABEL_FAIL = 14
+export const STATUS_MESSAGE_TOO_LARGE = 15
 
 export const FOLLOW_UP_TAG_LABEL = '$follow_up'
 
