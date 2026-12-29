@@ -284,6 +284,26 @@ final class SubmitContentJobTest extends TestCase {
 		$this->submitContentJob->start($this->createMock(IJobList::class));
 	}
 
+	public function testRunWithDeletedAccount(): void {
+		$this->contentManager->method('isContextChatAvailable')->willReturn(true);
+		$task = new Task();
+		$task->setLastMessageId(0);
+		$task->setMailboxId(1);
+		$task->setId(3);
+		$this->taskService->method('findNext')->willReturn($task);
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$mailbox->setAccountId(5);
+		$this->mailboxMapper->method('findById')->willReturn($mailbox);
+		$this->accountService->method('findById')->with(5)->willThrowException(new DoesNotExistException('gone'));
+		$this->time->method('getTime')->willReturn(12 * 60 * 60);
+		$this->taskService->expects($this->once())->method('delete')->with(3);
+		$this->contentManager->expects($this->never())->method('submitContent');
+
+		$this->submitContentJob->setLastRun(0);
+		$this->submitContentJob->start($this->createMock(IJobList::class));
+	}
+
 	public function testRunWithContextChatWithTimeout(): void {
 		$this->contentManager->expects($this->once())
 			->method('isContextChatAvailable')

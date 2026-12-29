@@ -85,7 +85,11 @@ class SubmitContentJob extends TimedJob {
 		try {
 			$account = $this->accountService->findById($mailbox->getAccountId());
 		} catch (DoesNotExistException $e) {
-			// well, what do you know. Then let's just skip this and wait for the next iteration of this job. tasks should be cascade deleted anyway
+			try {
+				$this->taskService->delete($task->getId());
+			} catch (MultipleObjectsReturnedException|Exception $e) {
+				$this->logger->warning('Exception occurred when trying to delete task', ['exception' => $e]);
+			}
 			return;
 		}
 
