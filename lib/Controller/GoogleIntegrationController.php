@@ -19,8 +19,10 @@ use OCA\Mail\IMAP\MailboxSync;
 use OCA\Mail\Integration\GoogleIntegration;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\OauthStateService;
+use OCA\Mail\Settings\AdminSettings;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
+use OCP\AppFramework\Http\Attribute\AuthorizedAdminSetting;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\OpenAPI;
@@ -48,6 +50,7 @@ class GoogleIntegrationController extends Controller {
 	 *
 	 * @return JsonResponse
 	 */
+	#[AuthorizedAdminSetting(settings: AdminSettings::class)]
 	public function configure(string $clientId, string $clientSecret): JsonResponse {
 		if (empty($clientId) || empty($clientSecret)) {
 			return JsonResponse::fail(null, Http::STATUS_UNPROCESSABLE_ENTITY);
@@ -66,6 +69,7 @@ class GoogleIntegrationController extends Controller {
 	/*
 	 * @return JsonResponse
 	 */
+	#[AuthorizedAdminSetting(settings: AdminSettings::class)]
 	public function unlink(): JsonResponse {
 		$this->googleIntegration->unlink();
 
