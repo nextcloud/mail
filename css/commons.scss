@@ -1,0 +1,11 @@
+/*!
+ * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+.mail-button-row {
+	display: flex;
+	flex-direction: row;
+	gap: var(--default-grid-baseline);
+	margin-top: var(--default-grid-baseline);
+}
