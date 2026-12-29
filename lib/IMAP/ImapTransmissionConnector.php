@@ -28,6 +28,7 @@ use Horde_Mime_Mdn;
 use Horde_Mime_Part;
 use Horde_Smtp_Exception;
 use Horde_Smtp_Exception_Recipients;
+use InvalidArgumentException;
 use OCA\Mail\Account;
 use OCA\Mail\Address;
 use OCA\Mail\AddressList;
@@ -220,6 +221,22 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 			} catch (Throwable) {
 				// Having the raw message is nice for troubleshooting, but should not fail hard.
 			}
+			$message->setStatus(LocalMessage::STATUS_ERROR);
+			return;
+		} catch (InvalidArgumentException $e) {
+			// Horde refuses non-ASCII local parts before sending anything if the server lacks SMTPUTF8
+			$this->logger->error('Could not send message: ' . $e->getMessage(), [
+				'exception' => $e,
+				'accountId' => $account->getId(),
+				'localMessageId' => $message->getId(),
+			]);
+			$rejectedRecipients = [];
+			foreach ($smtpRecipients->raw_addresses as $recipient) {
+				if ($recipient->eai) {
+					$rejectedRecipients[] = $recipient->bare_address;
+				}
+			}
+			$message->setRejectedRecipients($rejectedRecipients);
 			$message->setStatus(LocalMessage::STATUS_ERROR);
 			return;
 		} finally {

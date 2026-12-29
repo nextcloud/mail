@@ -17,6 +17,7 @@ use Horde_Mail_Transport;
 use Horde_Mail_Transport_Null;
 use Horde_Smtp_Exception;
 use Horde_Smtp_Exception_Recipients;
+use InvalidArgumentException;
 use OCA\Mail\Account;
 use OCA\Mail\Address;
 use OCA\Mail\AddressList;
@@ -521,7 +522,7 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$this->assertStringContainsString('Attachment contents', (string)$capturedRaw);
 	}
 
-	private function prepareMessage(): array {
+	private function prepareMessage(?AddressList $to = null): array {
 		$mailAccount = new MailAccount();
 		$mailAccount->setUserId('bob');
 		$mailAccount->setName('Bob');
@@ -535,9 +536,10 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$localMessage->setHtml(false);
 		$localMessage->setStatus(LocalMessage::STATUS_RAW);
 
+		$to ??= new AddressList([Address::fromRaw('Alice', 'alice@example.com')]);
 		$this->transmissionService->method('getAddressList')
 			->willReturnCallback(static fn (LocalMessage $message, int $type) => $type === Recipient::TYPE_TO
-				? new AddressList([Address::fromRaw('Alice', 'alice@example.com')])
+				? $to
 				: new AddressList([]));
 		$this->transmissionService->method('getAttachments')
 			->willReturn([]);
@@ -652,6 +654,75 @@ final class ImapTransmissionConnectorTest extends TestCase {
 
 		$this->assertSame(LocalMessage::STATUS_ERROR, $localMessage->getStatus());
 		$this->assertSame(['nobody@example.com'], $localMessage->getRejectedRecipients());
+	}
+
+	private function transportRefusingInternationalizedData(): Horde_Mail_Transport {
+		$transport = $this->createMock(Horde_Mail_Transport::class);
+		$transport->method('send')
+			->willThrowException(new InvalidArgumentException('Server does not support sending internationalized header data.'));
+		return $transport;
+	}
+
+	public function testSendMessageInternationalizedRecipientUnsupported(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareMessage(new AddressList([
+			Address::fromRaw('Alice', 'alice@example.com'),
+			Address::fromRaw('Jörg', 'jörg@example.com'),
+		]));
+		$this->smtpClientFactory->method('create')
+			->willReturn($this->transportRefusingInternationalizedData());
+		$this->messageMapper->expects(self::never())
+			->method('save');
+		$this->logger->expects(self::once())
+			->method('error')
+			->with(
+				self::anything(),
+				self::callback(fn (array $context): bool => $context['accountId'] === $account->getId()
+					&& array_key_exists('localMessageId', $context)),
+			);
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_ERROR, $localMessage->getStatus());
+		$this->assertSame(['jörg@example.com'], $localMessage->getRejectedRecipients());
+	}
+
+	public function testSendMessageInternationalizedDomainIsNotReportedAsRejected(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareMessage(new AddressList([
+			Address::fromRaw('X', 'x@bücher.example'),
+			Address::fromRaw('Jörg', 'jörg@bücher.example'),
+		]));
+		$this->smtpClientFactory->method('create')
+			->willReturn($this->transportRefusingInternationalizedData());
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_ERROR, $localMessage->getStatus());
+		$this->assertSame(['jörg@bücher.example'], $localMessage->getRejectedRecipients());
+	}
+
+	public function testSendMessageUnsupportedDataWithoutInternationalizedRecipient(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareMessage();
+		$this->smtpClientFactory->method('create')
+			->willReturn($this->transportRefusingInternationalizedData());
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_ERROR, $localMessage->getStatus());
+		$this->assertSame([], $localMessage->getRejectedRecipients());
+	}
+
+	public function testSendMessageInternationalizedRecipientSupported(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareMessage(new AddressList([
+			Address::fromRaw('Jörg', 'jörg@example.com'),
+		]));
+		$account->getMailAccount()->setSaveSentCopy(false);
+		$this->smtpClientFactory->method('create')
+			->willReturn(new Horde_Mail_Transport_Null());
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_PROCESSED, $localMessage->getStatus());
+		$this->assertSame([], $localMessage->getRejectedRecipients());
 	}
 
 	public function testSendMessageTemporaryRecipientFailureIsNotReportedAsRejected(): void {
