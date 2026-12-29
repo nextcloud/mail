@@ -616,6 +616,44 @@ final class ManagerTest extends TestCase {
 		$this->assertTrue($result);
 	}
 
+	public function testLdapAliasesIntegrationNormalizesProxyAddresses(): void {
+		$user = $this->createConfiguredMock(IUser::class, [
+			'getUID' => 'bruce',
+			'getBackendClassName' => 'LDAP',
+		]);
+		$config = new Provisioning();
+		$config->setLdapAliasesProvisioning(true);
+		$config->setLdapAliasesAttribute('proxyAddresses');
+		$ldapProvider = $this->createMock(ILDAPProvider::class);
+		$ldapProvider->expects($this->once())
+			->method('getMultiValueUserAttribute')
+			->with('bruce', 'proxyAddresses')
+			->willReturn([
+				'SMTP:bruce@batman.com',
+				'smtp:wayne@batman.com',
+				'Smtp: spaced@batman.com ',
+				'sip:call@batman.com',
+				'x500:/o=Wayne/cn=bruce',
+				'smtp:not-an-address',
+				'plain@batman.com',
+				'not-an-address',
+				'',
+			]);
+		$this->mock->getParameter('ldapProviderFactory')
+			->method('isAvailable')
+			->willReturn(true);
+		$this->mock->getParameter('ldapProviderFactory')
+			->method('getLDAPProvider')
+			->willReturn($ldapProvider);
+
+		$result = $this->manager->ldapAliasesIntegration($config, $user);
+
+		$this->assertSame(
+			['bruce@batman.com', 'wayne@batman.com', 'spaced@batman.com', 'plain@batman.com'],
+			$result->getAliases()
+		);
+	}
+
 	private function expectNoAccountWrite(): void {
 		$this->mock->getParameter('mailAccountMapper')
 			->expects($this->never())
