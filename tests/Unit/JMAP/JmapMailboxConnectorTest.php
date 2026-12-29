@@ -43,6 +43,27 @@ final class JmapMailboxConnectorTest extends TestCase {
 		);
 	}
 
+	public function testSyncAllResolvesPathsForNumericRemoteIds(): void {
+		$parent = new Mailbox();
+		$parent->setRemoteId('1');
+		$parent->setName('Projects');
+		$child = new Mailbox();
+		$child->setRemoteId('2');
+		$child->setRemoteParentId('1');
+		$child->setName('Nextcloud');
+		$this->jmapOperationsService->method('collectionList')->willReturn([$parent, $child]);
+		$this->mailboxMapper->method('findAll')->willReturn([]);
+		$inserted = [];
+		$this->mailboxMapper->method('insert')->willReturnCallback(static function (Mailbox $mailbox) use (&$inserted): Mailbox {
+			$inserted[] = $mailbox->getName();
+			return $mailbox;
+		});
+
+		$this->connector->syncAll($this->account, true);
+
+		self::assertSame(['Projects', 'Projects/Nextcloud'], $inserted);
+	}
+
 	public function testCreateFindsParentByNameHashAndHashesFullPath(): void {
 		$parent = new Mailbox();
 		$parent->setRemoteId('parent-id');
