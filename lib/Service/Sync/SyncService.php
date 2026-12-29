@@ -125,7 +125,7 @@ class SyncService {
 						$criteria,
 						$knownIds === null ? null : $this->messageMapper->findUidsForIds($mailbox, $knownIds),
 					);
-			} catch (ServiceException $e) {
+			} catch (ServiceException|MailboxLockedException $e) {
 				$this->recentSync->forget($mailbox);
 				throw $e;
 			}

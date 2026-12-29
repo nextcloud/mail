@@ -621,6 +621,7 @@ class ImapToDbSynchronizer {
 			])->ids;
 			if (count($phantomVanishedUids) > 0) {
 				$this->mailboxMapper->refreshSyncLocks($mailbox, new: false, changed: false, vanished: true);
+				$this->recentSync->forget($mailbox);
 				$this->dbMapper->deleteByUid($mailbox, ...$phantomVanishedUids);
 			}
 		} catch (ServiceException|MailboxLockedException $e) {

@@ -238,12 +238,13 @@ final class SyncServiceTest extends TestCase {
 	public static function failedSyncProvider(): \Iterator {
 		yield 'mail server cannot be reached' => [new CouldNotConnectException(new \Exception('refused'), 'IMAP', 'mail.example.test', 143)];
 		yield 'connection lost after the unread count was updated' => [new ServiceException('connection lost')];
+		yield 'mailbox locked after the unread count was updated' => [MailboxLockedException::from(new Mailbox())];
 	}
 
 	/**
 	 * @dataProvider failedSyncProvider
 	 */
-	public function testForgetsARecentSyncWhenASyncFails(ServiceException $exception): void {
+	public function testForgetsARecentSyncWhenASyncFails(ServiceException|MailboxLockedException $exception): void {
 		$mailbox = $this->createCachedMailbox();
 		$this->messageConnector->method('syncMailbox')->willThrowException($exception);
 		$this->recentSync->expects($this->once())->method('forget')->with($mailbox);

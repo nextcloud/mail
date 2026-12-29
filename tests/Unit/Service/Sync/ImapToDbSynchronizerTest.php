@@ -555,6 +555,23 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->assertSame(['refresh', 'delete 5'], $steps);
 	}
 
+	public static function repairProvider(): \Iterator {
+		yield 'deleted messages' => [[5], 1];
+		yield 'nothing to delete' => [[], 0];
+	}
+
+	/** @dataProvider repairProvider */
+	public function testRepairSyncForgetsRecentPollsWhenItDeletesMessages(array $vanishedUids, int $forgotten): void {
+		[$account, $mailbox] = $this->createAccountAndMailbox();
+		$this->stubRepairClient($account, $vanishedUids);
+		$this->dbMapper->method('findAllUids')->willReturn([5, 6]);
+		$this->recentSync->expects($this->exactly($forgotten))
+			->method('forget')
+			->with($mailbox);
+
+		$this->synchronizer->repairSync($account, $mailbox, $this->createStub(LoggerInterface::class));
+	}
+
 	public function testRepairSyncReportsAFailedLogin(): void {
 		[$account, $mailbox] = $this->createAccountAndMailbox();
 		$account->getMailAccount()->setInboundHost('imap.mail.test');
