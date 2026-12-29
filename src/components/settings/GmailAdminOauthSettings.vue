@@ -5,32 +5,39 @@
 
 <template>
 	<form @submit.prevent="onSubmit">
-		<label for="mail-gmail-oauth-client-id"> {{ t('mail', 'Client ID') }} </label>
-		<input
-			id="mail-gmail-oauth-client-id"
+		<NcInputField
 			v-model="clientIdVal"
+			:label="t('mail', 'Client ID')"
 			:disabled="loading"
-			type="text"
-			required>
-		<label for="mail-gmail-oauth-client-secret"> {{ t('mail', 'Client secret') }} </label>
-		<input
-			id="mail-gmail-oauth-client-secret"
+			required />
+		<NcPasswordField
 			v-model="clientSecret"
+			:label="t('mail', 'Client secret')"
 			:disabled="loading"
-			type="password"
-			required>
-		<button type="submit" :disabled="!clientIdVal || !clientSecret || loading" class="primary">
-			{{ t('mail', 'Save') }}
-		</button>
-		<button :disabled="loading" @click.prevent="onUnlink">
-			{{ t('mail', 'Unlink') }}
-		</button>
+			required />
+
+		<div class="mail-button-row">
+			<NcButton
+				:disabled="!clientIdVal || !clientSecret || clientSecret === PASSWORD_PLACEHOLDER || loading"
+				variant="primary"
+				type="submit">
+				{{ t('mail', 'Save') }}
+			</NcButton>
+			<NcButton
+				:disabled="loading || !linked"
+				variant="secondary"
+				@click="onUnlink">
+				{{ t('mail', 'Unlink') }}
+			</NcButton>
+		</div>
 	</form>
 </template>
 
 <script>
 import { showError, showSuccess } from '@nextcloud/dialogs'
-import { t } from '@nextcloud/l10n'
+import NcButton from '@nextcloud/vue/components/NcButton'
+import NcInputField from '@nextcloud/vue/components/NcInputField'
+import NcPasswordField from '@nextcloud/vue/components/NcPasswordField'
 import logger from '../../logger.js'
 import { configure, unlink } from '../../service/GoogleIntegrationService.js'
 
@@ -38,6 +45,12 @@ const PASSWORD_PLACEHOLDER = '*****'
 
 export default {
 	name: 'GmailAdminOauthSettings',
+	components: {
+		NcButton,
+		NcInputField,
+		NcPasswordField,
+	},
+
 	props: {
 		clientId: {
 			type: String,
@@ -48,8 +61,10 @@ export default {
 	data() {
 		return {
 			loading: false,
+			linked: this.clientId !== '',
 			clientIdVal: this.clientId,
 			clientSecret: this.clientId ? PASSWORD_PLACEHOLDER : '',
+			PASSWORD_PLACEHOLDER,
 		}
 	},
 
@@ -59,6 +74,7 @@ export default {
 			try {
 				await configure(this.clientIdVal, this.clientSecret)
 				showSuccess(t('mail', 'Google integration configured'))
+				this.linked = true
 			} catch (error) {
 				logger.error('Could not configure Google integration', { error })
 				showError(t('mail', 'Could not configure Google integration'))
@@ -74,6 +90,7 @@ export default {
 				this.clientIdVal = ''
 				this.clientSecret = ''
 				showSuccess(t('mail', 'Google integration unlinked'))
+				this.linked = false
 			} catch (error) {
 				logger.error('Could not unlink Google integration', { error })
 				showError(t('mail', 'Could not unlink Google integration'))

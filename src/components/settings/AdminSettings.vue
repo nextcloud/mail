@@ -181,19 +181,11 @@
 			</h3>
 			<article>
 				<p>
-					{{
-						t(
-							'mail',
-							'You can set up an anti spam service email address here.',
-						)
-					}}
-					<br>
-					{{
-						t(
-							'mail',
-							'Any email that is marked as spam will be sent to the anti spam service.',
-						)
-					}}
+					{{ t('mail', 'Add the email address of your anti spam report service here.') }}
+				</p>
+				<p>
+					{{ t('mail', 'When using this setting, a report email will be sent to the SPAM report server when a user clicks "Mark as spam".') }}
+					{{ t('mail', 'The original message will be attached as a "message/rfc822" attachment.') }}
 				</p>
 			</article>
 			<AntiSpamSettings />
