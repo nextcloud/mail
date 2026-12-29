@@ -335,6 +335,7 @@
 				@input="onEditorInput" />
 		</div>
 		<ComposerAttachments
+			ref="composerAttachments"
 			v-model="attachments"
 			:bus="bus"
 			:accountId="selectedAlias.id"
@@ -1572,6 +1573,11 @@ export default {
 			this.saveDraftDebounced()
 		},
 
+		onExpand() {
+			this.$refs.editor?.focusEditor()
+			this.$refs.composerAttachments.updateLineState()
+		},
+
 		onEditorReady(editor) {
 			this.bodyVal = editor.getData()
 			this.initialEditorBody ??= this.bodyVal
@@ -1808,8 +1814,6 @@ export default {
 				...this.getMessageData(),
 				force: false,
 			})
-
-			this.resetKeepAliveDraft()
 		},
 
 		reset() {

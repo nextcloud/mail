@@ -53,6 +53,7 @@ function mountModal({ type = 'imap', data, composerOpen }) {
 		props: {
 			accounts: [],
 		},
+		data: () => ({ error: composerOpen ? undefined : 'Not sent' }),
 		global: {
 			mocks: {
 				t: (app, text) => text,
@@ -97,6 +98,52 @@ describe('NewMessageModal', () => {
 
 		expect(view.vm.mainStore.patchComposerData).toHaveBeenCalledWith({ smartReply: null, isHtml: true }, { edited: false })
 		expect(view.vm.changed).toBe(false)
+	})
+
+	it('ignores autosaves of the hidden composer while the message is sent or closed', async () => {
+		const view = mountModal({ data: { isHtml: false }, composerOpen: true })
+		view.vm.mainStore.setComposerIndicatorDisabledMutation(true)
+
+		view.findComponent({ name: 'Composer' }).vm.$emit('draft', message)
+		await flushPromises()
+
+		expect(saveDraft).not.toHaveBeenCalled()
+	})
+
+	it('saves the autosaves of a minimized composer', async () => {
+		saveDraft.mockResolvedValue({ id: 7 })
+		const view = mountModal({ data: { isHtml: false }, composerOpen: true })
+		const composer = view.findComponent({ name: 'Composer' })
+		view.vm.mainStore.hideMessageComposerMutation()
+		await flushPromises()
+
+		composer.vm.$emit('draft', message)
+		await flushPromises()
+
+		expect(saveDraft).toHaveBeenCalledOnce()
+	})
+
+	it('waits for a running autosave when the minimized composer is closed', async () => {
+		let finishSave
+		saveDraft.mockReturnValue(new Promise((resolve) => {
+			finishSave = () => resolve({ id: 7 })
+		}))
+		const view = mountModal({ data: { isHtml: false }, composerOpen: true })
+		const composer = view.findComponent({ name: 'Composer' })
+		view.vm.mainStore.stopComposerSession = vi.fn().mockResolvedValue()
+		view.vm.mainStore.hideMessageComposerMutation()
+		view.vm.mainStore.composerMessageIsSaved = true
+		await flushPromises()
+		composer.vm.$emit('draft', message)
+		await flushPromises()
+
+		const closed = view.vm.onClose()
+		await flushPromises()
+		finishSave()
+		await closed
+
+		expect(showError).not.toHaveBeenCalled()
+		expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledOnce()
 	})
 
 	describe('composer size', () => {

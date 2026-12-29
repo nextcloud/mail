@@ -765,6 +765,10 @@ export default {
 			this.editorInstance.model.insertContent(modelFragment)
 		},
 
+		focusEditor() {
+			this.editorInstance?.editing.view.focus()
+		},
+
 		editorExecute(commandName, ...args) {
 			if (this.editorInstance) {
 				this.editorInstance.execute(commandName, ...args)

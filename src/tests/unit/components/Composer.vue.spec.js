@@ -1313,6 +1313,16 @@ describe('Composer', () => {
 			expect(draftEmits(view)).toHaveLength(3)
 		})
 
+		it('keeps saving after the message could not be sent', async () => {
+			const view = mountComposer({ to: [{ label: 'Test', email: 'test@example.com' }] })
+
+			await view.vm.onSend()
+			vi.advanceTimersByTime(DRAFT_KEEP_ALIVE_INTERVAL)
+
+			expect(view.emitted('send')).toHaveLength(1)
+			expect(draftEmits(view)).toHaveLength(1)
+		})
+
 		it('stops saving once the composer is closed', () => {
 			const view = mountComposer()
 			view.vm.saveDraft()
