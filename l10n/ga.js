@@ -1152,19 +1152,6 @@ OC.L10N.register(
     "Tag name cannot be empty" : "Ní féidir ainm na clibe a bheith folamh",
     "Tag name is a hidden system tag" : "Is clib córais ceilte é an t-ainm clibe",
     "Tag already exists" : "Tá clib ann cheana féin",
-    "Error loading message" : "Earráid agus an teachtaireacht á lódáil",
-    "Checking mail host connectivity" : "Nascacht óstach ríomhphoist á seiceáil",
-    "Move Message" : "Bog Teachtaireacht",
-    "You have been invited to an event" : "Tugadh cuireadh duit chuig imeacht",
-    "Autoresponder off" : "Uathfhreagróir múchta",
-    "Autoresponder on" : "Uathfhreagróir ar siúl",
-    "Autoresponder follows system settings" : "Leanann uathfhreagróir socruithe an chórais",
-    "Edit name or color" : "Cuir ainm nó dath in eagar",
-    "Saving new tag name …" : "Ag sábháil ainm nua an chlib …",
-    "Set tag" : "Socraigh clib",
-    "Unset tag" : "Clib gan socrú",
-    "Add default tags" : "Cuir clibeanna réamhshocraithe leis",
-    "Saving tag …" : "Ag sábháil an chlib …",
-    "Sending message…" : "Teachtaireacht á seoladh…"
+    "Error loading message" : "Earráid agus an teachtaireacht á lódáil"
 },
 "nplurals=5; plural=(n==1 ? 0 : n==2 ? 1 : n<7 ? 2 : n<11 ? 3 : 4);");

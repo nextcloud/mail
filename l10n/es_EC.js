@@ -574,13 +574,6 @@ OC.L10N.register(
     "Date:" : "Fecha:",
     "Tag name is a hidden system tag" : "El nombre de la etiqueta es una etiqueta oculta del sistema",
     "Tag already exists" : "La etiqueta ya existe",
-    "Error loading message" : "Se presentó un error al cargar el mensaje",
-    "Checking mail host connectivity" : "Comprobando la conectividad del host de correo",
-    "You have been invited to an event" : "Has sido invitado a un evento",
-    "Autoresponder off" : "Respuesta automática desactivada",
-    "Autoresponder on" : "Respuesta automática activada",
-    "Set tag" : "Establecer etiqueta",
-    "Unset tag" : "Quitar etiqueta",
-    "Add default tags" : "Agregar etiquetas predeterminadas"
+    "Error loading message" : "Se presentó un error al cargar el mensaje"
 },
 "nplurals=3; plural=n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;");

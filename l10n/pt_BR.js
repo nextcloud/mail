@@ -1152,19 +1152,6 @@ OC.L10N.register(
     "Tag name cannot be empty" : "O nome da etiqueta não pode ficar vazio",
     "Tag name is a hidden system tag" : "O nome da etiqueta é uma etiqueta de sistema oculta",
     "Tag already exists" : "Etiqueta já existe",
-    "Error loading message" : "Erro carregando mensagem",
-    "Checking mail host connectivity" : "Verificando a conectividade do hospedeiro de e-mail",
-    "Move Message" : "Mover Mensagem",
-    "You have been invited to an event" : "Você foi convidado para um evento",
-    "Autoresponder off" : "Resposta automática desligada",
-    "Autoresponder on" : "Resposta automática ligada",
-    "Autoresponder follows system settings" : "Resposta automática segue as configurações do sistema",
-    "Edit name or color" : "Editar nome ou cor",
-    "Saving new tag name …" : "Salvando o novo nome da etiqueta …",
-    "Set tag" : "Definir etiqueta",
-    "Unset tag" : "Redefinir etiqueta",
-    "Add default tags" : "Adicionar etiquetas padrão",
-    "Saving tag …" : "Salvando a etiqueta …",
-    "Sending message…" : "Enviando mensagem…"
+    "Error loading message" : "Erro carregando mensagem"
 },
 "nplurals=3; plural=(n == 0 || n == 1) ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;");

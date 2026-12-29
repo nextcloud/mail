@@ -1161,19 +1161,6 @@
     "Tag name cannot be empty" : "Názov štítka nemôže byť prázdny",
     "Tag name is a hidden system tag" : "Názov štítku patrí skrytému systémovému štítku",
     "Tag already exists" : "Štítok už existuje",
-    "Error loading message" : "Chyba načítavania správy",
-    "Checking mail host connectivity" : "Kontrola pripojenia k hostiteľovi elektronickej pošty",
-    "Move Message" : "Presunúť správu",
-    "You have been invited to an event" : "Boli ste pozvaní na udalosť",
-    "Autoresponder off" : "Automatická odpoveď vypnutá",
-    "Autoresponder on" : "Automatická odpoveď zapnutá",
-    "Autoresponder follows system settings" : "Autoresponder používa nastavenia systému",
-    "Edit name or color" : "Upraviť názov alebo farbu",
-    "Saving new tag name …" : "Ukladá sa nový názov štítka …",
-    "Set tag" : "Nastaviť štítok",
-    "Unset tag" : "Zrušiť štítok",
-    "Add default tags" : "Pridať predvolené štítky",
-    "Saving tag …" : "Ukladá sa štítok …",
-    "Sending message…" : "Odosielanie správy…"
+    "Error loading message" : "Chyba načítavania správy"
 },"pluralForm" :"nplurals=4; plural=(n % 1 == 0 && n == 1 ? 0 : n % 1 == 0 && n >= 2 && n <= 4 ? 1 : n % 1 != 0 ? 2: 3);"
 }

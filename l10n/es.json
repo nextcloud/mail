@@ -836,17 +836,6 @@
     "Tag name cannot be empty" : "El nombre de la etiqueta no puede estar vacío",
     "Tag name is a hidden system tag" : "El nombre de la etiqueta es una etiqueta oculta del sistema",
     "Tag already exists" : "La etiqueta ya existe",
-    "Error loading message" : "Error al cargar el mensaje",
-    "Checking mail host connectivity" : "Comprobando la conectividad con el servidor de correo",
-    "Move Message" : "Mover mensaje",
-    "You have been invited to an event" : "Se le ha invitado a un evento",
-    "Autoresponder off" : "Respuestas automáticas deshabilitadas",
-    "Autoresponder on" : "Respuestas automáticas habilitadas",
-    "Autoresponder follows system settings" : "Las respuestas automáticas siguen las etiquetas del sistema.",
-    "Edit name or color" : "Editar nombre o color",
-    "Set tag" : "Establecer etiqueta",
-    "Unset tag" : "Quitar etiqueta",
-    "Add default tags" : "Añadir etiquetas predeterminadas",
-    "Sending message…" : "Enviando mensaje…"
+    "Error loading message" : "Error al cargar el mensaje"
 },"pluralForm" :"nplurals=3; plural=n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;"
 }

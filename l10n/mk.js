@@ -476,12 +476,6 @@ OC.L10N.register(
     "Date:" : "Датум:",
     "Tag name is a hidden system tag" : "Името на ознаката е сокриена системска ознака",
     "Tag already exists" : "Тагот веќе постои",
-    "Error loading message" : "Грешка при вчитување на пораката",
-    "Checking mail host connectivity" : "Проверка на врската со е-пошта серверот",
-    "You have been invited to an event" : "Поканети сте на настан",
-    "Autoresponder off" : "Исклучен автоматски одговор",
-    "Autoresponder on" : "Вклучен автоматски одговор",
-    "Add default tags" : "Додади стандардни ознаки",
-    "Sending message…" : "Испраќање на порака ..."
+    "Error loading message" : "Грешка при вчитување на пораката"
 },
 "nplurals=2; plural=(n % 10 == 1 && n % 100 != 11) ? 0 : 1;");

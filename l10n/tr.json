@@ -1100,19 +1100,6 @@
     "Tag name cannot be empty" : "Etiket adı boş olamaz",
     "Tag name is a hidden system tag" : "Etiket adı sistem tarafından kullanılan bir gizli ad",
     "Tag already exists" : "Etiket zaten var",
-    "Error loading message" : "İleti yüklenirken sorun çıktı",
-    "Checking mail host connectivity" : "E-posta sunucusu bağlantısı denetleniyor",
-    "Move Message" : "İletiyi taşı",
-    "You have been invited to an event" : "Bir etkinliğe davet edildiniz",
-    "Autoresponder off" : "Otomatik yanıtlayıcı kapalı",
-    "Autoresponder on" : "Otomatik yanıtlayıcı açık",
-    "Autoresponder follows system settings" : "Otomatik yanıtlayıcıya sistem ayarları uygulanıyor",
-    "Edit name or color" : "Adı ya da rengi düzenle",
-    "Saving new tag name …" : "Yeni etiket adı kaydediliyor…",
-    "Set tag" : "Etiket koy",
-    "Unset tag" : "Etiketi kaldır",
-    "Add default tags" : "Varsayılan etiketler ekle",
-    "Saving tag …" : "Etiket kaydediliyor…",
-    "Sending message…" : "İleti gönderiliyor…"
+    "Error loading message" : "İleti yüklenirken sorun çıktı"
 },"pluralForm" :"nplurals=2; plural=(n > 1);"
 }

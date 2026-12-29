@@ -365,6 +365,7 @@ OC.L10N.register(
     "Moving" : "Movent",
     "Moving thread" : "Movent fil",
     "Moving message" : "Movent missatge",
+    "Change password" : "Canvia la contrasenya",
     "Provisioned account is disabled" : "El compte provisionat està desactivat",
     "Please login using a password to enable this account. The current session is using passwordless authentication, e.g. SSO or WebAuthn." : "Si us plau, inicieu la sessió amb una contrasenya per habilitar aquest compte. La sessió actual utilitza l'autenticació sense contrasenya, p. SSO o WebAuthn.",
     "Remove account" : "Suprimeix el compte",
@@ -737,15 +738,6 @@ OC.L10N.register(
     "Tag name cannot be empty" : "El nom de l'etiqueta no pot estar buit",
     "Tag name is a hidden system tag" : "El nom de l'etiqueta és una etiqueta del sistema oculta",
     "Tag already exists" : "L'etiqueta ja existeix",
-    "Error loading message" : "S'ha produït un error mentre es carregava el missatge",
-    "Checking mail host connectivity" : "Comprovació de la connectivitat del servidor de correu",
-    "You have been invited to an event" : "Heu estat convidat a un esdeveniment",
-    "Autoresponder off" : "Respondre automàticament desactivat",
-    "Autoresponder on" : "Respondre automàticament activat",
-    "Autoresponder follows system settings" : "La resposta automàtica segueix els paràmetres del sistema",
-    "Edit name or color" : "Edició del nom o el color",
-    "Set tag" : "Definiu etiqueta",
-    "Unset tag" : "Desactiveu etiqueta",
-    "Add default tags" : "Afegeix etiquetes per defecte"
+    "Error loading message" : "S'ha produït un error mentre es carregava el missatge"
 },
 "nplurals=2; plural=(n != 1);");

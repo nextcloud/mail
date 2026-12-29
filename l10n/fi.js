@@ -626,13 +626,6 @@ OC.L10N.register(
     "Date:" : "Päivämäärä:",
     "Tag name is a hidden system tag" : "Tunnisteen nimi on piilotettu järjestelmätunniste",
     "Tag already exists" : "Tunniste on jo olemassa",
-    "Error loading message" : "Virhe viestiä ladatessa",
-    "Move Message" : "Siirrä viesti",
-    "You have been invited to an event" : "Sinut on kutsuttu tapahtumaan",
-    "Autoresponder off" : "Automaattivastaukset pois päältä",
-    "Autoresponder on" : "Automaattivastaukset päällä",
-    "Edit name or color" : "Muokkaa nimeä tai väriä",
-    "Add default tags" : "Lisää oletustunnisteet",
-    "Sending message…" : "Lähetetään viestiä…"
+    "Error loading message" : "Virhe viestiä ladatessa"
 },
 "nplurals=2; plural=(n != 1);");

@@ -866,16 +866,6 @@
     "Tag name cannot be empty" : "Тагийн нэр хоосон байж болохгүй",
     "Tag name is a hidden system tag" : "Тагийн нэр нуугдсан системийн таг байна",
     "Tag already exists" : "Таг аль хэдийн байна",
-    "Error loading message" : "–∞–ª–¥–∞–∞—Ç–∞–π –∞—á–∞–∞–ª–ª–∞—Ö –∑—É—Ä–≤–∞—Å",
-    "Checking mail host connectivity" : "Мэйл хостын холболтыг шалгаж байна",
-    "Move Message" : "Зурвас зөөх",
-    "You have been invited to an event" : "Таныг үйл явдалд урисан байна",
-    "Autoresponder off" : "Автомат хариулагч унтраасан",
-    "Autoresponder on" : "Автомат хариулагч асаасан",
-    "Autoresponder follows system settings" : "Автомат хариулагч системийн тохиргоог дагана",
-    "Edit name or color" : "Нэр эсвэл өнгө засах",
-    "Set tag" : "Таг тохируулах",
-    "Unset tag" : "Таг арилгах",
-    "Add default tags" : "Өгөгдмөл тагууд нэмэх"
+    "Error loading message" : "–∞–ª–¥–∞–∞—Ç–∞–π –∞—á–∞–∞–ª–ª–∞—Ö –∑—É—Ä–≤–∞—Å"
 },"pluralForm" :"nplurals=2; plural=(n != 1);"
 }

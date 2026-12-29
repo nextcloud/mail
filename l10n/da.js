@@ -1163,19 +1163,6 @@ OC.L10N.register(
     "Tag name cannot be empty" : "Mærkets navn må ikke være tomt",
     "Tag name is a hidden system tag" : "Mærkets navn er et skjult systemmærke",
     "Tag already exists" : "Mærket findes allerede",
-    "Error loading message" : "Fejl under indlæsning af besked",
-    "Checking mail host connectivity" : "Kontrollerer forbindelsen til mailserveren",
-    "Move Message" : "Flyt besked",
-    "You have been invited to an event" : "Du er blevet inviteret til en begivenhed",
-    "Autoresponder off" : "Autosvar fra",
-    "Autoresponder on" : "Autosvar til",
-    "Autoresponder follows system settings" : "Autosvar følger systemindstillingerne",
-    "Edit name or color" : "Rediger navn eller farve",
-    "Saving new tag name …" : "Gemmer det nye mærkenavn …",
-    "Set tag" : "Sæt mærke på",
-    "Unset tag" : "Fjern mærke",
-    "Add default tags" : "Tilføj standardmærker",
-    "Saving tag …" : "Gemmer mærke …",
-    "Sending message…" : "Sender beskeden …"
+    "Error loading message" : "Fejl under indlæsning af besked"
 },
 "nplurals=2; plural=(n != 1);");

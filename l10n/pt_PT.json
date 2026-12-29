@@ -758,13 +758,6 @@
     "Date:" : "Data:",
     "Tag name cannot be empty" : "O nome da etiqueta não pode ficar vazio",
     "Tag already exists" : "A etiqueta já existe",
-    "Error loading message" : "Erro ao carregar a mensagem",
-    "Checking mail host connectivity" : "Verificando a conectividade do host de e-mail",
-    "Autoresponder off" : "Resposta automática desligada",
-    "Autoresponder follows system settings" : "Resposta automática segue as configurações do sistema",
-    "Saving new tag name …" : "Salvando o novo nome da etiqueta …",
-    "Unset tag" : "Redefinir etiqueta",
-    "Add default tags" : "Adicionar etiquetas padrão",
-    "Sending message…" : "Enviando mensagem…"
+    "Error loading message" : "Erro ao carregar a mensagem"
 },"pluralForm" :"nplurals=3; plural=(n == 0 || n == 1) ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;"
 }

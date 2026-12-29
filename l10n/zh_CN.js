@@ -963,19 +963,6 @@ OC.L10N.register(
     "Tag name cannot be empty" : "标签名称不能为空",
     "Tag name is a hidden system tag" : "标记名称是一个隐藏的系统标记",
     "Tag already exists" : "标签已存在",
-    "Error loading message" : "加载邮件时出错",
-    "Checking mail host connectivity" : "正在检查邮件主机连接",
-    "Move Message" : "移动邮件",
-    "You have been invited to an event" : "您已受邀参加活动",
-    "Autoresponder off" : "自动回复关闭",
-    "Autoresponder on" : "自动回复开启",
-    "Autoresponder follows system settings" : "自动回复遵循系统设置",
-    "Edit name or color" : "编辑名称或颜色",
-    "Saving new tag name …" : "正在保存新标签名称 …",
-    "Set tag" : "设置标签",
-    "Unset tag" : "取消设置标签",
-    "Add default tags" : "添加默认标签",
-    "Saving tag …" : "正在保存标签 …",
-    "Sending message…" : "正在发送邮件…"
+    "Error loading message" : "加载邮件时出错"
 },
 "nplurals=1; plural=0;");

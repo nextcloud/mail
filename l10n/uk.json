@@ -837,17 +837,6 @@
     "Tag name cannot be empty" : "Назва мітки не може бути порожньою",
     "Tag name is a hidden system tag" : "Назва мітки - це прихована системна мітка",
     "Tag already exists" : "Мітка вже існує",
-    "Error loading message" : "Помилка завантаження повідомлення.",
-    "Checking mail host connectivity" : "Перевірка підключення до поштового хосту",
-    "Move Message" : "Перемістити повідомлення",
-    "You have been invited to an event" : "Вас запросили на подію",
-    "Autoresponder off" : "Автовідповідач вимкнено",
-    "Autoresponder on" : "Автовідповідач увімкнено",
-    "Autoresponder follows system settings" : "Автовідповідач налаштовано згідно з налаштуваннями системи",
-    "Edit name or color" : "Редагувати назву або колір",
-    "Set tag" : "Встановити мітку",
-    "Unset tag" : "Прибрати встановлення мітки",
-    "Add default tags" : "Додати типові мітки",
-    "Sending message…" : "Надсилаю повідомлення..."
+    "Error loading message" : "Помилка завантаження повідомлення."
 },"pluralForm" :"nplurals=4; plural=(n % 1 == 0 && n % 10 == 1 && n % 100 != 11 ? 0 : n % 1 == 0 && n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 1 : n % 1 == 0 && (n % 10 ==0 || (n % 10 >=5 && n % 10 <=9) || (n % 100 >=11 && n % 100 <=14 )) ? 2: 3);"
 }

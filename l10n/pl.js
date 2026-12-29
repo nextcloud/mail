@@ -910,19 +910,6 @@ OC.L10N.register(
     "Tag name cannot be empty" : "Nazwa etykiety nie może być pusta",
     "Tag name is a hidden system tag" : "Nazwa etykiety jest ukrytej etykiety systemowej",
     "Tag already exists" : "Tag już istnieje",
-    "Error loading message" : "Błąd podczas wczytywania wiadomości",
-    "Checking mail host connectivity" : "Sprawdzanie połączenia z hostem poczty",
-    "Move Message" : "Przenieś wiadomość",
-    "You have been invited to an event" : "Zostałeś zaproszony na wydarzenie",
-    "Autoresponder off" : "Automatyczna wiadomość zwrotna wyłączona",
-    "Autoresponder on" : "Automatyczna wiadomość zwrotna włączona",
-    "Autoresponder follows system settings" : "Autoodpowiedź stosuje ustawienia systemowe",
-    "Edit name or color" : "Edytuj nazwę lub kolor",
-    "Saving new tag name …" : "Zapisywanie nowej nazwy tagu ...",
-    "Set tag" : "Ustaw etykietę",
-    "Unset tag" : "Usuń etykietę",
-    "Add default tags" : "Dodaj etykiety domyślne",
-    "Saving tag …" : "Zapisywanie tagu ...",
-    "Sending message…" : "Wysyłanie wiadomości..."
+    "Error loading message" : "Błąd podczas wczytywania wiadomości"
 },
 "nplurals=4; plural=(n==1 ? 0 : (n%10>=2 && n%10<=4) && (n%100<12 || n%100>14) ? 1 : n!=1 && (n%10>=0 && n%10<=1) || (n%10>=5 && n%10<=9) || (n%100>=12 && n%100<=14) ? 2 : 3);");

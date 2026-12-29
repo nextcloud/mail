@@ -1161,19 +1161,6 @@
     "Tag name cannot be empty" : "Etiketaren izena ezin da hutsik egon",
     "Tag name is a hidden system tag" : "Etiketaren izena ezkutatutako sistema-etiketa da",
     "Tag already exists" : "Etiketa dagoeneko existitzen da",
-    "Error loading message" : "Errorea mezua kargatzerakoan",
-    "Checking mail host connectivity" : "Mail ostalariaren konektibitatea egiaztatzen",
-    "Move Message" : "Mugitu mezua",
-    "You have been invited to an event" : "Gertaera batera gonbidatu zaituzte",
-    "Autoresponder off" : "Autoerantzulea itzalita",
-    "Autoresponder on" : "Autoerantzulea piztuta",
-    "Autoresponder follows system settings" : "Erantzun automatikoek sistemaren ezarpenak jarraitzen dituzte",
-    "Edit name or color" : "Editatu izena edo kolorea",
-    "Saving new tag name …" : "Etiketaren izen berria gordetzen …",
-    "Set tag" : "Ezarri etiketa",
-    "Unset tag" : "Ezarri gabeko etiketa",
-    "Add default tags" : "Gehitu etiketa lehenetsiak",
-    "Saving tag …" : "Etiketa gordetzen …",
-    "Sending message…" : "Mezua bidaltzen…"
+    "Error loading message" : "Errorea mezua kargatzerakoan"
 },"pluralForm" :"nplurals=2; plural=(n != 1);"
 }

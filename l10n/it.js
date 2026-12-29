@@ -1005,19 +1005,6 @@ OC.L10N.register(
     "Tag name cannot be empty" : "Il nome dell’etichetta non può essere vuoto",
     "Tag name is a hidden system tag" : "Questo nome è riservato a un’etichetta di sistema nascosta",
     "Tag already exists" : "L'etichetta esiste già",
-    "Error loading message" : "Errore durante il caricamento del messaggio",
-    "Checking mail host connectivity" : "Verifica della connettività dell'host di posta",
-    "Move Message" : "Sposta messaggio",
-    "You have been invited to an event" : "Sei stato invitato a un evento",
-    "Autoresponder off" : "Risposta automatica disattivata",
-    "Autoresponder on" : "Risposta automatica attiva",
-    "Autoresponder follows system settings" : "La risposta automatica segue le impostazioni di sistema",
-    "Edit name or color" : "Modifica nome o colore",
-    "Saving new tag name …" : "Salvataggio del nuovo nome dell’etichetta in corso …",
-    "Set tag" : "Assegna etichetta",
-    "Unset tag" : "Rimuovi etichetta",
-    "Add default tags" : "Aggiungi etichette predefiniti",
-    "Saving tag …" : "Salvataggio etichetta in corso …",
-    "Sending message…" : "Invio del messaggio in corso..."
+    "Error loading message" : "Errore durante il caricamento del messaggio"
 },
 "nplurals=3; plural=n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;");

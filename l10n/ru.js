@@ -1163,19 +1163,6 @@ OC.L10N.register(
     "Tag name cannot be empty" : "Имя метки не может быть пустым",
     "Tag name is a hidden system tag" : "Это имя скрытой системной метки",
     "Tag already exists" : "Метка уже существует",
-    "Error loading message" : "Ошибка загрузки сообщения",
-    "Checking mail host connectivity" : "Проверка подключения к почтовому серверу",
-    "Move Message" : "Переместить сообщение",
-    "You have been invited to an event" : "Вас пригласили на мероприятие",
-    "Autoresponder off" : "Автоответчик выключен",
-    "Autoresponder on" : "Автоответчик включён",
-    "Autoresponder follows system settings" : "Автоответчик работает по системным параметрам",
-    "Edit name or color" : "Изменить название или цвет",
-    "Saving new tag name …" : "Сохранение нового названия метки …",
-    "Set tag" : "Установить метку",
-    "Unset tag" : "Снять метку",
-    "Add default tags" : "Добавить метки по умолчанию",
-    "Saving tag …" : "Сохранение метки …",
-    "Sending message…" : "Отправка сообщения…"
+    "Error loading message" : "Ошибка загрузки сообщения"
 },
 "nplurals=4; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : n%10==0 || (n%10>=5 && n%10<=9) || (n%100>=11 && n%100<=14)? 2 : 3);");

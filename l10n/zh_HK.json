@@ -1161,19 +1161,6 @@
     "Tag name cannot be empty" : "標籤名稱不可為空白",
     "Tag name is a hidden system tag" : "標籤名稱是隱藏的系統標籤",
     "Tag already exists" : "標籤已經存在",
-    "Error loading message" : "載入信件錯誤",
-    "Checking mail host connectivity" : "檢查郵件主機連接",
-    "Move Message" : "移動訊息",
-    "You have been invited to an event" : "您已受邀參加活動",
-    "Autoresponder off" : "關閉自動回復程式",
-    "Autoresponder on" : "開啟自動回復程式",
-    "Autoresponder follows system settings" : "自動回復程式遵循系統設定。",
-    "Edit name or color" : "編輯名字或顏色",
-    "Saving new tag name …" : "保存新標籤名稱 …",
-    "Set tag" : "設置標籤",
-    "Unset tag" : "取消標籤",
-    "Add default tags" : "添加默認標籤",
-    "Saving tag …" : "保存標籤 …",
-    "Sending message…" : "傳送訊息 ..."
+    "Error loading message" : "載入信件錯誤"
 },"pluralForm" :"nplurals=1; plural=0;"
 }

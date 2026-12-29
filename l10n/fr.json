@@ -1149,19 +1149,6 @@
     "Tag name cannot be empty" : "Le nom de l'étiquette ne peut pas être vide",
     "Tag name is a hidden system tag" : "Le nom de l'étiquette est celui d'une étiquette système cachée",
     "Tag already exists" : "L'étiquette existe déjà",
-    "Error loading message" : "Erreur lors du chargement du message",
-    "Checking mail host connectivity" : "Vérification de la connectivité au serveur de messagerie",
-    "Move Message" : "Déplacer le message",
-    "You have been invited to an event" : "Vous avez reçu une invitation à un événement",
-    "Autoresponder off" : "Répondeur automatique désactivé",
-    "Autoresponder on" : "Répondeur automatique activé",
-    "Autoresponder follows system settings" : "Le répondeur automatique utilise les paramètres du système",
-    "Edit name or color" : "Modifier le nom ou la couleur",
-    "Saving new tag name …" : "Enregistrement du nouveau nom de l’étiquette …",
-    "Set tag" : "Ajouter l'étiquette",
-    "Unset tag" : "Retirer l’étiquette",
-    "Add default tags" : "Ajouter les étiquettes par défaut",
-    "Saving tag …" : "Sauvegarde de l’étiquette en cours …",
-    "Sending message…" : "Envoi du message…"
+    "Error loading message" : "Erreur lors du chargement du message"
 },"pluralForm" :"nplurals=3; plural=(n == 0 || n == 1) ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;"
 }
