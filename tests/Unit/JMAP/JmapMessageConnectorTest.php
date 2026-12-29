@@ -180,6 +180,30 @@ final class JmapMessageConnectorTest extends TestCase {
 		$this->assertSame(7, $inserted[0]->getMailboxId());
 	}
 
+	public function testSyncMailboxKeepsTheStoredMessageIdOfAKnownMessage(): void {
+		$local = $this->message('m1');
+		$local->setUid(5);
+		$local->setMessageId('<generated-on-first-sync@example.com>');
+		$remote = $this->message('m1');
+		$remote->setMessageId('<generated-on-this-sync@example.com>');
+		$this->jmapOperationsService->method('entityDelta')
+			->willReturn(['state' => 'query-state', 'additions' => [], 'modifications' => ['m1'], 'deletions' => []]);
+		$this->jmapOperationsService->method('entityFetchMessagePages')
+			->willReturn($this->pages(['m1' => $remote]));
+		$this->dbMessageMapper->method('findByRemoteIds')->willReturn([$local]);
+		$updatedMessageIds = [];
+		$this->dbMessageMapper->expects(self::once())
+			->method('updateBulk')
+			->willReturnCallback(function (Account $account, bool $permflagsEnabled, Message ...$messages) use (&$updatedMessageIds): array {
+				$updatedMessageIds = array_map(static fn (Message $message): ?string => $message->getMessageId(), $messages);
+				return $messages;
+			});
+
+		$this->connector->syncMailbox($this->account, $this->mailbox, $this->createMock(LoggerInterface::class), 0);
+
+		$this->assertSame(['<generated-on-first-sync@example.com>'], $updatedMessageIds);
+	}
+
 	public function testSyncMailboxStoresEachPageBeforeFetchingTheNext(): void {
 		$events = [];
 		$this->jmapOperationsService->method('entityDelta')

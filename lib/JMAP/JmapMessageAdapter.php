@@ -55,6 +55,9 @@ class JmapMessageAdapter {
 		$message = new Message();
 		$message->setRemoteId($source->id());
 		$message->setMessageId($this->firstString($source->messageId()));
+		if ($message->getMessageId() === null) {
+			$message->setMessageId(IMAPMessage::generateMessageId());
+		}
 		$message->setInReplyTo($this->firstString($source->inReplyTo()));
 		$message->setReferences($this->normalizeReferenceValue($source->references()));
 		$message->setThreadRootId($source->thread());
