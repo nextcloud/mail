@@ -4,6 +4,8 @@
  */
 
 import { Command } from 'ckeditor5'
+import { plainTextToLines } from '../mail/clipboard.js'
+
 export default class InsertItemCommand extends Command {
 	/**
 	 * @param {module:core/editor/editor~Editor} editor instance
@@ -53,9 +55,9 @@ export default class InsertItemCommand extends Command {
 						editor.model.insertContent(modelFragment)
 					}
 				} else {
-					const itemElement = writer.createElement('paragraph')
-					writer.insertText(item, itemElement)
-					editor.model.insertContent(itemElement)
+					const viewFragment = editor.data.processor.toView(plainTextToLines(item))
+					const modelFragment = editor.data.toModel(viewFragment)
+					editor.model.insertContent(modelFragment)
 				}
 
 				return
