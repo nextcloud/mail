@@ -23,6 +23,7 @@ use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Folder;
 use OCA\Mail\Protocol\ProtocolFactory;
+use OCA\Mail\Service\Sync\RecentSync;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\EventDispatcher\IEventDispatcher;
@@ -61,6 +62,7 @@ class MailboxSync {
 		ITimeFactory $timeFactory,
 		IEventDispatcher $dispatcher,
 		IDBConnection $dbConnection,
+		private readonly RecentSync $recentSync,
 	) {
 		$this->timeFactory = $timeFactory;
 		$this->dispatcher = $dispatcher;
@@ -128,6 +130,9 @@ class MailboxSync {
 		}, $this->dbConnection);
 
 		$this->syncMailboxStatus($mailboxes, $personalNamespace, $client);
+		foreach ($mailboxes as $mailbox) {
+			$this->recentSync->forget($mailbox);
+		}
 
 		$this->dispatcher->dispatchTyped(
 			new MailboxesSynchronizedEvent($account)
@@ -154,6 +159,7 @@ class MailboxSync {
 		}
 
 		if ($stats === null) {
+			$this->recentSync->forget($mailbox);
 			return;
 		}
 

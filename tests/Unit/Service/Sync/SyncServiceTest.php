@@ -235,12 +235,19 @@ final class SyncServiceTest extends TestCase {
 		$this->syncService->syncMailbox($this->createStub(Account::class), $this->createCachedMailbox(), 0, true, null, acceptRecent: true);
 	}
 
-	public function testForgetsARecentSyncWhenTheMailServerCannotBeReached(): void {
+	public static function failedSyncProvider(): \Iterator {
+		yield 'mail server cannot be reached' => [new CouldNotConnectException(new \Exception('refused'), 'IMAP', 'mail.example.test', 143)];
+		yield 'connection lost after the unread count was updated' => [new ServiceException('connection lost')];
+	}
+
+	/**
+	 * @dataProvider failedSyncProvider
+	 */
+	public function testForgetsARecentSyncWhenASyncFails(ServiceException $exception): void {
 		$mailbox = $this->createCachedMailbox();
-		$this->messageConnector->method('syncMailbox')
-			->willThrowException(new CouldNotConnectException(new \Exception('refused'), 'IMAP', 'mail.example.test', 143));
+		$this->messageConnector->method('syncMailbox')->willThrowException($exception);
 		$this->recentSync->expects($this->once())->method('forget')->with($mailbox);
-		$this->expectException(CouldNotConnectException::class);
+		$this->expectExceptionObject($exception);
 
 		$this->syncService->syncMailbox($this->createStub(Account::class), $mailbox, 0, true, null);
 	}

@@ -57,7 +57,7 @@ class RecentSync {
 	}
 
 	/**
-	 * For changes of the messages that don't update the unread count of the mailbox
+	 * For changes that don't update the messages and the unread count of the mailbox together
 	 *
 	 * Also applies to a sync that is still running. The change is kept a second
 	 * longer than a sync that started in the same second.

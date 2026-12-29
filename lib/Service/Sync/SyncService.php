@@ -16,7 +16,6 @@ use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Exception\ClientException;
-use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Exception\MailboxLockedException;
 use OCA\Mail\Exception\MailboxNotCachedException;
 use OCA\Mail\Exception\ServiceException;
@@ -126,7 +125,7 @@ class SyncService {
 						$criteria,
 						$knownIds === null ? null : $this->messageMapper->findUidsForIds($mailbox, $knownIds),
 					);
-			} catch (CouldNotConnectException $e) {
+			} catch (ServiceException $e) {
 				$this->recentSync->forget($mailbox);
 				throw $e;
 			}
