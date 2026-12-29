@@ -156,6 +156,27 @@ final class JmapMessageAdapterTest extends TestCase {
 		self::assertTrue($message->getFlagImportant());
 	}
 
+	public function testKeepsTheMessageIdHeader(): void {
+		$message = $this->adapter->convertToDatabaseMessage($this->source(['messageId' => ['header@example.com']]));
+
+		self::assertSame('<header@example.com>', $message->getMessageId());
+	}
+
+	public static function unusableMessageIds(): \Iterator {
+		yield 'missing' => [null];
+		yield 'empty list' => [[]];
+		yield 'empty string' => [['']];
+	}
+
+	/**
+	 * @dataProvider unusableMessageIds
+	 */
+	public function testGeneratesAMessageIdWithoutAUsableHeader(?array $messageId): void {
+		$message = $this->adapter->convertToDatabaseMessage($this->source(['messageId' => $messageId]));
+
+		self::assertStringContainsString('nextcloud-mail-generated', (string)$message->getMessageId());
+	}
+
 	public function testReferencesArrayIsJsonEncoded(): void {
 		$source = $this->source(['references' => ['<a@x>', '', '<b@x>']]);
 
