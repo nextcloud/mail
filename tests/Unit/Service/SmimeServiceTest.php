@@ -664,4 +664,33 @@ final class SmimeServiceTest extends TestCase {
 		$this->assertTrue($decryptionResult->isSigned());
 		$this->assertTrue($decryptionResult->isSignatureValid());
 	}
+
+	public function testDecryptMimePartTextWithOpenPgpSignedMessage(): void {
+		$certificate = $this->getTestCertificate('user@imap.localhost');
+		$text = new Horde_Mime_Part();
+		$text->setType('text/plain');
+		$text->setContents('Signed with OpenPGP');
+		$signature = new Horde_Mime_Part();
+		$signature->setType('application/pgp-signature');
+		$signature->setName('signature.asc');
+		$signature->setContents('-----BEGIN PGP SIGNATURE-----');
+		$signed = new Horde_Mime_Part();
+		$signed->setType('multipart/signed');
+		$signed->setContentTypeParameter('protocol', 'application/pgp-signature');
+		$signed[] = $text;
+		$signed[] = $signature;
+		$this->mockDecryptionDependencies();
+		$encrypted = $this->smimeService->encryptMimePart($signed, [$certificate])->toString([
+			'canonical' => true,
+			'headers' => true,
+			'encode' => Horde_Mime_Part::ENCODE_8BIT,
+		]);
+
+		$result = $this->smimeService->decryptMimePartText($encrypted, $certificate);
+
+		$this->assertTrue($result->isEncrypted());
+		$this->assertFalse($result->isSigned());
+		$this->assertFalse($result->isSignatureValid());
+		$this->assertStringContainsString('Signed with OpenPGP', $result->getDecryptedMessage());
+	}
 }
