@@ -105,7 +105,7 @@ function doBind() {
 	const directive = this
 	const element = directive.el
 
-	const throttleDelayExpr = element.getAttribute('infinite-scroll-throttle-delay')
+	const throttleDelayExpr = element.getAttribute('infiniteScrollThrottleDelay')
 	let throttleDelay = 200
 	if (throttleDelayExpr) {
 		throttleDelay = Number(directive.vm[throttleDelayExpr] || throttleDelayExpr)
@@ -119,7 +119,7 @@ function doBind() {
 	directive.scrollListener = throttle(doCheck.bind(directive), directive.throttleDelay)
 	directive.scrollEventTarget.addEventListener('scroll', directive.scrollListener)
 
-	const disabledExpr = element.getAttribute('infinite-scroll-disabled')
+	const disabledExpr = element.getAttribute('infiniteScrollDisabled')
 	let disabled = false
 
 	if (disabledExpr) {
@@ -127,7 +127,7 @@ function doBind() {
 	}
 	directive.disabled = disabled
 
-	const distanceExpr = element.getAttribute('infinite-scroll-distance')
+	const distanceExpr = element.getAttribute('infiniteScrollDistance')
 	let distance = 0
 	if (distanceExpr) {
 		distance = Number(directive.vm[distanceExpr] || distanceExpr)
@@ -137,7 +137,7 @@ function doBind() {
 	}
 	directive.distance = distance
 
-	const immediateCheckExpr = element.getAttribute('infinite-scroll-immediate-check')
+	const immediateCheckExpr = element.getAttribute('infiniteScrollImmediateCheck')
 	let immediateCheck = true
 	if (immediateCheckExpr) {
 		immediateCheck = Boolean(directive.vm[immediateCheckExpr])
