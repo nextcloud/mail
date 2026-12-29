@@ -21,8 +21,10 @@ use OCA\Mail\IMAP\MailboxSync;
 use OCA\Mail\Integration\OidcIntegration;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\OauthStateService;
+use OCA\Mail\Settings\AdminSettings;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
+use OCP\AppFramework\Http\Attribute\AuthorizedAdminSetting;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\OpenAPI;
@@ -50,11 +52,13 @@ class OidcIntegrationController extends Controller {
 	 * List all configured OIDC providers (admin). Client secrets are masked.
 	 */
 	#[TrapError]
+	#[AuthorizedAdminSetting(settings: AdminSettings::class)]
 	public function index(): JSONResponse {
 		return new JSONResponse($this->oidcIntegration->getProviders());
 	}
 
 	#[TrapError]
+	#[AuthorizedAdminSetting(settings: AdminSettings::class)]
 	public function create(array $data): JSONResponse {
 		try {
 			return new JSONResponse($this->oidcIntegration->createProvider($data));
@@ -64,6 +68,7 @@ class OidcIntegrationController extends Controller {
 	}
 
 	#[TrapError]
+	#[AuthorizedAdminSetting(settings: AdminSettings::class)]
 	public function update(int $id, array $data): JSONResponse {
 		try {
 			return new JSONResponse($this->oidcIntegration->updateProvider($id, $data));
@@ -73,6 +78,7 @@ class OidcIntegrationController extends Controller {
 	}
 
 	#[TrapError]
+	#[AuthorizedAdminSetting(settings: AdminSettings::class)]
 	public function destroy(int $id): JSONResponse {
 		$this->oidcIntegration->deleteProvider($id);
 		return new JSONResponse([]);

@@ -14,11 +14,13 @@ use OCA\Mail\Account;
 use OCA\Mail\Controller\GoogleIntegrationController;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Exception\InvalidOauthStateException;
+use OCA\Mail\Http\JsonResponse;
 use OCA\Mail\Http\OauthDoneResponse;
 use OCA\Mail\IMAP\MailboxSync;
 use OCA\Mail\Integration\GoogleIntegration;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\OauthStateService;
+use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Response;
 use OCP\IRequest;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -112,6 +114,32 @@ final class GoogleIntegrationControllerTest extends TestCase {
 		$response = $this->controller->oauthRedirect('the-code', 'good-state', 'the-scope', null);
 
 		$this->assertOauthDone($response, false);
+	}
+
+	public function testConfigure(): void {
+		$this->googleIntegration->expects($this->once())
+			->method('configure')
+			->with('client-id', 'client-secret');
+
+		$response = $this->controller->configure('client-id', 'client-secret');
+
+		$this->assertEquals(JsonResponse::success(['clientId' => 'client-id']), $response);
+	}
+
+	public function testConfigureWithoutClientSecret(): void {
+		$this->googleIntegration->expects($this->never())->method('configure');
+
+		$response = $this->controller->configure('client-id', '');
+
+		$this->assertEquals(JsonResponse::fail(null, Http::STATUS_UNPROCESSABLE_ENTITY), $response);
+	}
+
+	public function testUnlink(): void {
+		$this->googleIntegration->expects($this->once())->method('unlink');
+
+		$response = $this->controller->unlink();
+
+		$this->assertEquals(JsonResponse::success([]), $response);
 	}
 
 	private function assertOauthDone(Response $response, bool $failed): void {

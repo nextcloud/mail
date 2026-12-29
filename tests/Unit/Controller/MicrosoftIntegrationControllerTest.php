@@ -14,10 +14,12 @@ use OCA\Mail\Account;
 use OCA\Mail\Controller\MicrosoftIntegrationController;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Exception\InvalidOauthStateException;
+use OCA\Mail\Http\JsonResponse;
 use OCA\Mail\Http\OauthDoneResponse;
 use OCA\Mail\Integration\MicrosoftIntegration;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\OauthStateService;
+use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Response;
 use OCP\IRequest;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -107,6 +109,32 @@ final class MicrosoftIntegrationControllerTest extends TestCase {
 		$response = $this->controller->oauthRedirect('the-code', 'good-state', null, null);
 
 		$this->assertOauthDone($response, false);
+	}
+
+	public function testConfigure(): void {
+		$this->microsoftIntegration->expects($this->once())
+			->method('configure')
+			->with('tenant', 'client-id', 'client-secret');
+
+		$response = $this->controller->configure('tenant', 'client-id', 'client-secret');
+
+		$this->assertEquals(JsonResponse::success(['clientId' => 'client-id']), $response);
+	}
+
+	public function testConfigureWithoutClientSecret(): void {
+		$this->microsoftIntegration->expects($this->never())->method('configure');
+
+		$response = $this->controller->configure('tenant', 'client-id', '');
+
+		$this->assertEquals(JsonResponse::fail(null, Http::STATUS_UNPROCESSABLE_ENTITY), $response);
+	}
+
+	public function testUnlink(): void {
+		$this->microsoftIntegration->expects($this->once())->method('unlink');
+
+		$response = $this->controller->unlink();
+
+		$this->assertEquals(JsonResponse::success([]), $response);
 	}
 
 	private function assertOauthDone(Response $response, bool $failed): void {
