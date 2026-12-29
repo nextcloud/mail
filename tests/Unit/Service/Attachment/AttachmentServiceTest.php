@@ -502,7 +502,10 @@ final class AttachmentServiceTest extends TestCase {
 		$mailbox = new Mailbox();
 		$mailbox->setId(9);
 		$mailbox->setName('INBOX');
-		$mailbox->setAccountId(1);
+		$mailbox->setAccountId(2);
+		$sourceAccount = $this->createConfiguredMock(Account::class, [
+			'getUserId' => $userId,
+		]);
 		$attachments = [
 			'type' => 'message-attachment-inline',
 			'mailboxId' => $mailbox->getId(),
@@ -535,12 +538,13 @@ final class AttachmentServiceTest extends TestCase {
 			->method('getMessage')
 			->with($userId, 51)
 			->willReturn($message);
-		$this->accountService->method('find')
-			->with($userId, 1)
-			->willReturn($account);
+		$this->accountService->expects(self::once())
+			->method('find')
+			->with($userId, 2)
+			->willReturn($sourceAccount);
 		$this->mailManager->expects(self::once())
 			->method('getMailAttachment')
-			->with($account, $mailbox, $message, '3')
+			->with(self::identicalTo($sourceAccount), $mailbox, $message, '3')
 			->willReturn($imapAttachment);
 		$this->mapper->expects($this->once())
 			->method('insert')
@@ -551,6 +555,62 @@ final class AttachmentServiceTest extends TestCase {
 			->with($userId, 456, 'fake png content');
 
 		$this->service->handleAttachments($account, [$attachments]);
+	}
+
+	public function testHandleAttachmentsForwardedMessageReusesSameAccount(): void {
+		$account = $this->createConfiguredMock(Account::class, [
+			'getId' => 1,
+			'getUserId' => 'linus',
+		]);
+		$mailbox = new Mailbox();
+		$mailbox->setAccountId(1);
+		$message = new Message();
+		$message->setMailboxId(9);
+		$this->mailManager->method('getMessage')->willReturn($message);
+		$this->mailManager->method('getMailbox')->willReturn($mailbox);
+		$this->mapper->method('insert')
+			->willReturn(LocalAttachment::fromParams(['id' => 123, 'userId' => 'linus']));
+		$this->accountService->expects(self::never())
+			->method('find');
+		$this->mailManager->expects(self::once())
+			->method('getSource')
+			->with(self::identicalTo($account), $mailbox, $message, true)
+			->willReturn('Lorem ipsum dolor sit amet');
+
+		$this->service->handleAttachments($account, [[
+			'type' => 'message',
+			'id' => 50,
+			'fileName' => 'cat.eml',
+		]]);
+	}
+
+	public function testHandleAttachmentsForwardedAttachmentReusesSameAccount(): void {
+		$account = $this->createConfiguredMock(Account::class, [
+			'getId' => 1,
+			'getUserId' => 'linus',
+		]);
+		$mailbox = new Mailbox();
+		$mailbox->setId(9);
+		$mailbox->setAccountId(1);
+		$message = new Message();
+		$this->mailManager->method('getMailbox')->willReturn($mailbox);
+		$this->mailManager->method('getMessageIdForUid')->willReturn(50);
+		$this->mailManager->method('getMessage')->willReturn($message);
+		$this->mapper->method('insert')
+			->willReturn(LocalAttachment::fromParams(['id' => 123, 'userId' => 'linus']));
+		$this->accountService->expects(self::never())
+			->method('find');
+		$this->mailManager->expects(self::once())
+			->method('getMailAttachment')
+			->with(self::identicalTo($account), $mailbox, $message, '2')
+			->willReturn(new Attachment('2', 'cat.jpg', 'image/jpeg', 'content', 7, null, 'attachment'));
+
+		$this->service->handleAttachments($account, [[
+			'type' => 'message-attachment',
+			'mailboxId' => 9,
+			'uid' => 999,
+			'id' => '2',
+		]]);
 	}
 
 	public function testHandleAttachmentsCloudAttachmentNoDownloadPermission(): void {
