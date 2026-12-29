@@ -108,6 +108,15 @@ final class MessageTest extends TestCase {
 		$this->assertEquals('<cde789@test.com>', $message->getThreadRootId());
 	}
 
+	public function testThreadrootIdZeroIsValid(): void {
+		$message = new Message();
+		$message->setMessageId('<abc@123.com>');
+
+		$message->setThreadRootId('0');
+
+		$this->assertSame('<0>', $message->getThreadRootId());
+	}
+
 	public function testThreadrootIdEmptyString(): void {
 		$expected = '<abc@123.com>';
 		$message = new Message();

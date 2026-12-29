@@ -49,7 +49,6 @@ class JmapMessageConnector implements IMessageConnector {
 
 	#[\Override]
 	public function syncAll(Account $account, bool $force = false): void {
-		$rebuildThreads = false;
 		foreach ($this->mailboxMapper->findAll($account) as $mailbox) {
 			$syncSent = $account->getMailAccount()->getSentMailboxId() === $mailbox->getId() || $mailbox->isSpecialUse('sent');
 			if (!$mailbox->isInbox() && !$mailbox->getSyncInBackground() && !$syncSent) {
@@ -59,10 +58,10 @@ class JmapMessageConnector implements IMessageConnector {
 
 			$this->logger->debug('Syncing ' . $mailbox->getId());
 			$this->syncMailbox($account, $mailbox, $this->logger, 0, null, $force);
-			$rebuildThreads = true;
 		}
 
-		$this->eventDispatcher->dispatchTyped(new SynchronizationEvent($account, $this->logger, $rebuildThreads));
+		// A rebuild would replace the threads the JMAP server assigned, see RFC 8621, section 3
+		$this->eventDispatcher->dispatchTyped(new SynchronizationEvent($account, $this->logger, rebuildThreads: false));
 	}
 
 	#[\Override]
@@ -134,7 +133,6 @@ class JmapMessageConnector implements IMessageConnector {
 			modified: $modifiedUids,
 			deleted: $deletedUids,
 			state: $mailbox->getState(),
-			stats: ['rebuildThreads' => true],
 		);
 	}
 
