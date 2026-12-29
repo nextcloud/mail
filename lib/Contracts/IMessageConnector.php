@@ -29,7 +29,6 @@ interface IMessageConnector {
 	 * Synchronize all relevant mailboxes for the account.
 	 *
 	 * @throws ServiceException
-	 * @throws MailboxLockedException if another process is syncing the mailbox
 	 */
 	public function syncAll(Account $account, bool $force = false): void;
 
@@ -141,6 +140,9 @@ interface IMessageConnector {
 
 	/**
 	 * Clear the local cache for a mailbox.
+	 *
+	 * @throws ServiceException
+	 * @throws MailboxLockedException if another process is syncing the mailbox
 	 */
 	public function clearCache(Account $account, Mailbox $mailbox): void;
 
