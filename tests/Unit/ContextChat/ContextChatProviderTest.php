@@ -21,6 +21,7 @@ use OCA\Mail\Events\MailboxCacheClearedEvent;
 use OCA\Mail\Events\MessageDeletedEvent;
 use OCA\Mail\Events\NewMessagesSynchronized;
 use OCA\Mail\Service\AccountService;
+use OCA\Mail\Service\ContextChat\ContextChatSettingsService;
 use OCA\Mail\Service\ContextChat\TaskService;
 use OCA\Mail\Service\MailManager;
 use OCP\BackgroundJob\IJobList;
@@ -52,6 +53,10 @@ final class ContextChatProviderTest extends TestCase {
 
 	private LoggerInterface&MockObject $logger;
 
+	private ContextChatSettingsService&MockObject $contextChatSettingsService;
+
+	private bool $indexingEnabled = true;
+
 	/** @var ContextChatProvider */
 	private $contextChatProvider;
 
@@ -72,6 +77,10 @@ final class ContextChatProviderTest extends TestCase {
 		$this->jobList = $this->createMock(IJobList::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
 
+		$this->contextChatSettingsService = $this->createMock(ContextChatSettingsService::class);
+		$this->contextChatSettingsService->method('isIndexingEnabled')
+			->willReturnCallback(fn (string $userId): bool => $userId === 'user123' && $this->indexingEnabled);
+
 		$this->contextChatProvider = new ContextChatProvider(
 			$this->taskService,
 			$this->accountService,
@@ -82,11 +91,14 @@ final class ContextChatProviderTest extends TestCase {
 			$this->contentManager,
 			$this->jobList,
 			$this->logger,
+			$this->contextChatSettingsService,
 		);
 	}
 
 	public function provideEvents(): array {
-		$account = new Account(new MailAccount());
+		$mailAccount = new MailAccount();
+		$mailAccount->setUserId('user123');
+		$account = new Account($mailAccount);
 		$mailbox = new Mailbox();
 		$mailbox->setId(1);
 		$messages = [];
@@ -159,6 +171,23 @@ final class ContextChatProviderTest extends TestCase {
 		}
 
 		$this->contextChatProvider->handle($event);
+	}
+
+	public function testHandleNewMessagesWithIndexingDisabled(): void {
+		$this->indexingEnabled = false;
+		$mailAccount = new MailAccount();
+		$mailAccount->setUserId('user123');
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$message = new Message();
+		$message->setId(5);
+		$this->contentManager->method('isContextChatAvailable')->willReturn(true);
+		$this->taskService->expects($this->never())->method('updateOrCreate');
+		$this->taskService->expects($this->once())
+			->method('resetImport')
+			->with(1);
+
+		$this->contextChatProvider->handle(new NewMessagesSynchronized(new Account($mailAccount), $mailbox, [$message]));
 	}
 
 	public function testTriggerInitialImportSchedulesEveryAccountAgain(): void {

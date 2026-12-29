@@ -17,6 +17,7 @@ use OCA\Mail\Events\MailboxCacheClearedEvent;
 use OCA\Mail\Events\MessageDeletedEvent;
 use OCA\Mail\Events\NewMessagesSynchronized;
 use OCA\Mail\Service\AccountService;
+use OCA\Mail\Service\ContextChat\ContextChatSettingsService;
 use OCA\Mail\Service\ContextChat\TaskService;
 use OCA\Mail\Service\MailManager;
 use OCP\BackgroundJob\IJobList;
@@ -49,6 +50,7 @@ class ContextChatProvider implements IContentProvider, IEventListener {
 		private IContentManager $contentManager,
 		private IJobList $jobList,
 		private LoggerInterface $logger,
+		private ContextChatSettingsService $contextChatSettingsService,
 	) {
 	}
 
@@ -78,6 +80,12 @@ class ContextChatProvider implements IContentProvider, IEventListener {
 			}
 
 			$mailboxId = $event->getMailbox()->getId();
+
+			if (!$this->contextChatSettingsService->isIndexingEnabled($event->getAccount()->getUserId())) {
+				// Import the skipped messages once indexing is turned on
+				$this->taskService->resetImport($mailboxId);
+				return;
+			}
 
 			$this->taskService->updateOrCreate($mailboxId, min($messageIds) - 1);
 			return;

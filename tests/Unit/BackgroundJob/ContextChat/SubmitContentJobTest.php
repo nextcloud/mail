@@ -26,6 +26,7 @@ use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\AccountService;
+use OCA\Mail\Service\ContextChat\ContextChatSettingsService;
 use OCA\Mail\Service\ContextChat\TaskService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Support\PerformanceLogger;
@@ -69,6 +70,10 @@ final class SubmitContentJobTest extends TestCase {
 
 	private MailboxMapper&MockObject $mailboxMapper;
 
+	private ContextChatSettingsService&MockObject $contextChatSettingsService;
+
+	private bool $indexingEnabled = true;
+
 	/** @var SubmitContentJob */
 	private $submitContentJob;
 
@@ -97,6 +102,9 @@ final class SubmitContentJobTest extends TestCase {
 		});
 		$this->performanceLogger = $this->createMock(PerformanceLogger::class);
 		$this->performanceLogger->method('start')->willReturn($this->perfTask);
+		$this->contextChatSettingsService = $this->createMock(ContextChatSettingsService::class);
+		$this->contextChatSettingsService->method('isIndexingEnabled')
+			->willReturnCallback(fn (string $userId): bool => $userId === 'user123' && $this->indexingEnabled);
 		$this->submitContentJob = new SubmitContentJob(
 			$this->time,
 			$this->taskService,
@@ -109,6 +117,7 @@ final class SubmitContentJobTest extends TestCase {
 			$this->mailboxMapper,
 			$this->protocolFactory,
 			$this->performanceLogger,
+			$this->contextChatSettingsService,
 		);
 	}
 
@@ -238,9 +247,38 @@ final class SubmitContentJobTest extends TestCase {
 			);
 		$this->messageMapper->expects($this->once())->method('findIdsAfter')
 			->with($mailbox, 0, 0, ContextChatProvider::CONTEXT_CHAT_IMPORT_MAX_ITEMS)->willReturn([]);
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user123');
+		$this->accountService->expects($this->once())->method('findById')->willReturn($account);
 		$this->taskService->expects($this->once())->method('delete')->with($task->getId());
+		$this->taskService->expects($this->never())->method('resetImport');
 		$this->messageMapper->expects($this->never())->method('findByIds');
 		$this->performanceLogger->expects(self::never())->method('start');
+
+		$this->submitContentJob->setLastRun(0);
+		$this->submitContentJob->start($this->createMock(IJobList::class));
+	}
+
+	public function testRunWithIndexingDisabled(): void {
+		$this->indexingEnabled = false;
+		$this->contentManager->method('isContextChatAvailable')->willReturn(true);
+		$task = new Task();
+		$task->setLastMessageId(0);
+		$task->setMailboxId(1);
+		$task->setId(3);
+		$this->taskService->method('findNext')->willReturn($task);
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$mailbox->setAccountId(5);
+		$this->mailboxMapper->method('findById')->willReturn($mailbox);
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user123');
+		$this->accountService->method('findById')->with(5)->willReturn($account);
+		$this->time->method('getTime')->willReturn(12 * 60 * 60);
+		$this->taskService->expects($this->once())->method('resetImport')->with(1);
+		$this->taskService->expects($this->once())->method('delete')->with(3);
+		$this->mailManager->expects($this->never())->method('getImapMessage');
+		$this->contentManager->expects($this->never())->method('submitContent');
 
 		$this->submitContentJob->setLastRun(0);
 		$this->submitContentJob->start($this->createMock(IJobList::class));
