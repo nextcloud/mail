@@ -77,6 +77,7 @@ class ImapToDbSynchronizer {
 		private TagMapper $tagMapper,
 		private NewMessagesClassifier $newMessagesClassifier,
 		private IDBConnection $db,
+		private RecentSync $recentSync,
 	) {
 		$this->dispatcher = $dispatcher;
 	}
@@ -124,6 +125,8 @@ class ImapToDbSynchronizer {
 				$logger->info("Skipping mailbox {$mailbox->getId()}, another process is syncing it", [
 					'exception' => $e,
 				]);
+			} finally {
+				$this->recentSync->forget($mailbox);
 			}
 		}
 

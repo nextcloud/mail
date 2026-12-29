@@ -57,9 +57,12 @@ class RecentSync {
 	}
 
 	/**
-	 * Also applies to a sync that is still running
+	 * For changes of the messages that don't update the unread count of the mailbox
+	 *
+	 * Also applies to a sync that is still running. The change is kept a second
+	 * longer than a sync that started in the same second.
 	 */
 	public function forget(Mailbox $mailbox): void {
-		$this->cache->set('changed-' . $mailbox->getId(), $this->timeFactory->getTime(), self::MAX_AGE);
+		$this->cache->set('changed-' . $mailbox->getId(), $this->timeFactory->getTime(), self::MAX_AGE + 1);
 	}
 }

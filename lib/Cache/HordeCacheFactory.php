@@ -12,12 +12,14 @@ namespace OCA\Mail\Cache;
 use OCA\Mail\Account;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\MessageMapper;
+use OCA\Mail\Service\Sync\RecentSync;
 
 class HordeCacheFactory {
 	public function __construct(
 		private MailboxMapper $mailboxMapper,
 		private MessageMapper $messageMapper,
 		private HordeSyncTokenParser $syncTokenParser,
+		private RecentSync $recentSync,
 	) {
 	}
 
@@ -27,6 +29,7 @@ class HordeCacheFactory {
 			$this->mailboxMapper,
 			$this->syncTokenParser,
 			$account,
+			$this->recentSync,
 		);
 	}
 }

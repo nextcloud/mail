@@ -115,6 +115,21 @@ final class RecentSyncTest extends TestCase {
 		$this->assertFalse($this->recentSync->isRecent($this->mailbox));
 	}
 
+	public function testKeepsAChangeLongerThanASyncOfTheSameSecond(): void {
+		$ttls = [];
+		$this->cache->method('set')
+			->willReturnCallback(static function (string $key, int $value, int $ttl) use (&$ttls): bool {
+				$ttls[] = $ttl;
+				return true;
+			});
+
+		$this->recentSync->remember($this->mailbox, $this->now);
+		$this->recentSync->forget($this->mailbox);
+
+		[$syncTtl, $changeTtl] = $ttls;
+		$this->assertGreaterThan($syncTtl, $changeTtl);
+	}
+
 	public function testDoesNotUseTheLocalCacheAsAFallback(): void {
 		$this->cacheFactory->expects($this->never())->method('createDistributed');
 		$this->cacheFactory->expects($this->once())
