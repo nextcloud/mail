@@ -8,6 +8,7 @@ import { enableAutoUnmount, flushPromises, shallowMount } from '@vue/test-utils'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import CalendarPickerOption from '../../../components/CalendarPickerOption.vue'
 import Imip from '../../../components/Imip.vue'
+import EventData from '../../../components/imip/EventData.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
 import useMainStore from '../../../store/mainStore.js'
 
@@ -60,6 +61,7 @@ describe('Imip', () => {
 		attendee,
 		method = 'REQUEST',
 		lines = [],
+		contents = ics(method, attendee, lines),
 		accounts = [{ emailAddress: 'bob@example.com', aliases: [] }],
 		calendarUserAddressSet = ['mailto:bob@example.com'],
 	}) {
@@ -84,7 +86,7 @@ describe('Imip', () => {
 				mixins: [Nextcloud],
 			},
 			props: {
-				scheduling: { id: 1, method, contents: ics(method, attendee, lines) },
+				scheduling: { id: 1, method, contents },
 			},
 		})
 	}
@@ -202,5 +204,21 @@ describe('Imip', () => {
 
 		expect(calendar.createVObject).toHaveBeenCalledWith(expect.any(String), { headers })
 		expect(savedEvent.update).toHaveBeenCalledWith(headers)
+	})
+
+	it.each([
+		['REQUEST', 'two calendars', `${ics('REQUEST', 'bob@example.com')}\r\n${ics('REQUEST', 'bob@example.com')}`],
+		['REQUEST', 'a cut off calendar', ics('REQUEST', 'bob@example.com').split('PARTSTAT')[0]],
+		['REQUEST', 'no event', 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR'],
+		['REPLY', 'a cut off calendar', ics('REPLY', 'bob@example.com').split('PARTSTAT')[0]],
+		['CANCEL', 'a cut off calendar', ics('CANCEL', 'bob@example.com').split('PARTSTAT')[0]],
+	])('says that a %s with %s cannot be read', async (method, _, contents) => {
+		const wrapper = mountImip({ method, contents })
+		await flushPromises()
+
+		expect(wrapper.text()).toBe('This message has an attached invitation that cannot be read')
+		expect(wrapper.findComponent(EventData).exists()).toBe(false)
+		expect(wrapper.findComponent(NcButton).exists()).toBe(false)
+		expect(calendar.calendarQuery).not.toHaveBeenCalled()
 	})
 })
