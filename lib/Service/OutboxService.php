@@ -149,7 +149,7 @@ class OutboxService {
 			return $message;
 		}
 
-		$attachmentIds = $this->attachmentService->handleAttachments($account, $attachments);
+		$attachmentIds = $this->attachmentService->handleAttachments($account, $attachments, $message->getAttachments() ?? []);
 		$message->setAttachments($this->attachmentService->updateLocalMessageAttachments($account->getUserId(), $message, $attachmentIds));
 		return $message;
 	}
