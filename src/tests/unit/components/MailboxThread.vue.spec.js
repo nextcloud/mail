@@ -7,8 +7,8 @@ import { createTestingPinia } from '@pinia/testing'
 import { shallowMount } from '@vue/test-utils'
 import { setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import NcPopover from '@nextcloud/vue/components/NcPopover'
 import MailboxThread from '../../../components/MailboxThread.vue'
+import SectionTitle from '../../../components/SectionTitle.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
 import useMainStore from '../../../store/mainStore.js'
 
@@ -23,7 +23,7 @@ describe('MailboxThread', () => {
 		store.getEnvelopes = vi.fn().mockReturnValue([])
 	})
 
-	it('opens the section info popovers on hover and keyboard focus', () => {
+	it('passes inline help to the priority inbox section titles', () => {
 		const view = shallowMount(MailboxThread, {
 			global: {
 				mixins: [Nextcloud],
@@ -45,12 +45,18 @@ describe('MailboxThread', () => {
 			},
 		})
 
-		const popovers = view.findAllComponents(NcPopover)
+		const titles = view.findAllComponents(SectionTitle).map((title) => ({
+			name: title.props('name'),
+			inlineHelpLabel: title.props('inlineHelpLabel'),
+			hasInlineHelp: Boolean(title.props('inlineHelp')),
+		}))
 
-		expect(popovers.length).toBeGreaterThan(0)
-		popovers.forEach((popover) => {
-			expect(popover.props('triggers')).toEqual(['hover', 'focus'])
-		})
+		expect(titles).toMatchObject([
+			{ name: 'Favorites', inlineHelpLabel: 'Favorites info', hasInlineHelp: true },
+			{ name: 'Follow up', inlineHelpLabel: 'Follow up info', hasInlineHelp: true },
+			{ name: 'Important', inlineHelpLabel: 'Important info', hasInlineHelp: true },
+			{ name: 'Other', hasInlineHelp: false },
+		])
 	})
 
 	it('moves focus to the closed message in the list', async () => {

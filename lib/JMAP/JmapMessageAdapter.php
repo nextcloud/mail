@@ -19,6 +19,7 @@ use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\Tag;
 use OCA\Mail\Model\IMAPMessage;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\Html;
 
 /**
@@ -44,6 +45,7 @@ class JmapMessageAdapter {
 
 	public function __construct(
 		private readonly Html $htmlService,
+		private readonly GovernanceLabelService $governanceLabelService,
 	) {
 	}
 
@@ -53,6 +55,9 @@ class JmapMessageAdapter {
 		$message = new Message();
 		$message->setRemoteId($source->id());
 		$message->setMessageId($this->firstString($source->messageId()));
+		if ($message->getMessageId() === null) {
+			$message->setMessageId(IMAPMessage::generateMessageId());
+		}
 		$message->setInReplyTo($this->firstString($source->inReplyTo()));
 		$message->setReferences($this->normalizeReferenceValue($source->references()));
 		$message->setThreadRootId($source->thread());
@@ -71,6 +76,9 @@ class JmapMessageAdapter {
 		$message->setPreviewText($source->bodyTextPreview());
 		$message->setFlagAttachments($source->hasAttachment() ?? false);
 		$message->setStructureAnalyzed(true);
+		$governance = $this->governanceLabelService->parseHeader($this->firstHeaderValue($source, GovernanceLabelService::HEADER));
+		$message->setGovernanceRef($governance['ref'] ?? null);
+		$message->setGovernanceSender($governance['sender'] ?? null);
 		$message->setUpdatedAt($source->sent()?->getTimestamp() ?? time());
 
 		$message->setFrom($this->convertAddressList($source->from() ?? $source->sender()));
@@ -135,6 +143,7 @@ class JmapMessageAdapter {
 			false,
 			$this->htmlService,
 			$isPgpMimeEncrypted,
+			$this->firstHeaderValue($source, GovernanceLabelService::DRAFT_HEADER),
 		);
 	}
 
@@ -293,7 +302,7 @@ class JmapMessageAdapter {
 			if ($type === 'multipart/encrypted' || $type === 'application/pkcs7-mime' || $type === 'application/x-pkcs7-mime') {
 				$state['isEncrypted'] = true;
 			}
-			if ($type === 'multipart/signed' || $type === 'application/pkcs7-signature' || $type === 'application/x-pkcs7-signature' || $type === 'application/pgp-signature') {
+			if ($type === 'application/pkcs7-signature' || $type === 'application/x-pkcs7-signature') {
 				$state['isSigned'] = true;
 			}
 			if ($type === 'application/pgp-encrypted') {

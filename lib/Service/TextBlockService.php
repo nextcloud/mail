@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Mail\Service;
 
 use Html2Text\Html2Text;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\TextBlock;
 use OCA\Mail\Db\TextBlockMapper;
 use OCA\Mail\Db\TextBlockShare;
@@ -28,6 +29,7 @@ class TextBlockService {
 		private IGroupManager $groupManager,
 		private IUserManager $userManager,
 		private SharingRestrictionService $sharingRestrictionService,
+		private AuditLogger $auditLogger,
 	) {
 	}
 
@@ -106,6 +108,7 @@ class TextBlockService {
 		$share->setTextBlockId($textBlockId);
 		$share->setType(TextBlockShare::TYPE_USER);
 		$this->textBlockShareMapper->insert($share);
+		$this->auditLogger->textBlockShareCreated($share);
 	}
 
 	public function getShares(int $textBlockId): array {
@@ -140,6 +143,7 @@ class TextBlockService {
 		$share->setTextBlockId($textBlockId);
 		$share->setType(TextBlockShare::TYPE_GROUP);
 		$this->textBlockShareMapper->insert($share);
+		$this->auditLogger->textBlockShareCreated($share);
 	}
 
 	/**
@@ -148,6 +152,7 @@ class TextBlockService {
 	public function unshare(int $textBlockId, string $shareWith): void {
 		$share = $this->textBlockShareMapper->find($textBlockId, $shareWith);
 		$this->textBlockShareMapper->delete($share);
+		$this->auditLogger->textBlockShareDeleted($share);
 	}
 
 	public function deleteByUserId(string $userId): void {

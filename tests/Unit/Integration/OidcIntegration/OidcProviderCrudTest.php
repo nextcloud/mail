@@ -47,6 +47,7 @@ final class OidcProviderCrudTest extends OidcIntegrationTestCase {
 			->method('insert')
 			->willReturnArgument(0);
 
+		$this->auditLogger->expects($this->once())->method('oidcProviderCreated')->with($provider);
 		$result = $this->integration->createProvider(['id' => 99, 'name' => 'x']);
 
 		$this->assertSame('enc:plain-secret', $result->getClientSecret());
@@ -68,6 +69,7 @@ final class OidcProviderCrudTest extends OidcIntegrationTestCase {
 		$taken->setId(3);
 		$this->providerMapper->method('findByEmailDomain')->with('example.com')->willReturn($taken);
 		$this->providerMapper->expects($this->never())->method('insert');
+		$this->auditLogger->expects($this->never())->method('oidcProviderCreated');
 
 		try {
 			$this->integration->createProvider([]);
@@ -80,6 +82,7 @@ final class OidcProviderCrudTest extends OidcIntegrationTestCase {
 	public function testUpdateProviderThrowsWhenMissing(): void {
 		$this->providerMapper->method('get')->with(1)->willReturn(null);
 		$this->providerMapper->expects($this->never())->method('update');
+		$this->auditLogger->expects($this->never())->method('oidcProviderUpdated');
 
 		$this->expectException(OidcProviderNotFoundException::class);
 
@@ -97,6 +100,7 @@ final class OidcProviderCrudTest extends OidcIntegrationTestCase {
 		$this->crypto->method('encrypt')->willReturn('enc:plain-secret');
 		$this->providerMapper->expects($this->once())->method('update')->willReturnArgument(0);
 
+		$this->auditLogger->expects($this->once())->method('oidcProviderUpdated')->with($provider);
 		$result = $this->integration->updateProvider(1, ['name' => 'x']);
 
 		$this->assertSame('enc:plain-secret', $result->getClientSecret());
@@ -145,12 +149,14 @@ final class OidcProviderCrudTest extends OidcIntegrationTestCase {
 		$this->providerMapper->method('get')->with(1)->willReturn($provider);
 		$this->providerMapper->expects($this->once())->method('delete')->with($provider);
 
+		$this->auditLogger->expects($this->once())->method('oidcProviderDeleted')->with($provider);
 		$this->integration->deleteProvider(1);
 	}
 
 	public function testDeleteProviderNoopWhenMissing(): void {
 		$this->providerMapper->method('get')->willReturn(null);
 		$this->providerMapper->expects($this->never())->method('delete');
+		$this->auditLogger->expects($this->never())->method('oidcProviderDeleted');
 
 		$this->integration->deleteProvider(99);
 	}

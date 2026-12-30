@@ -12,6 +12,7 @@ namespace OCA\Mail\Service\Provisioning;
 use Horde_Mail_Rfc822_Address;
 use OCA\Mail\Account;
 use OCA\Mail\AppInfo\Application;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\Alias;
 use OCA\Mail\Db\AliasMapper;
 use OCA\Mail\Db\MailAccount;
@@ -63,6 +64,7 @@ class Manager {
 		ICacheFactory $cacheFactory,
 		private AccountService $accountService,
 		private ClassificationSettingsService $classificationSettingsService,
+		private AuditLogger $auditLogger,
 	) {
 		$this->appManager = $appManager;
 		$this->userManager = $userManager;
@@ -136,6 +138,7 @@ class Manager {
 				$counter++;
 			}
 		});
+		$this->auditLogger->provisioningApplied($counter);
 
 		return $counter;
 	}
@@ -198,9 +201,39 @@ class Manager {
 
 		$ldapProvider = $this->ldapProviderFactory->getLDAPProvider();
 		/** @psalm-suppress UndefinedInterfaceMethod */
-		$provisioning->setAliases($ldapProvider->getMultiValueUserAttribute($user->getUID(), $provisioning->getLdapAliasesAttribute()));
+		$values = $ldapProvider->getMultiValueUserAttribute($user->getUID(), $provisioning->getLdapAliasesAttribute());
+		$provisioning->setAliases($this->normalizeLdapAliases($values));
 
 		return $provisioning;
+	}
+
+	/**
+	 * Multi-value attributes like proxyAddresses prefix each entry with its protocol.
+	 *
+	 * @param string[] $values
+	 * @return string[]
+	 */
+	private function normalizeLdapAliases(array $values): array {
+		$aliases = [];
+		foreach ($values as $value) {
+			$value = trim((string)$value);
+			if (preg_match('/^([a-z0-9+.-]+):(.*)$/i', $value, $matches) === 1) {
+				if (strtolower($matches[1]) !== 'smtp') {
+					$this->logger->debug('Skipping LDAP alias with unsupported prefix', ['value' => $value]);
+					continue;
+				}
+				$value = trim($matches[2]);
+			}
+
+			if (filter_var($value, FILTER_VALIDATE_EMAIL) === false) {
+				$this->logger->debug('Skipping LDAP alias that is not a valid email address', ['value' => $value]);
+				continue;
+			}
+
+			$aliases[] = $value;
+		}
+
+		return $aliases;
 	}
 
 	/**
@@ -262,11 +295,10 @@ class Manager {
 			$mailAccount = new MailAccount();
 			$mailAccount->setUserId($user->getUID());
 			$mailAccount->setClassificationEnabled($this->classificationSettingsService->isClassificationEnabledByDefault());
-			$mailAccount = $this->mailAccountMapper->insert(
+			$mailAccount = $this->accountService->save(
 				$this->updateAccount($user, $mailAccount, $provisioning, $ldapValues)
 			);
 
-			$this->accountService->scheduleBackgroundJobs($mailAccount->getId());
 			$this->tagMapper->createDefaultTags($mailAccount);
 		}
 
@@ -304,6 +336,7 @@ class Manager {
 			$cache = $this->cacheFactory->createDistributed(self::MAIL_PROVISIONINGS);
 			$cache->clear();
 		}
+		$this->auditLogger->provisioningConfigCreated($provisioning);
 		return $provisioning;
 	}
 
@@ -318,6 +351,7 @@ class Manager {
 			$cache = $this->cacheFactory->createDistributed(self::MAIL_PROVISIONINGS);
 			$cache->clear();
 		}
+		$this->auditLogger->provisioningConfigUpdated($provisioning);
 	}
 
 	/**
@@ -426,6 +460,7 @@ class Manager {
 			$cache = $this->cacheFactory->createDistributed(self::MAIL_PROVISIONINGS);
 			$cache->clear();
 		}
+		$this->auditLogger->provisioningConfigDeleted($provisioning);
 	}
 
 	/**

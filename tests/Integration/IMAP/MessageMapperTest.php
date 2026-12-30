@@ -12,6 +12,7 @@ namespace OCA\Mail\Tests\Integration\IMAP;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use Horde_Imap_Client;
 use Horde_Imap_Client_Exception;
+use Horde_Imap_Client_Exception_ServerResponse;
 use OCA\Mail\Account;
 use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\IMAP\MessageMapper as ImapMessageMapper;
@@ -116,6 +117,36 @@ final class MessageMapperTest extends TestCase {
 		foreach ($related as $message) {
 			$tags = $message->getTags();
 			self::assertEmpty($tags);
+		}
+	}
+
+	public function testAddFlagFailsWhenTheServerRejectsTheKeyword(): void {
+		$this->resetImapAccount();
+		$account = $this->createTestAccount();
+		/** @var ImapMessageMapper $imapMessageMapper */
+		$imapMessageMapper = Server::get(ImapMessageMapper::class);
+		/** @var MailManager $mailManager */
+		$mailManager = Server::get(MailManager::class);
+		$mailBoxes = $mailManager->getMailboxes(new Account($account));
+		$inbox = null;
+		foreach ($mailBoxes as $mailBox) {
+			if ($mailBox->getName() === 'INBOX') {
+				$inbox = $mailBox;
+				break;
+			}
+		}
+		$message = $this->getMessageBuilder()
+			->from('buffington@domain.tld')
+			->to('user@domain.tld')
+			->finish();
+		$newUid = $this->saveMessage($inbox->getName(), $message, $account);
+		$client = $this->getClient($account);
+
+		$this->expectException(Horde_Imap_Client_Exception_ServerResponse::class);
+		try {
+			$imapMessageMapper->addFlag($client, $inbox, [$newUid], '$' . str_repeat('a', 60));
+		} finally {
+			$client->logout();
 		}
 	}
 

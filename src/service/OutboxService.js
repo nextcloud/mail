@@ -5,6 +5,7 @@
 
 import axios from '@nextcloud/axios'
 import { generateUrl } from '@nextcloud/router'
+import { convertAxiosError } from '../errors/convert.js'
 
 export async function fetchMessages() {
 	const url = generateUrl('/apps/mail/api/outbox')
@@ -25,8 +26,12 @@ export async function deleteMessage(id) {
 export async function enqueueMessage(message) {
 	const url = generateUrl('/apps/mail/api/outbox')
 
-	const { data } = await axios.post(url, message)
-	return data.data
+	try {
+		const { data } = await axios.post(url, message)
+		return data.data
+	} catch (error) {
+		throw convertAxiosError(error)
+	}
 }
 
 export async function enqueueMessageFromDraft(id, message) {
@@ -43,8 +48,12 @@ export async function updateMessage(message, id) {
 		id,
 	})
 
-	const { data } = await axios.put(url, message)
-	return data.data
+	try {
+		const { data } = await axios.put(url, message)
+		return data.data
+	} catch (error) {
+		throw convertAxiosError(error)
+	}
 }
 
 export async function sendMessage(id) {

@@ -6,6 +6,7 @@
     "Personal" : "Personīgs",
     "Later" : "Vēlāk",
     "Mail" : "E-pasts",
+    "Email" : "E-pasts",
     "Mails" : "E-pasta sūtījumi",
     "💌 A mail app for Nextcloud" : "Nextcloud e-pasta lietotne",
     "Your session has expired. The page will be reloaded." : "Sesijai ir beidzies derīgums. Lapa tiks pārlādēta.",
@@ -98,8 +99,6 @@
     "Decline" : "Noraidīt",
     "More options" : "Vairāk iespēju",
     "Remove" : "Noņemt",
-    "Today" : "Šodien",
-    "This week" : "Šonedēļ",
     "Could not open folder" : "Nevarēja atvērt mapi",
     "Choose" : "Izvēlēties",
     "No results" : "Nav iznākuma",
@@ -158,6 +157,8 @@
     "Help" : "Palīdzība",
     "contains" : "saturs",
     "matches" : "atbilst",
+    "is not" : "nav",
+    "does not match" : "neatbilst",
     "Actions" : "Darbības",
     "Priority" : "Svarīgums",
     "Tag" : "Birkas",
@@ -192,10 +193,11 @@
     "Discard unsaved changes" : "Atmest nesaglabātās izmaiņas",
     "Could not load {tag}{name}{endtag}" : "Nevarēja ielādēt {tag}{name}{endtag}",
     "There was a problem loading {tag}{name}{endtag}" : "Radusies problēma, ielādējot {tag}{name}{endtag}",
+    "Today" : "Šodien",
+    "This week" : "Šonedēļ",
     "Date:" : "Datums:",
     "Tag name is a hidden system tag" : "Birkas nosaukums ir slēpta sistēmas birka",
     "Tag already exists" : "Birka jau pastāv",
-    "Error loading message" : "Kļūda ielādējot vēstuli",
-    "Autoresponder follows system settings" : "Automātiskais atbildētājs ievēro sistēmas iestatījumus"
+    "Error loading message" : "Kļūda ielādējot vēstuli"
 },"pluralForm" :"nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n != 0 ? 1 : 2);"
 }

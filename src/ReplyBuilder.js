@@ -3,11 +3,35 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import escapeHtml from 'escape-html'
 import negate from 'lodash/fp/negate.js'
 import { formatDateTimeFromUnix } from './util/formatDateTime.js'
-import { html } from './util/text.js'
+import { html, isHtml, plain, toHtml, toPlain } from './util/text.js'
 
 /**
+ * Prepare the body of the message that is replied to for buildReplyBody()
+ *
+ * Plain-text messages are returned by the backend HTML-escaped (and with links), so
+ * they are already safe to be embedded in the reply markup. An HTML message that is
+ * converted to plain text yields the raw text instead, which has to be escaped.
+ *
+ * @param {Text} body body of the original message
+ * @param {boolean} plainEditor whether the reply is written in the plain text editor
+ * @return {Text}
+ */
+export function prepareOriginalBody(body, plainEditor) {
+	if (!plainEditor) {
+		return toHtml(body)
+	}
+
+	const converted = toPlain(body)
+	return isHtml(body) ? plain(escapeHtml(converted.value)) : converted
+}
+
+/**
+ * The value of the original is embedded as it is, so it has to be HTML-safe already (see prepareOriginalBody()).
+ * The sender is escaped here.
+ *
  * @param {Text} original original
  * @param {object} from from
  * @param {number} date date
@@ -25,9 +49,12 @@ export function buildReplyBody(original, from, date, replyOnTop = true) {
 		case 'plain':
 			if (from) {
 				const dateString = formatDateTimeFromUnix(date)
+				const fromLabel = escapeHtml(from.label || '')
+				const fromEmail = escapeHtml(from.email || '')
+				const fromHeader = `"${fromLabel}" ${fromEmail} – ${dateString}`
 				return replyOnTop
-					? html(`${startEnd}${quoteStart}"${from.label}" ${from.email} – ${dateString}` + plainBody + quoteEnd)
-					: html(`${quoteStart}"${from.label}" ${from.email} – ${dateString}` + plainBody + quoteEnd + startEnd)
+					? html(`${startEnd}${quoteStart}${fromHeader}` + plainBody + quoteEnd)
+					: html(`${quoteStart}${fromHeader}` + plainBody + quoteEnd + startEnd)
 			} else {
 				return replyOnTop
 					? html(`${startEnd}${quoteStart}${plainBody}${quoteEnd}`)
@@ -36,9 +63,12 @@ export function buildReplyBody(original, from, date, replyOnTop = true) {
 		case 'html':
 			if (from) {
 				const dateString = formatDateTimeFromUnix(date)
+				const fromLabel = escapeHtml(from.label || '')
+				const fromEmail = escapeHtml(from.email || '')
+				const fromHeader = `"${fromLabel}" ${fromEmail} – ${dateString}`
 				return replyOnTop
-					? html(`${startEnd}${quoteStart}"${from.label}" ${from.email} – ${dateString}<br>${htmlBody}${quoteEnd}`)
-					: html(`${quoteStart}"${from.label}" ${from.email} – ${dateString}<br>${htmlBody}${quoteEnd}${startEnd}`)
+					? html(`${startEnd}${quoteStart}${fromHeader}<br>${htmlBody}${quoteEnd}`)
+					: html(`${quoteStart}${fromHeader}<br>${htmlBody}${quoteEnd}${startEnd}`)
 			} else {
 				return replyOnTop
 					? html(`${startEnd}${quoteStart}${htmlBody}${quoteEnd}`)
@@ -55,22 +85,62 @@ const RecipientType = Object.seal({
 	Cc: 2,
 })
 
-export function buildRecipients(envelope, ownAddress, replyTo) {
+export function isSameEmailAddress(left, right) {
+	const normalizedLeft = left?.trim().toLowerCase()
+	return !!normalizedLeft && normalizedLeft === right?.trim().toLowerCase()
+}
+
+export function selectReplyIdentity(envelope, account, preferSender = false) {
+	if (account.isUnified || account.connectionStatus === false) {
+		return
+	}
+	const identities = [
+		{
+			accountId: account.id,
+			aliasId: null,
+			email: account.emailAddress,
+			label: account.name,
+		},
+		...(account.aliases ?? []).map((alias) => ({
+			accountId: account.id,
+			aliasId: alias.id,
+			email: alias.alias,
+			label: alias.name,
+		})),
+	]
+	const addressLists = preferSender
+		? [envelope.from, envelope.to, envelope.cc]
+		: [envelope.to, envelope.cc, envelope.from]
+
+	for (const addresses of addressLists) {
+		for (const address of addresses ?? []) {
+			const identity = identities.find((candidate) => isSameEmailAddress(candidate.email, address.email))
+			if (identity) {
+				return identity
+			}
+		}
+	}
+}
+
+export function buildRecipients(envelope, ownAddress, replyTo, followUp = false) {
 	let recipientType = RecipientType.None
-	const isOwnAddress = (a) => a.email === ownAddress.email
+	const isOwnAddress = (a) => isSameEmailAddress(a.email, ownAddress.email)
 	const isNotOwnAddress = negate(isOwnAddress)
+	const originalTo = envelope.to ?? []
+	const originalCc = envelope.cc ?? []
 
 	// The Reply-To header has higher precedence than the From header.
 	// This reuses Horde's handling of the reply_to field directly.
-	const from = replyTo?.length > 0 ? replyTo : envelope.from
+	const from = !followUp && replyTo?.length > 0 ? replyTo : (envelope.from ?? [])
+	const senders = followUp ? [] : from.filter(isNotOwnAddress)
 
 	// Locate why we received this envelope
 	// Can be in 'to', 'cc' or unknown
-	let replyingAddress = envelope.to.find(isOwnAddress)
+	let replyingAddress = originalTo.find(isOwnAddress)
 	if (replyingAddress !== undefined) {
 		recipientType = RecipientType.To
 	} else {
-		replyingAddress = envelope.cc.find(isOwnAddress)
+		replyingAddress = originalCc.find(isOwnAddress)
 		if (replyingAddress !== undefined) {
 			recipientType = RecipientType.Cc
 		} else {
@@ -82,29 +152,27 @@ export function buildRecipients(envelope, ownAddress, replyTo) {
 	let cc
 	if (recipientType === RecipientType.To) {
 		// Send to everyone except yourself, plus the original sender if not ourself
-		to = envelope.to.filter(isNotOwnAddress)
-		to = to.concat(from.filter(isNotOwnAddress))
+		to = originalTo.filter(isNotOwnAddress)
+		to = to.concat(senders)
 
-		// CC remains the same
-		cc = envelope.cc
+		cc = originalCc.filter(isNotOwnAddress)
 	} else if (recipientType === RecipientType.Cc) {
 		// Send to the same people, plus the sender if not ourself
-		to = envelope.to.concat(from.filter(isNotOwnAddress))
+		to = originalTo.concat(senders)
 
 		// All CC values are being kept except the replying address
-		cc = envelope.cc.filter(isNotOwnAddress)
+		cc = originalCc.filter(isNotOwnAddress)
 	} else {
 		// Send to the same recipient and the sender (if not ourself) -> answer all
-		to = envelope.to
-		to = to.concat(from.filter(isNotOwnAddress))
+		to = originalTo
+		to = to.concat(senders)
 
-		// Keep CC values
-		cc = envelope.cc
+		cc = originalCc.filter(isNotOwnAddress)
 	}
 
 	// edge case: pure self-sent email
-	if (to.length === 0) {
-		to = from
+	if (to.length === 0 && cc.length === 0) {
+		to = followUp ? (originalTo.length > 0 ? originalTo : originalCc) : from
 	}
 
 	return {

@@ -52,6 +52,10 @@ final class ManagerTest extends TestCase {
 			->expects($this->once())
 			->method('callForAllUsers');
 
+		$this->mock->getParameter('auditLogger')
+			->expects($this->once())
+			->method('provisioningApplied')
+			->with(0);
 		$count = $this->manager->provision();
 
 		$this->assertEquals(0, $count);
@@ -62,6 +66,9 @@ final class ManagerTest extends TestCase {
 			->expects($this->never())
 			->method('callForAllUsers');
 
+		$this->mock->getParameter('auditLogger')
+			->expects($this->never())
+			->method('provisioningApplied');
 		$count = $this->manager->provision();
 
 		$this->assertEquals(0, $count);
@@ -172,17 +179,14 @@ final class ManagerTest extends TestCase {
 			->expects($this->once())
 			->method('findProvisionedAccount')
 			->willThrowException($this->createMock(DoesNotExistException::class));
-		$this->mock->getParameter('mailAccountMapper')
+		$this->mock->getParameter('accountService')
 			->expects($this->once())
-			->method('insert')
+			->method('save')
 			->willReturn($mailAccount);
 		$this->mock->getParameter('tagMapper')
 			->expects($this->once())
 			->method('createDefaultTags')
 			->with($mailAccount);
-		$this->mock->getParameter('accountService')
-			->expects($this->once())
-			->method('scheduleBackgroundJobs');
 
 		$result = $this->manager->provisionSingleUser($configs, $user);
 		$this->assertTrue($result);
@@ -239,9 +243,9 @@ final class ManagerTest extends TestCase {
 			->expects($this->once())
 			->method('findProvisionedAccount')
 			->willThrowException($this->createMock(DoesNotExistException::class));
-		$this->mock->getParameter('mailAccountMapper')
+		$this->mock->getParameter('accountService')
 			->expects($this->once())
-			->method('insert')
+			->method('save')
 			->willReturn($mailAccount);
 		$this->mock->getParameter('tagMapper')
 			->expects($this->once())
@@ -272,9 +276,9 @@ final class ManagerTest extends TestCase {
 		$this->mock->getParameter('mailAccountMapper')
 			->expects($this->never())
 			->method('update');
-		$this->mock->getParameter('mailAccountMapper')
+		$this->mock->getParameter('accountService')
 			->expects($this->never())
-			->method('insert');
+			->method('save');
 		$this->mock->getParameter('tagMapper')
 			->expects($this->never())
 			->method('createDefaultTags');
@@ -291,6 +295,10 @@ final class ManagerTest extends TestCase {
 			->expects($this->once())
 			->method('deleteProvisionedAccounts');
 
+		$this->mock->getParameter('auditLogger')
+			->expects($this->once())
+			->method('provisioningConfigDeleted')
+			->with($config);
 		$this->manager->deprovision($config);
 	}
 
@@ -500,6 +508,26 @@ final class ManagerTest extends TestCase {
 		$this->manager->updatePassword($user, null, [$config]);
 	}
 
+	public function testUpdateProvisioning(): void {
+		$config = new Provisioning();
+		$config->setId(3);
+		$this->mock->getParameter('provisioningMapper')
+			->expects($this->once())
+			->method('validate')
+			->with(['id' => 3])
+			->willReturn($config);
+		$this->mock->getParameter('provisioningMapper')
+			->expects($this->once())
+			->method('update')
+			->with($config);
+		$this->mock->getParameter('auditLogger')
+			->expects($this->once())
+			->method('provisioningConfigUpdated')
+			->with($config);
+
+		$this->manager->updateProvisioning(['id' => 3]);
+	}
+
 	public function testNewProvisioning(): void {
 		$config = new Provisioning();
 		$this->mock->getParameter('provisioningMapper')
@@ -511,6 +539,10 @@ final class ManagerTest extends TestCase {
 			->method('insert')
 			->willReturn($config);
 
+		$this->mock->getParameter('auditLogger')
+			->expects($this->once())
+			->method('provisioningConfigCreated')
+			->with($config);
 		$result = $this->manager->newProvisioning([
 			'active' => true,
 			'email' => '%USERID%@domain.com',
@@ -584,6 +616,44 @@ final class ManagerTest extends TestCase {
 		$this->assertTrue($result);
 	}
 
+	public function testLdapAliasesIntegrationNormalizesProxyAddresses(): void {
+		$user = $this->createConfiguredMock(IUser::class, [
+			'getUID' => 'bruce',
+			'getBackendClassName' => 'LDAP',
+		]);
+		$config = new Provisioning();
+		$config->setLdapAliasesProvisioning(true);
+		$config->setLdapAliasesAttribute('proxyAddresses');
+		$ldapProvider = $this->createMock(ILDAPProvider::class);
+		$ldapProvider->expects($this->once())
+			->method('getMultiValueUserAttribute')
+			->with('bruce', 'proxyAddresses')
+			->willReturn([
+				'SMTP:bruce@batman.com',
+				'smtp:wayne@batman.com',
+				'Smtp: spaced@batman.com ',
+				'sip:call@batman.com',
+				'x500:/o=Wayne/cn=bruce',
+				'smtp:not-an-address',
+				'plain@batman.com',
+				'not-an-address',
+				'',
+			]);
+		$this->mock->getParameter('ldapProviderFactory')
+			->method('isAvailable')
+			->willReturn(true);
+		$this->mock->getParameter('ldapProviderFactory')
+			->method('getLDAPProvider')
+			->willReturn($ldapProvider);
+
+		$result = $this->manager->ldapAliasesIntegration($config, $user);
+
+		$this->assertSame(
+			['bruce@batman.com', 'wayne@batman.com', 'spaced@batman.com', 'plain@batman.com'],
+			$result->getAliases()
+		);
+	}
+
 	private function expectNoAccountWrite(): void {
 		$this->mock->getParameter('mailAccountMapper')
 			->expects($this->never())
@@ -591,9 +661,9 @@ final class ManagerTest extends TestCase {
 		$this->mock->getParameter('mailAccountMapper')
 			->expects($this->never())
 			->method('update');
-		$this->mock->getParameter('mailAccountMapper')
+		$this->mock->getParameter('accountService')
 			->expects($this->never())
-			->method('insert');
+			->method('save');
 	}
 
 	public function provideUnresolvableLdapValues(): \Iterator {

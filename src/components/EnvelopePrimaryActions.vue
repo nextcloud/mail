@@ -10,7 +10,8 @@
 
 <script>
 export default {
-	name: 'EnvelopePrimaryActions',
+	// NcActions drops children whose component name doesn't start with "NcAction"
+	name: 'NcActionEnvelopePrimary',
 }
 </script>
 
@@ -27,6 +28,7 @@ export default {
 	gap: 10px;
 
 	.material-design-icon {
+		align-self: center;
 		margin-bottom: -15px;
 	}
 }

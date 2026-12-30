@@ -16,16 +16,19 @@ use JmapClient\Responses\Mail\MailParameters as MailParametersResponse;
 use JmapClient\Responses\Mail\MailPart as MailPartResponse;
 use OCA\Mail\Db\Tag;
 use OCA\Mail\JMAP\JmapMessageAdapter;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\Html;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class JmapMessageAdapterTest extends TestCase {
+	private GovernanceLabelService&MockObject $governanceLabelService;
 	private JmapMessageAdapter $adapter;
 
 	protected function setUp(): void {
 		parent::setUp();
 
-		$this->adapter = new JmapMessageAdapter($this->createMock(Html::class));
+		$this->governanceLabelService = $this->createMock(GovernanceLabelService::class);
+		$this->adapter = new JmapMessageAdapter($this->createMock(Html::class), $this->governanceLabelService);
 	}
 
 	/**
@@ -151,6 +154,27 @@ final class JmapMessageAdapterTest extends TestCase {
 		$message = $this->adapter->convertToDatabaseMessage($source);
 
 		self::assertTrue($message->getFlagImportant());
+	}
+
+	public function testKeepsTheMessageIdHeader(): void {
+		$message = $this->adapter->convertToDatabaseMessage($this->source(['messageId' => ['header@example.com']]));
+
+		self::assertSame('<header@example.com>', $message->getMessageId());
+	}
+
+	public static function unusableMessageIds(): \Iterator {
+		yield 'missing' => [null];
+		yield 'empty list' => [[]];
+		yield 'empty string' => [['']];
+	}
+
+	/**
+	 * @dataProvider unusableMessageIds
+	 */
+	public function testGeneratesAMessageIdWithoutAUsableHeader(?array $messageId): void {
+		$message = $this->adapter->convertToDatabaseMessage($this->source(['messageId' => $messageId]));
+
+		self::assertStringContainsString('nextcloud-mail-generated', (string)$message->getMessageId());
 	}
 
 	public function testReferencesArrayIsJsonEncoded(): void {
@@ -371,5 +395,44 @@ final class JmapMessageAdapterTest extends TestCase {
 		$scheduling = $this->schedulingFor('');
 
 		self::assertSame([], $scheduling);
+	}
+
+	public function signatureTypeProvider(): \Iterator {
+		yield 'OpenPGP' => ['application/pgp-signature', false];
+		yield 'S/MIME' => ['application/pkcs7-signature', true];
+		yield 'S/MIME legacy type' => ['application/x-pkcs7-signature', true];
+	}
+
+	/**
+	 * @dataProvider signatureTypeProvider
+	 */
+	public function testModelMessageIsSigned(string $signatureType, bool $expected): void {
+		$source = $this->source();
+		$source->method('bodyPartStructure')->willReturn(new MailPartResponse([
+			'type' => 'multipart/signed',
+			'subParts' => [
+				['partId' => '1', 'type' => 'text/plain'],
+				['partId' => '2', 'blobId' => 'blob-2', 'type' => $signatureType, 'name' => 'signature'],
+			],
+		]));
+
+		$message = $this->adapter->convertToModelMessage($source, 7, true);
+
+		self::assertSame($expected, $message->isSigned());
+	}
+
+	public function testDatabaseMessageGovernanceReference(): void {
+		$source = $this->source();
+		$source->method('header')->willReturnCallback(
+			static fn (string $name, MailHeaderForm $form): ?string => $name === GovernanceLabelService::HEADER && $form === MailHeaderForm::Text ? 'ref=abc; by=alice; sig=00' : null,
+		);
+		$this->governanceLabelService->method('parseHeader')
+			->with('ref=abc; by=alice; sig=00')
+			->willReturn(['ref' => 'abc', 'sender' => 'alice']);
+
+		$message = $this->adapter->convertToDatabaseMessage($source);
+
+		self::assertSame('abc', $message->getGovernanceRef());
+		self::assertSame('alice', $message->getGovernanceSender());
 	}
 }

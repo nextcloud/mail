@@ -9,8 +9,10 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Service;
 
+use Horde_Imap_Client_Exception_ServerResponse;
 use OCA\Mail\Account;
 use OCA\Mail\Attachment;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
@@ -51,6 +53,7 @@ class MailManager {
 		private readonly ProtocolFactory $protocolFactory,
 		private readonly ImapFlag $imapFlag,
 		private readonly ThreadMapper $threadMapper,
+		private readonly AuditLogger $auditLogger,
 	) {
 	}
 
@@ -108,6 +111,7 @@ class MailManager {
 		$this->protocolFactory
 			->mailboxConnector($account)
 			->delete($account, $mailbox);
+		$this->auditLogger->mailboxDeleted($account, $mailbox);
 	}
 
 	/**
@@ -131,6 +135,7 @@ class MailManager {
 			$messages = $this->dbMessageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $chunk);
 			$this->deleteMessages($account, $mailbox, ...$messages);
 		}
+		$this->auditLogger->mailboxCleared($account, $mailbox);
 	}
 
 	//** ============================ Message Operations ============================ */
@@ -621,7 +626,15 @@ class MailManager {
 				} catch (DoesNotExistException $e) {
 					continue;
 				}
-				$this->tagMessages($account, $mailbox, $tag, false, ...$mailboxMessages);
+				try {
+					$this->tagMessages($account, $mailbox, $tag, false, ...$mailboxMessages);
+				} catch (ServiceException $e) {
+					if (!($e->getPrevious() instanceof Horde_Imap_Client_Exception_ServerResponse)) {
+						throw $e;
+					}
+					// The server may reject the keyword (e.g. too long), which must not keep the tag from being deleted
+					$this->logger->info('The IMAP server rejected removing the keyword of a deleted tag', ['exception' => $e, 'tagId' => $id]);
+				}
 			}
 		}
 

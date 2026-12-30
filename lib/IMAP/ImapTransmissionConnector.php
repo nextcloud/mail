@@ -28,6 +28,7 @@ use Horde_Mime_Mdn;
 use Horde_Mime_Part;
 use Horde_Smtp_Exception;
 use Horde_Smtp_Exception_Recipients;
+use InvalidArgumentException;
 use OCA\Mail\Account;
 use OCA\Mail\Address;
 use OCA\Mail\AddressList;
@@ -43,6 +44,7 @@ use OCA\Mail\Exception\SmimeSignException;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\Attachment\AttachmentService;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\MimeMessage;
 use OCA\Mail\Service\SmimeService;
 use OCA\Mail\Service\TransmissionService;
@@ -59,6 +61,11 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 		Horde_Smtp_Exception::OVERQUOTA,
 		Horde_Smtp_Exception::LOGIN_REQUIREAUTHENTICATION,
 	];
+	/** @see https://www.rfc-editor.org/rfc/rfc3463 */
+	private const TOO_LARGE_ENHANCED_CODES = [
+		'5.2.3', // Message length exceeds administrative limit
+		'5.3.4', // Message too big for system
+	];
 
 	public function __construct(
 		private ProtocolFactory $protocolFactory,
@@ -71,6 +78,7 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 		private SmimeService $smimeService,
 		private AttachmentService $attachmentService,
 		private LoggerInterface $logger,
+		private GovernanceLabelService $governanceLabelService,
 	) {
 	}
 
@@ -140,6 +148,13 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 		if ($message->isAiGenerated()) {
 			$fccHeaders->addHeader(LocalMessage::HEADER_AI_GENERATED, '1');
 		}
+		$governanceRef = $message->getGovernanceRef();
+		if ($message->getGovernanceLabelId() !== null && $governanceRef !== null) {
+			$fccHeaders->addHeader(
+				GovernanceLabelService::HEADER,
+				$this->governanceLabelService->buildHeaderValue($governanceRef, $account->getUserId()),
+			);
+		}
 
 		// For SMTP delivery: strip Bcc so it never appears in the transmitted
 		// message (RFC 5321). All three recipient lists are passed as SMTP
@@ -189,7 +204,9 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 				$context['smtpErrorCode'] = $smtpException->getSmtpCode();
 			}
 
-			if (in_array($e->getCode(), self::RETRIABLE_CODES, true)) {
+			// A plain SMTP 552 can also mean "mailbox full" and stays retriable
+			$isTooLarge = in_array($smtpException?->getEnhancedSmtpCode(), self::TOO_LARGE_ENHANCED_CODES, true);
+			if (!$isTooLarge && in_array($e->getCode(), self::RETRIABLE_CODES, true)) {
 				$this->logger->log(
 					$previousStatus === LocalMessage::STATUS_SMPT_SEND_FAIL ? LogLevel::INFO : LogLevel::WARNING,
 					$logMessage,
@@ -211,6 +228,11 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 				$message->setRejectedRecipients($rejectedRecipients);
 			}
 
+			if ($isTooLarge) {
+				$message->setStatus(LocalMessage::STATUS_MESSAGE_TOO_LARGE);
+				return;
+			}
+
 			try {
 				$message->setRaw($mimePart->toString([
 					'encode' => Horde_Mime_Part::ENCODE_7BIT | Horde_Mime_Part::ENCODE_8BIT | Horde_Mime_Part::ENCODE_BINARY,
@@ -220,6 +242,22 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 			} catch (Throwable) {
 				// Having the raw message is nice for troubleshooting, but should not fail hard.
 			}
+			$message->setStatus(LocalMessage::STATUS_ERROR);
+			return;
+		} catch (InvalidArgumentException $e) {
+			// Horde refuses non-ASCII local parts before sending anything if the server lacks SMTPUTF8
+			$this->logger->error('Could not send message: ' . $e->getMessage(), [
+				'exception' => $e,
+				'accountId' => $account->getId(),
+				'localMessageId' => $message->getId(),
+			]);
+			$rejectedRecipients = [];
+			foreach ($smtpRecipients->raw_addresses as $recipient) {
+				if ($recipient->eai) {
+					$rejectedRecipients[] = $recipient->bare_address;
+				}
+			}
+			$message->setRejectedRecipients($rejectedRecipients);
 			$message->setStatus(LocalMessage::STATUS_ERROR);
 			return;
 		} finally {
@@ -293,8 +331,16 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 		if ($message->getSubject() !== null) {
 			$headers->addHeader('Subject', $message->getSubject());
 		}
+		if (($inReplyTo = $message->getInReplyToMessageId()) !== null) {
+			$headers->addHeader('References', $inReplyTo);
+			$headers->addHeader('In-Reply-To', $inReplyTo);
+		}
 		if ($message->isAiGenerated()) {
 			$headers->addHeader(LocalMessage::HEADER_AI_GENERATED, '1');
+		}
+		$draftHeader = $this->governanceLabelService->buildDraftHeaderValue($message, $account->getUserId());
+		if ($draftHeader !== null) {
+			$headers->addHeader(GovernanceLabelService::DRAFT_HEADER, $draftHeader);
 		}
 
 		$mimePart = $this->buildMimePart($account, $message, $attachments, false);
@@ -437,6 +483,7 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 			[$localAttachment, $file] = $this->attachmentService->getAttachment($account->getMailAccount()->getUserId(), (int)$attachment['id']);
 			$part = new Horde_Mime_Part();
 			$part->setCharset('us-ascii');
+			$part->setHeaderCharset('UTF-8');
 
 			if ($localAttachment->isDispositionAttachmentOrInline()) {
 				$part->setDisposition($localAttachment->getDisposition());

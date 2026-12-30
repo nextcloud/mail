@@ -21,6 +21,9 @@ export enum MailFilterConditionOperator {
 	Contains = 'contains',
 	Is = 'is',
 	Matches = 'matches',
+	NotContains = 'not_contains',
+	NotIs = 'not_is',
+	NotMatches = 'not_matches',
 }
 
 export enum MailFilterActions {

@@ -89,6 +89,16 @@ describe('NewMessageModal', () => {
 		expect(view.vm.mainStore.patchComposerData).toHaveBeenCalledWith({ bodyHtml: '<p>Bye</p>', isHtml: true }, { edited: true })
 	})
 
+	it('clears the smart reply once the composer inserted it', async () => {
+		const view = mountModal({ data: { isHtml: true, smartReply: 'SMARTTEXT' }, composerOpen: true })
+
+		view.findComponent({ name: 'Composer' }).vm.$emit('update:smartReply', null)
+		await flushPromises()
+
+		expect(view.vm.mainStore.patchComposerData).toHaveBeenCalledWith({ smartReply: null, isHtml: true }, { edited: false })
+		expect(view.vm.changed).toBe(false)
+	})
+
 	describe('composer size', () => {
 		it('opens maximized if the saved size is large', async () => {
 			useMainStore().savePreferenceMutation({ key: 'modal-size', value: 'large' })

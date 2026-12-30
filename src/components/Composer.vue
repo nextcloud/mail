@@ -262,7 +262,7 @@
 				</NcSelect>
 			</div>
 		</div>
-		<div class="composer-fields">
+		<div class="composer-fields composer-fields--subject">
 			<label for="subject" class="subject-label hidden-visually">
 				{{ t('mail', 'Subject') }}
 			</label>
@@ -275,6 +275,19 @@
 				autocomplete="off"
 				:placeholder="t('mail', 'Subject …')"
 				@input="saveDraftDebounced">
+			<GovernanceLabelChip
+				v-if="governanceLabelLocked && lockedGovernanceLabel"
+				:label="lockedGovernanceLabel"
+				:title="t('mail', 'The sensitivity label of the forwarded message cannot be changed')" />
+			<GovernanceLabelPicker v-else-if="!governanceLabelLocked" v-model="governanceLabelIdVal" :labels="governanceLabels" />
+		</div>
+		<div v-if="governanceLabelReasonRequired" class="composer-fields">
+			<NcTextField
+				v-model="governanceLabelReasonVal"
+				class="governance-label-reason"
+				:label="t('mail', 'Reason for the sensitivity label')"
+				:required="true"
+				@update:modelValue="saveDraftDebounced" />
 		</div>
 		<div v-if="noReply" class="warning noreply-warning">
 			{{ t('mail', 'This message came from a noreply address so your reply will probably not be read.') }}
@@ -553,7 +566,7 @@
 </template>
 
 <script>
-import { showError, showWarning } from '@nextcloud/dialogs'
+import { showConfirmation, showError, showWarning } from '@nextcloud/dialogs'
 import { getCanonicalLocale, getFirstDay, getLocale, t } from '@nextcloud/l10n'
 import moment from '@nextcloud/moment'
 import debouncePromise from 'debounce-promise'
@@ -573,6 +586,7 @@ import NcListItemIcon from '@nextcloud/vue/components/NcListItemIcon'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import { NcReferencePickerModal } from '@nextcloud/vue/components/NcRichText'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
+import NcTextField from '@nextcloud/vue/components/NcTextField'
 import ChevronLeft from 'vue-material-design-icons/ChevronLeft.vue'
 import IconFolder from 'vue-material-design-icons/FolderOutline.vue'
 import IconFormat from 'vue-material-design-icons/FormatSize.vue'
@@ -584,18 +598,22 @@ import Delete from 'vue-material-design-icons/TrashCanOutline.vue'
 import Download from 'vue-material-design-icons/TrayArrowDown.vue'
 import IconUpload from 'vue-material-design-icons/TrayArrowUp.vue'
 import ComposerAttachments from './ComposerAttachments.vue'
+import GovernanceLabelChip from './GovernanceLabelChip.vue'
+import GovernanceLabelPicker from './GovernanceLabelPicker.vue'
 import MailvelopeEditor from './MailvelopeEditor.vue'
 import RecipientListItem from './RecipientListItem.vue'
 import TextBlockModal from './textBlocks/TextBlockModal.vue'
 import TextEditor from './TextEditor.vue'
+import { plainTextToLines } from '../ckeditor/mail/clipboard.js'
 import { TRIGGER_CHANGE_ALIAS, TRIGGER_EDITOR_READY } from '../ckeditor/signature/InsertSignatureCommand.js'
 import { getMailvelope } from '../crypto/mailvelope.js'
 import { isPgpgMessage } from '../crypto/pgp.js'
 import logger from '../logger.js'
-import { buildReplyBody } from '../ReplyBuilder.js'
+import { buildReplyBody, prepareOriginalBody } from '../ReplyBuilder.js'
 import { findRecipient } from '../service/AutocompleteService.js'
+import { getGovernanceLabels } from '../service/GovernanceLabelService.ts'
 import { savePreference } from '../service/PreferenceService.js'
-import { EDITOR_MODE_HTML, EDITOR_MODE_TEXT } from '../store/constants.js'
+import { DRAFT_KEEP_ALIVE_INTERVAL, EDITOR_MODE_HTML, EDITOR_MODE_TEXT } from '../store/constants.js'
 import useMainStore from '../store/mainStore.js'
 import { parseEmailList } from '../util/emailAddress.js'
 import { formatDateTime } from '../util/formatDateTime.js'
@@ -617,6 +635,8 @@ export default {
 		NcActionRadio,
 		NcButton,
 		ComposerAttachments,
+		GovernanceLabelChip,
+		GovernanceLabelPicker,
 		TextBlockModal,
 		ChevronLeft,
 		Delete,
@@ -625,6 +645,7 @@ export default {
 		IconFolder,
 		IconLinkPicker,
 		NcSelect,
+		NcTextField,
 		NcIconSvgWrapper,
 		NcLoadingIcon,
 		Paperclip,
@@ -767,6 +788,26 @@ export default {
 			default: false,
 		},
 
+		governanceLabelId: {
+			type: String,
+			default: null,
+		},
+
+		governanceLabelReason: {
+			type: String,
+			default: null,
+		},
+
+		governanceLabel: {
+			type: Object,
+			default: null,
+		},
+
+		governanceLabelLocked: {
+			type: Boolean,
+			default: false,
+		},
+
 		accounts: {
 			type: Array,
 			required: true,
@@ -787,6 +828,9 @@ export default {
 		'update:smimeEncrypt',
 		'update:requestMdn',
 		'update:isAiGenerated',
+		'update:smartReply',
+		'update:governanceLabelId',
+		'update:governanceLabelReason',
 		'draft',
 		'update:fromAccount',
 		'update:fromAlias',
@@ -814,6 +858,7 @@ export default {
 			attachments: this.attachmentsData,
 			noReply: this.to.some((to) => to.email?.startsWith('noreply@') || to.email?.startsWith('no-reply@')),
 			saveDraftDebounced: debounce(5 * 1000, this.saveDraft),
+			keepAliveDraft: null,
 			selectTo: this.to,
 			selectCc: this.cc,
 			selectBcc: this.bcc,
@@ -828,6 +873,8 @@ export default {
 			editorMode: (this.body?.format !== 'html') ? EDITOR_MODE_TEXT : EDITOR_MODE_HTML,
 			requestMdnVal: this.requestMdn,
 			isAiGeneratedVal: this.isAiGenerated,
+			governanceLabelIdVal: this.governanceLabelId,
+			governanceLabelReasonVal: this.governanceLabelReason ?? '',
 			changeSignature: false,
 			loadingIndicatorTo: false,
 			loadingIndicatorCc: false,
@@ -865,6 +912,30 @@ export default {
 	computed: {
 		...mapStores(useMainStore),
 		...mapState(useMainStore, ['isScheduledSendingDisabled']),
+
+		governanceLabels() {
+			return getGovernanceLabels(this.selectedAlias.id)
+		},
+
+		selectedGovernanceLabel() {
+			return this.governanceLabels.find((label) => label.id === this.governanceLabelIdVal)
+		},
+
+		governanceLabelReasonRequired() {
+			return this.selectedGovernanceLabel?.reasonRequired ?? false
+		},
+
+		lockedGovernanceLabel() {
+			return this.governanceLabel ?? this.selectedGovernanceLabel
+		},
+
+		forwardedMessageIds() {
+			if (this.forwardFrom) {
+				return [this.forwardFrom.databaseId]
+			}
+			return this.forwardedMessages.length > 0 ? this.forwardedMessages : undefined
+		},
+
 		aliases() {
 			let cnt = 0
 			const accounts = this.accounts.filter((a) => !a.isUnified)
@@ -923,6 +994,10 @@ export default {
 
 		isReply() {
 			return this.replyTo !== undefined
+		},
+
+		replyOnTop() {
+			return this.mainStore.getPreference('reply-mode', 'top') === 'top'
 		},
 
 		canSend() {
@@ -1166,6 +1241,14 @@ export default {
 			this.$emit('update:isAiGenerated', val)
 		},
 
+		governanceLabelIdVal(val) {
+			this.$emit('update:governanceLabelId', val)
+		},
+
+		governanceLabelReasonVal(val) {
+			this.$emit('update:governanceLabelReason', val)
+		},
+
 		selectedAlias: {
 			handler() {
 				const aliasEmailAddress = this.selectedAlias.emailAddress
@@ -1173,6 +1256,15 @@ export default {
 			},
 
 			immediate: true,
+		},
+
+		'selectedAlias.id': function(accountId, previousAccountId) {
+			// The labels are those of the owner of the From account, so a label picked for another owner is dropped
+			if (previousAccountId === undefined || this.governanceLabelLocked || !this.governanceLabelIdVal || this.selectedGovernanceLabel) {
+				return
+			}
+			this.governanceLabelIdVal = null
+			showWarning(t('mail', 'The sensitivity label was removed because it cannot be used for messages sent from this account'))
 		},
 	},
 
@@ -1183,6 +1275,10 @@ export default {
 	},
 
 	mounted() {
+		if (this.mainStore.highlightExternalAddresses) {
+			this.mainStore.refreshInternalAddresses()
+		}
+
 		if (!this.isReply && this.isFirstOpen) {
 			this.$nextTick(() => {
 				const toField = this.$refs.toLabel
@@ -1223,10 +1319,13 @@ export default {
 			this.mainStore.fetchSharedTextBlocks()
 			this.mainStore.fetchMyTextBlocks()
 		}
+
+		this.refreshKeepAliveDraft()
 	},
 
 	beforeUnmount() {
 		window.removeEventListener('mailvelope', this.onMailvelopeLoaded)
+		this.resetKeepAliveDraft()
 	},
 
 	methods: {
@@ -1331,17 +1430,17 @@ export default {
 			let body
 			if (this.replyTo && this.isFirstOpen) {
 				body = buildReplyBody(
-					this.editorPlainText ? toPlain(this.body) : toHtml(this.body),
+					prepareOriginalBody(this.body, this.editorPlainText),
 					this.replyTo.from[0],
 					this.replyTo.dateInt,
-					this.mainStore.getPreference('reply-mode', 'top') === 'top',
+					this.replyOnTop,
 				).value
 			} else if (this.forwardFrom && this.isFirstOpen) {
 				body = buildReplyBody(
-					this.editorPlainText ? toPlain(this.body) : toHtml(this.body),
+					prepareOriginalBody(this.body, this.editorPlainText),
 					this.forwardFrom.from[0],
 					this.forwardFrom.dateInt,
-					this.mainStore.getPreference('reply-mode', 'top') === 'top',
+					this.replyOnTop,
 				).value
 			} else {
 				body = this.bodyVal
@@ -1364,6 +1463,9 @@ export default {
 				isHtml: !this.encrypt && !this.editorPlainText,
 				requestMdn: this.requestMdnVal,
 				isAiGenerated: this.isAiGeneratedVal,
+				governanceLabelId: this.governanceLabelIdVal ?? undefined,
+				governanceLabelReason: this.governanceLabelIdVal && this.selectedGovernanceLabel?.reasonRequired !== false ? this.governanceLabelReasonVal : undefined,
+				forwardedMessageIds: this.forwardedMessageIds,
 				sendAt: this.sendAtVal !== 0 ? Math.floor(this.sendAtVal / 1000) : undefined,
 				smimeSign: this.shouldSmimeSign,
 				smimeEncrypt: this.shouldSmimeEncrypt,
@@ -1382,7 +1484,24 @@ export default {
 			return data
 		},
 
+		refreshKeepAliveDraft() {
+			this.resetKeepAliveDraft()
+
+			this.keepAliveDraft = setTimeout(() => {
+				this.saveDraft()
+			}, DRAFT_KEEP_ALIVE_INTERVAL)
+		},
+
+		resetKeepAliveDraft() {
+			if (this.keepAliveDraft) {
+				clearTimeout(this.keepAliveDraft)
+				this.keepAliveDraft = null
+			}
+		},
+
 		saveDraft() {
+			this.resetKeepAliveDraft()
+
 			const draftData = this.getMessageData()
 			if (draftData.subject === ''
 				&& draftData.body?.value === ''
@@ -1398,6 +1517,8 @@ export default {
 			}
 
 			this.$emit('draft', draftData)
+
+			this.refreshKeepAliveDraft()
 		},
 
 		insertSignature() {
@@ -1438,7 +1559,7 @@ export default {
 
 		onPicked(content) {
 			this.closePicker()
-			this.bus.emit('append-to-body-at-cursor', content)
+			this.bus.emit('append-to-body-at-cursor', plainTextToLines(content))
 		},
 
 		onTextBlockInsert(content) {
@@ -1460,11 +1581,13 @@ export default {
 			if (!this.isDraft || this.changeSignature) {
 				this.insertSignature()
 			}
-			// TODO: the editor is recreated on editorMode change, so this re-appends the
-			// smart reply and re-arms isAiGeneratedVal even after the user unchecked it.
+			if ((this.isReply || this.isForward) && !this.replyOnTop) {
+				this.$refs.editor.editorExecute('moveCursorBelowQuote')
+			}
 			if (this.smartReply) {
 				this.bus.emit('append-to-body-at-cursor', this.smartReply)
 				this.isAiGeneratedVal = true
+				this.$emit('update:smartReply', null)
 			}
 		},
 
@@ -1497,9 +1620,7 @@ export default {
 			this.changeSignature = true
 
 			this.$emit('update:fromAccount', alias.id)
-			if (alias.aliasId) {
-				this.$emit('update:fromAlias', alias.aliasId)
-			}
+			this.$emit('update:fromAlias', alias.aliasId)
 
 			if (this.wantsSmimeSign || this.wantsSmimeEncrypt) {
 				if (!this.smimeCertificateForAlias(alias)) {
@@ -1676,6 +1797,8 @@ export default {
 				return
 			}
 
+			this.saveDraftDebounced.cancel()
+
 			if (this.encrypt) {
 				logger.debug('get encrypted message from mailvelope')
 				await this.$refs.mailvelopeEditor.pull()
@@ -1685,6 +1808,8 @@ export default {
 				...this.getMessageData(),
 				force: false,
 			})
+
+			this.resetKeepAliveDraft()
 		},
 
 		reset() {
@@ -1796,22 +1921,18 @@ export default {
 			this.editorMode = EDITOR_MODE_HTML
 		},
 
-		setEditorModeText() {
-			OC.dialogs.confirmDestructive(
-				t('mail', 'Any existing formatting (for example bold, italic, underline or inline images) will be removed.'),
-				t('mail', 'Turn off formatting'),
-				{
-					type: OC.dialogs.YES_NO_BUTTONS,
-					confirm: t('mail', 'Turn off and remove formatting'),
-					confirmClasses: 'error',
-					cancel: t('mail', 'Keep formatting'),
-				},
-				(decision) => {
-					if (decision) {
-						this.editorMode = EDITOR_MODE_TEXT
-					}
-				},
-			)
+		async setEditorModeText() {
+			const decision = await showConfirmation({
+				name: t('mail', 'Turn off formatting'),
+				text: t('mail', 'Any existing formatting (for example bold, italic, underline or inline images) will be removed.'),
+				labelConfirm: t('mail', 'Turn off and remove formatting'),
+				labelReject: t('mail', 'Keep formatting'),
+				severity: 'warning',
+			}).catch(() => false)
+
+			if (decision) {
+				this.editorMode = EDITOR_MODE_TEXT
+			}
 		},
 
 		/**
@@ -2015,6 +2136,13 @@ $composer-text-inset: calc(var(--default-grid-baseline) * 2);
 		.v-select{
 			flex-grow: 0.95;
 		}
+	}
+
+	&--subject {
+		display: flex;
+		flex-direction: row;
+		flex-wrap: nowrap;
+		align-items: center;
 	}
 
 	.subject {

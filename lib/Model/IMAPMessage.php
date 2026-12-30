@@ -84,7 +84,12 @@ class IMAPMessage implements IMessage, JsonSerializable {
 		private bool $signatureIsValid,
 		private Html $htmlService,
 		private bool $isPgpMimeEncrypted,
+		private ?string $governanceDraftHeader = null,
 	) {
+	}
+
+	public function getGovernanceDraftHeader(): ?string {
+		return $this->governanceDraftHeader;
 	}
 
 	public static function generateMessageId(): string {

@@ -120,6 +120,34 @@ class LocalMessageMapper extends QBMapper {
 	}
 
 	/**
+	 * @param list<string> $refs
+	 *
+	 * @return list<string> governance references of the user's local messages
+	 */
+	public function findGovernanceRefsByUserId(string $userId, array $refs): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->selectDistinct('m.governance_ref')
+			->from('mail_accounts', 'a')
+			->join('a', $this->getTableName(), 'm', $qb->expr()->eq('m.account_id', 'a.id'))
+			->where(
+				$qb->expr()->eq('a.user_id', $qb->createNamedParameter($userId, IQueryBuilder::PARAM_STR), IQueryBuilder::PARAM_STR),
+				$qb->expr()->in('m.governance_ref', $qb->createParameter('refs')),
+			);
+
+		$found = [];
+		foreach (array_chunk($refs, 1000) as $chunk) {
+			$qb->setParameter('refs', $chunk, IQueryBuilder::PARAM_STR_ARRAY);
+			$result = $qb->executeQuery();
+			while (($ref = $result->fetchOne()) !== false) {
+				$found[] = (string)$ref;
+			}
+			$result->closeCursor();
+		}
+
+		return $found;
+	}
+
+	/**
 	 * Find all messages that should be sent
 	 *
 	 * @param int $time upper bound send time stamp

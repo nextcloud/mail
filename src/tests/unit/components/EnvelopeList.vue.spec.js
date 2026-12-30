@@ -207,3 +207,113 @@ describe('EnvelopeList junk selection', () => {
 		})
 	})
 })
+
+describe('EnvelopeList date groups', () => {
+	const now = new Date('2025-10-07T12:00:00Z').getTime()
+	const envelopes = [
+		{ databaseId: 1, dateInt: Math.floor(new Date('2024-12-25T12:00:00Z').getTime() / 1000) },
+		{ databaseId: 2, dateInt: Math.floor(new Date('2025-10-07T11:30:00Z').getTime() / 1000) },
+		{ databaseId: 3, dateInt: Math.floor(new Date('2025-10-07T11:45:00Z').getTime() / 1000) },
+	]
+	const contextFor = (groupByDate, sortOrder = 'newest') => {
+		const context = { groupByDate, envelopes, sortOrder, mainStore: { syncTimestamp: now } }
+		context.dateGroups = EnvelopeList.computed.dateGroups.call(context)
+		return context
+	}
+
+	it('lists the envelopes group after group', () => {
+		const ids = EnvelopeList.computed.sortedEnvelops.call(contextFor(true)).map((env) => env.databaseId)
+
+		expect(ids).toEqual([3, 2, 1])
+	})
+
+	const summarize = (sections) => sections.map(({ title, envelopes }) => [title, envelopes.map((env) => env.databaseId)])
+
+	it('splits the envelopes in titled sections', () => {
+		const sections = EnvelopeList.computed.sections.call(contextFor(true))
+
+		expect(summarize(sections)).toEqual([['Last hour', [3, 2]], ['2024', [1]]])
+	})
+
+	it('follows the sort order across groups', () => {
+		const context = contextFor(true, 'oldest')
+
+		expect(EnvelopeList.computed.sortedEnvelops.call(context).map((env) => env.databaseId)).toEqual([1, 2, 3])
+		expect(summarize(EnvelopeList.computed.sections.call(context))).toEqual([['2024', [1]], ['Last hour', [2, 3]]])
+	})
+
+	it('keeps a flat list without date grouping', () => {
+		const context = contextFor(false)
+
+		expect(EnvelopeList.computed.sortedEnvelops.call(context).map((env) => env.databaseId)).toEqual([1, 2, 3])
+		expect(EnvelopeList.computed.sections.call(context)).toEqual([])
+	})
+})
+
+describe('EnvelopeList shift-click selection', () => {
+	const envelope = (databaseId) => ({ databaseId, flags: {} })
+
+	const contextFor = (envelopes, threadId) => {
+		const context = {
+			sortedEnvelops: envelopes,
+			selection: [],
+			lastToggledId: undefined,
+			$route: { params: { threadId } },
+		}
+		for (const name of ['setEnvelopeSelected', 'onEnvelopeSelectToggle', 'onEnvelopeSelectMultiple', 'findSelectionIndex']) {
+			context[name] = EnvelopeList.methods[name].bind(context)
+		}
+		return context
+	}
+
+	it('selects the range from the last toggled envelope', () => {
+		const envelopes = [envelope(1), envelope(2), envelope(3), envelope(4)]
+		const context = contextFor(envelopes)
+
+		context.onEnvelopeSelectToggle(envelopes[1], true)
+		context.onEnvelopeSelectMultiple(envelopes[3])
+
+		expect(context.selection).toEqual([2, 3, 4])
+	})
+
+	it('keeps the anchor on the same envelope when new mail arrives above it', () => {
+		const envelopes = [envelope(1), envelope(2), envelope(3), envelope(4)]
+		const context = contextFor(envelopes)
+
+		context.onEnvelopeSelectToggle(envelopes[1], true)
+		context.sortedEnvelops = [envelope(5), ...envelopes]
+		context.onEnvelopeSelectMultiple(envelopes[3])
+
+		expect(context.selection).toEqual([2, 3, 4])
+	})
+
+	it('selects across date groups in the order they are shown', () => {
+		const at = (iso) => Math.floor(new Date(iso).getTime() / 1000)
+		const envelopes = [
+			{ ...envelope(1), dateInt: at('2024-12-25T12:00:00Z') },
+			{ ...envelope(2), dateInt: at('2025-10-07T11:30:00Z') },
+			{ ...envelope(3), dateInt: at('2025-10-07T11:45:00Z') },
+			{ ...envelope(4), dateInt: at('2025-09-10T12:00:00Z') },
+			{ ...envelope(5), dateInt: at('2025-09-20T12:00:00Z') },
+		]
+		const grouped = { groupByDate: true, envelopes, sortOrder: 'newest', mainStore: { syncTimestamp: new Date('2025-10-07T12:00:00Z').getTime() } }
+		grouped.dateGroups = EnvelopeList.computed.dateGroups.call(grouped)
+		const sections = EnvelopeList.computed.sections.call(grouped)
+		const context = contextFor(EnvelopeList.computed.sortedEnvelops.call(grouped))
+
+		context.onEnvelopeSelectToggle(envelopes[1], true)
+		context.onEnvelopeSelectMultiple(envelopes[0])
+
+		expect(sections.map(({ title }) => title)).toEqual(['Last hour', 'Last month', '2024'])
+		expect(context.selection).toEqual([2, 5, 4, 1])
+	})
+
+	it('starts the range from the open thread when nothing was toggled', () => {
+		const envelopes = [envelope(1), envelope(2), envelope(3)]
+		const context = contextFor(envelopes, '1')
+
+		context.onEnvelopeSelectMultiple(envelopes[2])
+
+		expect(context.selection).toEqual([1, 2, 3])
+	})
+})

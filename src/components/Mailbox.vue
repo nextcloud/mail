@@ -22,22 +22,6 @@
 			:slowHint="t('mail', 'Indexing your messages. This can take a bit longer for larger folders.')" />
 		<EmptyMailboxSection v-else-if="isPriorityInbox && !hasMessages" key="empty-priority-inbox" />
 		<EmptyMailbox v-else-if="!hasMessages" key="empty-mailbox" />
-		<template v-else-if="hasGroupedEnvelopes && !isPriorityInbox">
-			<div v-for="[label, group] in groupEnvelopes" :key="label">
-				<SectionTitle class="section-title" :name="getLabelForGroup(label)" />
-				<EnvelopeList
-					:account="account"
-					:mailbox="mailbox"
-					:searchQuery="searchQuery"
-					:envelopes="group"
-					:loadingMore="false"
-					:loadMoreButton="false"
-					:skipTransition="skipListTransition"
-					:dateGrouped="true"
-					@delete="onDelete"
-					@move="onMove" />
-			</div>
-		</template>
 		<EnvelopeList
 			v-else
 			:account="account"
@@ -48,6 +32,7 @@
 			:loadingMore="loadingMore"
 			:loadMoreButton="showLoadMore"
 			:skipTransition="skipListTransition"
+			:groupByDate="groupByDate"
 			@delete="onDelete"
 			@move="onMove"
 			@loadMore="loadMore" />
@@ -64,7 +49,6 @@ import EnvelopeList from './EnvelopeList.vue'
 import Error from './Error.vue'
 import Loading from './Loading.vue'
 import LoadingSkeleton from './LoadingSkeleton.vue'
-import SectionTitle from './SectionTitle.vue'
 import dragEventBus from '../directives/drag-and-drop/util/dragEventBus.js'
 import MailboxLockedError from '../errors/MailboxLockedError.js'
 import MailboxNotCachedError from '../errors/MailboxNotCachedError.js'
@@ -85,14 +69,12 @@ export default {
 		Error,
 		Loading,
 		LoadingSkeleton,
-		SectionTitle,
 	},
 
 	props: {
-		groupEnvelopes: {
-			type: Array,
-			required: false,
-			default: () => [],
+		groupByDate: {
+			type: Boolean,
+			default: false,
 		},
 
 		loadMoreLabel: {
@@ -176,14 +158,7 @@ export default {
 			return this.envelopes
 		},
 
-		hasGroupedEnvelopes() {
-			return this.groupEnvelopes && this.groupEnvelopes.length > 0
-		},
-
 		hasMessages() {
-			if (this.hasGroupedEnvelopes) {
-				return this.groupEnvelopes.some(([, group]) => group.length > 0)
-			}
 			return this.envelopesToShow?.length > 0
 		},
 
@@ -737,25 +712,6 @@ export default {
 		stopInterval() {
 			clearInterval(this.loadMailboxInterval)
 			this.loadMailboxInterval = undefined
-		},
-
-		getLabelForGroup(group) {
-			switch (group) {
-				case 'lastHour':
-					return t('mail', 'Last hour')
-				case 'today':
-					return t('mail', 'Today')
-				case 'yesterday':
-					return t('mail', 'Yesterday')
-				case 'thisWeek':
-					return t('mail', 'This week')
-				case 'lastWeek':
-					return t('mail', 'Last week')
-				case 'lastMonth':
-					return t('mail', 'Last month')
-				default:
-					return group
-			}
 		},
 	},
 }

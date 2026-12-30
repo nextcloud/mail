@@ -11,6 +11,7 @@ namespace OCA\Mail\Service;
 
 use Horde\ManageSieve\Exception as ManageSieveException;
 use JsonException;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\CouldNotConnectException;
@@ -35,6 +36,7 @@ class FilterService {
 		private FilterValidator $filterValidator,
 		private SieveService $sieveService,
 		private LoggerInterface $logger,
+		private AuditLogger $auditLogger,
 	) {
 	}
 
@@ -90,5 +92,7 @@ class FilterService {
 			]);
 			throw $e;
 		}
+
+		$this->auditLogger->filtersUpdated($account, $this->filterBuilder->getRedirectRecipients($filters));
 	}
 }

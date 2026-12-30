@@ -16,6 +16,7 @@ use Horde_Mime_Headers_ContentParam_ContentType;
 use Horde_Mime_Part;
 use OCA\Mail\Address;
 use OCA\Mail\AddressList;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\SmimeCertificate;
 use OCA\Mail\Db\SmimeCertificateMapper;
 use OCA\Mail\Exception\ServiceException;
@@ -43,6 +44,8 @@ final class SmimeServiceTest extends TestCase {
 
 	private LoggerInterface&MockObject $logger;
 
+	private AuditLogger&MockObject $auditLogger;
+
 	/** @var SmimeService&MockObject */
 	private $smimeService;
 
@@ -54,6 +57,7 @@ final class SmimeServiceTest extends TestCase {
 		$this->crypto = $this->createMock(ICrypto::class);
 		$this->certificateMapper = $this->createMock(SmimeCertificateMapper::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 
 		$this->smimeService = new SmimeService(
 			$this->tempManager,
@@ -61,6 +65,7 @@ final class SmimeServiceTest extends TestCase {
 			$this->crypto,
 			$this->certificateMapper,
 			$this->logger,
+			$this->auditLogger,
 		);
 	}
 
@@ -590,6 +595,63 @@ final class SmimeServiceTest extends TestCase {
 		self::assertSame($expectedEmailAddress, $info->getEmailAddress());
 	}
 
+	public function testCreateCertificate(): void {
+		$rawCert = file_get_contents(__DIR__ . '/../../data/smime-certs/user@imap.localhost.crt');
+		$rawKey = file_get_contents(__DIR__ . '/../../data/smime-certs/user@imap.localhost.key');
+		$this->certificateManager->method('getAbsoluteBundlePath')
+			->willReturn(__DIR__ . '/../../data/smime-certs/imap.localhost.ca.crt');
+		$this->tempManager->method('getTemporaryFile')
+			->willReturnCallback(fn () => $this->createTempFile());
+		$this->crypto->method('encrypt')->willReturnArgument(0);
+		$this->certificateMapper->expects(self::once())
+			->method('insert')
+			->willReturnCallback(static function (SmimeCertificate $certificate): SmimeCertificate {
+				$certificate->setId(42);
+				return $certificate;
+			});
+		$this->auditLogger->expects(self::once())
+			->method('smimeCertificateCreated')
+			->with(self::callback(static fn (SmimeCertificate $certificate): bool => $certificate->getId() === 42));
+
+		$certificate = $this->smimeService->createCertificate('user', $rawCert, $rawKey);
+
+		self::assertSame(42, $certificate->getId());
+	}
+
+	public function testCreateCertificateWithMismatchingPrivateKey(): void {
+		$rawCert = file_get_contents(__DIR__ . '/../../data/smime-certs/user@imap.localhost.crt');
+		$rawKey = file_get_contents(__DIR__ . '/../../data/smime-certs/debug@imap.localhost.key');
+		$this->certificateManager->method('getAbsoluteBundlePath')
+			->willReturn(__DIR__ . '/../../data/smime-certs/imap.localhost.ca.crt');
+		$this->tempManager->method('getTemporaryFile')
+			->willReturnCallback(fn () => $this->createTempFile());
+		$this->crypto->method('encrypt')->willReturnArgument(0);
+		$this->certificateMapper->expects(self::never())
+			->method('insert');
+		$this->auditLogger->expects(self::never())
+			->method('smimeCertificateCreated');
+
+		$this->expectException(ServiceException::class);
+
+		$this->smimeService->createCertificate('user', $rawCert, $rawKey);
+	}
+
+	public function testDeleteCertificate(): void {
+		$certificate = $this->getTestCertificate('user@imap.localhost');
+		$this->certificateMapper->expects(self::once())
+			->method('find')
+			->with(42, 'user')
+			->willReturn($certificate);
+		$this->certificateMapper->expects(self::once())
+			->method('delete')
+			->with($certificate);
+		$this->auditLogger->expects(self::once())
+			->method('smimeCertificateDeleted')
+			->with($certificate);
+
+		$this->smimeService->deleteCertificate(42, 'user');
+	}
+
 	public function testEnrichCertificateOrError(): void {
 		$certificate = $this->getTestCertificate('user@imap.localhost');
 		$this->crypto->method('decrypt')->willReturnArgument(0);
@@ -702,5 +764,34 @@ final class SmimeServiceTest extends TestCase {
 		);
 		$this->assertTrue($decryptionResult->isSigned());
 		$this->assertTrue($decryptionResult->isSignatureValid());
+	}
+
+	public function testDecryptMimePartTextWithOpenPgpSignedMessage(): void {
+		$certificate = $this->getTestCertificate('user@imap.localhost');
+		$text = new Horde_Mime_Part();
+		$text->setType('text/plain');
+		$text->setContents('Signed with OpenPGP');
+		$signature = new Horde_Mime_Part();
+		$signature->setType('application/pgp-signature');
+		$signature->setName('signature.asc');
+		$signature->setContents('-----BEGIN PGP SIGNATURE-----');
+		$signed = new Horde_Mime_Part();
+		$signed->setType('multipart/signed');
+		$signed->setContentTypeParameter('protocol', 'application/pgp-signature');
+		$signed[] = $text;
+		$signed[] = $signature;
+		$this->mockDecryptionDependencies();
+		$encrypted = $this->smimeService->encryptMimePart($signed, [$certificate])->toString([
+			'canonical' => true,
+			'headers' => true,
+			'encode' => Horde_Mime_Part::ENCODE_8BIT,
+		]);
+
+		$result = $this->smimeService->decryptMimePartText($encrypted, $certificate);
+
+		$this->assertTrue($result->isEncrypted());
+		$this->assertFalse($result->isSigned());
+		$this->assertFalse($result->isSignatureValid());
+		$this->assertStringContainsString('Signed with OpenPGP', $result->getDecryptedMessage());
 	}
 }

@@ -19,6 +19,7 @@ use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\Attachment\AttachmentService;
 use OCA\Mail\Service\Avatar\Avatar;
 use OCA\Mail\Service\AvatarService;
+use OCA\Mail\Service\GovernanceLabelService;
 use Psr\Log\LoggerInterface;
 use function array_chunk;
 use function array_filter;
@@ -35,6 +36,7 @@ class PreviewEnhancer {
 		private LoggerInterface $logger,
 		private AvatarService $avatarService,
 		private AttachmentService $attachmentService,
+		private GovernanceLabelService $governanceLabelService,
 	) {
 	}
 
@@ -117,6 +119,9 @@ class PreviewEnhancer {
 				$message->setImipMessage($structureData->isImipMessage());
 				$message->setEncrypted($structureData->isEncrypted());
 				$message->setMentionsMe($structureData->getMentionsMe());
+				$governance = $this->governanceLabelService->parseHeader($structureData->getGovernanceHeader());
+				$message->setGovernanceRef($governance['ref'] ?? null);
+				$message->setGovernanceSender($governance['sender'] ?? null);
 			}
 
 			$this->mapper->updatePreviewDataBulk(...$chunk);

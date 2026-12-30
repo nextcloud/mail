@@ -47,7 +47,7 @@ final class FilterControllerTest extends TestCase {
 		);
 	}
 
-	public function testUpdateFiltersLogsDelegatedAction(): void {
+	public function testUpdateFilters(): void {
 		$accountId = 42;
 		$mailAccount = new MailAccount();
 		$mailAccount->setUserId($this->userId);
@@ -59,16 +59,13 @@ final class FilterControllerTest extends TestCase {
 		$this->filterService->expects(self::once())
 			->method('update')
 			->with($mailAccount, ['filter1']);
-		$this->delegationService->expects(self::once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId updated account: $accountId 's filters  on behalf of $this->userId");
 
 		$response = $this->controller->updateFilters($accountId, ['filter1']);
 
 		self::assertEquals(Http::STATUS_OK, $response->getStatus());
 	}
 
-	public function testUpdateFiltersNotFoundDoesNotLog(): void {
+	public function testUpdateFiltersNotFound(): void {
 		$accountId = 42;
 		$mailAccount = new MailAccount();
 		$mailAccount->setUserId('someone-else');
@@ -79,8 +76,6 @@ final class FilterControllerTest extends TestCase {
 			->willReturn($account);
 		$this->filterService->expects(self::never())
 			->method('update');
-		$this->delegationService->expects(self::never())
-			->method('logDelegatedAction');
 
 		$response = $this->controller->updateFilters($accountId, []);
 

@@ -3,17 +3,13 @@
  * SPDX-FileCopyrightText: 2013-2016 ownCLoud, Inc.
  * SPDX-License-Identifier: AGPL-3.0-only
  */
+
+@use 'commons.scss';
+
 .container {
 	position: relative;
 	width: 100%;
 	height: 100%;
-}
-
-.mail-button-row {
-	display: flex;
-	flex-direction: row;
-	gap: var(--default-grid-baseline);
-	margin-top: var(--default-grid-baseline);
 }
 
 #mail-settings {

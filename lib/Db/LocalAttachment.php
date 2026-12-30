@@ -17,7 +17,6 @@ use ReturnTypeWillChange;
  * @method string getUserId()
  * @method void setUserId(string $userId)
  * @method string getFileName()
- * @method void setFileName(string $fileName)
  * @method string getMimeType()
  * @method void setMimeType(string $mimeType)
  * @method string|null getContentId()
@@ -33,6 +32,8 @@ class LocalAttachment extends Entity implements JsonSerializable {
 	public const DISPOSITION_ATTACHMENT = 'attachment';
 	public const DISPOSITION_INLINE = 'inline';
 	public const DISPOSITION_OMIT = null;
+	public const FILE_NAME_MAX_LENGTH = 255;
+	private const FILE_EXTENSION_MAX_LENGTH = 16;
 
 	/** @var string */
 	protected $userId;
@@ -54,6 +55,24 @@ class LocalAttachment extends Entity implements JsonSerializable {
 
 	/** @var int|null */
 	protected $localMessageId;
+
+	public function setFileName(string $fileName): void {
+		$this->setter('fileName', [self::truncateFileName($fileName)]);
+	}
+
+	private static function truncateFileName(string $fileName): string {
+		if (mb_strlen($fileName) <= self::FILE_NAME_MAX_LENGTH) {
+			return $fileName;
+		}
+
+		$dot = mb_strrpos($fileName, '.');
+		$extension = $dot === false || $dot === 0 ? '' : mb_substr($fileName, $dot);
+		if ($extension === '' || mb_strlen($extension) > self::FILE_EXTENSION_MAX_LENGTH) {
+			return mb_substr($fileName, 0, self::FILE_NAME_MAX_LENGTH);
+		}
+
+		return mb_substr($fileName, 0, self::FILE_NAME_MAX_LENGTH - mb_strlen($extension)) . $extension;
+	}
 
 	#[\Override]
 	#[ReturnTypeWillChange]

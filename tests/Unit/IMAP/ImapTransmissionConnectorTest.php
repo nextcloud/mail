@@ -17,6 +17,7 @@ use Horde_Mail_Transport;
 use Horde_Mail_Transport_Null;
 use Horde_Smtp_Exception;
 use Horde_Smtp_Exception_Recipients;
+use InvalidArgumentException;
 use OCA\Mail\Account;
 use OCA\Mail\Address;
 use OCA\Mail\AddressList;
@@ -36,6 +37,7 @@ use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\Attachment\AttachmentService;
 use OCA\Mail\Service\DataUri\DataUriParser;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\MimeMessage;
 use OCA\Mail\Service\SmimeService;
 use OCA\Mail\Service\TransmissionService;
@@ -61,6 +63,7 @@ final class ImapTransmissionConnectorTest extends TestCase {
 	private SmimeService&MockObject $smimeService;
 	private AttachmentService&MockObject $attachmentService;
 	private LoggerInterface&MockObject $logger;
+	private GovernanceLabelService&MockObject $governanceLabelService;
 	private ImapTransmissionConnector $connector;
 
 	protected function setUp(): void {
@@ -76,6 +79,7 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$this->smimeService = $this->createMock(SmimeService::class);
 		$this->attachmentService = $this->createMock(AttachmentService::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
+		$this->governanceLabelService = $this->createMock(GovernanceLabelService::class);
 
 		$this->connector = new ImapTransmissionConnector(
 			$this->protocolFactory,
@@ -88,6 +92,7 @@ final class ImapTransmissionConnectorTest extends TestCase {
 			$this->smimeService,
 			$this->attachmentService,
 			$this->logger,
+			$this->governanceLabelService,
 		);
 	}
 
@@ -123,6 +128,31 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$part = $this->callPrivate('buildAttachmentMimePart', [$account, ['id' => 1, 'type' => 'local']]);
 
 		$this->assertEquals('test.txt', $part->getContentTypeParameter('name'));
+	}
+
+	public function testBuildAttachmentMimePartKeepsNonAsciiFileName(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setUserId('bob');
+		$account = new Account($mailAccount);
+
+		$attachment = new LocalAttachment();
+		$attachment->setFileName('Договор.txt');
+		$attachment->setMimeType('text/plain');
+		$attachment->setDisposition(LocalAttachment::DISPOSITION_ATTACHMENT);
+
+		$file = new InMemoryFile(
+			'Договор.txt',
+			"Hello, I'm a test file."
+		);
+
+		$this->attachmentService->expects(self::once())
+			->method('getAttachment')
+			->willReturn([$attachment, $file]);
+
+		$part = $this->callPrivate('buildAttachmentMimePart', [$account, ['id' => 1, 'type' => 'local']]);
+		$headers = $part->addMimeHeaders()->toString(['charset' => $part->getHeaderCharset()]);
+
+		$this->assertStringContainsString("filename*=utf-8''%D0%94%D0%BE%D0%B3%D0%BE%D0%B2%D0%BE%D1%80.txt", (string)$headers);
 	}
 
 	public function testBuildAttachmentMimePartInlineWithContentId(): void {
@@ -179,7 +209,6 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$mailAccount->setUserId('bob');
 		$account = new Account($mailAccount);
 		$attachment = new LocalAttachment();
-		$attachment->setFileName(null);
 		$attachment->setMimeType('text/calendar; method=REQUEST; charset="utf-8"; name=event.ics');
 		// iMIP attachments must not carry a Content-Disposition header.
 		// See https://github.com/nextcloud/mail/issues/10416
@@ -205,7 +234,6 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$mailAccount->setUserId('bob');
 		$account = new Account($mailAccount);
 		$attachment = new LocalAttachment();
-		$attachment->setFileName(null);
 		$attachment->setMimeType('text/calendar; method=REQUEST; charset="utf-8"; name=event.ics');
 		// iMIP attachments must not carry a Content-Disposition header.
 		// See https://github.com/nextcloud/mail/issues/10416
@@ -498,7 +526,7 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$this->assertStringContainsString('Attachment contents', (string)$capturedRaw);
 	}
 
-	private function prepareAiGeneratedMessage(): array {
+	private function prepareMessage(?AddressList $to = null): array {
 		$mailAccount = new MailAccount();
 		$mailAccount->setUserId('bob');
 		$mailAccount->setName('Bob');
@@ -510,12 +538,12 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$localMessage->setSubject('Hello');
 		$localMessage->setBodyPlain('Body');
 		$localMessage->setHtml(false);
-		$localMessage->setAiGenerated(true);
 		$localMessage->setStatus(LocalMessage::STATUS_RAW);
 
+		$to ??= new AddressList([Address::fromRaw('Alice', 'alice@example.com')]);
 		$this->transmissionService->method('getAddressList')
 			->willReturnCallback(static fn (LocalMessage $message, int $type) => $type === Recipient::TYPE_TO
-				? new AddressList([Address::fromRaw('Alice', 'alice@example.com')])
+				? $to
 				: new AddressList([]));
 		$this->transmissionService->method('getAttachments')
 			->willReturn([]);
@@ -527,8 +555,15 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		return [$account, $mailbox, $localMessage];
 	}
 
+	private function prepareAiGeneratedMessage(): array {
+		$prepared = $this->prepareMessage();
+		$prepared[2]->setAiGenerated(true);
+		return $prepared;
+	}
+
 	public function testSendMessageAddsAiGeneratedHeader(): void {
-		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		[$account, $sentMailbox, $localMessage] = $this->prepareMessage();
+		$localMessage->setAiGenerated(true);
 		$this->smtpClientFactory->method('create')
 			->willReturn(new Horde_Mail_Transport_Null());
 		$this->messageMapper->expects(self::once())
@@ -538,6 +573,35 @@ final class ImapTransmissionConnectorTest extends TestCase {
 
 		$this->assertSame(LocalMessage::STATUS_PROCESSED, $localMessage->getStatus());
 		$this->assertStringContainsString(LocalMessage::HEADER_AI_GENERATED . ': 1', (string)$localMessage->getRaw());
+	}
+
+	public function testSendMessageAddsGovernanceHeader(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$localMessage->setGovernanceLabelId('42');
+		$localMessage->setGovernanceRef('abcdefghijklmnopqrstuvwxyz012345');
+		$this->smtpClientFactory->method('create')
+			->willReturn(new Horde_Mail_Transport_Null());
+		$this->governanceLabelService->expects(self::once())
+			->method('buildHeaderValue')
+			->with('abcdefghijklmnopqrstuvwxyz012345', 'bob')
+			->willReturn('ref=abcdefghijklmnopqrstuvwxyz012345; by=bob; sig=00');
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$unfolded = preg_replace('/\r?\n(?=[ \t])/', '', (string)$localMessage->getRaw());
+		$this->assertStringContainsString(GovernanceLabelService::HEADER . ': ref=abcdefghijklmnopqrstuvwxyz012345; by=bob; sig=00', (string)$unfolded);
+	}
+
+	public function testSendMessageWithoutGovernanceLabel(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$this->smtpClientFactory->method('create')
+			->willReturn(new Horde_Mail_Transport_Null());
+		$this->governanceLabelService->expects(self::never())
+			->method('buildHeaderValue');
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertStringNotContainsString(GovernanceLabelService::HEADER, (string)$localMessage->getRaw());
 	}
 
 	public function testSendMessageWithoutSentCopy(): void {
@@ -623,6 +687,75 @@ final class ImapTransmissionConnectorTest extends TestCase {
 
 		$this->assertSame(LocalMessage::STATUS_ERROR, $localMessage->getStatus());
 		$this->assertSame(['nobody@example.com'], $localMessage->getRejectedRecipients());
+	}
+
+	private function transportRefusingInternationalizedData(): Horde_Mail_Transport {
+		$transport = $this->createMock(Horde_Mail_Transport::class);
+		$transport->method('send')
+			->willThrowException(new InvalidArgumentException('Server does not support sending internationalized header data.'));
+		return $transport;
+	}
+
+	public function testSendMessageInternationalizedRecipientUnsupported(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareMessage(new AddressList([
+			Address::fromRaw('Alice', 'alice@example.com'),
+			Address::fromRaw('Jörg', 'jörg@example.com'),
+		]));
+		$this->smtpClientFactory->method('create')
+			->willReturn($this->transportRefusingInternationalizedData());
+		$this->messageMapper->expects(self::never())
+			->method('save');
+		$this->logger->expects(self::once())
+			->method('error')
+			->with(
+				self::anything(),
+				self::callback(fn (array $context): bool => $context['accountId'] === $account->getId()
+					&& array_key_exists('localMessageId', $context)),
+			);
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_ERROR, $localMessage->getStatus());
+		$this->assertSame(['jörg@example.com'], $localMessage->getRejectedRecipients());
+	}
+
+	public function testSendMessageInternationalizedDomainIsNotReportedAsRejected(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareMessage(new AddressList([
+			Address::fromRaw('X', 'x@bücher.example'),
+			Address::fromRaw('Jörg', 'jörg@bücher.example'),
+		]));
+		$this->smtpClientFactory->method('create')
+			->willReturn($this->transportRefusingInternationalizedData());
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_ERROR, $localMessage->getStatus());
+		$this->assertSame(['jörg@bücher.example'], $localMessage->getRejectedRecipients());
+	}
+
+	public function testSendMessageUnsupportedDataWithoutInternationalizedRecipient(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareMessage();
+		$this->smtpClientFactory->method('create')
+			->willReturn($this->transportRefusingInternationalizedData());
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_ERROR, $localMessage->getStatus());
+		$this->assertSame([], $localMessage->getRejectedRecipients());
+	}
+
+	public function testSendMessageInternationalizedRecipientSupported(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareMessage(new AddressList([
+			Address::fromRaw('Jörg', 'jörg@example.com'),
+		]));
+		$account->getMailAccount()->setSaveSentCopy(false);
+		$this->smtpClientFactory->method('create')
+			->willReturn(new Horde_Mail_Transport_Null());
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_PROCESSED, $localMessage->getStatus());
+		$this->assertSame([], $localMessage->getRejectedRecipients());
 	}
 
 	public function testSendMessageTemporaryRecipientFailureIsNotReportedAsRejected(): void {
@@ -715,6 +848,7 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
 		$smtpException = new Horde_Smtp_Exception('Mailbox full');
 		$smtpException->setSmtpCode(552);
+		$smtpException->setEnhancedSmtpCode('5.2.2');
 		$this->smtpClientFactory->method('create')
 			->willReturn($this->transportFailingWith($smtpException));
 		$this->logger->expects(self::once())
@@ -730,6 +864,45 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
 
 		$this->assertSame(LocalMessage::STATUS_SMPT_SEND_FAIL, $localMessage->getStatus());
+	}
+
+	/**
+	 * @dataProvider dataMessageTooLarge
+	 */
+	public function testSendMessageTooLarge(string $enhancedCode): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$smtpException = new Horde_Smtp_Exception('Message size exceeds fixed limit');
+		$smtpException->setSmtpCode(552);
+		$smtpException->setEnhancedSmtpCode($enhancedCode);
+		$this->smtpClientFactory->method('create')
+			->willReturn($this->transportFailingWith($smtpException));
+		$this->logger->expects(self::once())
+			->method('error')
+			->with(self::stringStartsWith('SMTP error: '), self::anything());
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_MESSAGE_TOO_LARGE, $localMessage->getStatus());
+	}
+
+	public function testSendMessageTooLargeForRecipient(): void {
+		[$account, $sentMailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$smtpException = new Horde_Smtp_Exception_Recipients('Message too large for this recipient');
+		$smtpException->setSmtpCode(552);
+		$smtpException->setEnhancedSmtpCode('5.2.3');
+		$smtpException->recipients = ['alice@example.com'];
+		$this->smtpClientFactory->method('create')
+			->willReturn($this->transportFailingWith($smtpException));
+
+		$this->connector->sendMessage($account, $localMessage, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_MESSAGE_TOO_LARGE, $localMessage->getStatus());
+		$this->assertSame(['alice@example.com'], $localMessage->getRejectedRecipients());
+	}
+
+	public static function dataMessageTooLarge(): \Iterator {
+		yield 'message too big for system' => ['5.3.4'];
+		yield 'message length exceeds administrative limit' => ['5.2.3'];
 	}
 
 	public function testSendMessageRetriableSmtpErrorIsLoggedAsInfoOnRetry(): void {
@@ -802,7 +975,8 @@ final class ImapTransmissionConnectorTest extends TestCase {
 	}
 
 	public function testSaveMessageAddsAiGeneratedHeader(): void {
-		[$account, $mailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		[$account, $mailbox, $localMessage] = $this->prepareMessage();
+		$localMessage->setAiGenerated(true);
 		$capturedRaw = null;
 		$this->messageMapper->expects(self::once())
 			->method('save')
@@ -814,6 +988,43 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$this->connector->saveMessage($account, $mailbox, $localMessage);
 
 		$this->assertStringContainsString(LocalMessage::HEADER_AI_GENERATED . ': 1', (string)$capturedRaw);
+	}
+
+	public function testSaveMessageAddsGovernanceDraftHeader(): void {
+		[$account, $mailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$this->governanceLabelService->expects(self::once())
+			->method('buildDraftHeaderValue')
+			->with($localMessage, 'bob')
+			->willReturn('label=42; reason=; sources=; by=bob; sig=00');
+		$capturedRaw = null;
+		$this->messageMapper->expects(self::once())
+			->method('save')
+			->willReturnCallback(function ($client, $mailboxArg, string $raw) use (&$capturedRaw) {
+				$capturedRaw = $raw;
+				return 1;
+			});
+
+		$this->connector->saveMessage($account, $mailbox, $localMessage);
+
+		$unfolded = preg_replace('/\r?\n(?=[ \t])/', '', (string)$capturedRaw);
+		$this->assertStringContainsString(GovernanceLabelService::DRAFT_HEADER . ': label=42; reason=; sources=; by=bob; sig=00', (string)$unfolded);
+	}
+
+	public function testSaveMessageWithoutGovernanceLabel(): void {
+		[$account, $mailbox, $localMessage] = $this->prepareAiGeneratedMessage();
+		$this->governanceLabelService->method('buildDraftHeaderValue')
+			->willReturn(null);
+		$capturedRaw = null;
+		$this->messageMapper->expects(self::once())
+			->method('save')
+			->willReturnCallback(function ($client, $mailboxArg, string $raw) use (&$capturedRaw) {
+				$capturedRaw = $raw;
+				return 1;
+			});
+
+		$this->connector->saveMessage($account, $mailbox, $localMessage);
+
+		$this->assertStringNotContainsString(GovernanceLabelService::DRAFT_HEADER, (string)$capturedRaw);
 	}
 
 	public function testSaveMessageKeepsBcc(): void {
@@ -930,5 +1141,22 @@ final class ImapTransmissionConnectorTest extends TestCase {
 		$this->expectExceptionMessage('Message "1" not found.');
 
 		$this->connector->sendMdn($this->imapAccount(), $mailbox, $message);
+	}
+
+	public function testSaveMessageAddsReplyHeaders(): void {
+		[$account, $mailbox, $localMessage] = $this->prepareMessage();
+		$localMessage->setInReplyToMessageId('<original@example.com>');
+		$capturedRaw = null;
+		$this->messageMapper->expects(self::once())
+			->method('save')
+			->willReturnCallback(function ($client, $mailboxArg, string $raw) use (&$capturedRaw) {
+				$capturedRaw = $raw;
+				return 1;
+			});
+
+		$this->connector->saveMessage($account, $mailbox, $localMessage, ['$draft']);
+
+		$this->assertMatchesRegularExpression('/^In-Reply-To: <original@example\.com>$/mi', $capturedRaw);
+		$this->assertMatchesRegularExpression('/^References: <original@example\.com>$/mi', $capturedRaw);
 	}
 }

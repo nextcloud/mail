@@ -111,6 +111,17 @@ final class LocalMessageMapperTest extends TestCase {
 		$this->mapper->findById(1337, $this->account->getUserId(), LocalMessage::TYPE_DRAFT);
 	}
 
+	public function testFindGovernanceRefsByUserId(): void {
+		$this->entity->setGovernanceRef(str_repeat('a', 32));
+		$this->mapper->update($this->entity);
+
+		$own = $this->mapper->findGovernanceRefsByUserId($this->getTestAccountUserId(), [str_repeat('a', 32), str_repeat('b', 32)]);
+		$foreign = $this->mapper->findGovernanceRefsByUserId('someone-else', [str_repeat('a', 32)]);
+
+		$this->assertSame([str_repeat('a', 32)], $own);
+		$this->assertSame([], $foreign);
+	}
+
 	/**
 	 * @depends testFindById
 	 */

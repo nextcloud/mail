@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { getFirstDay } from '@nextcloud/l10n'
+import { getFirstDay, t } from '@nextcloud/l10n'
 
 export function groupEnvelopesByDate(envelopes, syncTimestamp, sortOrder = 'newest') {
 	const now = new Date(syncTimestamp)
@@ -87,4 +87,29 @@ export function groupEnvelopesByDate(envelopes, syncTimestamp, sortOrder = 'newe
 	return groupOrder
 		.filter((label) => groups[label] && groups[label].length > 0)
 		.map((label) => [label, groups[label]])
+}
+
+/**
+ * Human readable name of a group produced by groupEnvelopesByDate
+ *
+ * @param {string} label group label
+ * @return {string}
+ */
+export function getGroupLabel(label) {
+	switch (label) {
+		case 'lastHour':
+			return t('mail', 'Last hour')
+		case 'today':
+			return t('mail', 'Today')
+		case 'yesterday':
+			return t('mail', 'Yesterday')
+		case 'thisWeek':
+			return t('mail', 'This week')
+		case 'lastWeek':
+			return t('mail', 'Last week')
+		case 'lastMonth':
+			return t('mail', 'Last month')
+		default:
+			return label
+	}
 }

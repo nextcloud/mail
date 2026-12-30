@@ -11,6 +11,7 @@ namespace OCA\Mail\Tests\Unit\Integration\OidcIntegration;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Account;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\OidcProvider;
 use OCA\Mail\Db\OidcProviderMapper;
@@ -37,6 +38,7 @@ abstract class OidcIntegrationTestCase extends TestCase {
 	protected IURLGenerator&MockObject $urlGenerator;
 	protected OidcProviderMapper&MockObject $providerMapper;
 	protected LoggerInterface&MockObject $logger;
+	protected AuditLogger&MockObject $auditLogger;
 	protected ICache&MockObject $cache;
 	protected OidcIntegration $integration;
 
@@ -49,6 +51,7 @@ abstract class OidcIntegrationTestCase extends TestCase {
 		$this->urlGenerator = $this->createMock(IURLGenerator::class);
 		$this->providerMapper = $this->createMock(OidcProviderMapper::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 		$this->cache = $this->createMock(ICache::class);
 
 		$cacheFactory = $this->createMock(ICacheFactory::class);
@@ -62,6 +65,7 @@ abstract class OidcIntegrationTestCase extends TestCase {
 			$this->providerMapper,
 			$this->logger,
 			$cacheFactory,
+			$this->auditLogger,
 		);
 	}
 

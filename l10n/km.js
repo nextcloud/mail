@@ -5,6 +5,7 @@ OC.L10N.register(
     "Work" : "ធ្វើការ",
     "Personal" : "ផ្ទាល់​ខ្លួន",
     "Mail" : "សំបុត្រ",
+    "Email" : "អ៊ីមែល",
     "Save" : "រក្សាទុក",
     "Connect" : "ភ្ជាប់",
     "Name" : "ឈ្មោះ",
@@ -25,14 +26,13 @@ OC.L10N.register(
     "Select" : "Select",
     "Comment" : "មតិ",
     "Remove" : "ដកចេញ",
-    "Today" : "ថ្ងៃ​នេះ",
-    "Yesterday" : "ម្សិលមិញ",
     "Choose" : "ជ្រើស",
     "Favorites" : "Favorites",
     "Other" : "ផ្សេងៗ",
     "Move" : "Move",
     "Folder name" : "ឈ្មោះ​ថត",
     "Rename" : "ប្ដូរ​ឈ្មោះ",
+    "Retry" : "Retry",
     "Add" : "បញ្ចូល",
     "Collapse" : "បត់បង្រួម",
     "Close" : "បិទ",
@@ -58,6 +58,8 @@ OC.L10N.register(
     "Inbox" : "ក្នុង​ប្រអប់សារ",
     "Junk" : "ព្រៃ",
     "Sent" : "ផ្ញើ",
-    "Trash" : "ធុង​សំរាម"
+    "Trash" : "ធុង​សំរាម",
+    "Today" : "ថ្ងៃ​នេះ",
+    "Yesterday" : "ម្សិលមិញ"
 },
 "nplurals=1; plural=0;");

@@ -25,6 +25,7 @@ use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\Classification\ClassificationSettingsService;
 use OCA\Mail\Service\ContextChat\ContextChatSettingsService;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\InternalAddressService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\OutboxService;
@@ -95,6 +96,7 @@ class PageController extends Controller {
 		private ClassificationSettingsService $classificationSettingsService,
 		private IAppConfig $appConfig,
 		private OidcIntegration $oidcIntegration,
+		private GovernanceLabelService $governanceLabelService,
 		private MicrosoftIntegration $microsoftIntegration,
 		private ProvisioningManager $provisioningManager,
 	) {
@@ -135,12 +137,18 @@ class PageController extends Controller {
 			$this->config->getSystemValue('debug', false)
 		);
 
+		// A delegate labels a mail with the labels of the account owner, never their own, so they can do
+		// exactly what the owner can. The label is assigned as the owner when the mail is sent.
+		$labelsByOwner = [$this->userId => $this->governanceLabelService->getAssignableLabels($this->userId)];
+		$governanceLabels = [];
+
 		$mailAccounts = $this->accountService->findByUserId($this->userId);
 		$accountsJson = [];
 		foreach ($mailAccounts as $mailAccount) {
 			$json = $mailAccount->jsonSerialize();
 			$json['isDelegated'] = false;
 			$json['isDisabled'] = $this->provisioningManager->isMissingPassword($mailAccount);
+			$governanceLabels[$mailAccount->getId()] = $labelsByOwner[$this->userId];
 			$json['aliases'] = $this->aliasesService->findAll($mailAccount->getId(),
 				$this->userId);
 			try {
@@ -161,6 +169,9 @@ class PageController extends Controller {
 		foreach ($delegatedAccounts as $delegatedAccount) {
 			$json = $delegatedAccount->jsonSerialize();
 			$json['isDelegated'] = true;
+			$ownerId = $delegatedAccount->getUserId();
+			$labelsByOwner[$ownerId] ??= $this->governanceLabelService->getAssignableLabels($ownerId);
+			$governanceLabels[$delegatedAccount->getId()] = $labelsByOwner[$ownerId];
 			$json['aliases'] = $this->aliasesService->findAll($delegatedAccount->getId(),
 				$delegatedAccount->getUserId());
 			try {
@@ -180,6 +191,10 @@ class PageController extends Controller {
 		$this->initialStateService->provideInitialState(
 			'accounts',
 			$accountsJson
+		);
+		$this->initialStateService->provideInitialState(
+			'governance-labels',
+			$governanceLabels,
 		);
 		$this->initialStateService->provideInitialState(
 			'account-settings',

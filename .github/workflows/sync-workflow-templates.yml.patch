@@ -9,7 +9,7 @@ index 40d39e1fa..b03f8abb1 100644
 -          - 'stable35'
 -          - 'stable34'
 -          - 'stable33'
-+          - 'stable5.13'
++          - 'stable6.0'
  
      name: Update workflows in ${{ matrix.branches }}
  

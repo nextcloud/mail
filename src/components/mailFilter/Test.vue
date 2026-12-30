@@ -101,8 +101,11 @@ export default {
 
 			operators: [
 				MailFilterConditionOperator.Is,
+				MailFilterConditionOperator.NotIs,
 				MailFilterConditionOperator.Contains,
+				MailFilterConditionOperator.NotContains,
 				MailFilterConditionOperator.Matches,
+				MailFilterConditionOperator.NotMatches,
 			],
 		}
 	},
@@ -150,10 +153,16 @@ export default {
 			switch (field) {
 				case MailFilterConditionOperator.Is:
 					return t('mail', 'is exactly')
+				case MailFilterConditionOperator.NotIs:
+					return t('mail', 'is not')
 				case MailFilterConditionOperator.Contains:
 					return t('mail', 'contains')
+				case MailFilterConditionOperator.NotContains:
+					return t('mail', 'does not contain')
 				case MailFilterConditionOperator.Matches:
 					return t('mail', 'matches')
+				case MailFilterConditionOperator.NotMatches:
+					return t('mail', 'does not match')
 			}
 			return field
 		},

@@ -32,6 +32,7 @@ use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Html\Parser;
 use OCA\Mail\IMAP\Charset\Converter;
 use OCA\Mail\Model\IMAPMessage;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\SmimeService;
 use OCA\Mail\Support\PerformanceLoggerTask;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -802,6 +803,7 @@ class MessageMapper {
 		}
 
 		$mimePart = new Horde_Mime_Part();
+		$mimePart->setMimeId($attachmentId);
 
 		$contentId = $mimeHeaders['content-id']?->value_single;
 		if ($contentId !== null) {
@@ -906,6 +908,10 @@ class MessageMapper {
 				$isEncrypted = true;
 			}
 
+			/** @var Horde_Mime_Headers $messageHeaders */
+			$messageHeaders = $fetchData->getHeaderText('0', Horde_Imap_Client_Data_Fetch::HEADER_PARSE);
+			$governanceHeader = $messageHeaders->getHeader(GovernanceLabelService::HEADER)?->value_single;
+
 			$structure = $fetchData->getStructure();
 
 			/** @var Horde_Mime_Part $part */
@@ -930,7 +936,7 @@ class MessageMapper {
 			$textBodyId = $structure->findBody() ?? $structure->findBody('text');
 			$htmlBodyId = $structure->findBody('html');
 			if ($textBodyId === null && $htmlBodyId === null) {
-				return new MessageStructureData($hasAttachments, $text, $isImipMessage, $isEncrypted, false);
+				return new MessageStructureData($hasAttachments, $text, $isImipMessage, $isEncrypted, false, $governanceHeader);
 			}
 			$partsQuery = new Horde_Imap_Client_Fetch_Query();
 			if ($htmlBodyId !== null) {
@@ -956,7 +962,7 @@ class MessageMapper {
 			$part = $parts[$fetchData->getUid()];
 			// This is sus - why does this even happen? A delete / move in the middle of this processing?
 			if ($part === null) {
-				return new MessageStructureData($hasAttachments, $text, $isImipMessage, $isEncrypted, false);
+				return new MessageStructureData($hasAttachments, $text, $isImipMessage, $isEncrypted, false, $governanceHeader);
 			}
 
 			/** Convert a given binary body to utf-8 according to the applicable
@@ -1009,6 +1015,7 @@ class MessageMapper {
 					$isImipMessage,
 					$isEncrypted,
 					$mentionsUser,
+					$governanceHeader,
 				);
 			}
 
@@ -1021,9 +1028,10 @@ class MessageMapper {
 					$isImipMessage,
 					$isEncrypted,
 					false,
+					$governanceHeader,
 				);
 			}
-			return new MessageStructureData($hasAttachments, $text, $isImipMessage, $isEncrypted, false);
+			return new MessageStructureData($hasAttachments, $text, $isImipMessage, $isEncrypted, false, $governanceHeader);
 		}, iterator_to_array($structures->getIterator()));
 	}
 	private function checkLinks(string $body, string $mailAddress) : bool {

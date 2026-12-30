@@ -13,6 +13,7 @@ namespace OCA\Mail\Controller;
 use Exception;
 use OC\Security\CSP\ContentSecurityPolicyNonceManager;
 use OCA\Mail\Attachment;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Contracts\IDkimService;
 use OCA\Mail\Contracts\IMailSearch;
 use OCA\Mail\Contracts\ITrustedSenderService;
@@ -27,6 +28,7 @@ use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\DelegationService;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\ItineraryService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\SmimeService;
@@ -88,7 +90,9 @@ class MessagesController extends Controller {
 		private AiIntegrationsService $aiIntegrationService,
 		private ICacheFactory $cacheFactory,
 		private DelegationService $delegationService,
+		private AuditLogger $auditLogger,
 		private IAppManager $appManager,
+		private GovernanceLabelService $governanceLabelService,
 	) {
 		parent::__construct($appName, $request);
 		$this->l10n = $l10n;
@@ -235,6 +239,12 @@ class MessagesController extends Controller {
 		$json['accountId'] = $account->getId();
 		$json['mailboxId'] = $mailbox->getId();
 		$json['databaseId'] = $message->getId();
+		$draftLabel = $this->governanceLabelService->parseDraftHeader($imapMessage->getGovernanceDraftHeader(), $effectiveUserId);
+		$json['governanceDraftLabel'] = $draftLabel === null ? null : [
+			'id' => $draftLabel['labelId'],
+			'reason' => $draftLabel['labelReason'],
+			'locked' => $draftLabel['sourceRefs'] !== [],
+		];
 
 		$smimeData = new SmimeData();
 		$smimeData->setIsEncrypted($message->isEncrypted() || $imapMessage->isEncrypted());
@@ -354,7 +364,10 @@ class MessagesController extends Controller {
 			return new JSONResponse([], Http::STATUS_NOT_FOUND);
 		}
 
-		return new JSONResponse($this->mailManager->getThread($account, (string)$message->getThreadRootId()));
+		$thread = $this->mailManager->getThread($account, (string)$message->getThreadRootId());
+		$this->governanceLabelService->applyAssignedLabels($effectiveUserId, $thread);
+
+		return new JSONResponse($thread);
 	}
 
 	/**
@@ -393,7 +406,7 @@ class MessagesController extends Controller {
 			$dstMailbox
 		);
 
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId moved message <$id> to mailbox <$destFolderId> on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedMessageMoved($this->userId, $effectiveUserId, $id, $destFolderId);
 
 		return new JSONResponse();
 	}
@@ -427,7 +440,7 @@ class MessagesController extends Controller {
 		$this->delegationService->assertMailboxAccess($destMailboxId, $this->userId);
 
 		$this->snoozeService->snoozeMessage($message, $unixTimestamp, $srcAccount, $srcMailbox, $dstAccount, $dstMailbox);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId snoozed message <$id> to <$unixTimestamp> on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedMessageSnoozed($this->userId, $effectiveUserId, $id, $unixTimestamp);
 
 		return new JSONResponse();
 	}
@@ -453,7 +466,7 @@ class MessagesController extends Controller {
 		}
 
 		$this->snoozeService->unSnoozeMessage($message, $effectiveUserId);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId unsnoozed message <$id> on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedMessageUnsnoozed($this->userId, $effectiveUserId, $id);
 
 		return new JSONResponse();
 	}
@@ -915,10 +928,9 @@ class MessagesController extends Controller {
 		foreach ($flags as $flag => $value) {
 			$value = filter_var($value, FILTER_VALIDATE_BOOLEAN);
 			$this->mailManager->flagMessages($account, $mailbox, $flag, $value, $message);
-			$flagChanges[] = "$flag=" . ($value ? 'true' : 'false');
+			$flagChanges[$flag] = $value;
 		}
-		$flagsSummary = implode(', ', $flagChanges);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId updated flags on message <$id> with [$flagsSummary] on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedMessageFlagsUpdated($this->userId, $effectiveUserId, $id, $flagChanges);
 		return new JSONResponse();
 	}
 
@@ -953,7 +965,7 @@ class MessagesController extends Controller {
 		}
 
 		$this->mailManager->tagMessages($account, $mailbox, $tag, true, $message);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId added tag <$imapLabel> on message <$id> on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedMessageTagAssigned($this->userId, $effectiveUserId, $id, $imapLabel);
 		return new JSONResponse($tag);
 	}
 
@@ -988,7 +1000,7 @@ class MessagesController extends Controller {
 		}
 
 		$this->mailManager->tagMessages($account, $mailbox, $tag, false, $message);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId removed tag <$imapLabel> on message <$id> on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedMessageTagUnassigned($this->userId, $effectiveUserId, $id, $imapLabel);
 		return new JSONResponse($tag);
 	}
 
@@ -1020,7 +1032,7 @@ class MessagesController extends Controller {
 			$mailbox,
 			$message
 		);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId deleted message <$id> on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedMessageDeleted($this->userId, $effectiveUserId, $id);
 		return new JSONResponse();
 	}
 

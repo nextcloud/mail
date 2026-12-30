@@ -102,6 +102,10 @@ export default function initAfterAppCreation() {
 		key: 'modal-size',
 		value: preferences['modal-size'],
 	})
+	mainStore.savePreferenceMutation({
+		key: 'reply-mode',
+		value: preferences['reply-mode'],
+	})
 
 	mainStore.setQuickActions(loadState('mail', 'quick-actions', []))
 
@@ -133,7 +137,7 @@ export default function initAfterAppCreation() {
 	})
 
 	tags.forEach((tag) => mainStore.addTagMutation({ tag }))
-	internalAddressesList.forEach((internalAddress) => mainStore.addInternalAddressMutation(internalAddress))
+	mainStore.setInternalAddressesMutation(internalAddressesList)
 
 	mainStore.setScheduledSendingDisabledMutation(disableScheduledSend)
 	mainStore.setSnoozeDisabledMutation(disableSnooze)

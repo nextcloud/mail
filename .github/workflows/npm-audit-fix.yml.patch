@@ -9,7 +9,7 @@ index f525f7ebc..0fbc89cdb 100644
 -          - 'stable35'
 -          - 'stable34'
 -          - 'stable33'
-+          - 'stable5.13'
++          - 'stable6.0'
  
      name: npm-audit-fix-${{ matrix.branches }}
  

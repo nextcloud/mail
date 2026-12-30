@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Mail\Service;
 
 use OCA\Mail\Account;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\AliasMapper;
 use OCA\Mail\Db\Delegation;
 use OCA\Mail\Db\DelegationMapper;
@@ -21,9 +22,7 @@ use OCA\Mail\Exception\DelegationExistsException;
 use OCA\Mail\Exception\DelegationForbiddenException;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
-use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IUserManager;
-use OCP\Log\Audit\CriticalActionPerformedEvent;
 use OCP\Notification\IManager;
 use OCP\Notification\IncompleteNotificationException;
 use Psr\Log\LoggerInterface;
@@ -40,7 +39,7 @@ class DelegationService {
 		private IUserManager $userManager,
 		private IManager $notificationManager,
 		private ITimeFactory $time,
-		private IEventDispatcher $eventDispatcher,
+		private AuditLogger $auditLogger,
 		private LoggerInterface $logger,
 	) {
 	}
@@ -58,6 +57,7 @@ class DelegationService {
 		$delegation->setAccountId($accountId);
 		$delegation->setUserId($userId);
 		$result = $this->delegationMapper->insert($delegation);
+		$this->auditLogger->delegationGranted($account, $userId);
 		$this->notify($userId, $currentUserId, $account, true);
 		return $result;
 	}
@@ -79,6 +79,7 @@ class DelegationService {
 			$accountId = $account->getId();
 			$delegation = $this->delegationMapper->find($accountId, $userId);
 			$this->delegationMapper->delete($delegation);
+			$this->auditLogger->delegationRevoked($account, $userId);
 			$this->notify($userId, $currentUserId, $account, false);
 		} catch (DoesNotExistException $e) {
 			// shouldn't end up here
@@ -166,6 +167,26 @@ class DelegationService {
 	}
 
 	/**
+	 * Assert that the current user may act on the accounts that forwarded messages and
+	 * attachments are copied from. The account owner may forward between all of their
+	 * accounts, a delegate only from the accounts delegated to them.
+	 *
+	 * @param array<array-key, mixed> $attachments attachments of a draft or outbox request
+	 * @throws DoesNotExistException
+	 * @throws DelegationForbiddenException
+	 */
+	public function assertAttachmentSourceAccess(array $attachments, string $currentUserId): void {
+		foreach ($attachments as $attachment) {
+			$type = $attachment['type'] ?? null;
+			if (($type === 'message' || $type === 'message/rfc822') && isset($attachment['id'])) {
+				$this->assertMessageAccess((int)$attachment['id'], $currentUserId);
+			} elseif (($type === 'message-attachment' || $type === 'message-attachment-inline') && isset($attachment['mailboxId'])) {
+				$this->assertMailboxAccess((int)$attachment['mailboxId'], $currentUserId);
+			}
+		}
+	}
+
+	/**
 	 * @throws DoesNotExistException
 	 * @throws ClientException
 	 */
@@ -181,13 +202,6 @@ class DelegationService {
 	public function resolveLocalMessageUserId(int $localMessageId, string $currentUserId): string {
 		$accountId = $this->localMessageMapper->findAccountIdForLocalMessage($localMessageId);
 		return $this->resolveAccountUserId($accountId, $currentUserId);
-	}
-
-	public function logDelegatedAction(string $currentUserId, string $effectiveUserId, string $logMessage): void {
-		if ($currentUserId === $effectiveUserId) {
-			return;
-		}
-		$this->eventDispatcher->dispatchTyped(new CriticalActionPerformedEvent($logMessage));
 	}
 
 	/**

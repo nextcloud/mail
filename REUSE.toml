@@ -186,6 +186,12 @@ SPDX-FileCopyrightText = "angrychimp, Teon d.o.o. - Bostjan Skufca, Marcus Boint
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
+path = [".patches/horde-imap-client-store-rejection.patch"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Nextcloud GmbH and Nextcloud contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+
+[[annotations]]
 path = [".patches/horde-mail-rfc822-isAtext-empty-zero.patch"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Nextcloud GmbH and Nextcloud contributors"

@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Controller;
 
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Contracts\IDkimService;
 use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Exception\ClientException;
@@ -65,6 +66,7 @@ class MessageApiController extends OCSController {
 		private ItineraryService $itineraryService,
 		private TrustedSenderService $trustedSenderService,
 		private DelegationService $delegationService,
+		private AuditLogger $auditLogger,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -81,7 +83,7 @@ class MessageApiController extends OCSController {
 	 * @param list<array{ label?: string, email: string}> $cc An optional array of 'CC' recipients in the format ['label' => 'Name', 'email' => 'Email Address'] or ['email' => 'Email Address']
 	 * @param list<array{ label?: string, email: string}> $bcc An optional array of 'BCC' recipients in the format ['label' => 'Name', 'email' => 'Email Address'] or ['email' => 'Email Address']
 	 * @param ?string $references An optional string of an RFC2392 "message-id" to set the "Reply-To" and "References" header on sending
-	 * @return DataResponse<Http::STATUS_OK|Http::STATUS_ACCEPTED|Http::STATUS_BAD_REQUEST|Http::STATUS_FORBIDDEN|Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, string, array{}>
+	 * @return DataResponse<Http::STATUS_OK|Http::STATUS_ACCEPTED|Http::STATUS_BAD_REQUEST|Http::STATUS_FORBIDDEN|Http::STATUS_NOT_FOUND|Http::STATUS_REQUEST_ENTITY_TOO_LARGE|Http::STATUS_INTERNAL_SERVER_ERROR, string, array{}>
 	 *
 	 * 200: The email was sent
 	 * 202: The email was sent but could not be copied to the 'Sent' mailbox
@@ -95,6 +97,7 @@ class MessageApiController extends OCSController {
 	 * 404: User was not logged in
 	 * 404: Account not found
 	 * 404: Alias email not found
+	 * 413: The message is too large for the mail server
 	 * 500: Attachments could not be processed
 	 * 500: SMTP error
 	 */
@@ -202,19 +205,14 @@ class MessageApiController extends OCSController {
 			return new DataResponse('Fatal SMTP error: could not send message, and no resending is possible. Please check the mail server logs.', Http::STATUS_INTERNAL_SERVER_ERROR);
 		}
 		$status = $localMessage->getStatus();
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, match ($status) {
-			LocalMessage::STATUS_PROCESSED => "$this->userId sent a message on behalf of $effectiveUserId",
-			LocalMessage::STATUS_NO_SENT_MAILBOX => "$this->userId attempted sending a message on behalf of $effectiveUserId but no sent mailbox is configured",
-			LocalMessage::STATUS_SMPT_SEND_FAIL => "$this->userId attempted sending a message on behalf of $effectiveUserId but SMTP sending failed",
-			LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL => "$this->userId sent a message on behalf of $effectiveUserId but copying to sent mailbox failed",
-			default => "$this->userId attempted sending a message on behalf of $effectiveUserId but an unknown error occurred",
-		});
+		$this->auditLogger->delegatedMessageSendAttempted($this->userId, $effectiveUserId, $status);
 
 		return match ($status) {
 			LocalMessage::STATUS_PROCESSED => new DataResponse('', Http::STATUS_OK),
 			LocalMessage::STATUS_NO_SENT_MAILBOX => new DataResponse('Configuration error: Cannot send message without sent mailbox.', Http::STATUS_FORBIDDEN),
 			LocalMessage::STATUS_SMPT_SEND_FAIL => new DataResponse('SMTP error: could not send message. Message sending will be retried. Please check the logs.', Http::STATUS_INTERNAL_SERVER_ERROR),
 			LocalMessage::STATUS_IMAP_SENT_MAILBOX_FAIL => new DataResponse('Email was sent but could not be copied to sent mailbox. Copying will be retried. Please check the logs.', Http::STATUS_ACCEPTED),
+			LocalMessage::STATUS_MESSAGE_TOO_LARGE => new DataResponse('The message is too large for the mail server.', Http::STATUS_REQUEST_ENTITY_TOO_LARGE),
 			default => new DataResponse('An error occurred. Please check the logs.', Http::STATUS_INTERNAL_SERVER_ERROR),
 		};
 	}
@@ -257,6 +255,9 @@ class MessageApiController extends OCSController {
 				$message,
 				true
 			);
+		} catch (ClientException $e) {
+			$this->logger->error('Message not found on IMAP', ['exception' => $e->getMessage()]);
+			return new DataResponse('Message not found', Http::STATUS_NOT_FOUND);
 		} catch (ServiceException $e) {
 			$this->logger->error('Could not connect to IMAP server', ['exception' => $e->getMessage()]);
 			return new DataResponse('Could not connect to IMAP server. Please check your logs.', Http::STATUS_INTERNAL_SERVER_ERROR);
@@ -343,7 +344,7 @@ class MessageApiController extends OCSController {
 				$mailbox,
 				$message
 			);
-		} catch (ServiceException $e) {
+		} catch (ClientException|ServiceException $e) {
 			$this->logger->error('Message not found on IMAP, or mail server went away', ['exception' => $e->getMessage()]);
 			return new DataResponse('Message not found', Http::STATUS_NOT_FOUND);
 		}

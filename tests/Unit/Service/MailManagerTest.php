@@ -10,8 +10,15 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Unit\Service;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
+use Horde_Imap_Client_Exception;
+use Horde_Imap_Client_Exception_ServerResponse;
+use Horde_Imap_Client_Fetch_Results;
+use Horde_Imap_Client_Interaction_Pipeline;
+use Horde_Imap_Client_Interaction_Server;
+use Horde_Imap_Client_Tokenize;
 use OCA\Mail\Account;
 use OCA\Mail\Attachment;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Contracts\IMailboxConnector;
 use OCA\Mail\Contracts\IMessageConnector;
 use OCA\Mail\Db\MailAccount;
@@ -55,6 +62,7 @@ final class MailManagerTest extends TestCase {
 	private MessageTagsMapper&MockObject $messageTagsMapper;
 
 	private ThreadMapper&MockObject $threadMapper;
+	private AuditLogger&MockObject $auditLogger;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -67,6 +75,7 @@ final class MailManagerTest extends TestCase {
 		$this->tagMapper = $this->createMock(TagMapper::class);
 		$this->messageTagsMapper = $this->createMock(MessageTagsMapper::class);
 		$this->threadMapper = $this->createMock(ThreadMapper::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 
 		$this->manager = new MailManager(
 			$this->mailboxMapper,
@@ -78,6 +87,7 @@ final class MailManagerTest extends TestCase {
 			$this->protocolFactory,
 			new ImapFlag(),
 			$this->threadMapper,
+			$this->auditLogger,
 		);
 	}
 
@@ -251,6 +261,44 @@ final class MailManagerTest extends TestCase {
 			->method('dispatchTyped');
 
 		$this->manager->flagMessages($account, $mailbox, 'seen', true, $message);
+	}
+
+	public function testFlagMessagesKeepsCacheWhenTheRemoteFails(): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = new Mailbox();
+		$message = new Message();
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
+		$messageConnector->method('flagMessages')
+			->willThrowException(new ServiceException('remote failed'));
+		$this->dbMessageMapper->expects(self::never())
+			->method('updateBulk');
+		$this->eventDispatcher->expects(self::never())
+			->method('dispatchTyped');
+
+		$this->expectException(ServiceException::class);
+
+		$this->manager->flagMessages($account, $mailbox, 'seen', true, $message);
+	}
+
+	public function testTagMessagesKeepsCacheWhenTheRemoteFails(): void {
+		$account = $this->createStub(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = new Mailbox();
+		$tag = new Tag();
+		$message = new Message();
+		$this->tagMapper->method('getAllTagsForMessages')
+			->willReturn([]);
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
+		$messageConnector->method('tagMessages')
+			->willThrowException(new ServiceException('remote failed'));
+		$this->dbMessageMapper->expects(self::never())
+			->method('updateBulk');
+
+		$this->expectException(ServiceException::class);
+
+		$this->manager->tagMessages($account, $mailbox, $tag, true, $message);
 	}
 
 	public function testMarkFolderAsReadUpdatesCacheUpToTheHighestIdBeforeTheRemote(): void {
@@ -933,6 +981,42 @@ final class MailManagerTest extends TestCase {
 		);
 	}
 
+	public function testDeleteMailbox(): void {
+		$account = $this->createMock(Account::class);
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$mailboxConnector = $this->createMock(IMailboxConnector::class);
+		$this->protocolFactory->expects(self::once())
+			->method('mailboxConnector')
+			->with($account)
+			->willReturn($mailboxConnector);
+		$mailboxConnector->expects(self::once())
+			->method('delete')
+			->with($account, $mailbox);
+		$this->auditLogger->expects(self::once())
+			->method('mailboxDeleted')
+			->with($account, $mailbox);
+
+		$this->manager->deleteMailbox($account, $mailbox);
+	}
+
+	public function testDeleteMailboxThatTheServerRefuses(): void {
+		$account = $this->createMock(Account::class);
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$mailboxConnector = $this->createMock(IMailboxConnector::class);
+		$this->protocolFactory->method('mailboxConnector')
+			->willReturn($mailboxConnector);
+		$mailboxConnector->method('delete')
+			->willThrowException(new ServiceException('Could not delete mailbox'));
+		$this->auditLogger->expects(self::never())
+			->method('mailboxDeleted');
+
+		$this->expectException(ServiceException::class);
+
+		$this->manager->deleteMailbox($account, $mailbox);
+	}
+
 	public function testClearMailboxWithoutMessagesDoesNothing(): void {
 		$account = $this->createMock(Account::class);
 		$mailbox = new Mailbox();
@@ -989,6 +1073,9 @@ final class MailManagerTest extends TestCase {
 		$this->dbMessageMapper->expects(self::exactly(2))
 			->method('update');
 
+		$this->auditLogger->expects(self::once())
+			->method('mailboxCleared')
+			->with($account, $inbox);
 		$this->manager->clearMailbox($account, $inbox);
 	}
 
@@ -1142,5 +1229,66 @@ final class MailManagerTest extends TestCase {
 
 		self::assertEquals([$messageInInbox], $tagCalls[1]);
 		self::assertEquals([$messageInArchive], $tagCalls[2]);
+	}
+
+	public function testDeleteTagDeletesTheTagWhenTheServerRejectsTheKeywordRemoval(): void {
+		$account = $this->prepareDeleteTag(new ServiceException('store rejected', 0, $this->serverRejection()));
+		$this->dbMessageMapper->expects(self::never())
+			->method('updateBulk');
+		$this->messageTagsMapper->expects(self::once())
+			->method('delete')
+			->with(self::isInstanceOf(MessageTags::class));
+		$this->tagMapper->expects(self::once())
+			->method('delete')
+			->with(self::isInstanceOf(Tag::class))
+			->willReturnArgument(0);
+
+		$this->manager->deleteTag(5, 'user', [$account]);
+	}
+
+	public function testDeleteTagKeepsTheTagWhenTheServerIsUnreachable(): void {
+		$account = $this->prepareDeleteTag(new ServiceException(
+			'Could not set message keyword on remote IMAP server: Error connecting to mail server.',
+			0,
+			new Horde_Imap_Client_Exception('Error connecting to mail server.', Horde_Imap_Client_Exception::SERVER_CONNECT),
+		));
+		$this->messageTagsMapper->expects(self::never())
+			->method('delete');
+		$this->tagMapper->expects(self::never())
+			->method('delete');
+
+		$this->expectException(ServiceException::class);
+		$this->manager->deleteTag(5, 'user', [$account]);
+	}
+
+	private function prepareDeleteTag(ServiceException $failure): Account {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$tag = new Tag();
+		$tag->setImapLabel('$toolong');
+		$this->tagMapper->method('getTagForUser')->willReturn($tag);
+		$messageTag = new MessageTags();
+		$messageTag->setImapMessageId('<msg@id>');
+		$this->messageTagsMapper->method('getMessagesByTag')->willReturn([$messageTag]);
+		$message = new Message();
+		$message->setMessageId('<msg@id>');
+		$message->setMailboxId(1);
+		$this->dbMessageMapper->method('findByMessageId')->willReturn([$message]);
+		$this->tagMapper->method('getAllTagsForMessages')->willReturn([]);
+		$this->mailboxMapper->method('findById')->willReturn(new Mailbox());
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
+		$messageConnector->method('tagMessages')->willThrowException($failure);
+
+		return $account;
+	}
+
+	private function serverRejection(): Horde_Imap_Client_Exception_ServerResponse {
+		return new Horde_Imap_Client_Exception_ServerResponse(
+			'IMAP error reported by server.',
+			0,
+			Horde_Imap_Client_Interaction_Server::create(new Horde_Imap_Client_Tokenize('1 NO [CANNOT] Keyword length too long')),
+			new Horde_Imap_Client_Interaction_Pipeline(new Horde_Imap_Client_Fetch_Results()),
+		);
 	}
 }

@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Mail\Service\Avatar;
 
 use Exception;
+use InvalidArgumentException;
 use OCA\Mail\Vendor\Gravatar\Gravatar;
 use OCP\Http\Client\IClientService;
 use function is_resource;
@@ -42,12 +43,18 @@ class GravatarSource implements IAvatarSource {
 	#[\Override]
 	public function fetch(string $userId, string $email, AvatarFactory $factory) {
 		$gravatar = new Gravatar(['size' => 128], true);
-		$avatarUrl = $gravatar->avatar($email, ['d' => 404], true);
+		try {
+			$avatarUrl = $gravatar->avatar($email, ['d' => 404], true);
+		} catch (InvalidArgumentException) {
+			return null;
+		}
 
 		$client = $this->clientService->newClient();
 
 		try {
-			$response = $client->get($avatarUrl);
+			$response = $client->get($avatarUrl, [
+				'timeout' => FaviconSource::REQUEST_TIMEOUT,
+			]);
 		} catch (Exception $exception) {
 			return null;
 		}

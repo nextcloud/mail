@@ -4,6 +4,7 @@
  */
 
 import { shallowMount } from '@vue/test-utils'
+import NcInputField from '@nextcloud/vue/components/NcInputField'
 import AntiSpamSettings from '../../../../components/settings/AntiSpamSettings.vue'
 import Nextcloud from '../../../../mixins/Nextcloud.js'
 import { deleteAntiSpamEmail, setAntiSpamEmail } from '../../../../service/SettingsService.js'
@@ -27,6 +28,11 @@ describe('AntiSpamSettings', () => {
 		},
 	})
 
+	const findFields = (wrapper) => {
+		const [spam, ham] = wrapper.findAllComponents(NcInputField)
+		return { spam, ham }
+	}
+
 	afterEach(() => {
 		vi.clearAllMocks()
 	})
@@ -34,8 +40,9 @@ describe('AntiSpamSettings', () => {
 	it('saves the addresses entered after a reset', async () => {
 		const wrapper = mountSettings()
 		await wrapper.vm.resetForm()
-		await wrapper.find('#mail-antispam-email-spam').setValue('spam-new@example.com')
-		await wrapper.find('#mail-antispam-email-ham').setValue('ham-new@example.com')
+		const { spam, ham } = findFields(wrapper)
+		await spam.vm.$emit('update:modelValue', 'spam-new@example.com')
+		await ham.vm.$emit('update:modelValue', 'ham-new@example.com')
 
 		await wrapper.vm.submitForm()
 
@@ -49,7 +56,8 @@ describe('AntiSpamSettings', () => {
 
 		await wrapper.vm.resetForm()
 
-		expect(wrapper.find('#mail-antispam-email-spam').element.value).toBe('spam-old@example.com')
-		expect(wrapper.find('#mail-antispam-email-ham').element.value).toBe('ham-old@example.com')
+		const { spam, ham } = findFields(wrapper)
+		expect(spam.props('modelValue')).toBe('spam-old@example.com')
+		expect(ham.props('modelValue')).toBe('ham-old@example.com')
 	})
 })

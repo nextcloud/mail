@@ -8,6 +8,7 @@ import { shallowMount } from '@vue/test-utils'
 import { setActivePinia } from 'pinia'
 import EventModal from '../../../components/EventModal.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
+import useMainStore from '../../../store/mainStore.js'
 
 vi.mock('../../../service/DAVService.js', () => ({
 	getUserCalendars: vi.fn().mockResolvedValue([]),
@@ -53,5 +54,27 @@ describe('EventModal', () => {
 		const calendarPicker = view.findComponent('.modal-content__calendar-picker')
 
 		expect(calendarPicker.props('clearable')).toBe(false)
+	})
+
+	it.each([
+		['true', 1],
+		['false', 0],
+	])('refreshes the internal addresses if external ones are highlighted: %s', (highlight, refreshes) => {
+		const store = useMainStore()
+		store.getPreference.mockReturnValue(highlight)
+
+		shallowMount(EventModal, {
+			global: {
+				mixins: [Nextcloud],
+			},
+			props: {
+				envelope: {
+					subject: 'Sub?',
+					previewText: 'prev',
+				},
+			},
+		})
+
+		expect(store.refreshInternalAddresses).toHaveBeenCalledTimes(refreshes)
 	})
 })
