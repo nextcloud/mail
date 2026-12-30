@@ -44,7 +44,7 @@ class Version5120Date20260820000000 extends SimpleMigrationStep {
 				continue;
 			}
 
-			$enabled = (bool)$values[$key];
+			$enabled = filter_var($values[$key], FILTER_VALIDATE_BOOL);
 			$this->appConfig->deleteAppValue($key);
 			$this->appConfig->setAppValueBool($key, $enabled);
 		}

@@ -60,6 +60,35 @@ final class Version5120Date20260820000000Test extends TestCase {
 		$this->migration->postSchemaChange($this->output, fn () => $this->createMock(ISchemaWrapper::class), []);
 	}
 
+	public static function legacyStringValueProvider(): \Iterator {
+		yield 'no' => ['no', false];
+		yield 'yes' => ['yes', true];
+		yield 'zero' => ['0', false];
+		yield 'one' => ['1', true];
+		yield 'false' => ['false', false];
+		yield 'true' => ['true', true];
+		yield 'unrecognised' => ['unrecognised', false];
+	}
+
+	/**
+	 * @dataProvider legacyStringValueProvider
+	 */
+	public function testParsesLegacyStringValues(string $legacy, bool $expected): void {
+		$this->appConfig->method('getAllAppValues')
+			->willReturn([
+				ConfigLexicon::LLM_PROCESSING => $legacy,
+			]);
+
+		$this->appConfig->expects(self::once())
+			->method('deleteAppValue')
+			->with(ConfigLexicon::LLM_PROCESSING);
+		$this->appConfig->expects(self::once())
+			->method('setAppValueBool')
+			->with(ConfigLexicon::LLM_PROCESSING, $expected);
+
+		$this->migration->postSchemaChange($this->output, fn () => $this->createMock(ISchemaWrapper::class), []);
+	}
+
 	public function testOnlyHealsPresentKeys(): void {
 		$this->appConfig->method('getAllAppValues')
 			->willReturn([
