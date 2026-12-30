@@ -117,6 +117,8 @@ OC.L10N.register(
     "Recipient" : "მიმღები",
     "Help" : "დახმარება",
     "matches" : "ემთხვევა",
+    "is not" : "არ არის",
+    "does not match" : "არ ემთხვევა",
     "Actions" : "მოქმედებები",
     "Priority" : "პრიორიტეტი",
     "delete" : "წაშლა",

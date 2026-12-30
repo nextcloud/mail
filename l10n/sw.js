@@ -169,6 +169,8 @@ OC.L10N.register(
     "Help" : "Msaada",
     "contains" : "contains",
     "matches" : "matches",
+    "is not" : "si",
+    "does not match" : "haifanani",
     "Actions" : "Matendo",
     "Priority" : "Kipaumbele",
     "Tag" : "Tag",

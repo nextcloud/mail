@@ -341,6 +341,8 @@ OC.L10N.register(
     "Help" : "Ayuda",
     "contains" : "contiene",
     "matches" : "coincide",
+    "is not" : "no es",
+    "does not match" : "No coincide",
     "Actions" : "Acciones",
     "Priority" : "Prioridad",
     "Tag" : "Etiqueta",

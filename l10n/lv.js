@@ -159,6 +159,8 @@ OC.L10N.register(
     "Help" : "Palīdzība",
     "contains" : "saturs",
     "matches" : "atbilst",
+    "is not" : "nav",
+    "does not match" : "neatbilst",
     "Actions" : "Darbības",
     "Priority" : "Svarīgums",
     "Tag" : "Birkas",

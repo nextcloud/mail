@@ -66,6 +66,8 @@ OC.L10N.register(
     "Deleted" : "Delite",
     "Help" : "Adjuta",
     "matches" : "corresponde",
+    "is not" : "non es",
+    "does not match" : "non corresponde",
     "Actions" : "Actiones",
     "Priority" : "Prioritate",
     "delete" : "deler",
