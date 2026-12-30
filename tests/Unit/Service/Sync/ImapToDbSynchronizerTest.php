@@ -124,10 +124,16 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->assertSame(['newToken', 'newToken', 'newToken'], [$mailbox->getSyncNewToken(), $mailbox->getSyncChangedToken(), $mailbox->getSyncVanishedToken()]);
 	}
 
-	public function testIncompleteInitialSyncStoresNoToken(): void {
+	public function testIncompleteInitialSyncKeepsItsTokenWithoutBeingCached(): void {
 		$initialClient = $this->createInitialSyncFixture(['messages' => [], 'all' => false, 'total' => 10]);
 		[$account, $mailbox] = $this->createAccountAndMailbox();
-		$this->mailboxMapper->expects($this->never())->method('update');
+		$this->mailboxMapper->expects($this->once())
+			->method('update')
+			->with($mailbox)
+			->willReturnCallback(function (Mailbox $mailbox): Mailbox {
+				$this->imapCalls[] = 'save ' . $mailbox->getSyncChangedToken();
+				return $mailbox;
+			});
 
 		try {
 			$this->synchronizer->sync($account, $initialClient, $mailbox, $this->createStub(LoggerInterface::class));
@@ -135,7 +141,33 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		} catch (IncompleteSyncException) {
 		}
 
-		$this->assertSame([null, null, null], [$mailbox->getSyncNewToken(), $mailbox->getSyncChangedToken(), $mailbox->getSyncVanishedToken()]);
+		$this->assertSame(['token INBOX', 'save newToken', 'findAll'], $this->imapCalls);
+		$this->assertSame([null, 'newToken', 'newToken'], [$mailbox->getSyncNewToken(), $mailbox->getSyncChangedToken(), $mailbox->getSyncVanishedToken()]);
+		$this->assertFalse($mailbox->isCached());
+	}
+
+	public function testResumedInitialSyncFinishesWithTheTokenOfItsFirstRun(): void {
+		$initialClient = $this->createInitialSyncFixture(['messages' => [], 'all' => true, 'total' => 10]);
+		[$account, $mailbox] = $this->createAccountAndMailbox();
+		$mailbox->setSyncChangedToken('firstToken');
+		$mailbox->setSyncVanishedToken('firstToken');
+
+		$this->synchronizer->sync($account, $initialClient, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertSame(['findAll'], $this->imapCalls);
+		$this->assertSame(['firstToken', 'firstToken', 'firstToken'], [$mailbox->getSyncNewToken(), $mailbox->getSyncChangedToken(), $mailbox->getSyncVanishedToken()]);
+	}
+
+	public function testForcedSyncOfACachedMailboxStoresACurrentToken(): void {
+		$initialClient = $this->createInitialSyncFixture(['messages' => [], 'all' => true, 'total' => 0]);
+		[$account, $mailbox] = $this->createAccountAndCachedMailbox();
+		$this->mailboxMapper->expects($this->once())
+			->method('update')
+			->with($mailbox);
+
+		$this->synchronizer->sync($account, $initialClient, $mailbox, $this->createStub(LoggerInterface::class), force: true);
+
+		$this->assertSame(['newToken', 'newToken', 'newToken'], [$mailbox->getSyncNewToken(), $mailbox->getSyncChangedToken(), $mailbox->getSyncVanishedToken()]);
 	}
 
 	public function testPartialSyncReadsTheTokenOfTheSelectedMailboxBeforeTheImapSync(): void {

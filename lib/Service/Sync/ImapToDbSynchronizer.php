@@ -374,7 +374,13 @@ class ImapToDbSynchronizer {
 		);
 
 		// Cache-enabled client for HIGHESTMODSEQ (commit 7980d9e40), read before fetching for mail arriving meanwhile
-		$syncToken = $client->getSyncToken($mailbox->getName());
+		$syncToken = $mailbox->getInitialSyncToken() ?? $client->getSyncToken($mailbox->getName());
+		if ($mailbox->getSyncChangedToken() === null) {
+			// Later runs of an incomplete sync need the token of the first one to not skip the changes since then.
+			$mailbox->setSyncChangedToken($syncToken);
+			$mailbox->setSyncVanishedToken($syncToken);
+			$this->mailboxMapper->update($mailbox);
+		}
 
 		// Use a no-cache client for findAll. Horde accumulates cache state on
 		// every iteration of the findAll loop, causing a memory leak on large

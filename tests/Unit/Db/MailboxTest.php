@@ -64,6 +64,17 @@ final class MailboxTest extends TestCase {
 		$this->assertEquals($expectedCacheBuster, $json['cacheBuster']);
 	}
 
+	public function testGetInitialSyncToken(): void {
+		$this->assertNull($this->mailbox->getInitialSyncToken());
+
+		$this->mailbox->setSyncChangedToken('token');
+		$this->mailbox->setSyncVanishedToken('token');
+		$this->assertSame('token', $this->mailbox->getInitialSyncToken());
+
+		$this->mailbox->setSyncNewToken('token');
+		$this->assertNull($this->mailbox->getInitialSyncToken());
+	}
+
 	public static function provideCachedData(): \Iterator {
 		yield ['new', 'changed', 'vanished', null, true];
 		yield [null, null, null, 'state', true];
