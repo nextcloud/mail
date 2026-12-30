@@ -186,7 +186,10 @@ class MailboxesController extends Controller {
 				$view === IMailSearch::VIEW_THREADED
 			);
 		} catch (MailboxNotCachedException $e) {
-			return new JSONResponse([], Http::STATUS_PRECONDITION_REQUIRED);
+			return \OCA\Mail\Http\JsonResponse::fail([
+				'message' => $e->getMessage(),
+				'type' => MailboxNotCachedException::class,
+			], Http::STATUS_PRECONDITION_REQUIRED);
 		} catch (IncompleteSyncException $e) {
 			return \OCA\Mail\Http\JsonResponse::fail([], Http::STATUS_ACCEPTED);
 		} catch (CouldNotConnectException $e) {

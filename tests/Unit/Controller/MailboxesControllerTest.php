@@ -18,6 +18,7 @@ use OCA\Mail\Controller\MailboxesController;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Exception\CouldNotConnectException;
+use OCA\Mail\Exception\MailboxNotCachedException;
 use OCA\Mail\Exception\NotImplemented;
 use OCA\Mail\Folder;
 use OCA\Mail\Http\JsonResponse as MailJsonResponse;
@@ -410,6 +411,29 @@ final class MailboxesControllerTest extends TestCase {
 			'type' => CouldNotConnectException::class,
 			'reason' => 'AUTHENTICATION_WRONG_PASSWORD',
 		], Http::STATUS_SERVICE_UNAVAILABLE), $response);
+	}
+
+	public function testSyncReportsThatTheMailboxIsNotCached(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(13);
+		$mailbox->setAccountId(28);
+		$this->mailManager->method('getMailbox')
+			->with($this->userId, 13)
+			->willReturn($mailbox);
+		$account = $this->createStub(Account::class);
+		$account->method('getId')->willReturn(28);
+		$this->accountService->method('find')
+			->with($this->userId, 28)
+			->willReturn($account);
+		$this->syncService->method('syncMailbox')
+			->willThrowException(MailboxNotCachedException::from($mailbox));
+
+		$response = $this->controller->sync(13);
+
+		$this->assertEquals(MailJsonResponse::fail([
+			'message' => 'mailbox 13 is not cached',
+			'type' => MailboxNotCachedException::class,
+		], Http::STATUS_PRECONDITION_REQUIRED), $response);
 	}
 
 	public function testUpdate(): void {

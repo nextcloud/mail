@@ -8,6 +8,8 @@ import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { curry, range, reverse } from 'ramda'
 import CouldNotConnectError from '../../../errors/CouldNotConnectError.js'
+import MailboxNotCachedError from '../../../errors/MailboxNotCachedError.js'
+import logger from '../../../logger.js'
 import * as AccountService from '../../../service/AccountService.js'
 import * as DraftService from '../../../service/DraftService.js'
 import * as InternalAddressService from '../../../service/InternalAddressService.js'
@@ -1495,6 +1497,37 @@ describe('Vuex store actions', () => {
 		expect(removeEnvelope).toBeFalsy()
 	})
 
+	describe('sync of a mailbox that is not cached', () => {
+		beforeEach(() => {
+			const account = { id: 13 }
+			store.addAccountMutation(account)
+			store.addMailboxMutation({
+				account,
+				mailbox: {
+					name: 'INBOX',
+					databaseId: 130,
+					accountId: 13,
+					specialRole: 'inbox',
+					envelopeLists: {},
+				},
+			})
+		})
+
+		afterEach(() => {
+			vi.restoreAllMocks()
+		})
+
+		it('rejects without logging an error', async () => {
+			const error = new MailboxNotCachedError('130 is not cached')
+			MessageService.syncEnvelopes.mockRejectedValue(error)
+			const logError = vi.spyOn(logger, 'error')
+
+			await expect(store.syncEnvelopes({ mailboxId: 130 })).rejects.toBe(error)
+
+			expect(logError).not.toHaveBeenCalled()
+		})
+	})
+
 	describe('junk state of an envelope', () => {
 		beforeEach(() => {
 			const account = {
@@ -2789,6 +2822,35 @@ describe('Vuex store actions', () => {
 
 			expect(MailboxService.markMailboxRead).toHaveBeenCalledWith(11)
 			expect(store.getMailbox(21).unread).toBe(5)
+		})
+
+		it('marks a mailbox that was never opened as read', async () => {
+			store.syncEnvelopes.mockRejectedValue(new MailboxNotCachedError('12 is not cached'))
+
+			await store.markMailboxRead({ accountId: 13, mailboxId: 12 })
+
+			expect(MailboxService.markMailboxRead).toHaveBeenCalledWith(12)
+			expect(store.getMailbox(12).unread).toBe(0)
+		})
+
+		it('marks the unified inbox as read when one inbox is not cached', async () => {
+			store.syncEnvelopes.mockImplementation(async ({ mailboxId }) => {
+				if (mailboxId === 21) {
+					throw new MailboxNotCachedError('21 is not cached')
+				}
+			})
+
+			await store.markMailboxRead({ accountId: UNIFIED_ACCOUNT_ID, mailboxId: UNIFIED_INBOX_ID })
+
+			expect(store.getMailbox(11).unread).toBe(0)
+			expect(store.getMailbox(21).unread).toBe(0)
+		})
+
+		it('rejects when the sync fails for another reason', async () => {
+			store.syncEnvelopes.mockRejectedValue(new Error('boom'))
+
+			await expect(store.markMailboxRead({ accountId: 13, mailboxId: 11 }))
+				.rejects.toThrow('boom')
 		})
 	})
 
