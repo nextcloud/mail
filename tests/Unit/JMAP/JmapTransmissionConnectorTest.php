@@ -20,6 +20,7 @@ use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
+use OCA\Mail\Db\Message;
 use OCA\Mail\Db\Recipient;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\JMAP\Exception\JmapException;
@@ -227,6 +228,18 @@ final class JmapTransmissionConnectorTest extends TestCase {
 		$this->assertSame(LocalMessage::STATUS_PROCESSED, $message->getStatus());
 	}
 
+	public function testSendMessageFallsBackToFirstIdentity(): void {
+		[$account, $message, $sentMailbox] = $this->prepareSend();
+		$account->getMailAccount()->setEmail('alias@example.com');
+		$this->jmapOperationsService->expects(self::once())
+			->method('entitySend')
+			->with('identity-1');
+
+		$this->connector->sendMessage($account, $message, $sentMailbox);
+
+		$this->assertSame(LocalMessage::STATUS_PROCESSED, $message->getStatus());
+	}
+
 	public static function sendFailureProvider(): \Iterator {
 		yield 'message too large' => [new JmapException('', 'tooLarge'), LocalMessage::STATUS_MESSAGE_TOO_LARGE];
 		yield 'transient server error' => [new JmapException('', ResponseException::SERVER_UNAVAILABLE), LocalMessage::STATUS_SMPT_SEND_FAIL];
@@ -305,5 +318,75 @@ final class JmapTransmissionConnectorTest extends TestCase {
 
 		$sentParameters->bind($wire);
 		$this->assertNull($wire->{'header:' . GovernanceLabelService::HEADER . ':asRaw'} ?? null);
+	}
+
+	private function mdnAccount(): Account {
+		$mailAccount = new MailAccount();
+		$mailAccount->setEmail('bob@example.com');
+		return new Account($mailAccount);
+	}
+
+	private function readMessage(?string $remoteId = 'message-remote'): Message {
+		$message = new Message();
+		$message->setId(7);
+		$message->setRemoteId($remoteId);
+		return $message;
+	}
+
+	public function testSendMdn(): void {
+		$account = $this->mdnAccount();
+		$this->jmapOperationsService->expects(self::once())
+			->method('connect')
+			->with($account);
+		$this->jmapOperationsService->method('identityFetch')->willReturn([
+			new MailIdentityParameters(['id' => 'identity-1', 'email' => 'other@example.com']),
+			new MailIdentityParameters(['id' => 'identity-2', 'email' => 'Bob@example.com']),
+		]);
+		$this->jmapOperationsService->expects(self::once())
+			->method('entitySendMdn')
+			->with('identity-2', 'message-remote');
+
+		$this->connector->sendMdn($account, new Mailbox(), $this->readMessage());
+	}
+
+	public function testSendMdnWithoutMatchingIdentity(): void {
+		$this->jmapOperationsService->method('identityFetch')
+			->willReturn([new MailIdentityParameters(['id' => 'identity-1', 'email' => 'other@example.com'])]);
+		$this->jmapOperationsService->expects(self::never())->method('entitySendMdn');
+
+		$this->expectException(ServiceException::class);
+		$this->expectExceptionMessage('No JMAP identity matches the email address');
+
+		$this->connector->sendMdn($this->mdnAccount(), new Mailbox(), $this->readMessage());
+	}
+
+	public function testSendMdnWithoutRemoteId(): void {
+		$this->jmapOperationsService->expects(self::never())->method('entitySendMdn');
+
+		$this->expectException(ServiceException::class);
+		$this->expectExceptionMessage('Message 7 does not have a JMAP remote ID');
+
+		$this->connector->sendMdn($this->mdnAccount(), new Mailbox(), $this->readMessage(null));
+	}
+
+	public function testSendMdnAlreadySentByAnotherClient(): void {
+		$this->jmapOperationsService->method('identityFetch')
+			->willReturn([new MailIdentityParameters(['id' => 'identity-1', 'email' => 'bob@example.com'])]);
+		$this->jmapOperationsService->expects(self::once())
+			->method('entitySendMdn')
+			->willThrowException(new JmapException('', 'mdnAlreadySent'));
+
+		$this->connector->sendMdn($this->mdnAccount(), new Mailbox(), $this->readMessage());
+	}
+
+	public function testSendMdnFailure(): void {
+		$this->jmapOperationsService->method('identityFetch')
+			->willReturn([new MailIdentityParameters(['id' => 'identity-1', 'email' => 'bob@example.com'])]);
+		$exception = new JmapException('rejected', 'forbiddenFrom');
+		$this->jmapOperationsService->method('entitySendMdn')->willThrowException($exception);
+
+		$this->expectExceptionObject($exception);
+
+		$this->connector->sendMdn($this->mdnAccount(), new Mailbox(), $this->readMessage());
 	}
 }
