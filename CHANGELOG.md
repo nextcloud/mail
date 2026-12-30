@@ -1,3 +1,17 @@
+## [6.0.2](https://github.com/nextcloud/mail/compare/v6.0.1...v6.0.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **attachments:** reuse the account when forwarding ([9f8f3dc](https://github.com/nextcloud/mail/commit/9f8f3dca29e3eca5579682fc94015d6095a49b25))
+* **jmap:** generate a Message-ID for mails without one ([57850e0](https://github.com/nextcloud/mail/commit/57850e072fa726c8bb795ff0a8fbdf19135a9817))
+* **jmap:** keep the threads assigned by the server ([b6420a2](https://github.com/nextcloud/mail/commit/b6420a2dc66051b1ef09a82f229a0c9469768d42))
+* **l10n:** Update translations from Transifex ([668db0c](https://github.com/nextcloud/mail/commit/668db0cb3d703d0bdeda48f55d887eb23f71450f))
+* **settings:** allow delegating the admin settings ([4016be5](https://github.com/nextcloud/mail/commit/4016be5a72179ac5a8a46f8400c08a2ce76c3469)), closes [#7749](https://github.com/nextcloud/mail/issues/7749)
+* **ui:** read infinite scroll options from the camelCase attributes ([d664cb3](https://github.com/nextcloud/mail/commit/d664cb319c6aa87da8e28bd6a97f9f44875285ad)), closes [#14867](https://github.com/nextcloud/mail/issues/14867)
+
+
+
 ## [6.0.1](https://github.com/nextcloud/mail/compare/v6.0.0...v6.0.1) (2026-12-29)
 
 
