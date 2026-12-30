@@ -1104,6 +1104,16 @@ final class MessageMapperTest extends TestCase {
 		self::assertSame([], $this->mapper->findStoredUids($mailbox, []));
 	}
 
+	public function testCountByMailbox(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$this->insertMessage(1, 1);
+		$this->insertMessage(2, 1);
+		$this->insertMessage(1, 2);
+
+		self::assertSame(2, $this->mapper->countByMailbox($mailbox));
+	}
+
 	public function testFindByRemoteIdsAcrossSeveralChunks(): void {
 		$mailbox = new Mailbox();
 		$mailbox->setId(1);

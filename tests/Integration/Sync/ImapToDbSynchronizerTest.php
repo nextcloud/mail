@@ -199,7 +199,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		);
 		$tokenAfterInitialSync = $mailboxMapper->findById($inbox->getId())->getSyncNewToken();
 		$mimeTexts = [];
-		for ($i = 1; $i <= ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE + 1; $i++) {
+		for ($i = 1; $i <= ImapToDbSynchronizer::SYNC_CHUNK_SIZE + 1; $i++) {
 			$mimeTexts[] = "From: ralph@domain.tld\r\nTo: user@domain.tld\r\nSubject: Bulk message $i\r\nMessage-ID: <bulk-$i@domain.tld>\r\n\r\nBody $i\r\n";
 		}
 		$newUids = $this->saveMimeMessages('INBOX', $mimeTexts, $this->account);
