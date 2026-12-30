@@ -26,12 +26,15 @@ use JmapClient\Requests\Mail\MailQueryChanges;
 use JmapClient\Requests\Mail\MailSet;
 use JmapClient\Requests\Mail\MailSubmissionSet;
 use JmapClient\Requests\Quota\QuotaGet;
+use JmapClient\Requests\Sieve\ScriptGet;
+use JmapClient\Requests\Sieve\ScriptSet;
 use JmapClient\Responses\Mail\MailboxParameters as MailboxParametersResponse;
 use JmapClient\Responses\Mail\MailParameters as MailParametersResponse;
 use JmapClient\Responses\Mail\MailPart as MailPartResponse;
 use JmapClient\Responses\Quota\QuotaParameters as QuotaParametersResponse;
 use JmapClient\Responses\ResponseBundle;
 use JmapClient\Responses\ResponseException;
+use JmapClient\Responses\Sieve\ScriptParameters as ScriptParametersResponse;
 use JmapClient\Traversal\Traverser;
 use OCA\Mail\Account;
 use OCA\Mail\Attachment;
@@ -83,6 +86,7 @@ class JmapOperationsService {
 
 	protected Client $dataStore;
 	protected ?string $dataAccount = null;
+	private bool $scriptSupported = false;
 
 	protected array $entityPropertiesBasic = [
 		'id', 'blobId', 'threadId', 'mailboxIds', 'messageId', 'size',
@@ -136,6 +140,7 @@ class JmapOperationsService {
 			throw new ServiceException('JMAP session does not provide a default mail account', 1);
 		}
 		$this->dataAccount = $sessionAccount->id();
+		$this->scriptSupported = $this->dataStore->sessionCapable('sieve');
 
 		return true;
 	}
@@ -1323,7 +1328,7 @@ class JmapOperationsService {
 	 * @throws JmapException if the content is larger than the server accepts
 	 * @throws ServiceException if the upload fails or does not return a blob id
 	 */
-	public function attachmentUpload(string $mimeType, string $content): string {
+	public function blobUpload(string $mimeType, string $content): string {
 		$limit = $this->dataStore->sessionData()?->coreCapability()?->maxSizeUpload();
 		if ($limit !== null && strlen($content) > $limit) {
 			throw new JmapException("Upload exceeds the server limit of $limit bytes", 'tooLarge');
@@ -1363,7 +1368,7 @@ class JmapOperationsService {
 	 */
 	private function attachAttachments(MailParametersRequest $message, array $attachments): void {
 		foreach ($attachments as $attachment) {
-			$blobId = $this->attachmentUpload($attachment['type'], $attachment['content']);
+			$blobId = $this->blobUpload($attachment['type'], $attachment['content']);
 			$this->addAttachmentPart($message, $attachment, $blobId);
 		}
 	}
@@ -1421,5 +1426,93 @@ class JmapOperationsService {
 			}
 		}
 		return $quotas;
+	}
+
+	/**
+	 * Whether the remote storage supports sieve scripts
+	 */
+	public function scriptSupported(): bool {
+		return $this->scriptSupported;
+	}
+
+	/**
+	 * Retrieve the sieve scripts, without their content, from remote storage
+	 *
+	 * @return list<ScriptParametersResponse>
+	 * @throws ServiceException
+	 */
+	public function scriptList(): array {
+		$bundle = $this->transceive([new ScriptGet($this->account())]);
+		$response = $bundle->first();
+		if ($response instanceof ResponseException) {
+			throw new ServiceException($response->type() . ': ' . $response->description(), 1);
+		}
+		$scripts = [];
+		foreach ($response->objects() as $script) {
+			if ($script instanceof ScriptParametersResponse) {
+				$scripts[] = $script;
+			}
+		}
+		return $scripts;
+	}
+
+	/**
+	 * Retrieve the content of a sieve script from remote storage
+	 *
+	 * @throws ServiceException
+	 */
+	public function scriptFetch(string $blobId): string {
+		$content = '';
+		try {
+			$this->dataStore->download($this->account(), $blobId, $content, 'application/sieve', 'script.sieve');
+		} catch (Throwable $e) {
+			throw new ServiceException('JMAP download failed: ' . $e->getMessage(), 0, $e);
+		}
+		return $content;
+	}
+
+	/**
+	 * Create a sieve script in remote storage and make it the active one
+	 *
+	 * @throws JmapException if the server refuses the script
+	 * @throws ServiceException
+	 */
+	public function scriptCreate(string $name, string $content): void {
+		$blobId = $this->blobUpload('application/sieve', $content);
+		$r0 = new ScriptSet($this->account());
+		$r0->create('1')->label($name)->blob($blobId);
+		$r0->activate('#1');
+		$response = $this->transceive([$r0])->first();
+		if ($response instanceof ResponseException) {
+			throw new ServiceException($response->type() . ': ' . $response->description(), 1);
+		}
+		if ($response->createSuccess('1') === null) {
+			throw $this->scriptFailure($response->createFailure('1'));
+		}
+	}
+
+	/**
+	 * Replace the content of a sieve script in remote storage and make it the active one
+	 *
+	 * @throws JmapException if the server refuses the script
+	 * @throws ServiceException
+	 */
+	public function scriptModify(string $identifier, string $content): void {
+		$blobId = $this->blobUpload('application/sieve', $content);
+		$r0 = new ScriptSet($this->account());
+		$r0->update($identifier)->blob($blobId);
+		$r0->activate($identifier);
+		$response = $this->transceive([$r0])->first();
+		if ($response instanceof ResponseException) {
+			throw new ServiceException($response->type() . ': ' . $response->description(), 1);
+		}
+		if ($response->updateSuccess($identifier) === null) {
+			throw $this->scriptFailure($response->updateFailure($identifier));
+		}
+	}
+
+	private function scriptFailure(?array $failure): JmapException {
+		$type = $failure['type'] ?? 'unknownError';
+		return new JmapException($failure['description'] ?? $type, $type);
 	}
 }

@@ -45,6 +45,7 @@ final class JmapOperationsServiceTest extends TestCase {
 	private LoggerInterface&MockObject $logger;
 	private Client&MockObject $dataStore;
 	private JmapOperationsService $service;
+	private array $sentRequest = [];
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -63,7 +64,7 @@ final class JmapOperationsServiceTest extends TestCase {
 		);
 
 		// Bypass connect()'s session handshake and inject an already-connected data store,
-		// since attachmentUpload() only needs the data store and account id to be set.
+		// since blobUpload() only needs the data store and account id to be set.
 		$dataStoreProperty = new ReflectionProperty(JmapOperationsService::class, 'dataStore');
 		$dataStoreProperty->setValue($this->service, $this->dataStore);
 
@@ -71,7 +72,7 @@ final class JmapOperationsServiceTest extends TestCase {
 		$dataAccountProperty->setValue($this->service, 'account1');
 	}
 
-	public function testAttachmentUpload(): void {
+	public function testBlobUpload(): void {
 		$content = 'hello world';
 
 		$this->dataStore->expects(self::once())
@@ -79,12 +80,12 @@ final class JmapOperationsServiceTest extends TestCase {
 			->with('account1', 'text/plain', $content)
 			->willReturn(json_encode(['accountId' => 'account1', 'blobId' => 'blob123', 'type' => 'text/plain', 'size' => strlen($content)]));
 
-		$blobId = $this->service->attachmentUpload('text/plain', $content);
+		$blobId = $this->service->blobUpload('text/plain', $content);
 
 		$this->assertEquals('blob123', $blobId);
 	}
 
-	public function testAttachmentUploadMissingBlobIdThrows(): void {
+	public function testBlobUploadMissingBlobIdThrows(): void {
 		$this->dataStore->expects(self::once())
 			->method('upload')
 			->willReturn(json_encode(['accountId' => 'account1']));
@@ -92,7 +93,7 @@ final class JmapOperationsServiceTest extends TestCase {
 		$this->expectException(ServiceException::class);
 		$this->expectExceptionMessage('Blob upload did not return a blob id');
 
-		$this->service->attachmentUpload('text/plain', 'hello world');
+		$this->service->blobUpload('text/plain', 'hello world');
 	}
 
 	/**
@@ -989,7 +990,7 @@ final class JmapOperationsServiceTest extends TestCase {
 		return new ResponseBundle(['methodResponses' => $responses]);
 	}
 
-	public function testAttachmentUploadRejectsContentOverTheServerLimit(): void {
+	public function testBlobUploadRejectsContentOverTheServerLimit(): void {
 		$this->dataStore->method('sessionData')->willReturn(new Session([
 			'capabilities' => ['urn:ietf:params:jmap:core' => ['maxSizeUpload' => 10]],
 		]));
@@ -997,7 +998,7 @@ final class JmapOperationsServiceTest extends TestCase {
 			->method('upload');
 
 		try {
-			$this->service->attachmentUpload('text/plain', 'hello world');
+			$this->service->blobUpload('text/plain', 'hello world');
 			$this->fail('Expected JmapException');
 		} catch (JmapException $e) {
 			$this->assertSame('tooLarge', $e->getType());
@@ -1108,5 +1109,121 @@ final class JmapOperationsServiceTest extends TestCase {
 		$this->expectExceptionMessage('serverFail: backend unavailable');
 
 		$this->service->entityModifyFlags(['$seen' => true], 'm1', 'm2');
+	}
+
+	private function respondToScriptSet(array $result): void {
+		$this->dataStore->expects(self::once())
+			->method('upload')
+			->with('account1', 'application/sieve', 'keep;')
+			->willReturn(json_encode(['blobId' => 'blob1']));
+		$this->dataStore->expects(self::once())
+			->method('perform')
+			->willReturnCallback(function (array $requests) use ($result): ResponseBundle {
+				$this->sentRequest = json_decode(json_encode($requests[0]), true);
+				return new ResponseBundle(['methodResponses' => [$result]]);
+			});
+	}
+
+	public function testScriptSupportedFollowsConnectedAccount(): void {
+		$accountA = $this->account(1);
+		$accountB = $this->account(2);
+		$clientA = $this->client(true, 'jmap-a');
+		$clientA->method('sessionCapable')->with('sieve')->willReturn(true);
+		$clientB = $this->client(true, 'jmap-b');
+		$clientB->method('sessionCapable')->with('sieve')->willReturn(false);
+		$this->protocolFactory->method('jmapClient')
+			->willReturnCallback(static fn (Account $account): Client => $account === $accountA ? $clientA : $clientB);
+
+		$this->service->connect($accountA);
+		self::assertTrue($this->service->scriptSupported());
+
+		$this->service->connect($accountB);
+		self::assertFalse($this->service->scriptSupported());
+	}
+
+	public function testScriptList(): void {
+		$this->dataStore->expects(self::once())
+			->method('perform')
+			->with(self::callback(static fn (array $requests): bool => json_decode(json_encode($requests[0]), true)[1]['accountId'] === 'account1'))
+			->willReturn(new ResponseBundle(['methodResponses' => [
+				['SieveScript/get', ['list' => [['id' => 's1', 'name' => 'nextcloud', 'blobId' => 'blob1', 'isActive' => true]]], 'c0'],
+			]]));
+
+		$scripts = $this->service->scriptList();
+
+		self::assertCount(1, $scripts);
+		self::assertSame('s1', $scripts[0]->id());
+		self::assertSame('nextcloud', $scripts[0]->label());
+		self::assertTrue($scripts[0]->active());
+	}
+
+	public function testScriptListMethodError(): void {
+		$this->dataStore->method('perform')->willReturn(new ResponseBundle(['methodResponses' => [
+			['error', ['type' => 'accountNotSupportedByMethod', 'description' => 'No sieve'], 'c0'],
+		]]));
+
+		$this->expectException(ServiceException::class);
+		$this->expectExceptionMessage('accountNotSupportedByMethod');
+		$this->service->scriptList();
+	}
+
+	public function testScriptFetch(): void {
+		$this->dataStore->expects(self::once())
+			->method('download')
+			->willReturnCallback(static function (string $account, string $id, &$data): void {
+				$data = "$account/$id";
+			});
+
+		self::assertSame('account1/blob1', $this->service->scriptFetch('blob1'));
+	}
+
+	public function testScriptFetchFailure(): void {
+		$this->dataStore->method('download')->willThrowException(new RuntimeException('Not found'));
+
+		$this->expectException(ServiceException::class);
+		$this->service->scriptFetch('blob1');
+	}
+
+	public function testScriptCreateActivatesScript(): void {
+		$this->respondToScriptSet(['SieveScript/set', ['created' => ['1' => ['id' => 's1']]], 'c0']);
+
+		$this->service->scriptCreate('nextcloud', 'keep;');
+
+		self::assertSame('account1', $this->sentRequest[1]['accountId']);
+		self::assertSame(['name' => 'nextcloud', 'blobId' => 'blob1'], array_values($this->sentRequest[1]['create'])[0]);
+		self::assertSame('#1', $this->sentRequest[1]['onSuccessActivateScript']);
+	}
+
+	public function testScriptCreateRefused(): void {
+		$this->respondToScriptSet(['SieveScript/set', ['notCreated' => ['1' => ['type' => 'invalidSieve', 'description' => 'Line 1']]], 'c0']);
+
+		try {
+			$this->service->scriptCreate('nextcloud', 'keep;');
+			self::fail('Expected an exception');
+		} catch (JmapException $e) {
+			self::assertSame('invalidSieve', $e->getType());
+			self::assertSame('Line 1', $e->getMessage());
+		}
+	}
+
+	public function testScriptModifyActivatesScript(): void {
+		$this->respondToScriptSet(['SieveScript/set', ['updated' => ['s1' => null]], 'c0']);
+
+		$this->service->scriptModify('s1', 'keep;');
+
+		self::assertSame(['s1' => ['blobId' => 'blob1']], $this->sentRequest[1]['update']);
+		self::assertSame('s1', $this->sentRequest[1]['onSuccessActivateScript']);
+	}
+
+	public function testScriptModifyRefusedWithoutDescription(): void {
+		$this->respondToScriptSet(['SieveScript/set', ['notUpdated' => ['s1' => ['type' => 'forbidden']]], 'c0']);
+
+		try {
+			$this->service->scriptModify('s1', 'keep;');
+			self::fail('Expected an exception');
+		} catch (JmapException $e) {
+			self::assertSame('forbidden', $e->getType());
+			self::assertSame('forbidden', $e->getMessage());
+		}
 	}
 }
