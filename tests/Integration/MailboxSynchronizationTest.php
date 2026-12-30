@@ -292,4 +292,31 @@ final class MailboxSynchronizationTest extends TestCase {
 		// Assert that the unsolicited change was synced to the db
 		self::assertCount(1, $dbMessageMapper->findAllUids($inbox));
 	}
+
+	public function testMarkAllAsReadUpdatesTheUnreadCountOfAnUncachedMailbox(): void {
+		$message = $this->getMessageBuilder()
+			->from('ralph@buffington@domain.tld')
+			->to('user@domain.tld')
+			->finish();
+		$this->saveMessage('INBOX', $message, $this->account);
+		/** @var MailManager $mailManager */
+		$mailManager = Server::get(MailManager::class);
+		$inbox = null;
+		foreach ($mailManager->getMailboxes(new Account($this->account)) as $mailbox) {
+			if ($mailbox->getName() === 'INBOX') {
+				$inbox = $mailbox;
+				break;
+			}
+		}
+		self::assertNotNull($inbox);
+		self::assertFalse($inbox->isCached());
+		/** @var MailboxMapper $mailboxMapper */
+		$mailboxMapper = Server::get(MailboxMapper::class);
+		$inbox->setUnseen(1);
+		$mailboxMapper->update($inbox);
+
+		$this->foldersController->markAllAsRead($inbox->getId());
+
+		self::assertSame(0, $mailboxMapper->findById($inbox->getId())->getUnseen());
+	}
 }
