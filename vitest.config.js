@@ -15,6 +15,9 @@ export default defineConfig({
 		environment: 'jsdom',
 		// Required for transforming CSS files
 		pool: 'vmForks',
+		css: {
+			include: [/html-response\.css/],
+		},
 		server: {
 			deps: {
 				inline: ['@nextcloud/vue'],

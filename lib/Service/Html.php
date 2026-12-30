@@ -229,12 +229,25 @@ class Html {
 	}
 
 	/**
+	 * Messages are always shown on a white background, so their dark mode rules must never
+	 * apply and their light mode rules always have to, whatever the color scheme of the browser.
+	 */
+	private function forceLightColorScheme(string $styles): string {
+		return preg_replace(
+			['/\(\s*prefers-color-scheme\s*:\s*dark\s*\)/i', '/\(\s*prefers-color-scheme\s*:\s*light\s*\)/i'],
+			['(max-width: 0)', '(min-width: 0)'],
+			$styles,
+		) ?? $styles;
+	}
+
+	/**
 	 * Block all URLs in the given CSS style sheet and return a formatted html style tag.
 	 *
 	 * @param string $styles The CSS style sheet to sanitize.
 	 * @return string Rendered style tag to be used in a html response.
 	 */
 	public function sanitizeStyleSheet(string $styles): string {
+		$styles = $this->forceLightColorScheme($styles);
 		$cssParser = new Parser($styles);
 		try {
 			$css = $cssParser->parse();
