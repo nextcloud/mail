@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { showError } from '@nextcloud/dialogs'
+import { showError, showWarning } from '@nextcloud/dialogs'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import mitt from 'mitt'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -15,6 +15,7 @@ import { shareFile } from '../../../service/FileSharingService.js'
 vi.mock('@nextcloud/dialogs', async (importOriginal) => ({
 	...await importOriginal(),
 	showError: vi.fn(),
+	showWarning: vi.fn(),
 }))
 vi.mock('../../../service/AttachmentService.js')
 vi.mock('../../../service/FileSharingService.js')
@@ -115,6 +116,66 @@ describe('ComposerAttachments', () => {
 
 		expect(showError).not.toHaveBeenCalled()
 		expect(view.emitted('update:blocksSending')).toEqual([[true], [false]])
+	})
+
+	it('adds all forwarded messages to the model in a single update', () => {
+		view.props('bus').emit('on-add-messages-as-attachments', [
+			{ id: 1, fileName: 'First.eml' },
+			{ id: 2, fileName: 'Second.eml' },
+		])
+
+		expect(view.emitted('update:modelValue')).toEqual([[[
+			{ type: 'message', id: 1, fileName: 'First.eml' },
+			{ type: 'message', id: 2, fileName: 'Second.eml' },
+		]]])
+		expect(view.vm.attachments).toHaveLength(2)
+	})
+
+	it('sums the size of local, cloud and forwarded attachments', () => {
+		const view = shallowMount(ComposerAttachments, {
+			props: {
+				modelValue: [
+					{ id: 1, fileName: 'a.txt', size: 100, type: 'local' },
+					{ id: 2, fileName: '/b.pdf', size: 1000, type: 'cloud' },
+					{ id: 3, fileName: 'Forwarded.eml', type: 'message' },
+				],
+				bus: mitt(),
+			},
+			global: {
+				mixins: [Nextcloud],
+			},
+		})
+
+		expect(view.vm.totalSizeOfUpload).toBe(1100)
+	})
+
+	it('counts forwarded messages without a size as zero', () => {
+		const view = shallowMount(ComposerAttachments, {
+			props: {
+				modelValue: [
+					{ id: 4, fileName: 'Forwarded.eml', type: 'message' },
+				],
+				bus: mitt(),
+			},
+			global: {
+				mixins: [Nextcloud],
+			},
+		})
+
+		expect(view.vm.totalSizeOfUpload).toBe(0)
+	})
+
+	it('refuses an upload when cloud attachments already fill the size limit', async () => {
+		await view.setProps({
+			modelValue: [{ id: 2, fileName: '/b.pdf', size: 1000, type: 'cloud' }],
+			uploadSizeLimit: 1000,
+		})
+
+		await view.vm.addLocalFiles([new File(['a'], 'a.txt')])
+
+		expect(showWarning).toHaveBeenCalled()
+		expect(uploadLocalAttachment).not.toHaveBeenCalled()
+		expect(view.emitted('update:modelValue')).toBeUndefined()
 	})
 
 	it('inserts a share link for every picked file', async () => {

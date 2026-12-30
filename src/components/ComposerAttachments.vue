@@ -11,7 +11,8 @@
 			:class="{ 'new-message-attachments--counter--with-errors': hasAttachmentErrors }"
 			@click="isToggle = !isToggle">
 			<span>
-				{{ n('mail', '{count} attachment', '{count} attachments', attachments.length, { count: attachments.length }) }} ({{ formatBytes(totalSizeOfUpload()) }})
+				{{ n('mail', '{count} attachment', '{count} attachments', attachments.length, { count: attachments.length }) }}
+				<template v-if="totalSizeOfUpload > 0">({{ formatBytes(totalSizeOfUpload) }})</template>
 			</span>
 			<ChevronUp v-if="isToggle" :size="20" />
 			<ChevronDown v-if="!isToggle" :size="20" />
@@ -136,6 +137,10 @@ export default {
 			}
 			return total
 		},
+
+		totalSizeOfUpload() {
+			return this.modelValue.reduce((acc, upload) => acc + (upload.size ?? 0), 0)
+		},
 	},
 
 	watch: {
@@ -178,7 +183,7 @@ export default {
 	created() {
 		this.bus.on('on-add-local-attachment', this.onAddLocalAttachment)
 		this.bus.on('on-add-cloud-attachment', this.openAttachementPicker)
-		this.bus.on('on-add-message-as-attachment', this.onAddMessageAsAttachment)
+		this.bus.on('on-add-messages-as-attachments', this.onAddMessagesAsAttachments)
 		this.bus.on('on-add-local-files', this.addLocalFiles)
 		this.modelValue.map((attachment) => {
 			this.attachments.push({
@@ -233,17 +238,6 @@ export default {
 			this.$emit('update:modelValue', this.modelValue.concat(attachments))
 		},
 
-		totalSizeOfUpload() {
-			return Object.values(this.modelValue).reduce((acc, upload) => {
-				if (!upload.type === 'local') {
-					// Ignore link shares
-					return acc
-				}
-
-				return acc + upload.size
-			}, 0)
-		},
-
 		onLocalAttachmentSelected(e) {
 			return this.addLocalFiles(Array.from(e.target.files))
 		},
@@ -254,9 +248,9 @@ export default {
 			this.uploads = {}
 
 			const toUpload = sumBy(prop('size'), Object.values(files))
-			const newTotal = toUpload + this.totalSizeOfUpload()
+			const newTotal = toUpload + this.totalSizeOfUpload
 			logger.debug('checking upload size limit', {
-				existingUploads: this.totalSizeOfUpload(),
+				existingUploads: this.totalSizeOfUpload,
 				toUpload,
 				limit: this.uploadSizeLimit,
 				newTotal,
@@ -341,7 +335,7 @@ export default {
 					return sum + item.size
 				}, 0)
 
-				const newTotal = sum + this.totalSizeOfUpload()
+				const newTotal = sum + this.totalSizeOfUpload
 
 				if (this.uploadSizeLimit && newTotal > this.uploadSizeLimit) {
 					this.showAttachmentFileSizeWarning(paths.length)
@@ -399,23 +393,23 @@ export default {
 		},
 
 		/**
-		 * Add a forwarded message as an attachment
+		 * Add forwarded messages as attachments
 		 *
-		 * @param {object} data Payload
-		 * @param {number} data.id Database id of the message to forward as an attachment
-		 * @param {string} data.fileName File name of the attachment
+		 * @param {Array<{id: number, fileName: string}>} messages Database ids and file names of the messages to forward as attachments
 		 */
-		onAddMessageAsAttachment({ id, fileName }) {
-			const attachment = {
+		onAddMessagesAsAttachments(messages) {
+			const attachments = messages.map(({ id, fileName }) => ({
 				type: 'message',
 				id,
 				fileName,
+			}))
+			for (const attachment of attachments) {
+				this.attachments.push({
+					...attachment,
+					finished: true,
+				})
 			}
-			this.attachments.push({
-				...attachment,
-				finished: true,
-			})
-			this.emitNewAttachments([attachment])
+			this.emitNewAttachments(attachments)
 		},
 
 		showAttachmentFileSizeWarning(num) {
