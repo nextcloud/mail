@@ -81,7 +81,9 @@ class Html {
 				// params might be hidden.
 				=> sprintf('<a href="%1$s">%1$s</a>', htmlspecialchars($url)),
 		]);
-		$data = $linker->linkUrlsAndEscapeHtml($data);
+		// UrlLinker treats non-breaking spaces as part of the URL (#14849).
+		$nbsp = "\u{00A0}";
+		$data = implode($nbsp, array_map($linker->linkUrlsAndEscapeHtml(...), explode($nbsp, $data)));
 
 		$config = HTMLPurifier_Config::createDefault();
 
