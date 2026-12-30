@@ -84,7 +84,7 @@ final class SyncServiceTest extends TestCase {
 		);
 	}
 
-	public function testPartialSyncOnUncachedMailbox(): void {
+	public function testPartialSyncOfAnUncachedMailboxWithoutKnownIds(): void {
 		$account = $this->createStub(Account::class);
 		$mailbox = $this->createMock(Mailbox::class);
 		$mailbox->expects($this->once())
@@ -513,17 +513,21 @@ final class SyncServiceTest extends TestCase {
 		yield 'empty list, oldest first, filtered, threaded' => [[], IMailSearch::ORDER_OLDEST_FIRST, 'is:unread', true, IMailSearch::VIEW_THREADED];
 		yield 'no list, newest first, unfiltered, not threaded' => [null, IMailSearch::ORDER_NEWEST_FIRST, null, false, IMailSearch::VIEW_SINGLETON];
 		yield 'only vanished known IDs' => [[1, 2], IMailSearch::ORDER_NEWEST_FIRST, null, true, IMailSearch::VIEW_THREADED];
+		yield 'known IDs, refresh after the cache was cleared' => [[1, 2], IMailSearch::ORDER_NEWEST_FIRST, null, true, IMailSearch::VIEW_THREADED, true, null];
+		yield 'known IDs, initial sync after the cache was cleared' => [[1, 2], IMailSearch::ORDER_NEWEST_FIRST, null, true, IMailSearch::VIEW_THREADED, false, null];
 	}
 
 	/**
 	 * @dataProvider firstPageRequests
 	 */
-	public function testPartialSyncWithoutSurvivingKnownIdsReturnsTheFirstPage(?array $knownIds, string $sortOrder, ?string $filter, bool $threaded, string $view): void {
+	public function testSyncWithoutSurvivingKnownIdsReturnsTheFirstPage(?array $knownIds, string $sortOrder, ?string $filter, bool $threaded, string $view, bool $partialOnly = true, ?string $syncNewToken = 'abc'): void {
 		$account = $this->createMock(Account::class);
 		$account->method('getUserId')->willReturn('user');
 		$mailbox = $this->createCachedMailbox();
+		$mailbox->setSyncNewToken($syncNewToken);
 		$firstPage = [new Message(), new Message()];
-		$this->messageConnector->method('syncMailbox')
+		$this->messageConnector->expects($this->once())
+			->method('syncMailbox')
 			->willReturn(new \OCA\Mail\Protocol\SyncResult());
 		$this->messageMapper->method('findUidsForIds')
 			->willReturn([]);
@@ -534,7 +538,7 @@ final class SyncServiceTest extends TestCase {
 		$this->messageMapper->expects($this->never())
 			->method('findNewIds');
 
-		$response = $this->syncService->syncMailbox($account, $mailbox, 0, true, null, $knownIds, $sortOrder, $filter, $threaded);
+		$response = $this->syncService->syncMailbox($account, $mailbox, 0, $partialOnly, null, $knownIds, $sortOrder, $filter, $threaded);
 
 		$this->assertEquals(new Response($firstPage, [], $knownIds ?? [], new MailboxStats(20000, 3, null)), $response);
 	}
