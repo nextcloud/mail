@@ -27,6 +27,7 @@ use OCA\Mail\Exception\UploadException;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\IMipService;
 use OCA\Mail\Service\MailManager;
+use OCA\Mail\Service\MessagePermissionService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\File;
@@ -60,6 +61,7 @@ class AttachmentService implements IAttachmentService {
 		private LoggerInterface $logger,
 		private ITimeFactory $timeFactory,
 		private AccountService $accountService,
+		private MessagePermissionService $messagePermissionService,
 	) {
 		$this->userFolder = $userFolder;
 	}
@@ -326,6 +328,10 @@ class AttachmentService implements IAttachmentService {
 	 */
 	private function handleForwardedMessageAttachment(Account $account, array $attachment): ?int {
 		$attachmentMessage = $this->mailManager->getMessage($account->getUserId(), (int)$attachment['id']);
+		if (!$this->messagePermissionService->canDownload($account->getUserId(), $attachmentMessage)) {
+			$this->logger->info('Could not forward message as attachment, downloading it is not allowed', ['messageId' => $attachmentMessage->getId()]);
+			return null;
+		}
 		$mailbox = $this->mailManager->getMailbox($account->getUserId(), $attachmentMessage->getMailboxId());
 		$sourceAccount = $this->findSourceAccount($account, $mailbox);
 		$fullText = $this->mailManager->getSource($sourceAccount, $mailbox, $attachmentMessage, true);
@@ -373,6 +379,10 @@ class AttachmentService implements IAttachmentService {
 			$message,
 			$attachment['id'],
 		);
+		if (!$this->messagePermissionService->canDownloadAttachment($account->getUserId(), $sourceAccount, $mailbox, $message, $imapAttachment)) {
+			$this->logger->info('Could not forward attachment, downloading it is not allowed', ['messageId' => $message->getId()]);
+			return null;
+		}
 
 		try {
 			$localAttachment = $this->addFileFromString(

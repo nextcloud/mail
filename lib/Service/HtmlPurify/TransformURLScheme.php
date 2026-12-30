@@ -20,6 +20,9 @@ use OCP\IRequest;
 use OCP\IURLGenerator;
 
 class TransformURLScheme extends HTMLPurifier_URIFilter {
+	/** @var list<string> */
+	private array $displayedInlineAttachmentIds = [];
+
 	public function __construct(
 		private int $messageId,
 		private array $inlineAttachments,
@@ -49,7 +52,7 @@ class TransformURLScheme extends HTMLPurifier_URIFilter {
 		}
 
 		if ($uri->scheme === 'cid') {
-			$uri = $this->replaceCidWithUrl($uri);
+			$uri = $this->replaceCidWithUrl($uri, $context);
 		}
 
 		return true;
@@ -101,11 +104,25 @@ class TransformURLScheme extends HTMLPurifier_URIFilter {
 		);
 	}
 
-	private function replaceCidWithUrl(HTMLPurifier_URI $uri): HTMLPurifier_URI {
+	/**
+	 * IDs of the inline attachments the body displays, links to them do not count
+	 *
+	 * @return list<string>
+	 */
+	public function getDisplayedInlineAttachmentIds(): array {
+		return $this->displayedInlineAttachmentIds;
+	}
+
+	private function replaceCidWithUrl(HTMLPurifier_URI $uri, HTMLPurifier_Context $context): HTMLPurifier_URI {
 		$inlineAttachment = array_find($this->inlineAttachments, static fn ($attachment) => $attachment['cid'] === $uri->path);
 
 		if ($inlineAttachment === null) {
 			return $uri;
+		}
+
+		$attribute = $context->exists('CurrentAttr') ? $context->get('CurrentAttr') : null;
+		if ($attribute !== 'href') {
+			$this->displayedInlineAttachmentIds[] = (string)$inlineAttachment['id'];
 		}
 
 		return (new HTMLPurifier_URIParser())->parse($inlineAttachment['url']);

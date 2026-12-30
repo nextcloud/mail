@@ -158,6 +158,18 @@ const findIndividualMailboxes = curry((getMailboxes, specialRole) => pipe(
 	filter(propEq(specialRole, 'specialRole')),
 ))
 
+/**
+ * Whether the part is an image the HTML body displays by its Content-ID
+ *
+ * @param {object} attachment inline part of a message
+ * @return {boolean}
+ */
+function isInlineImage(attachment) {
+	return !!attachment.cid
+		&& attachment.disposition !== 'attachment'
+		&& attachment.mime?.startsWith('image/') === true
+}
+
 function combineEnvelopeLists(sortOrder) {
 	if (sortOrder === 'oldest') {
 		return pipe(flatten, orderBy(prop('dateInt'), 'asc'))
@@ -762,8 +774,10 @@ export default function mainStoreActions() {
 		},
 		prepareAttachments(original, forward = false) {
 			const attachments = []
+			const downloadAllowed = this.getEnvelope(original.databaseId)?.downloadAllowed !== false
+			const forwardAttachments = forward && downloadAllowed
 
-			if (forward && original.attachments) {
+			if (forwardAttachments && original.attachments) {
 				for (const attachment of original.attachments) {
 					attachments.push({
 						...attachment,
@@ -775,7 +789,7 @@ export default function mainStoreActions() {
 				}
 			}
 
-			if (forward && original.scheduling && !original.attachments?.some((attachment) => attachment.mime === 'text/calendar')) {
+			if (forwardAttachments && original.scheduling && !original.attachments?.some((attachment) => attachment.mime === 'text/calendar')) {
 				for (const part of original.scheduling) {
 					attachments.push({
 						id: part.id,
@@ -791,6 +805,9 @@ export default function mainStoreActions() {
 
 			if (original.inlineAttachments) {
 				for (const inlineAttachment of original.inlineAttachments) {
+					if (!downloadAllowed && !isInlineImage(inlineAttachment)) {
+						continue
+					}
 					attachments.push({
 						...inlineAttachment,
 						mailboxId: original.mailboxId,
@@ -2392,6 +2409,9 @@ export default function mainStoreActions() {
 			}
 			if (envelope.threadHasUnread !== undefined) {
 				existing.threadHasUnread = envelope.threadHasUnread
+			}
+			if (envelope.downloadAllowed !== undefined) {
+				existing.downloadAllowed = envelope.downloadAllowed
 			}
 		},
 		updateThreadUnreadMutation(envelope) {

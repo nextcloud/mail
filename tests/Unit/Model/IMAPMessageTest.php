@@ -94,7 +94,7 @@ final class IMAPMessageTest extends TestCase {
 		$this->assertEquals($plainTextBody, $actualPlainTextBody);
 	}
 
-	private function createHtmlMessage(): IMAPMessage {
+	private function createHtmlMessage(bool $hasHtmlMessage = true): IMAPMessage {
 		return new IMAPMessage(
 			1234,
 			'<memo-test@example.com>',
@@ -106,8 +106,8 @@ final class IMAPMessageTest extends TestCase {
 			AddressList::parse('reply-to@mail.com'),
 			'subject',
 			'plain body',
-			'<p>html body</p>',
-			true,
+			$hasHtmlMessage ? '<p>html body</p>' : '',
+			$hasHtmlMessage,
 			[],
 			[],
 			false,
@@ -165,6 +165,28 @@ final class IMAPMessageTest extends TestCase {
 		$retry = $message->getHtmlBody(456);
 
 		$this->assertSame('<p>456</p>', $retry);
+	}
+
+	public function testGetDisplayedInlineAttachmentIds(): void {
+		$this->htmlService->expects($this->once())
+			->method('getDisplayedInlineAttachmentIds')
+			->with(123, '<p>html body</p>', [])
+			->willReturn(['2']);
+		$message = $this->createHtmlMessage();
+
+		$ids = $message->getDisplayedInlineAttachmentIds(123);
+
+		$this->assertSame(['2'], $ids);
+	}
+
+	public function testGetDisplayedInlineAttachmentIdsOfPlainTextMessage(): void {
+		$this->htmlService->expects($this->never())
+			->method('getDisplayedInlineAttachmentIds');
+		$message = $this->createHtmlMessage(false);
+
+		$ids = $message->getDisplayedInlineAttachmentIds(123);
+
+		$this->assertSame([], $ids);
 	}
 
 	public function testSerialize(): void {

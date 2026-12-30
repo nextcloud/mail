@@ -330,6 +330,17 @@ class IMAPMessage implements IMessage, JsonSerializable {
 	}
 
 	/**
+	 * @return list<string>
+	 */
+	public function getDisplayedInlineAttachmentIds(int $id): array {
+		if (!$this->hasHtmlMessage) {
+			return [];
+		}
+
+		return $this->htmlService->getDisplayedInlineAttachmentIds($id, $this->htmlMessage, $this->inlineAttachments);
+	}
+
+	/**
 	 * @return string
 	 */
 	public function getPlainBody(): string {

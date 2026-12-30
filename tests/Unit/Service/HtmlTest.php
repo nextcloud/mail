@@ -201,6 +201,26 @@ final class HtmlTest extends TestCase {
 		$this->assertStringContainsString('data-cid="image001@example.com"', $result);
 	}
 
+	public function testGetDisplayedInlineAttachmentIds(): void {
+		$urlGenerator = $this->createStub(IURLGenerator::class);
+		$urlGenerator->method('linkToRouteAbsolute')
+			->willReturnCallback(static fn (string $route, array $parameters): string => 'https://mail.example.com/index.php/apps/mail/api/messages/42/attachment/' . $parameters['attachmentId']);
+		$html = new Html($urlGenerator, $this->createStub(IRequest::class), $this->createStub(ProxyHmacGenerator::class), $this->logger);
+		$inlineAttachments = [
+			['id' => '2', 'cid' => 'displayed@example.com'],
+			['id' => '3', 'cid' => 'linked@example.com'],
+			['id' => '4', 'cid' => 'unreferenced@example.com'],
+		];
+
+		$ids = $html->getDisplayedInlineAttachmentIds(
+			42,
+			'<img src="cid:displayed@example.com"><a href="cid:linked@example.com">Report</a>',
+			$inlineAttachments,
+		);
+
+		$this->assertSame(['2'], $ids);
+	}
+
 	/**
 	 * Non-Outlook renderers ignore the <![if !mso]> markers and show the content
 	 * between them. Some libxml versions leave the markers in as visible text.
