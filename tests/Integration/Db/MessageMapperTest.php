@@ -1104,6 +1104,19 @@ final class MessageMapperTest extends TestCase {
 		self::assertSame([], $this->mapper->findStoredUids($mailbox, []));
 	}
 
+	public function testFindHighestUidBelowAnotherUid(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		foreach ([1, 5, 11] as $uid) {
+			$this->insertMessage($uid, 1);
+		}
+		$this->insertMessage(9, 2);
+
+		self::assertSame(11, $this->mapper->findHighestUid($mailbox));
+		self::assertSame(5, $this->mapper->findHighestUid($mailbox, 11));
+		self::assertNull($this->mapper->findHighestUid($mailbox, 1));
+	}
+
 	public function testCountByMailbox(): void {
 		$mailbox = new Mailbox();
 		$mailbox->setId(1);

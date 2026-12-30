@@ -98,12 +98,18 @@ class MessageMapper extends QBMapper {
 		return $uids;
 	}
 
-	public function findHighestUid(Mailbox $mailbox): ?int {
+	/**
+	 * @param int|null $belowUid only UIDs below it, null for no limit
+	 */
+	public function findHighestUid(Mailbox $mailbox, ?int $belowUid = null): ?int {
 		$query = $this->db->getQueryBuilder();
 
 		$query->select($query->func()->max('uid'))
 			->from($this->getTableName())
 			->where($query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT));
+		if ($belowUid !== null) {
+			$query->andWhere($query->expr()->lt('uid', $query->createNamedParameter($belowUid, IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT));
+		}
 
 		$result = $query->executeQuery();
 		$max = (int)$result->fetchColumn();

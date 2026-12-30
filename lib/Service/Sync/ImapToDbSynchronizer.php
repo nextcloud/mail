@@ -14,6 +14,7 @@ use Horde_Imap_Client_Base;
 use Horde_Imap_Client_Exception;
 use Horde_Imap_Client_Ids;
 use OCA\Mail\Account;
+use OCA\Mail\Cache\HordeSyncTokenParser;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
@@ -83,6 +84,7 @@ class ImapToDbSynchronizer {
 		private NewMessagesClassifier $newMessagesClassifier,
 		private IDBConnection $db,
 		private ITimeFactory $timeFactory,
+		private HordeSyncTokenParser $syncTokenParser,
 	) {
 		$this->dispatcher = $dispatcher;
 	}
@@ -375,20 +377,27 @@ class ImapToDbSynchronizer {
 
 		// Cache-enabled client for HIGHESTMODSEQ (commit 7980d9e40), read before fetching for mail arriving meanwhile
 		$syncToken = $mailbox->getInitialSyncToken() ?? $client->getSyncToken($mailbox->getName());
-		if ($mailbox->getSyncChangedToken() === null) {
-			// Later runs of an incomplete sync need the token of the first one to not skip the changes since then.
-			$mailbox->setSyncChangedToken($syncToken);
-			$mailbox->setSyncVanishedToken($syncToken);
-			$this->mailboxMapper->update($mailbox);
-		}
+		// Messages from this UID on arrived or were moved here after the first run started. The first partial sync fetches them.
+		$nextUid = $this->syncTokenParser->parseSyncToken($syncToken)->getNextUid();
 
 		// Use a no-cache client to fetch the messages. Horde accumulates cache
 		// state with every chunk, causing a memory leak on large mailboxes
 		// (commit e50c214ff).
 		$noCacheClient = $this->protocolFactory->imapClient($account, false);
-		$highestKnownUid = $this->dbMapper->findHighestUid($mailbox) ?? 0;
 		$hasStoredMessages = false;
 		try {
+			if ($mailbox->getSyncChangedToken() === null) {
+				if ($this->hasGapBelowCachedMessages($noCacheClient, $mailbox)) {
+					$this->refreshLocks($criteria, $mailbox);
+					$this->resetCache($account, $mailbox);
+				}
+				// Later runs of an incomplete sync need the token of the first one to not skip the changes since then.
+				$mailbox->setSyncChangedToken($syncToken);
+				$mailbox->setSyncVanishedToken($syncToken);
+				$this->mailboxMapper->update($mailbox);
+			}
+
+			$highestKnownUid = $this->dbMapper->findHighestUid($mailbox, $nextUid) ?? 0;
 			do {
 				$page = $this->imapMapper->findNextUids(
 					$noCacheClient,
@@ -397,6 +406,7 @@ class ImapToDbSynchronizer {
 					$highestKnownUid,
 					$logger,
 					$perf,
+					$nextUid,
 				);
 
 				foreach (array_chunk($page['uids'], self::SYNC_CHUNK_SIZE) as $chunk) {
@@ -434,6 +444,23 @@ class ImapToDbSynchronizer {
 		$this->mailboxMapper->update($mailbox);
 
 		$perf->end();
+	}
+
+	/**
+	 * Without QRESYNC a move caches its message right away. An initial sync resumes after the highest cached UID and would skip those below.
+	 *
+	 * @throws Horde_Imap_Client_Exception
+	 */
+	private function hasGapBelowCachedMessages(Horde_Imap_Client_Base $client, Mailbox $mailbox): bool {
+		$cachedUids = $this->dbMapper->findAllUids($mailbox);
+		if ($cachedUids === []) {
+			return false;
+		}
+
+		$upToHighest = new Horde_Imap_Client_Ids('1:' . max($cachedUids));
+		// Not all cached messages have to exist on the server anymore
+		return $this->imapMapper->countByIds($client, $mailbox->getName(), $upToHighest)
+			> $this->imapMapper->countByIds($client, $mailbox->getName(), $cachedUids);
 	}
 
 	/**

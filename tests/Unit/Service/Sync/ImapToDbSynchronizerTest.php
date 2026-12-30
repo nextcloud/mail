@@ -17,6 +17,7 @@ use Horde_Imap_Client_Exception;
 use Horde_Imap_Client_Ids;
 use Horde_Imap_Client_Socket;
 use OCA\Mail\Account;
+use OCA\Mail\Cache\HordeSyncTokenParser;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
@@ -76,8 +77,8 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	private int $storedMessageCount = 0;
 	/** @var list<string> IMAP calls in order */
 	private array $imapCalls = [];
-	/** @var int[] highest known UID passed to each call of findNextUids */
-	private array $listedAfter = [];
+	/** @var list<array{int, ?int}> UIDs that limit each call of findNextUids */
+	private array $listedRanges = [];
 	private int $now = 0;
 
 	protected function setUp(): void {
@@ -110,6 +111,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 			$this->createStub(NewMessagesClassifier::class),
 			$this->db,
 			$timeFactory,
+			new HordeSyncTokenParser(),
 		);
 	}
 
@@ -159,6 +161,55 @@ final class ImapToDbSynchronizerTest extends TestCase {
 
 		$this->assertSame(['findNextUids'], $this->imapCalls);
 		$this->assertSame(['firstToken', 'firstToken', 'firstToken'], [$mailbox->getSyncNewToken(), $mailbox->getSyncChangedToken(), $mailbox->getSyncVanishedToken()]);
+	}
+
+	public static function provideStoredMessages(): \Iterator {
+		yield 'moved here, older ones are missing' => [[10], range(1, 10), 0];
+		yield 'moved here, as many missing as deleted on the server' => [[7, 8, 9, 10], [1, 2, 10], 0];
+		yield 'nothing missing' => [range(1, 10), range(1, 20), 10];
+		yield 'one deleted on the server' => [range(1, 10), [...range(1, 4), ...range(6, 20)], 10];
+	}
+
+	/** @dataProvider provideStoredMessages */
+	public function testInitialSyncDropsStoredMessagesOnlyWhenOlderOnesAreMissing(array $storedUids, array $serverUids, int $expectedStart): void {
+		$initialClient = $this->createInitialSyncFixture(['uids' => [], 'all' => true, 'total' => 10]);
+		[$account, $mailbox] = $this->createAccountAndMailbox();
+		$this->stubStoredMessages($storedUids, $serverUids);
+
+		$this->synchronizer->sync($account, $initialClient, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertSame([[$expectedStart, null]], $this->listedRanges);
+		$this->assertTrue($mailbox->isCached());
+	}
+
+	public function testInitialSyncKeepsAMovedMessageWhenAnotherProcessTookOverTheLocks(): void {
+		$initialClient = $this->createInitialSyncFixture(['uids' => [], 'all' => true, 'total' => 10]);
+		[$account, $mailbox] = $this->createAccountAndMailbox();
+		$this->stubStoredMessages([10], range(1, 10));
+		$this->mailboxMapper->method('refreshSyncLocks')->willThrowException(MailboxLockedException::from($mailbox));
+
+		try {
+			$this->synchronizer->sync($account, $initialClient, $mailbox, $this->createStub(LoggerInterface::class));
+			$this->fail('Expected a MailboxLockedException');
+		} catch (MailboxLockedException) {
+		}
+
+		$this->assertSame(['token INBOX'], $this->imapCalls);
+		$this->assertNull($mailbox->getSyncChangedToken());
+	}
+
+	public function testResumedInitialSyncLeavesOutMessagesAddedSinceItsFirstRun(): void {
+		$initialClient = $this->createInitialSyncFixture(['uids' => [], 'all' => true, 'total' => 12]);
+		[$account, $mailbox] = $this->createAccountAndMailbox();
+		$firstToken = base64_encode('U11,V1');
+		$mailbox->setSyncChangedToken($firstToken);
+		$mailbox->setSyncVanishedToken($firstToken);
+		$this->stubStoredMessages([5, 11], range(1, 11));
+
+		$this->synchronizer->sync($account, $initialClient, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertSame([[5, 11]], $this->listedRanges);
+		$this->assertSame($firstToken, $mailbox->getSyncNewToken());
 	}
 
 	public function testForcedSyncOfACachedMailboxStoresACurrentToken(): void {
@@ -246,7 +297,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 
 		$this->synchronizer->sync($account, $initialClient, $mailbox, $this->createStub(LoggerInterface::class));
 
-		$this->assertSame([0, 2], $this->listedAfter);
+		$this->assertSame([[0, null], [2, null]], $this->listedRanges);
 		$this->assertTrue($mailbox->isCached());
 	}
 
@@ -1291,11 +1342,34 @@ final class ImapToDbSynchronizerTest extends TestCase {
 			->with($this->anything(), false)
 			->willReturn($this->createStub(Horde_Imap_Client_Socket::class));
 		$this->imapMapper->method('findNextUids')
-			->willReturnCallback(function (Horde_Imap_Client_Socket $client, string $mailbox, int $maxResults, int $highestKnownUid) use (&$pages): array {
+			->willReturnCallback(function (Horde_Imap_Client_Socket $client, string $mailbox, int $maxResults, int $highestKnownUid, LoggerInterface $logger, PerformanceLoggerTask $perf, ?int $belowUid = null) use (&$pages): array {
 				$this->imapCalls[] = 'findNextUids';
-				$this->listedAfter[] = $highestKnownUid;
+				$this->listedRanges[] = [$highestKnownUid, $belowUid];
 				return array_shift($pages) ?? $this->fail('All pages were listed already');
 			});
+	}
+
+	/**
+	 * @param int[] $storedUids
+	 * @param int[] $serverUids
+	 */
+	private function stubStoredMessages(array $storedUids, array $serverUids): void {
+		$this->dbMapper->method('findAllUids')
+			->willReturnCallback(static function () use (&$storedUids): array {
+				return $storedUids;
+			});
+		$this->dbMapper->method('findHighestUid')
+			->willReturnCallback(static function (Mailbox $mailbox, ?int $belowUid = null) use (&$storedUids): ?int {
+				$uids = array_filter($storedUids, static fn (int $uid): bool => $belowUid === null || $uid < $belowUid);
+				return $uids === [] ? null : max($uids);
+			});
+		$this->dbMapper->method('deleteAll')
+			->willReturnCallback(function () use (&$storedUids): void {
+				$this->imapCalls[] = 'clear';
+				$storedUids = [];
+			});
+		$this->imapMapper->method('countByIds')
+			->willReturnCallback(static fn (Horde_Imap_Client_Base $client, string $mailbox, array|Horde_Imap_Client_Ids $ids): int => count(array_intersect($serverUids, is_array($ids) ? $ids : $ids->ids)));
 	}
 
 	/**
