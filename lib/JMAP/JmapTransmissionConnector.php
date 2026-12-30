@@ -148,7 +148,24 @@ class JmapTransmissionConnector implements ITransmissionConnector {
 
 	#[\Override]
 	public function sendMdn(Account $account, Mailbox $mailbox, Message $message): void {
-		throw new ServiceException('MDN is not supported for JMAP accounts');
+		$remoteId = $message->getRemoteId();
+		if ($remoteId === null) {
+			throw new ServiceException("Message {$message->getId()} does not have a JMAP remote ID");
+		}
+
+		$this->jmapOperationsService->connect($account);
+
+		// Falling back to another identity could disclose an unrelated address to the sender
+		$identityId = $this->resolveIdentityId($account->getEMailAddress(), requireMatch: true);
+
+		try {
+			$this->jmapOperationsService->entitySendMdn($identityId, $remoteId);
+		} catch (JmapException $e) {
+			// Sent by another client, the local flag is outdated
+			if ($e->getType() !== 'mdnAlreadySent') {
+				throw $e;
+			}
+		}
 	}
 
 	/**
@@ -258,19 +275,22 @@ class JmapTransmissionConnector implements ITransmissionConnector {
 	/**
 	 * Find the JMAP identity ID whose email address matches the given address.
 	 *
-	 * Falls back to the first available identity if no exact match.
+	 * Falls back to the first available identity if no exact match, unless a match is required.
 	 *
-	 * @throws Exception when no identities are found on the server
+	 * @throws ServiceException when no identities are found on the server or a required match is missing
 	 */
-	private function resolveIdentityId(string $emailAddress): string {
+	private function resolveIdentityId(string $emailAddress, bool $requireMatch = false): string {
 		$identities = $this->jmapOperationsService->identityFetch();
 		if ($identities === []) {
-			throw new Exception('No JMAP identities found on server');
+			throw new ServiceException('No JMAP identities found on server');
 		}
 		foreach ($identities as $identity) {
 			if (strtolower($identity->address() ?? '') === strtolower($emailAddress)) {
 				return $identity->id();
 			}
+		}
+		if ($requireMatch) {
+			throw new ServiceException('No JMAP identity matches the email address');
 		}
 		return $identities[0]->id();
 	}
