@@ -15,6 +15,7 @@ use ReturnTypeWillChange;
 
 class OutOfOfficeState implements JsonSerializable {
 	public const DEFAULT_VERSION = 1;
+	public const DEFAULT_SUBJECT = 'Re: ${subject}';
 
 	public function __construct(
 		private bool $enabled,

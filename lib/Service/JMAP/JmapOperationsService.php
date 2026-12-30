@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Service\JMAP;
 
+use DateTimeImmutable;
 use Generator;
 use JmapClient\Client;
 use JmapClient\Enums\Mail\MailMdnType;
@@ -25,12 +26,16 @@ use JmapClient\Requests\Mail\MailQuery;
 use JmapClient\Requests\Mail\MailQueryChanges;
 use JmapClient\Requests\Mail\MailSet;
 use JmapClient\Requests\Mail\MailSubmissionSet;
+use JmapClient\Requests\Mail\MailVacationGet;
+use JmapClient\Requests\Mail\MailVacationSet;
 use JmapClient\Requests\Quota\QuotaGet;
+use JmapClient\Requests\RequestDate;
 use JmapClient\Requests\Sieve\ScriptGet;
 use JmapClient\Requests\Sieve\ScriptSet;
 use JmapClient\Responses\Mail\MailboxParameters as MailboxParametersResponse;
 use JmapClient\Responses\Mail\MailParameters as MailParametersResponse;
 use JmapClient\Responses\Mail\MailPart as MailPartResponse;
+use JmapClient\Responses\Mail\MailVacationParameters as MailVacationParametersResponse;
 use JmapClient\Responses\Quota\QuotaParameters as QuotaParametersResponse;
 use JmapClient\Responses\ResponseBundle;
 use JmapClient\Responses\ResponseException;
@@ -84,9 +89,13 @@ class JmapOperationsService {
 	/** RFC 8620 section 2 suggests servers accept at least 500 objects per /set call */
 	private const DEFAULT_MAX_OBJECTS_IN_SET = 500;
 
+	/** RFC 8621 section 8, an account has exactly one vacation response */
+	private const VACATION_IDENTIFIER = 'singleton';
+
 	protected Client $dataStore;
 	protected ?string $dataAccount = null;
 	private bool $scriptSupported = false;
+	private bool $vacationSupported = false;
 
 	protected array $entityPropertiesBasic = [
 		'id', 'blobId', 'threadId', 'mailboxIds', 'messageId', 'size',
@@ -141,6 +150,7 @@ class JmapOperationsService {
 		}
 		$this->dataAccount = $sessionAccount->id();
 		$this->scriptSupported = $this->dataStore->sessionCapable('sieve');
+		$this->vacationSupported = $this->dataStore->sessionCapable('vacationresponse');
 
 		return true;
 	}
@@ -1472,6 +1482,24 @@ class JmapOperationsService {
 	}
 
 	/**
+	 * Whether the content of a sieve script can be changed
+	 *
+	 * Scripts have no property for this, a server only refuses changes to its own
+	 * script (RFC 9661 section 4). Asked by setting the content the script already has.
+	 *
+	 * @throws ServiceException
+	 */
+	public function scriptWritable(string $identifier, string $blobId): bool {
+		$r0 = new ScriptSet($this->account());
+		$r0->update($identifier)->blob($blobId);
+		$response = $this->transceive([$r0])->first();
+		if ($response instanceof ResponseException) {
+			throw new ServiceException($response->type() . ': ' . $response->description(), 1);
+		}
+		return ($response->updateFailure($identifier)['type'] ?? null) !== 'forbidden';
+	}
+
+	/**
 	 * Create a sieve script in remote storage and make it the active one
 	 *
 	 * @throws JmapException if the server refuses the script
@@ -1487,7 +1515,7 @@ class JmapOperationsService {
 			throw new ServiceException($response->type() . ': ' . $response->description(), 1);
 		}
 		if ($response->createSuccess('1') === null) {
-			throw $this->scriptFailure($response->createFailure('1'));
+			throw $this->setFailure($response->createFailure('1'));
 		}
 	}
 
@@ -1507,11 +1535,59 @@ class JmapOperationsService {
 			throw new ServiceException($response->type() . ': ' . $response->description(), 1);
 		}
 		if ($response->updateSuccess($identifier) === null) {
-			throw $this->scriptFailure($response->updateFailure($identifier));
+			throw $this->setFailure($response->updateFailure($identifier));
 		}
 	}
 
-	private function scriptFailure(?array $failure): JmapException {
+	public function vacationSupported(): bool {
+		return $this->vacationSupported;
+	}
+
+	/**
+	 * Retrieve the vacation response from remote storage
+	 *
+	 * @throws ServiceException
+	 */
+	public function vacationFetch(): ?MailVacationParametersResponse {
+		$response = $this->transceive([new MailVacationGet($this->account())])->first();
+		if ($response instanceof ResponseException) {
+			throw new ServiceException($response->type() . ': ' . $response->description(), 1);
+		}
+		$vacation = $response->objects()[0] ?? null;
+		return $vacation instanceof MailVacationParametersResponse ? $vacation : null;
+	}
+
+	/**
+	 * Replace the vacation response in remote storage
+	 *
+	 * @throws JmapException if the server refuses the vacation response
+	 * @throws ServiceException
+	 */
+	public function vacationModify(
+		bool $enabled,
+		?DateTimeImmutable $start,
+		?DateTimeImmutable $end,
+		?string $subject,
+		?string $message,
+	): void {
+		$r0 = new MailVacationSet($this->account());
+		$r0->patch(self::VACATION_IDENTIFIER)
+			->path('isEnabled', $enabled)
+			->path('fromDate', $start === null ? null : RequestDate::utc($start))
+			->path('toDate', $end === null ? null : RequestDate::utc($end))
+			->path('subject', $subject)
+			->path('textBody', $message)
+			->path('htmlBody', null);
+		$response = $this->transceive([$r0])->first();
+		if ($response instanceof ResponseException) {
+			throw new ServiceException($response->type() . ': ' . $response->description(), 1);
+		}
+		if ($response->updateSuccess(self::VACATION_IDENTIFIER) === null) {
+			throw $this->setFailure($response->updateFailure(self::VACATION_IDENTIFIER));
+		}
+	}
+
+	private function setFailure(?array $failure): JmapException {
 		$type = $failure['type'] ?? 'unknownError';
 		return new JmapException($failure['description'] ?? $type, $type);
 	}

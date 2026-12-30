@@ -10,9 +10,11 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Integration\Connector;
 
 use ChristophWurst\Nextcloud\Testing\DatabaseTransaction;
+use DateTimeImmutable;
 use OCA\Mail\Account;
 use OCA\Mail\Exception\ScriptRejectedException;
 use OCA\Mail\JMAP\JmapAutomationConnector;
+use OCA\Mail\Service\OutOfOffice\OutOfOfficeState;
 use OCA\Mail\Tests\Integration\Framework\JmapTestAccount;
 use OCA\Mail\Tests\Integration\TestCase;
 use OCP\Server;
@@ -33,6 +35,7 @@ final class JmapAutomationConnectorTest extends TestCase {
 	}
 
 	protected function tearDown(): void {
+		$this->connector->saveOutOfOffice($this->account, new OutOfOfficeState(false, null, null, '', ''));
 		$this->connector->saveScript($this->account, '');
 
 		parent::tearDown();
@@ -58,5 +61,23 @@ final class JmapAutomationConnectorTest extends TestCase {
 		}
 
 		self::assertSame('keep;', $this->connector->fetchScript($this->account)->getScript());
+	}
+
+	public function testOutOfOfficeKeepsFilters(): void {
+		$filters = json_decode(file_get_contents(__DIR__ . '/../../data/mail-filter/service2.json'), true, 512, JSON_THROW_ON_ERROR);
+		$state = new OutOfOfficeState(
+			true,
+			new DateTimeImmutable('2026-12-01T00:00:00Z'),
+			null,
+			OutOfOfficeState::DEFAULT_SUBJECT,
+			'Back soon',
+		);
+		$this->connector->saveFilters($this->account, $filters);
+
+		$this->connector->saveOutOfOffice($this->account, $state);
+		$this->connector->saveFilters($this->account, [...$filters, ...$filters]);
+
+		self::assertEquals($state, $this->connector->fetchOutOfOffice($this->account));
+		self::assertCount(2 * count($filters), $this->connector->fetchFilters($this->account));
 	}
 }
