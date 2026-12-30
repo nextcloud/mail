@@ -1083,6 +1083,27 @@ final class MessageMapperTest extends TestCase {
 		$this->assertEquals([], $mails);
 	}
 
+	public function testFindStoredUidsAcrossSeveralChunks(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		foreach ([1, 3, 2500, 9999] as $uid) {
+			$this->insertMessage($uid, 1);
+		}
+		$this->insertMessage(2, 2);
+
+		$uids = $this->mapper->findStoredUids($mailbox, range(1, 2500));
+
+		self::assertEqualsCanonicalizing([1, 3, 2500], $uids);
+	}
+
+	public function testFindStoredUidsWithoutUids(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$this->insertMessage(1, 1);
+
+		self::assertSame([], $this->mapper->findStoredUids($mailbox, []));
+	}
+
 	public function testFindByRemoteIdsAcrossSeveralChunks(): void {
 		$mailbox = new Mailbox();
 		$mailbox->setId(1);
