@@ -11,10 +11,12 @@ declare(strict_types=1);
 namespace OCA\Mail\Controller;
 
 use OCA\Mail\Exception\ClientException;
+use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Html\ProxyHmacGenerator;
 use OCA\Mail\Http\ProxyDownloadResponse;
 use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\MailManager;
+use OCA\Mail\Service\SvgSanitizer;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
@@ -22,6 +24,7 @@ use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\OpenAPI;
 use OCP\AppFramework\Http\Attribute\UserRateLimit;
+use OCP\AppFramework\Http\EmptyContentSecurityPolicy;
 use OCP\AppFramework\Http\Response;
 use OCP\Http\Client\IClientService;
 use OCP\Http\Client\LocalServerException;
@@ -32,6 +35,7 @@ use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Log\LoggerInterface;
 use function file_get_contents;
 use function hash_equals;
+use function is_string;
 
 #[OpenAPI(scope: OpenAPI::SCOPE_IGNORE)]
 class ProxyController extends Controller {
@@ -49,6 +53,7 @@ class ProxyController extends Controller {
 		private LoggerInterface $logger,
 		private MailManager $mailManager,
 		private DelegationService $delegationService,
+		private SvgSanitizer $svgSanitizer,
 		private ?string $userId,
 	) {
 		parent::__construct($appName, $request);
@@ -66,6 +71,7 @@ class ProxyController extends Controller {
 	 *       mail does not know whether the mail has been opened.
 	 *
 	 * @return Response|ProxyDownloadResponse
+	 * @throws ServiceException
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
@@ -76,10 +82,7 @@ class ProxyController extends Controller {
 
 		// If strict cookies are set it means we come from the same domain so no open redirect
 		if (!$this->request->passesStrictCookieCheck()) {
-			$content = file_get_contents(__DIR__ . '/../../img/blocked-image.png');
-			if ($content === false) {
-				return new Response(Http::STATUS_INTERNAL_SERVER_ERROR);
-			}
+			$content = $this->getBlockedImage();
 			return new ProxyDownloadResponse($content, $src, 'application/octet-stream');
 		}
 
@@ -102,17 +105,46 @@ class ProxyController extends Controller {
 		try {
 			$response = $client->get($src);
 			$content = $response->getBody();
+			// Not a stream request, so the body is a string, never a resource.
+			assert(is_string($content));
 		} catch (ClientExceptionInterface $e) {
 			$this->logger->notice('Unable to proxy image', ['exception' => $e]);
-			$content = file_get_contents(__DIR__ . '/../../img/blocked-image.png');
+			$content = $this->getBlockedImage();
 		} catch (LocalServerException $e) {
 			$this->logger->warning('Prevented image proxy access to forbidden URL', [
 				'blockedUrl' => $src,
 				'exception' => $e,
 			]);
-			$content = file_get_contents(__DIR__ . '/../../img/blocked-image.png');
+			$content = $this->getBlockedImage();
+		}
+
+		// Browsers sniff raster formats but only render SVG served as image/svg+xml
+		if ($this->svgSanitizer->looksLikeSvg($content)) {
+			$sanitized = $this->svgSanitizer->sanitize($content);
+			if ($sanitized === '') {
+				$content = $this->getBlockedImage();
+				return new ProxyDownloadResponse($content, $src, 'application/octet-stream');
+			}
+			$response = new ProxyDownloadResponse($sanitized, $src, 'image/svg+xml');
+			$policy = new EmptyContentSecurityPolicy();
+			$policy->allowInlineStyle();
+			$policy->addAllowedImageDomain('data:');
+			$response->setContentSecurityPolicy($policy);
+			return $response;
 		}
 
 		return new ProxyDownloadResponse($content, $src, 'application/octet-stream');
+	}
+
+	/**
+	 * @throws ServiceException
+	 */
+	private function getBlockedImage(): string {
+		$content = file_get_contents(__DIR__ . '/../../img/blocked-image.png');
+		if ($content === false) {
+			throw new ServiceException('Could not read blocked image');
+		}
+
+		return $content;
 	}
 }
