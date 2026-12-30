@@ -280,6 +280,34 @@ export default {
 				plugins,
 				toolbar,
 				language: 'en',
+				heading: {
+					options: [
+						{
+							model: 'paragraph',
+							title: 'Paragraph',
+							class: 'ck-heading_paragraph',
+						},
+						{
+							model: 'heading1',
+							view: 'h1',
+							title: 'Heading 1',
+							class: 'ck-heading_heading1',
+						},
+						{
+							model: 'heading2',
+							view: 'h2',
+							title: 'Heading 2',
+							class: 'ck-heading_heading2',
+						},
+						{
+							model: 'heading3',
+							view: 'h3',
+							title: 'Heading 3',
+							class: 'ck-heading_heading3',
+						},
+					],
+				},
+
 				image: {
 					// A percentage would be relative to the recipient's unknown viewport.
 					resizeUnit: 'px',
@@ -854,9 +882,23 @@ export default {
 		background: var(--color-main-background);
 	}
 
-	// Default ckeditor value of padding-inline-start, to overwrite the global styling from server
-	.ck-content ul, .ck-content ol {
-		padding-inline-start: 40px;
+	.ck-content {
+		h1 {
+			font-size: 1.8em;
+		}
+
+		h2 {
+			font-size: 1.6em;
+		}
+
+		h3 {
+			font-size: 1.4em;
+		}
+
+		// Default ckeditor value of padding-inline-start, to overwrite the global styling from server
+		ul, ol {
+			padding-inline-start: 40px;
+		}
 	}
 
 	.ck-read-only {
