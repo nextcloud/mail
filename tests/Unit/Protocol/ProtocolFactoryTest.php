@@ -14,10 +14,13 @@ use Horde_Imap_Client_Exception;
 use JmapClient\Client as JmapClient;
 use JmapClient\Session\Session;
 use OCA\Mail\Account;
+use OCA\Mail\Contracts\IAutomationConnector;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\IMAP\HordeImapClient;
+use OCA\Mail\IMAP\ImapAutomationConnector;
 use OCA\Mail\IMAP\IMAPClientFactory;
+use OCA\Mail\JMAP\JmapAutomationConnector;
 use OCA\Mail\JMAP\JmapClientFactory;
 use OCA\Mail\Protocol\ConnectionPool;
 use OCA\Mail\Protocol\ProtocolFactory;
@@ -25,6 +28,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Container\ContainerInterface;
 
 final class ProtocolFactoryTest extends TestCase {
+	private ContainerInterface&MockObject $container;
 	private IMAPClientFactory&MockObject $imapClientFactory;
 	private JmapClientFactory&MockObject $jmapClientFactory;
 	private ConnectionPool&MockObject $connectionPool;
@@ -33,12 +37,13 @@ final class ProtocolFactoryTest extends TestCase {
 	protected function setUp(): void {
 		parent::setUp();
 
+		$this->container = $this->createMock(ContainerInterface::class);
 		$this->imapClientFactory = $this->createMock(IMAPClientFactory::class);
 		$this->jmapClientFactory = $this->createMock(JmapClientFactory::class);
 		$this->connectionPool = $this->createMock(ConnectionPool::class);
 
 		$this->factory = new ProtocolFactory(
-			$this->createMock(ContainerInterface::class),
+			$this->container,
 			$this->imapClientFactory,
 			$this->jmapClientFactory,
 			$this->connectionPool,
@@ -188,5 +193,25 @@ final class ProtocolFactoryTest extends TestCase {
 		$this->expectException(\RuntimeException::class);
 
 		$this->factory->testConnection($account);
+	}
+
+	public function automationConnectorProvider(): \Iterator {
+		yield 'IMAP' => [MailAccount::PROTOCOL_IMAP, ImapAutomationConnector::class];
+		yield 'JMAP' => [MailAccount::PROTOCOL_JMAP, JmapAutomationConnector::class];
+	}
+
+	/**
+	 * @dataProvider automationConnectorProvider
+	 */
+	public function testAutomationConnector(string $protocol, string $class): void {
+		$connector = $this->createMock(IAutomationConnector::class);
+		$this->container->expects(self::once())
+			->method('get')
+			->with($class)
+			->willReturn($connector);
+
+		$result = $this->factory->automationConnector($this->account($protocol));
+
+		self::assertSame($connector, $result);
 	}
 }

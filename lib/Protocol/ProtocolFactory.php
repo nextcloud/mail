@@ -13,16 +13,19 @@ use Horde_Imap_Client_Exception;
 use Horde_Imap_Client_Socket;
 use JmapClient\Client as JmapClient;
 use OCA\Mail\Account;
+use OCA\Mail\Contracts\IAutomationConnector;
 use OCA\Mail\Contracts\IMailboxConnector;
 use OCA\Mail\Contracts\IMessageConnector;
 use OCA\Mail\Contracts\ITransmissionConnector;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Exception\ServiceException;
+use OCA\Mail\IMAP\ImapAutomationConnector;
 use OCA\Mail\IMAP\IMAPClientFactory;
 use OCA\Mail\IMAP\ImapMailboxConnector;
 use OCA\Mail\IMAP\ImapMessageConnector;
 use OCA\Mail\IMAP\ImapTransmissionConnector;
 use OCA\Mail\JMAP\Exception\JmapTransportException;
+use OCA\Mail\JMAP\JmapAutomationConnector;
 use OCA\Mail\JMAP\JmapClientFactory;
 use OCA\Mail\JMAP\JmapMailboxConnector;
 use OCA\Mail\JMAP\JmapMessageConnector;
@@ -39,11 +42,13 @@ class ProtocolFactory {
 			IMailboxConnector::class => ImapMailboxConnector::class,
 			IMessageConnector::class => ImapMessageConnector::class,
 			ITransmissionConnector::class => ImapTransmissionConnector::class,
+			IAutomationConnector::class => ImapAutomationConnector::class,
 		],
 		MailAccount::PROTOCOL_JMAP => [
 			IMailboxConnector::class => JmapMailboxConnector::class,
 			IMessageConnector::class => JmapMessageConnector::class,
 			ITransmissionConnector::class => JmapTransmissionConnector::class,
+			IAutomationConnector::class => JmapAutomationConnector::class,
 		],
 	];
 
@@ -147,6 +152,13 @@ class ProtocolFactory {
 	 */
 	public function transmissionConnector(Account $account): ITransmissionConnector {
 		return $this->resolveConnector($account, ITransmissionConnector::class);
+	}
+
+	/**
+	 * @throws ServiceException
+	 */
+	public function automationConnector(Account $account): IAutomationConnector {
+		return $this->resolveConnector($account, IAutomationConnector::class);
 	}
 
 	/**
