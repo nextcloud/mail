@@ -610,6 +610,52 @@ final class MessageMapperTest extends TestCase {
 		self::assertFalse($result['all']);
 	}
 
+	public function testFindAllFailsWhenTheServerDoesNotReturnTheUids(): void {
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->method('search')
+			->willReturn(['min' => 1, 'max' => 2, 'count' => 2]);
+		$client->method('fetch')
+			->willReturn(new Horde_Imap_Client_Fetch_Results());
+
+		$this->expectException(ServiceException::class);
+
+		$this->mapper->findAll(
+			$client,
+			'inbox',
+			5000,
+			0,
+			$this->createMock(LoggerInterface::class),
+			$this->createMock(PerformanceLoggerTask::class),
+			'user'
+		);
+	}
+
+	public function testFindAllGoesOnWhenTheMessagesWereDeletedMeanwhile(): void {
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$deleted = false;
+		$client->method('search')
+			->willReturnCallback(static function () use (&$deleted): array {
+				return $deleted ? ['min' => null, 'max' => null, 'count' => 0] : ['min' => 1, 'max' => 1, 'count' => 1];
+			});
+		$client->method('fetch')
+			->willReturnCallback(static function () use (&$deleted): Horde_Imap_Client_Fetch_Results {
+				$deleted = true;
+				return new Horde_Imap_Client_Fetch_Results();
+			});
+
+		$result = $this->mapper->findAll(
+			$client,
+			'inbox',
+			5000,
+			0,
+			$this->createMock(LoggerInterface::class),
+			$this->createMock(PerformanceLoggerTask::class),
+			'user'
+		);
+
+		self::assertSame(['messages' => [], 'all' => true, 'total' => 0], $result);
+	}
+
 	public function testFindAllNoUidCandidates(): void {
 		/** @var Horde_Imap_Client_Socket|MockObject $client */
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);

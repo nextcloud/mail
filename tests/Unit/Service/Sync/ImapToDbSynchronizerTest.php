@@ -42,17 +42,23 @@ use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\Sync\ImapToDbSynchronizer;
 use OCA\Mail\Support\PerformanceLogger;
 use OCA\Mail\Support\PerformanceLoggerTask;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception as DBException;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IDBConnection;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use function array_fill;
+use function array_merge;
 use function array_reverse;
+use function array_slice;
 use function count;
 use function range;
 
 final class ImapToDbSynchronizerTest extends TestCase {
+	/** Horde's default in seconds */
+	private const READ_TIMEOUT = 120;
+
 	private DatabaseMessageMapper&MockObject $dbMapper;
 	private ProtocolFactory&MockObject $protocolFactory;
 	private ImapMessageMapper&MockObject $imapMapper;
@@ -67,8 +73,10 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	private array $fetchedChunks = [];
 	/** @var list<array{bool, int}> permflags flag and message count of each updateBulk call */
 	private array $bulkUpdates = [];
+	private int $storedMessageCount = 0;
 	/** @var list<string> IMAP calls in order */
 	private array $imapCalls = [];
+	private int $now = 0;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -83,6 +91,8 @@ final class ImapToDbSynchronizerTest extends TestCase {
 			->willReturn($this->createStub(PerformanceLoggerTask::class));
 		$this->mailManager = $this->createMock(MailManager::class);
 		$this->db = $this->createMock(IDBConnection::class);
+		$timeFactory = $this->createStub(ITimeFactory::class);
+		$timeFactory->method('getTime')->willReturnCallback(fn (): int => $this->now);
 		$this->synchronizer = new ImapToDbSynchronizer(
 			$this->dbMapper,
 			$this->protocolFactory,
@@ -97,6 +107,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 			$this->createStub(TagMapper::class),
 			$this->createStub(NewMessagesClassifier::class),
 			$this->db,
+			$timeFactory,
 		);
 	}
 
@@ -301,6 +312,210 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		);
 
 		$this->assertTrue($rebuildThreads);
+	}
+
+	public static function provideFailedFetches(): \Iterator {
+		yield 'lost connection' => [1];
+		yield 'short outage' => [3];
+	}
+
+	/** @dataProvider provideFailedFetches */
+	public function testPartialSyncFetchesAChunkAgainThatFailedSilently(int $failedFetches): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		$this->mockImapSync([1, 2], []);
+		$this->stubFetches(static fn (array $uids, int $fetch): bool => $fetch > $failedFetches);
+		$this->recordStoredMessages();
+
+		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertSame(2, $this->storedMessageCount);
+		$this->assertSame('newToken', $mailbox->getSyncNewToken());
+	}
+
+	public static function provideAnsweredFetches(): \Iterator {
+		// 1: all messages, 2: sample, 3 and 4: groups, 5: sample, from 6 on: single messages
+		yield 'while it fetches groups' => [[2, 3]];
+		yield 'while it fetches single messages' => [[2, 3, 5]];
+	}
+
+	/** @dataProvider provideAnsweredFetches */
+	public function testPartialSyncFailsWhenTheServerStopsReturningMessages(array $answeredFetches): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		$this->mockImapSync(range(1, 2 * ImapToDbSynchronizer::RETRY_CHUNK_SIZE), []);
+		$this->stubFetches(static fn (array $uids, int $fetch): bool => in_array($fetch, $answeredFetches, true));
+
+		try {
+			$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+			$this->fail('Expected a ServiceException');
+		} catch (ServiceException) {
+		}
+
+		$this->assertSame('token', $mailbox->getSyncNewToken());
+	}
+
+	public function testPartialSyncKeepsItsTokenWhenTheServerIsGoneAfterAnEmptyChunk(): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		$this->mockImapSync([1, 2], []);
+		$this->imapMapper->method('findByIds')->willReturn([]);
+		$this->imapMapper->method('countByIds')
+			->willThrowException(new Horde_Imap_Client_Exception('connection lost'));
+
+		try {
+			$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+			$this->fail('Expected a ServiceException');
+		} catch (ServiceException) {
+		}
+
+		$this->assertSame('token', $mailbox->getSyncNewToken());
+	}
+
+	public function testPartialSyncSkipsOnlyTheMessagesTheServerCanNotRead(): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		$this->mockImapSync(range(1, 3 * ImapToDbSynchronizer::RETRY_CHUNK_SIZE), []);
+		$this->stubUnreadableMessages([7, 8, ImapToDbSynchronizer::RETRY_CHUNK_SIZE + 1]);
+		$this->recordStoredMessages();
+
+		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertSame(3 * ImapToDbSynchronizer::RETRY_CHUNK_SIZE - 3, $this->storedMessageCount);
+		$this->assertSame('newToken', $mailbox->getSyncNewToken());
+	}
+
+	public function testPartialSyncSkipsUnreadableMessagesWhenTheServerReturnsOthers(): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		$newUids = range(1, 2 * ImapToDbSynchronizer::REFUSAL_SAMPLE_SIZE);
+		$this->mockImapSync($newUids, []);
+		$this->stubUnreadableMessages($newUids);
+		$this->recordStoredMessages();
+
+		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertSame(0, $this->storedMessageCount);
+		$this->assertSame('newToken', $mailbox->getSyncNewToken());
+	}
+
+	public function testPartialSyncGoesOnWithoutTheCacheAfterAFailedFetch(): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		$chunkSize = ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE;
+		$this->mockImapSync(range(1, 2 * $chunkSize), [2 * $chunkSize + 1]);
+		$this->protocolFactory->expects($this->once())
+			->method('imapClient')
+			->with($account, false)
+			->willReturn($this->createStub(Horde_Imap_Client_Socket::class));
+		$this->imapMapper->method('findByIds')
+			->willReturnCallback(function (Horde_Imap_Client_Base $usedClient, string $mailbox, array|Horde_Imap_Client_Ids $ids) use ($client): array {
+				if ($usedClient === $client) {
+					return [];
+				}
+				return $this->stubImapMessages(is_array($ids) ? $ids : $ids->ids);
+			});
+		$this->imapMapper->method('countByIds')
+			->with($this->logicalNot($this->identicalTo($client)))
+			->willReturnCallback(static fn (Horde_Imap_Client_Base $client, string $mailbox, Horde_Imap_Client_Ids $ids): int => $ids->all ? PHP_INT_MAX : count($ids));
+
+		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertSame('newToken', $mailbox->getSyncNewToken());
+	}
+
+	public function testPartialSyncRefreshesTheLocksWhileItRetries(): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		$this->mockImapSync([1], []);
+		$this->stubUnreadableMessages([1]);
+		$fetchesBeforeRefresh = [];
+		$this->mailboxMapper->method('refreshSyncLocks')
+			->willReturnCallback(function () use (&$fetchesBeforeRefresh): void {
+				$fetchesBeforeRefresh[] = count($this->fetchedChunks);
+			});
+
+		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertSame([1, 2, 3, 4, 5, 6, 6], $fetchesBeforeRefresh);
+	}
+
+	public static function provideRefusedMessages(): \Iterator {
+		yield 'many' => [ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE, ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE, 1 + ImapToDbSynchronizer::REFUSAL_SAMPLE_SIZE];
+		yield 'the only one of the mailbox' => [1, 1, 1 + 1];
+		yield 'mailbox emptied meanwhile' => [1, 0, 1];
+	}
+
+	/** @dataProvider provideRefusedMessages */
+	public function testPartialSyncFailsSoonWhenTheServerReturnsNoMessages(int $newMessages, int $total, int $expectedFetches): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		$uids = range(1, $newMessages);
+		$this->mockImapSync($uids, []);
+		$this->stubUnreadableMessages($uids, $total);
+
+		try {
+			$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+			$this->fail('Expected a ServiceException');
+		} catch (ServiceException) {
+		}
+
+		$this->assertSame('token', $mailbox->getSyncNewToken());
+		$this->assertCount($expectedFetches, $this->fetchedChunks);
+	}
+
+	public function testPartialSyncStopsSamplingWhenTheServerHangs(): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		$this->mockImapSync([1], []);
+		$this->stubFetches(function (): bool {
+			$this->now += self::READ_TIMEOUT;
+			return false;
+		});
+
+		try {
+			$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+			$this->fail('Expected a ServiceException');
+		} catch (ServiceException) {
+		}
+
+		$this->assertCount(1 + 2, $this->fetchedChunks);
+	}
+
+	public function testPartialSyncGoesOnWhenOneSampleHangs(): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		$this->mockImapSync([1], []);
+		$this->stubFetches(function (array $uids, int $fetch): bool {
+			if ($fetch > 2) {
+				return true;
+			}
+			$this->now += self::READ_TIMEOUT;
+			return false;
+		});
+
+		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertSame('newToken', $mailbox->getSyncNewToken());
+	}
+
+	public function testPartialSyncSamplesEachMessageOfASmallMailboxOnce(): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		$uids = range(1, ImapToDbSynchronizer::REFUSAL_SAMPLE_SIZE);
+		$this->mockImapSync($uids, []);
+		$this->stubUnreadableMessages($uids, count($uids));
+
+		try {
+			$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+			$this->fail('Expected a ServiceException');
+		} catch (ServiceException) {
+		}
+
+		$sample = array_merge(...array_slice($this->fetchedChunks, -ImapToDbSynchronizer::REFUSAL_SAMPLE_SIZE));
+		$this->assertEqualsCanonicalizing($uids, $sample);
+	}
+
+	public function testPartialSyncDoesNotFetchVanishedMessagesAgain(): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		$this->mockImapSync([1, 2], []);
+		$this->imapMapper->expects($this->once())
+			->method('findByIds')
+			->willReturn([]);
+		$this->imapMapper->method('countByIds')->willReturn(0);
+
+		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertSame('newToken', $mailbox->getSyncNewToken());
 	}
 
 	public function testPartialSyncKeepsStoredChunksAndTokenWhenALaterChunkFails(): void {
@@ -973,6 +1188,13 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		return $client;
 	}
 
+	private function recordStoredMessages(): void {
+		$this->dbMapper->method('insertBulk')
+			->willReturnCallback(function (Account $account, Message ...$messages): void {
+				$this->storedMessageCount += count($messages);
+			});
+	}
+
 	private function recordBulkUpdates(): void {
 		$this->dbMapper->method('updateBulk')
 			->willReturnCallback(function (Account $account, bool $permflagsEnabled, Message ...$messages): array {
@@ -996,5 +1218,27 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	 */
 	private function stubImapMessages(array $uids): array {
 		return array_fill(0, count($uids), $this->createStub(IMAPMessage::class));
+	}
+
+	/**
+	 * @param int[] $unreadableUids
+	 * @param int $total messages on the server, their sequence numbers are also their UIDs
+	 */
+	private function stubUnreadableMessages(array $unreadableUids, int $total = PHP_INT_MAX): void {
+		$this->stubFetches(static fn (array $uids): bool => array_intersect($uids, $unreadableUids) === [], $total);
+	}
+
+	/**
+	 * @param callable(int[], int): bool $isAnswered called with the requested IDs and the number of the fetch
+	 */
+	private function stubFetches(callable $isAnswered, int $total = PHP_INT_MAX): void {
+		$this->imapMapper->method('findByIds')
+			->willReturnCallback(function (Horde_Imap_Client_Base $client, string $mailbox, array|Horde_Imap_Client_Ids $ids) use ($isAnswered): array {
+				$uids = is_array($ids) ? $ids : $ids->ids;
+				$this->fetchedChunks[] = $uids;
+				return $isAnswered($uids, count($this->fetchedChunks)) ? $this->stubImapMessages($uids) : [];
+			});
+		$this->imapMapper->method('countByIds')
+			->willReturnCallback(static fn (Horde_Imap_Client_Base $client, string $mailbox, Horde_Imap_Client_Ids $ids): int => $ids->all ? $total : count($ids));
 	}
 }
