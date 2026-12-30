@@ -40,6 +40,28 @@ final class LocalAttachmentTest extends TestCase {
 		$this->assertFalse($attachment->isDispositionAttachmentOrInline());
 	}
 
+	public function testJsonSerializeIncludesSize(): void {
+		$attachment = new LocalAttachment();
+		$attachment->setSize(2048);
+
+		$this->assertSame(2048, $attachment->jsonSerialize()['size']);
+	}
+
+	public function testJsonSerializeWithUnknownSize(): void {
+		$attachment = new LocalAttachment();
+
+		$this->assertArrayHasKey('size', $attachment->jsonSerialize());
+		$this->assertNull($attachment->jsonSerialize()['size']);
+	}
+
+	public function testSizeIsNotPersisted(): void {
+		$attachment = new LocalAttachment();
+
+		$attachment->setSize(2048);
+
+		$this->assertArrayNotHasKey('size', $attachment->getUpdatedFields());
+	}
+
 	/**
 	 * @dataProvider fileNameData
 	 */

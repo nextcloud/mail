@@ -56,6 +56,16 @@ class LocalAttachment extends Entity implements JsonSerializable {
 	/** @var int|null */
 	protected $localMessageId;
 
+	private ?int $size = null;
+
+	public function setSize(int $size): void {
+		$this->size = $size;
+	}
+
+	public function getSize(): ?int {
+		return $this->size;
+	}
+
 	public function setFileName(string $fileName): void {
 		$this->setter('fileName', [self::truncateFileName($fileName)]);
 	}
@@ -82,6 +92,7 @@ class LocalAttachment extends Entity implements JsonSerializable {
 			'type' => 'local',
 			'fileName' => $this->fileName,
 			'mimeType' => $this->mimeType,
+			'size' => $this->size,
 			'contentId' => $this->contentId,
 			'disposition' => $this->disposition,
 			'createdAt' => $this->createdAt,

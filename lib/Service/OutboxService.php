@@ -73,7 +73,11 @@ class OutboxService {
 	 * @return LocalMessage[]
 	 */
 	public function getMessages(string $userId): array {
-		return $this->mapper->getAllForUser($userId);
+		$messages = $this->mapper->getAllForUser($userId);
+		foreach ($messages as $message) {
+			$this->attachmentService->loadSizes($message->getAttachments() ?? []);
+		}
+		return $messages;
 	}
 
 	/**
@@ -150,7 +154,9 @@ class OutboxService {
 		}
 
 		$attachmentIds = $this->attachmentService->handleAttachments($account, $attachments);
-		$message->setAttachments($this->attachmentService->updateLocalMessageAttachments($account->getUserId(), $message, $attachmentIds));
+		$localAttachments = $this->attachmentService->updateLocalMessageAttachments($account->getUserId(), $message, $attachmentIds);
+		$this->attachmentService->loadSizes($localAttachments);
+		$message->setAttachments($localAttachments);
 		return $message;
 	}
 

@@ -81,41 +81,29 @@ final class OutboxServiceTest extends TestCase {
 	}
 
 	public function testGetMessages(): void {
+		$attachment = new LocalAttachment();
+		$attachment->setId(7);
+		$withAttachment = new LocalMessage();
+		$withAttachment->setId(1);
+		$withAttachment->setAttachments([$attachment]);
+		$withoutAttachments = new LocalMessage();
+		$withoutAttachments->setId(2);
+		$messages = [$withAttachment, $withoutAttachments];
 		$this->mapper->expects(self::once())
 			->method('getAllForUser')
 			->with($this->userId)
-			->willReturn([
-				[
-					'id' => 1,
-					'type' => 0,
-					'account_id' => 1,
-					'alias_id' => 2,
-					'send_at' => $this->time->getTime(),
-					'subject' => 'Test',
-					'body' => 'Test',
-					'html' => false,
-					'reply_to_id' => null,
-					'draft_id' => 99,
-					'status' => 0,
-					'raw' => 'Test',
-				],
-				[
-					'id' => 2,
-					'type' => 0,
-					'account_id' => 1,
-					'alias_id' => 2,
-					'send_at' => $this->time->getTime(),
-					'subject' => 'Second Test',
-					'body' => 'Second Test',
-					'html' => true,
-					'reply_to_id' => null,
-					'draft_id' => null,
-					'status' => 0,
-					'raw' => 'Second Test',
-				]
-			]);
+			->willReturn($messages);
+		$loaded = [];
+		$this->attachmentService->expects(self::exactly(2))
+			->method('loadSizes')
+			->willReturnCallback(static function (array $attachments) use (&$loaded): void {
+				$loaded[] = $attachments;
+			});
 
-		$this->outboxService->getMessages($this->userId);
+		$result = $this->outboxService->getMessages($this->userId);
+
+		$this->assertSame($messages, $result);
+		$this->assertSame([[$attachment], []], $loaded);
 	}
 
 	public function testGetMessagesNoneFound(): void {
@@ -308,11 +296,19 @@ final class OutboxServiceTest extends TestCase {
 			->method('handleAttachments')
 			->with($account, $attachments)
 			->willReturn($attachmentIds);
+		$localAttachment = new LocalAttachment();
+		$localAttachment->setId(3);
 		$this->attachmentService->expects(self::once())
 			->method('updateLocalMessageAttachments')
-			->with($this->userId, $message2, $attachmentIds);
+			->with($this->userId, $message2, $attachmentIds)
+			->willReturn([$localAttachment]);
+		$this->attachmentService->expects(self::once())
+			->method('loadSizes')
+			->with([$localAttachment]);
 
-		$this->outboxService->updateMessage($account, $message, $to, $cc, $bcc, $attachments);
+		$result = $this->outboxService->updateMessage($account, $message, $to, $cc, $bcc, $attachments);
+
+		$this->assertSame([$localAttachment], $result->getAttachments());
 	}
 
 	public function testUpdateMessageNoAttachments(): void {
@@ -360,6 +356,8 @@ final class OutboxServiceTest extends TestCase {
 			->with($this->userId, $message2, $attachments);
 		$this->attachmentService->expects(self::never())
 			->method('handleAttachments');
+		$this->attachmentService->expects(self::never())
+			->method('loadSizes');
 
 		$result = $this->outboxService->updateMessage($account, $message, $to, $cc, $bcc, $attachments);
 		$this->assertEmpty($result->getAttachments());
