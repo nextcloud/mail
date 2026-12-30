@@ -396,6 +396,35 @@ final class MessageMapperTest extends TestCase {
 		self::assertEquals([1], $result);
 	}
 
+	public static function senderAndBodySearchData(): array {
+		return [
+			'anyof matches either sender or body' => ['anyof', [2], [1, 2]],
+			'anyof matches the sender without body matches' => ['anyof', [], [1]],
+			'allof requires both sender and body' => ['allof', [2], []],
+			'allof finds nothing without body matches' => ['allof', [], []],
+		];
+	}
+
+	/**
+	 * @dataProvider senderAndBodySearchData
+	 */
+	public function testFindIdsByQueryCombinesSenderAndBodyMatches(string $match, array $bodyUids, array $expected): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$this->insertMessageWithId(1, 1);
+		$this->insertMessageWithId(2, 1);
+		$this->insertMessageWithId(3, 1);
+		$this->insertRecipient(1, Recipient::TYPE_FROM, 'alice@example.com');
+		$searchQuery = new SearchQuery();
+		$searchQuery->setMatch($match);
+		$searchQuery->addFrom('alice@example.com');
+		$searchQuery->addBody('needle');
+
+		$result = $this->mapper->findIdsByQuery($mailbox, $searchQuery, 'DESC', null, $bodyUids);
+
+		self::assertEqualsCanonicalizing($expected, $result);
+	}
+
 	public function testFindIdsByQueryUnreadFilterFindsThreadsWithAnUnreadMessage(): void {
 		$mailbox = new Mailbox();
 		$mailbox->setId(1);
