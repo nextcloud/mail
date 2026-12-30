@@ -308,6 +308,19 @@ final class MailboxMapperTest extends TestCase {
 		$this->assertNull($this->mapper->findById($mailbox->getId())->getSyncNewLock());
 	}
 
+	public function testReloadSyncTokensReadsTheStoredOnes(): void {
+		$mailbox = $this->insertSyncedMailbox();
+		$stored = $this->mapper->findById($mailbox->getId());
+		$stored->setSyncNewToken(null);
+		$stored->setSyncChangedToken('changed2');
+		$stored->setSyncVanishedToken('vanished2');
+		$this->mapper->update($stored);
+
+		$this->mapper->reloadSyncTokens($mailbox);
+
+		$this->assertSame([null, 'changed2', 'vanished2'], [$mailbox->getSyncNewToken(), $mailbox->getSyncChangedToken(), $mailbox->getSyncVanishedToken()]);
+	}
+
 	public function testClearContextChatImportScheduledOnlyClearsTheMailboxesOfTheAccount(): void {
 		$inbox = $this->insertMailbox();
 		$inbox->setContextChatImportScheduled(true);

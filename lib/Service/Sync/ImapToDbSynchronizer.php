@@ -176,6 +176,8 @@ class ImapToDbSynchronizer {
 			$this->mailboxMapper->lockForNewSync($mailbox);
 			$this->mailboxMapper->lockForChangeSync($mailbox);
 			$this->mailboxMapper->lockForVanishedSync($mailbox);
+			// The reset only saves tokens that differ from the loaded ones
+			$this->mailboxMapper->reloadSyncTokens($mailbox);
 
 			$this->resetCache($account, $mailbox);
 		} catch (Throwable $e) {
@@ -275,6 +277,7 @@ class ImapToDbSynchronizer {
 		});
 
 		try {
+			$this->mailboxMapper->reloadSyncTokens($mailbox);
 			if ($force
 				|| $mailbox->getSyncNewToken() === null
 				|| $mailbox->getSyncChangedToken() === null

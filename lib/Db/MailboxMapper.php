@@ -331,6 +331,19 @@ class MailboxMapper extends QBMapper {
 	}
 
 	/**
+	 * Call this after locking the mailbox, another process may have synced or reset it since it was loaded
+	 *
+	 * @throws DoesNotExistException
+	 * @throws ServiceException
+	 */
+	public function reloadSyncTokens(Mailbox $mailbox): void {
+		$stored = $this->findById($mailbox->getId());
+		$mailbox->setSyncNewToken($stored->getSyncNewToken());
+		$mailbox->setSyncChangedToken($stored->getSyncChangedToken());
+		$mailbox->setSyncVanishedToken($stored->getSyncVanishedToken());
+	}
+
+	/**
 	 * @return string|IQueryFunction
 	 */
 	private function eqOrNull(IQueryBuilder $query, string $column, ?int $value, int $type) {
