@@ -62,6 +62,7 @@ class ImapMessageFetcher {
 	private bool $hasDkimSignature = false;
 	private bool $hasAiGeneratedHeader = false;
 	private ?string $governanceDraftHeader = null;
+	private ?string $governanceHeader = null;
 	private array $phishingDetails = [];
 	private ?string $unsubscribeUrl = null;
 	private bool $isOneClickUnsubscribe = false;
@@ -290,6 +291,7 @@ class ImapMessageFetcher {
 			$this->htmlService, // TODO: drop the html service dependency
 			$this->isPgpMimeEncrypted,
 			$this->governanceDraftHeader,
+			$this->governanceHeader,
 		);
 	}
 
@@ -586,6 +588,7 @@ class ImapMessageFetcher {
 		$aiGeneratedHeader = $parsedHeaders->getHeader(LocalMessage::HEADER_AI_GENERATED);
 		$this->hasAiGeneratedHeader = $aiGeneratedHeader !== null && trim($aiGeneratedHeader->value_single) === '1';
 		$this->governanceDraftHeader = $parsedHeaders->getHeader(GovernanceLabelService::DRAFT_HEADER)?->value_single;
+		$this->governanceHeader = $parsedHeaders->getHeader(GovernanceLabelService::HEADER)?->value_single;
 
 		if ($this->runPhishingCheck) {
 			$this->phishingDetails = $this->phishingDetectionService->checkHeadersForPhishing($this->userId, $parsedHeaders, $fetch->getFlags(), $this->hasHtmlMessage, $this->htmlMessage);

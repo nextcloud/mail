@@ -37,6 +37,7 @@ use OCA\Mail\IMAP\Sync\Synchronizer;
 use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\Classification\NewMessagesClassifier;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Support\PerformanceLogger;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -77,6 +78,7 @@ class ImapToDbSynchronizer {
 		private TagMapper $tagMapper,
 		private NewMessagesClassifier $newMessagesClassifier,
 		private IDBConnection $db,
+		private GovernanceLabelService $governanceLabelService,
 	) {
 		$this->dispatcher = $dispatcher;
 	}
@@ -371,7 +373,7 @@ class ImapToDbSynchronizer {
 
 		foreach (array_chunk($imapMessages['messages'], 500) as $chunk) {
 			$this->refreshLocks($criteria, $mailbox);
-			$messages = array_map(static fn (IMAPMessage $imapMessage) => $imapMessage->toDbMessage($mailbox->getId(), $account->getMailAccount()), $chunk);
+			$messages = array_map(fn (IMAPMessage $imapMessage) => $this->toDbMessage($imapMessage, $account, $mailbox), $chunk);
 			$this->dbMapper->insertBulk($account, ...$messages);
 			$perf->step(sprintf('persist %d messages in database', count($chunk)));
 			// Free the memory
@@ -576,9 +578,17 @@ class ImapToDbSynchronizer {
 	 */
 	private function fetchDbMessages(Horde_Imap_Client_Base $client, Account $account, Mailbox $mailbox, array $uids): array {
 		return array_map(
-			static fn (IMAPMessage $imapMessage) => $imapMessage->toDbMessage($mailbox->getId(), $account->getMailAccount()),
+			fn (IMAPMessage $imapMessage) => $this->toDbMessage($imapMessage, $account, $mailbox),
 			$this->imapMapper->findByIds($client, $mailbox->getName(), $uids, $account->getUserId()),
 		);
+	}
+
+	private function toDbMessage(IMAPMessage $imapMessage, Account $account, Mailbox $mailbox): Message {
+		$message = $imapMessage->toDbMessage($mailbox->getId(), $account->getMailAccount());
+		$governance = $this->governanceLabelService->parseHeader($imapMessage->getGovernanceHeader());
+		$message->setGovernanceRef($governance['ref'] ?? null);
+		$message->setGovernanceSender($governance['sender'] ?? null);
+		return $message;
 	}
 
 	/**
