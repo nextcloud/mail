@@ -610,7 +610,8 @@ export default {
 
 			const next = this.envelopes[idx + 1] ?? this.envelopes[idx - 1]
 			if (!next) {
-				logger.debug('no next/previous envelope, not navigating')
+				logger.debug('no next/previous envelope, going back to the list')
+				this.closeMessage()
 				return
 			}
 
@@ -671,7 +672,8 @@ export default {
 			const next = this.envelopes.slice(0, idx).reverse().find(notExcluded)
 				?? this.envelopes.slice(idx + 1).find(notExcluded)
 			if (!next) {
-				logger.debug('no next/previous envelope, not navigating')
+				logger.debug('no next/previous envelope, going back to the list')
+				this.closeMessage()
 				return
 			}
 
@@ -683,6 +685,16 @@ export default {
 					mailboxId: this.$route.params.mailboxId,
 					filter: this.$route.params.filter ? this.$route.params.filter : undefined,
 					threadId: next.databaseId,
+				},
+			})
+		},
+
+		closeMessage() {
+			this.$router.replace({
+				name: 'mailbox',
+				params: {
+					mailboxId: this.$route.params.mailboxId,
+					filter: this.$route.params.filter ? this.$route.params.filter : undefined,
 				},
 			})
 		},
