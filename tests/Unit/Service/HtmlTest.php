@@ -285,7 +285,7 @@ final class HtmlTest extends TestCase {
 			<p>Visible message</p>
 			HTML;
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->logger);
 		$result = $html->sanitizeHtmlMailBody(42, $mailBody, []);
 
 		self::assertStringContainsString('.normal-before', $result);
