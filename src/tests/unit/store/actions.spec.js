@@ -1801,6 +1801,64 @@ describe('Vuex store actions', () => {
 			}))
 		})
 
+		it('keeps the reply reference of a draft', async () => {
+			MessageService.fetchMessage.mockResolvedValue({
+				databaseId: 46,
+				mailboxId: 1,
+				hasHtmlBody: false,
+				body: 'Body',
+				attachments: [],
+				inlineAttachments: [],
+			})
+
+			await store.startComposerSession({
+				data: { draftId: 46, inReplyTo: '<original@example.com>' },
+				templateMessageId: 46,
+			})
+
+			expect(store.startComposerSessionMutation).toHaveBeenCalledWith(expect.objectContaining({
+				data: expect.objectContaining({ inReplyToMessageId: '<original@example.com>' }),
+			}))
+		})
+
+		it('does not add a reply reference to a draft that is not a reply', async () => {
+			MessageService.fetchMessage.mockResolvedValue({
+				databaseId: 47,
+				mailboxId: 1,
+				hasHtmlBody: false,
+				body: 'Body',
+				attachments: [],
+				inlineAttachments: [],
+			})
+
+			await store.startComposerSession({
+				data: { draftId: 47, inReplyTo: null },
+				templateMessageId: 47,
+			})
+
+			const { data } = store.startComposerSessionMutation.mock.calls[0][0]
+			expect(data).not.toHaveProperty('inReplyToMessageId')
+		})
+
+		it('does not copy the reply reference when editing a message as new', async () => {
+			MessageService.fetchMessage.mockResolvedValue({
+				databaseId: 48,
+				mailboxId: 1,
+				hasHtmlBody: false,
+				body: 'Body',
+				attachments: [],
+				inlineAttachments: [],
+			})
+
+			await store.startComposerSession({
+				data: { inReplyTo: '<original@example.com>' },
+				templateMessageId: 48,
+			})
+
+			const { data } = store.startComposerSessionMutation.mock.calls[0][0]
+			expect(data).not.toHaveProperty('inReplyToMessageId')
+		})
+
 		it('restores the sensitivity label of a draft', async () => {
 			MessageService.fetchMessage.mockResolvedValue({
 				databaseId: 44,
