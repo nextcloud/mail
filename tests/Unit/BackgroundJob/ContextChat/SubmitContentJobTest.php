@@ -21,6 +21,7 @@ use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Events\MessageDeletedEvent;
 use OCA\Mail\Events\NewMessagesSynchronized;
+use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Model\IMAPMessage;
@@ -499,6 +500,45 @@ final class SubmitContentJobTest extends TestCase {
 		$mailbox->setAccountId(5);
 		$this->mailboxMapper->expects($this->once())->method('findById')->willThrowException(new DoesNotExistException('ERROR'));
 		$this->contentManager->expects($this->never())->method('submitContent');
+
+		$this->submitContentJob->setLastRun(0);
+		$this->submitContentJob->start($this->createMock(IJobList::class));
+	}
+
+	public function testRunWithContextChatSkipsMessageGoneFromServer(): void {
+		$this->contentManager->expects($this->once())
+			->method('isContextChatAvailable')
+			->willReturn(true);
+		$task = new Task();
+		$task->setLastMessageId(0);
+		$task->setMailboxId(1);
+		$this->taskService->expects($this->once())->method('findNext')->willReturn($task);
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$mailbox->setAccountId(5);
+		$this->mailboxMapper->expects($this->once())->method('findById')->willReturn($mailbox);
+		$this->time->method('getTime')->willReturn(12 * 60 * 60);
+		$this->messageMapper->expects($this->once())->method('findIdsAfter')->willReturn([2, 3]);
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user123');
+		$this->accountService->expects($this->once())->method('findById')->willReturn($account);
+		$gone = new Message();
+		$gone->setId(2);
+		$present = new Message();
+		$present->setId(3);
+		$this->messageMapper->expects($this->once())->method('findByIds')->willReturn([$gone, $present]);
+		$imapMessage = $this->createMock(IMAPMessage::class);
+		$imapMessage->htmlMessage = '';
+		$imapMessage->method('getSentDate')->willReturn(new \Horde_Imap_Client_DateTime('2025-01-01 00:00:00'));
+		$this->mailManager->method('getImapMessage')
+			->willReturnCallback(fn (Account $account, Mailbox $mailbox, Message $message): IMAPMessage => match ($message->getId()) {
+				2 => throw new ClientException('Message not found on remote server'),
+				3 => $imapMessage,
+			});
+		$this->contentManager->expects($this->once())
+			->method('submitContent')
+			->with(self::anything(), $this->callback(static fn (array $items): bool => array_column($items, 'itemId') === ['1:3']));
+		$this->taskService->expects($this->once())->method('setLastMessage')->with($task->getMailboxId(), 3);
 
 		$this->submitContentJob->setLastRun(0);
 		$this->submitContentJob->start($this->createMock(IJobList::class));

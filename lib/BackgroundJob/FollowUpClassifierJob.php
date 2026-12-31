@@ -95,6 +95,8 @@ class FollowUpClassifierJob extends QueuedJob {
 					$message,
 					$userId,
 				);
+			} catch (ClientException $e) {
+				return;
 			} catch (ServiceException $e) {
 				$this->logger->error('Failed to classify message for follow-up: ' . $e->getMessage(), [
 					'exception' => $e,

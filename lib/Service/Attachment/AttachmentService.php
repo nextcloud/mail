@@ -287,7 +287,7 @@ class AttachmentService implements IAttachmentService {
 			$attachments = $imapMessage->getAttachments();
 		} catch (SmimeDecryptException $e) {
 			$this->logger->debug('Could not get attachment names for S/MIME encrypted message', ['exception' => $e, 'messageId' => $message->getUid()]);
-		} catch (ServiceException $e) {
+		} catch (ClientException|ServiceException $e) {
 			$this->logger->warning('Could not get attachment names', ['exception' => $e, 'messageId' => $message->getUid()]);
 		}
 
