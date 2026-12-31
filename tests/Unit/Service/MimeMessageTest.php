@@ -393,6 +393,29 @@ final class MimeMessageTest extends TestCase {
 		);
 	}
 
+	/**
+	 * @dataProvider htmlDeclaringAnotherCharset
+	 */
+	public function testHtmlDeclaringAnotherCharsetIsSentAsUtf8(string $meta, string $text): void {
+		$html = '<html><head>' . $meta . '</head><body><p>' . $text . '</p></body></html>';
+
+		$part = $this->mimeMessage->build(null, $html, false, []);
+
+		$htmlPart = $part->getParts()[1];
+		$this->assertEquals('text/html', $htmlPart->getType());
+		$this->assertEquals('utf-8', $htmlPart->getCharset());
+		$contents = (string)$htmlPart->getContents();
+		$this->assertTrue(mb_check_encoding($contents, 'UTF-8'));
+		$this->assertStringContainsString($text, html_entity_decode($contents, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+		$this->assertMatchesRegularExpression('/charset="?UTF-8"/', $contents);
+	}
+
+	public static function htmlDeclaringAnotherCharset(): \Iterator {
+		yield 'http-equiv iso-8859-1' => ['<meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">', 'Grüße aus Köln – 5 €'];
+		yield 'meta charset windows-1250' => ['<meta charset="windows-1250">', 'Příliš žluťoučký kůň úpěl ďábelské ódy'];
+		yield 'meta charset shift_jis' => ['<meta charset="shift_jis">', '日本語のテキスト'];
+	}
+
 	public function testEmbeddedImageSkipNonImages(): void {
 		$body = file_get_contents(__DIR__ . '/../../../tests/data/mime-html-image.txt');
 		// replace image/png type with a non-image type to trigger the skip.
