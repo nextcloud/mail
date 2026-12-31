@@ -119,6 +119,7 @@ OC.L10N.register(
     "Deleted" : "Geskrap",
     "Recipient" : "Ontvanger",
     "Help" : "Hulp",
+    "is not" : "is nie",
     "Actions" : "Aksies",
     "Priority" : "Prioriteit",
     "delete" : "skrap",
