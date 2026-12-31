@@ -11,12 +11,16 @@ namespace OCA\Mail\Contracts;
 
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\TrustedSender;
+use OCA\Mail\Exception\InvalidAddressException;
 
 interface ITrustedSenderService {
 	public function isTrusted(string $uid, string $email): bool;
 
 	public function isSenderTrusted(string $uid, Message $message): bool;
 
+	/**
+	 * @throws InvalidAddressException
+	 */
 	public function trust(string $uid, string $email, string $type, ?bool $trust = true);
 
 	/**
