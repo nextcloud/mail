@@ -741,6 +741,9 @@ export default function mainStoreActions() {
 						isAiGenerated: data.isAiGenerated ?? message.hasAiGeneratedHeader ?? false,
 						attachments: this.prepareAttachments(message, true),
 					}
+					if (data.draftId !== undefined && data.inReplyTo) {
+						data.inReplyToMessageId = data.inReplyTo
+					}
 					if (data.draftId !== undefined && message.governanceDraftLabel) {
 						data.governanceLabelId = message.governanceDraftLabel.id
 						data.governanceLabelReason = message.governanceDraftLabel.reason
