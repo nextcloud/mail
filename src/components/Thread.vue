@@ -45,6 +45,10 @@
 				@printShortcut="printThread"
 				@toggleExpand="toggleExpand(env.databaseId)"
 				@print="print" />
+			<ThreadDraft
+				v-for="draft in threadDrafts"
+				:key="draft.databaseId"
+				:envelope="draft" />
 		</template>
 	</NcAppContentDetails>
 </template>
@@ -58,6 +62,7 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import IconClose from 'vue-material-design-icons/Close.vue'
 import Error from './Error.vue'
 import Loading from './Loading.vue'
+import ThreadDraft from './ThreadDraft.vue'
 import ThreadEnvelope from './ThreadEnvelope.vue'
 import ThreadSummary from './ThreadSummary.vue'
 import logger from '../logger.js'
@@ -102,6 +107,7 @@ export default {
 		IconClose,
 		Error,
 		Loading,
+		ThreadDraft,
 		ThreadEnvelope,
 	},
 
@@ -197,6 +203,25 @@ export default {
 		thread() {
 			const hidden = this.hiddenEnvelopes
 			return this.threadEnvelopes.filter((envelope) => !hidden.includes(envelope))
+		},
+
+		/**
+		 * Unsent replies of this conversation, shown below its messages
+		 *
+		 * @return {object[]}
+		 */
+		threadDrafts() {
+			const envelope = this.mainStore.getEnvelope(this.threadId)
+			if (envelope === undefined
+				|| this.mainStore.getPreference('layout-message-view', 'threaded') === 'singleton'
+				|| this.mailboxRank(envelope) === null) {
+				return []
+			}
+
+			const account = this.mainStore.getAccount(envelope.accountId)
+			return this.mainStore.getEnvelopesByThreadRootId(envelope.accountId, envelope.threadRootId)
+				.filter((candidate) => candidate.mailboxId === account?.draftsMailboxId
+					|| this.mainStore.getMailbox(candidate.mailboxId)?.specialRole === 'drafts')
 		},
 
 		threadSubject() {

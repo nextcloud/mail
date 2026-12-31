@@ -366,6 +366,53 @@ describe('Thread', () => {
 		expect(envelopes[0].mailboxId).toBe(24)
 	})
 
+	describe('reply drafts', () => {
+		const mountThread = (threadId) => shallowMount(Thread, {
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route: {
+						params: {
+							threadId,
+						},
+					},
+				},
+			},
+		})
+
+		it('shows the drafts of the conversation below its messages', () => {
+			const view = mountThread(300)
+
+			expect(view.vm.threadDrafts.map((draft) => draft.databaseId)).toEqual([2006])
+			expect(view.findAllComponents({ name: 'ThreadDraft' })).toHaveLength(1)
+		})
+
+		it('shows no drafts when there are none', () => {
+			const view = mountThread(200)
+
+			expect(view.vm.threadDrafts).toHaveLength(0)
+			expect(view.findAllComponents({ name: 'ThreadDraft' })).toHaveLength(0)
+		})
+
+		it.each([
+			[301, 'trash'],
+			[302, 'junk'],
+			[303, 'drafts'],
+		])('shows no drafts for message %i in %s', (threadId) => {
+			const view = mountThread(threadId)
+
+			expect(view.vm.threadDrafts).toHaveLength(0)
+		})
+
+		it('shows no drafts in the single message view', () => {
+			store.getPreference = vi.fn().mockImplementation((key, fallback) => (key === 'layout-message-view' ? 'singleton' : fallback))
+
+			const view = mountThread(300)
+
+			expect(view.vm.threadDrafts).toHaveLength(0)
+		})
+	})
+
 	it('emits close when the close button is clicked', () => {
 		const view = shallowMount(Thread, {
 			props: {
