@@ -264,6 +264,8 @@ OC.L10N.register(
     "Help" : "Ayuda",
     "contains" : "contién",
     "matches" : "concasa",
+    "is not" : "nun ye",
+    "does not match" : "nun concasa",
     "Actions" : "Aiciones",
     "Priority" : "Prioridá",
     "delete" : "desaniciar",

@@ -325,6 +325,7 @@ OC.L10N.register(
     "Select tags" : "Selecciona las etiquetas",
     "Clear" : "Limpiar",
     "Custom" : "Personalizado",
+    "Change tag color" : "Cambiar color de etiqueta",
     "Tag name" : "Nombre de la etiqueta",
     "Edit" : "Editar",
     "Add tag" : "Añadir etiqueta",
