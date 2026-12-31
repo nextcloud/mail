@@ -323,6 +323,7 @@
     "Select tags" : "Selecciona las etiquetas",
     "Clear" : "Limpiar",
     "Custom" : "Personalizado",
+    "Change tag color" : "Cambiar color de etiqueta",
     "Tag name" : "Nombre de la etiqueta",
     "Edit" : "Editar",
     "Add tag" : "Añadir etiqueta",
@@ -339,6 +340,8 @@
     "Help" : "Ayuda",
     "contains" : "contiene",
     "matches" : "coincide",
+    "is not" : "no es",
+    "does not match" : "No coincide",
     "Actions" : "Acciones",
     "Priority" : "Prioridad",
     "Tag" : "Etiqueta",
@@ -388,8 +391,6 @@
     "Last month" : "Mes pasado",
     "Date:" : "Fecha:",
     "Tag already exists" : "La etiqueta ya existe",
-    "Error loading message" : "Se presentó un error al cargar el mensaje",
-    "Checking mail host connectivity" : "Comprobando la conectividad del host de correo",
-    "You have been invited to an event" : "Has sido invitado a un evento"
+    "Error loading message" : "Se presentó un error al cargar el mensaje"
 },"pluralForm" :"nplurals=3; plural=n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;"
 }

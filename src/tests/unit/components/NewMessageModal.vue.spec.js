@@ -9,6 +9,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import NewMessageModal from '../../../components/NewMessageModal.vue'
 import { saveDraft, updateDraft } from '../../../service/DraftService.js'
+import { savePreference } from '../../../service/PreferenceService.js'
 import useMainStore from '../../../store/mainStore.js'
 
 vi.mock('@nextcloud/dialogs', async (importOriginal) => ({
@@ -22,6 +23,10 @@ vi.mock('../../../service/DraftService.js', () => ({
 	deleteDraft: vi.fn(),
 	saveDraft: vi.fn(),
 	updateDraft: vi.fn(),
+}))
+
+vi.mock('../../../service/PreferenceService.js', () => ({
+	savePreference: vi.fn(),
 }))
 
 const ComposerStub = {
@@ -67,6 +72,7 @@ function mountModal({ type = 'imap', data, composerOpen }) {
 
 describe('NewMessageModal', () => {
 	const message = { subject: 'Hello', attachments: [], isHtml: false, bodyPlain: 'Hi there', accountId: 1 }
+	const emptyMessage = { subject: '', attachments: [], isHtml: false, bodyPlain: '', accountId: 1, bodyIsEmpty: true, to: [], cc: [], bcc: [] }
 
 	beforeEach(() => {
 		vi.clearAllMocks()
@@ -112,11 +118,47 @@ describe('NewMessageModal', () => {
 		it('saves the size when switching to full screen', async () => {
 			const view = mountModal({ data: {}, composerOpen: true })
 			await flushPromises()
-			view.vm.mainStore.savePreference = vi.fn().mockResolvedValue()
+			savePreference.mockResolvedValue()
 
 			await view.vm.onMaximize()
 
-			expect(view.vm.mainStore.savePreference).toHaveBeenCalledWith({ key: 'modal-size', value: 'large' })
+			expect(savePreference).toHaveBeenCalledWith('modal-size', 'large')
+		})
+	})
+
+	describe('closing an empty new message', () => {
+		let view
+
+		beforeEach(() => {
+			view = mountModal({ data: { isHtml: false }, composerOpen: true })
+			view.vm.mainStore.stopComposerSession = vi.fn().mockResolvedValue()
+		})
+
+		it('closes without creating a draft', async () => {
+			await view.vm.patchComposerData({ subject: '' })
+			view.vm.cookedComposerData = emptyMessage
+
+			await view.vm.onClose()
+
+			expect(saveDraft).not.toHaveBeenCalled()
+			expect(view.vm.mainStore.composerMessageIsSaved).toBe(true)
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: false }))
+			expect(showSuccess).not.toHaveBeenCalled()
+		})
+
+		it('closes after the user clears a message that failed to save', async () => {
+			saveDraft.mockRejectedValueOnce(new Error('Database unavailable'))
+			await view.vm.onDraft({ ...emptyMessage, subject: 'Hello', bodyIsEmpty: false })
+			expect(view.vm.canSaveDraft).toBe(false)
+			await view.vm.patchComposerData({ subject: '' })
+			view.vm.cookedComposerData = emptyMessage
+
+			await view.vm.onClose()
+
+			expect(saveDraft).toHaveBeenCalledTimes(1)
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: false }))
+			expect(view.vm.mainStore.showMessageComposer).toBe(false)
+			expect(showError).not.toHaveBeenCalled()
 		})
 	})
 
@@ -209,6 +251,16 @@ describe('NewMessageModal', () => {
 			expect(showLoading).not.toHaveBeenCalled()
 			expect(showSuccess).not.toHaveBeenCalled()
 			expect(view.vm.mainStore.patchComposerData).toHaveBeenCalledWith({ bodyPlain: '<p>Draft</p>', isHtml: true }, { edited: false })
+		})
+
+		it('saves an emptied draft from the Drafts folder', async () => {
+			await view.vm.patchEditorBody('', true)
+			view.vm.cookedComposerData = emptyMessage
+
+			await view.vm.onClose()
+
+			expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({ draftId: 5, subject: '', bodyPlain: '' }))
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: true }))
 		})
 
 		it('does not save an untouched draft when it is minimized', async () => {
@@ -464,5 +516,56 @@ describe('NewMessageModal', () => {
 			bodyPlain: 'a last keystroke',
 			isHtml: false,
 		}, { edited: true })
+	})
+
+	describe('full screen toggle', () => {
+		async function mountWithSize(size) {
+			const view = mountModal({ data: { isHtml: false }, composerOpen: true })
+			await flushPromises()
+			view.vm.mainStore.preferences['modal-size'] = size
+			return view
+		}
+
+		it('stores the size before the save request has finished', async () => {
+			savePreference.mockReturnValue(new Promise(() => {}))
+			const view = await mountWithSize('normal')
+
+			view.vm.onMaximize()
+
+			expect(view.vm.largerModal).toBe(true)
+			expect(view.vm.mainStore.getPreference('modal-size')).toBe('large')
+		})
+
+		it('disables the toggle while the size is being saved', async () => {
+			let finishSave
+			savePreference.mockReturnValue(new Promise((resolve) => {
+				finishSave = resolve
+			}))
+			const view = await mountWithSize('normal')
+			const toggle = () => view.find('.floating-composer__action--fullscreen-toggle')
+			expect(toggle().attributes('disabled')).toBe('false')
+
+			const saving = view.vm.onMaximize()
+			await flushPromises()
+
+			expect(toggle().attributes('disabled')).toBe('true')
+
+			finishSave(undefined)
+			await saving
+			await flushPromises()
+
+			expect(toggle().attributes('disabled')).toBe('false')
+		})
+
+		it('restores the previous size and shows an error when saving fails', async () => {
+			savePreference.mockRejectedValue(new Error('offline'))
+			const view = await mountWithSize('normal')
+
+			await view.vm.onMaximize()
+
+			expect(view.vm.largerModal).toBe(false)
+			expect(view.vm.mainStore.getPreference('modal-size')).toBe('normal')
+			expect(showError).toHaveBeenCalledWith('Could not save the composer size')
+		})
 	})
 })

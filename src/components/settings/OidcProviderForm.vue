@@ -50,8 +50,8 @@
 					v-for="mode in sslModes"
 					:key="'imap-' + mode.value"
 					:value="mode.value"
-					:disabled="loading">
-					{{ mode.label }}
+					:disabled="loading"
+					:label="mode.label">
 				</NcRadioGroupButton>
 			</NcRadioGroup>
 		</div>
@@ -83,8 +83,8 @@
 					v-for="mode in sslModes"
 					:key="'smtp-' + mode.value"
 					:value="mode.value"
-					:disabled="loading">
-					{{ mode.label }}
+					:disabled="loading"
+					:label="mode.label">
 				</NcRadioGroupButton>
 			</NcRadioGroup>
 		</div>

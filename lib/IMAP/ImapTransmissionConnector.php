@@ -28,6 +28,7 @@ use Horde_Mime_Mdn;
 use Horde_Mime_Part;
 use Horde_Smtp_Exception;
 use Horde_Smtp_Exception_Recipients;
+use InvalidArgumentException;
 use OCA\Mail\Account;
 use OCA\Mail\Address;
 use OCA\Mail\AddressList;
@@ -59,6 +60,11 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 		Horde_Smtp_Exception::INSUFFICIENT_STORAGE,
 		Horde_Smtp_Exception::OVERQUOTA,
 		Horde_Smtp_Exception::LOGIN_REQUIREAUTHENTICATION,
+	];
+	/** @see https://www.rfc-editor.org/rfc/rfc3463 */
+	private const TOO_LARGE_ENHANCED_CODES = [
+		'5.2.3', // Message length exceeds administrative limit
+		'5.3.4', // Message too big for system
 	];
 
 	public function __construct(
@@ -176,6 +182,9 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 			return;
 		}
 
+		// Signing and encrypting return a new part without the base part mark, which Horde needs to add MIME-Version to the Sent copy
+		$mimePart->isBasePart(true);
+
 		// Send the message
 		try {
 			$mimePart->send($smtpRecipients->writeAddress(), $sendHeaders, $transport);
@@ -198,7 +207,9 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 				$context['smtpErrorCode'] = $smtpException->getSmtpCode();
 			}
 
-			if (in_array($e->getCode(), self::RETRIABLE_CODES, true)) {
+			// A plain SMTP 552 can also mean "mailbox full" and stays retriable
+			$isTooLarge = in_array($smtpException?->getEnhancedSmtpCode(), self::TOO_LARGE_ENHANCED_CODES, true);
+			if (!$isTooLarge && in_array($e->getCode(), self::RETRIABLE_CODES, true)) {
 				$this->logger->log(
 					$previousStatus === LocalMessage::STATUS_SMPT_SEND_FAIL ? LogLevel::INFO : LogLevel::WARNING,
 					$logMessage,
@@ -220,6 +231,11 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 				$message->setRejectedRecipients($rejectedRecipients);
 			}
 
+			if ($isTooLarge) {
+				$message->setStatus(LocalMessage::STATUS_MESSAGE_TOO_LARGE);
+				return;
+			}
+
 			try {
 				$message->setRaw($mimePart->toString([
 					'encode' => Horde_Mime_Part::ENCODE_7BIT | Horde_Mime_Part::ENCODE_8BIT | Horde_Mime_Part::ENCODE_BINARY,
@@ -229,6 +245,22 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 			} catch (Throwable) {
 				// Having the raw message is nice for troubleshooting, but should not fail hard.
 			}
+			$message->setStatus(LocalMessage::STATUS_ERROR);
+			return;
+		} catch (InvalidArgumentException $e) {
+			// Horde refuses non-ASCII local parts before sending anything if the server lacks SMTPUTF8
+			$this->logger->error('Could not send message: ' . $e->getMessage(), [
+				'exception' => $e,
+				'accountId' => $account->getId(),
+				'localMessageId' => $message->getId(),
+			]);
+			$rejectedRecipients = [];
+			foreach ($smtpRecipients->raw_addresses as $recipient) {
+				if ($recipient->eai) {
+					$rejectedRecipients[] = $recipient->bare_address;
+				}
+			}
+			$message->setRejectedRecipients($rejectedRecipients);
 			$message->setStatus(LocalMessage::STATUS_ERROR);
 			return;
 		} finally {
@@ -454,6 +486,7 @@ class ImapTransmissionConnector implements ITransmissionConnector {
 			[$localAttachment, $file] = $this->attachmentService->getAttachment($account->getMailAccount()->getUserId(), (int)$attachment['id']);
 			$part = new Horde_Mime_Part();
 			$part->setCharset('us-ascii');
+			$part->setHeaderCharset('UTF-8');
 
 			if ($localAttachment->isDispositionAttachmentOrInline()) {
 				$part->setDisposition($localAttachment->getDisposition());

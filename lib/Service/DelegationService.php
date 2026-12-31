@@ -167,6 +167,26 @@ class DelegationService {
 	}
 
 	/**
+	 * Assert that the current user may act on the accounts that forwarded messages and
+	 * attachments are copied from. The account owner may forward between all of their
+	 * accounts, a delegate only from the accounts delegated to them.
+	 *
+	 * @param array<array-key, mixed> $attachments attachments of a draft or outbox request
+	 * @throws DoesNotExistException
+	 * @throws DelegationForbiddenException
+	 */
+	public function assertAttachmentSourceAccess(array $attachments, string $currentUserId): void {
+		foreach ($attachments as $attachment) {
+			$type = $attachment['type'] ?? null;
+			if (($type === 'message' || $type === 'message/rfc822') && isset($attachment['id'])) {
+				$this->assertMessageAccess((int)$attachment['id'], $currentUserId);
+			} elseif (($type === 'message-attachment' || $type === 'message-attachment-inline') && isset($attachment['mailboxId'])) {
+				$this->assertMailboxAccess((int)$attachment['mailboxId'], $currentUserId);
+			}
+		}
+	}
+
+	/**
 	 * @throws DoesNotExistException
 	 * @throws ClientException
 	 */

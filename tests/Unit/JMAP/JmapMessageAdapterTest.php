@@ -156,6 +156,27 @@ final class JmapMessageAdapterTest extends TestCase {
 		self::assertTrue($message->getFlagImportant());
 	}
 
+	public function testKeepsTheMessageIdHeader(): void {
+		$message = $this->adapter->convertToDatabaseMessage($this->source(['messageId' => ['header@example.com']]));
+
+		self::assertSame('<header@example.com>', $message->getMessageId());
+	}
+
+	public static function unusableMessageIds(): \Iterator {
+		yield 'missing' => [null];
+		yield 'empty list' => [[]];
+		yield 'empty string' => [['']];
+	}
+
+	/**
+	 * @dataProvider unusableMessageIds
+	 */
+	public function testGeneratesAMessageIdWithoutAUsableHeader(?array $messageId): void {
+		$message = $this->adapter->convertToDatabaseMessage($this->source(['messageId' => $messageId]));
+
+		self::assertStringContainsString('nextcloud-mail-generated', (string)$message->getMessageId());
+	}
+
 	public function testReferencesArrayIsJsonEncoded(): void {
 		$source = $this->source(['references' => ['<a@x>', '', '<b@x>']]);
 
@@ -374,6 +395,30 @@ final class JmapMessageAdapterTest extends TestCase {
 		$scheduling = $this->schedulingFor('');
 
 		self::assertSame([], $scheduling);
+	}
+
+	public function signatureTypeProvider(): \Iterator {
+		yield 'OpenPGP' => ['application/pgp-signature', false];
+		yield 'S/MIME' => ['application/pkcs7-signature', true];
+		yield 'S/MIME legacy type' => ['application/x-pkcs7-signature', true];
+	}
+
+	/**
+	 * @dataProvider signatureTypeProvider
+	 */
+	public function testModelMessageIsSigned(string $signatureType, bool $expected): void {
+		$source = $this->source();
+		$source->method('bodyPartStructure')->willReturn(new MailPartResponse([
+			'type' => 'multipart/signed',
+			'subParts' => [
+				['partId' => '1', 'type' => 'text/plain'],
+				['partId' => '2', 'blobId' => 'blob-2', 'type' => $signatureType, 'name' => 'signature'],
+			],
+		]));
+
+		$message = $this->adapter->convertToModelMessage($source, 7, true);
+
+		self::assertSame($expected, $message->isSigned());
 	}
 
 	public function testDatabaseMessageGovernanceReference(): void {

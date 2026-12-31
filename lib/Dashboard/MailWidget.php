@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Dashboard;
 
+use OCA\Mail\Address;
 use OCA\Mail\AppInfo\Application;
 use OCA\Mail\Contracts\IMailSearch;
 use OCA\Mail\Db\Message;
@@ -82,7 +83,7 @@ abstract class MailWidget implements IAPIWidget, IAPIWidgetV2, IIconWidget, IOpt
 	 */
 	#[\Override]
 	public function getUrl(): ?string {
-		return $this->urlGenerator->getAbsoluteURL($this->urlGenerator->linkToRoute('mail.page.index'));
+		return $this->urlGenerator->linkToRouteAbsolute('mail.page.index');
 	}
 
 	/**
@@ -128,6 +129,13 @@ abstract class MailWidget implements IAPIWidget, IAPIWidgetV2, IIconWidget, IOpt
 		return array_values(array_filter($mailboxIdsToExclude));
 	}
 
+	protected function getAvatar(?Address $from): string {
+		return $this->urlGenerator->linkToRouteAbsolute('mail.avatars.avatar', [
+			'name' => $from?->getLabel() ?? '',
+			'email' => $from?->getEmail() ?? '',
+		]);
+	}
+
 	/**
 	 * @inheritDoc
 	 */
@@ -142,19 +150,11 @@ abstract class MailWidget implements IAPIWidget, IAPIWidgetV2, IIconWidget, IOpt
 			return new WidgetItem(
 				$firstFrom ? $firstFrom->getLabel() : '',
 				$email->getSubject(),
-				$this->urlGenerator->getAbsoluteURL(
-					$this->urlGenerator->linkToRoute('mail.page.thread', ['mailboxId' => $email->getMailboxId(), 'id' => $email->getId()])
-				),
-				$this->urlGenerator->getAbsoluteURL(
-					$this->urlGenerator->linkToRoute('core.GuestAvatar.getAvatar', [
-						'guestName' => $firstFrom
-							? ($firstFrom->getLabel()
-								? str_replace('/', '-', $firstFrom->getLabel())
-								: $firstFrom->getEmail())
-							: '',
-						'size' => 44,
-					])
-				),
+				$this->urlGenerator->linkToRouteAbsolute('mail.page.thread', [
+					'mailboxId' => $email->getMailboxId(),
+					'id' => $email->getId(),
+				]),
+				$this->getAvatar($firstFrom),
 				(string)$email->getSentAt()
 			);
 		}, $emails);

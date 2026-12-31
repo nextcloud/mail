@@ -134,6 +134,8 @@ OC.L10N.register(
     "Help" : "Ndihmë",
     "contains" : "përmban",
     "matches" : "përputhje",
+    "is not" : "nuk është",
+    "does not match" : "nuk përputhet",
     "Actions" : "Veprimet",
     "Priority" : "Përparësi",
     "Tag" : "Etiketë",

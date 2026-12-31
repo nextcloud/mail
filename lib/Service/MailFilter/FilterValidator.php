@@ -14,7 +14,7 @@ use OCA\Mail\Exception\InvalidFilterException;
 class FilterValidator {
 	private const OPERATORS = [FilterBuilder::OPERATOR_ALL, FilterBuilder::OPERATOR_ANY, FilterBuilder::OPERATOR_TRUE];
 	private const TEST_FIELDS = ['subject', 'from', 'to'];
-	private const TEST_OPERATORS = ['is', 'contains', 'matches'];
+	private const TEST_OPERATORS = ['is', 'not_is', 'contains', 'not_contains', 'matches', 'not_matches'];
 	private const ACTION_PARAMETERS = [
 		'fileinto' => ['mailbox'],
 		'addflag' => ['flag'],

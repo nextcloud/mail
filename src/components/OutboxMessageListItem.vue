@@ -71,6 +71,7 @@ import logger from '../logger.js'
 import OutboxAvatarMixin from '../mixins/OutboxAvatarMixin.js'
 import {
 	STATUS_IMAP_SENT_MAILBOX_FAIL,
+	STATUS_MESSAGE_TOO_LARGE,
 	STATUS_RAW,
 	STATUS_SMTP_ERROR,
 	UNDO_DELAY,
@@ -120,6 +121,8 @@ export default {
 				return this.t('mail', 'Could not copy to "Sent" folder')
 			} else if (this.message.status === STATUS_SMTP_ERROR) {
 				return this.t('mail', 'Mail server error')
+			} else if (this.message.status === STATUS_MESSAGE_TOO_LARGE) {
+				return this.t('mail', 'Message is too large')
 			} else if (this.message.status !== STATUS_RAW) {
 				return this.t('mail', 'Message could not be sent')
 			}

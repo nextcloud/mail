@@ -4,72 +4,40 @@
 -->
 
 <template>
-	<div class="section">
-		<h4>{{ t('mail', 'Anti Spam') }}</h4>
-		<p>
-			{{ t('mail', 'Add the email address of your anti spam report service here.') }}
-		</p>
-		<p>
-			{{ t('mail', 'When using this setting, a report email will be sent to the SPAM report server when a user clicks "Mark as spam".') }}
-			{{ t('mail', 'The original message will be attached as a "message/rfc822" attachment.') }}
-		</p>
-		<div class="form-preview-row">
-			<form id="antispam-form" @submit.prevent.stop="submitForm">
-				<div class="settings-group">
-					<div class="group-inputs">
-						<label for="mail-antispam-email-spam"> {{ t('mail', '"Mark as Spam" Email Address') }}* </label>
-						<br>
-						<input
-							id="mail-antispam-email-spam"
-							v-model="email.spam"
-							:disabled="loading"
-							name="spam"
-							type="email">
-						<br>
-						<label for="mail-antispam-email-ham"> {{ t('mail', '"Mark Not Junk" Email Address') }}* </label>
-						<br>
-						<input
-							id="mail-antispam-email-ham"
-							v-model="email.ham"
-							:disabled="loading"
-							name="ham"
-							type="email">
-						<br>
-						<NcButton
-							variant="secondary"
-							:aria-label="t('mail', 'Save')"
-							:disabled="loading"
-							type="submit"
-							class="config-button">
-							<template #icon>
-								<IconUpload :size="20" />
-							</template>
-							{{ t('mail', 'Save') }}
-						</NcButton>
-						<NcButton
-							:disabled="loading"
-							:aria-label="t('mail', 'Reset')"
-							class="config-button"
-							variant="secondary"
-							@click="resetForm()">
-							<template #icon>
-								<IconDelete :size="20" />
-							</template>
-							{{ t('mail', 'Reset') }}
-						</NcButton>
-					</div>
-				</div>
-			</form>
+	<form @submit.prevent="submitForm">
+		<NcInputField
+			v-model="email.spam"
+			:label="spamLabel"
+			:disabled="loading"
+			type="email" />
+		<NcInputField
+			v-model="email.ham"
+			:label="junkLabel"
+			:disabled="loading"
+			type="email" />
+
+		<div class="mail-button-row">
+			<NcButton
+				variant="primary"
+				:disabled="loading"
+				type="submit">
+				{{ t('mail', 'Save') }}
+			</NcButton>
+			<NcButton
+				variant="secondary"
+				:disabled="loading"
+				@click="resetForm()">
+				{{ t('mail', 'Reset') }}
+			</NcButton>
 		</div>
-	</div>
+	</form>
 </template>
 
 <script>
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { loadState } from '@nextcloud/initial-state'
 import NcButton from '@nextcloud/vue/components/NcButton'
-import IconDelete from 'vue-material-design-icons/TrashCanOutline.vue'
-import IconUpload from 'vue-material-design-icons/TrayArrowUp.vue'
+import NcInputField from '@nextcloud/vue/components/NcInputField'
 import logger from '../../logger.js'
 import { deleteAntiSpamEmail, setAntiSpamEmail } from '../../service/SettingsService.js'
 
@@ -79,8 +47,7 @@ export default {
 	name: 'AntiSpamSettings',
 	components: {
 		NcButton,
-		IconUpload,
-		IconDelete,
+		NcInputField,
 	},
 
 	data() {
@@ -88,6 +55,16 @@ export default {
 			email,
 			loading: false,
 		}
+	},
+
+	computed: {
+		spamLabel() {
+			return t('mail', '"Mark as Spam" Email Address')
+		},
+
+		junkLabel() {
+			return t('mail', '"Mark Not Junk" Email Address')
+		},
 	},
 
 	methods: {
@@ -123,39 +100,3 @@ export default {
 	},
 }
 </script>
-
-<style lang="scss" scoped>
-.form-preview-row {
-	display: flex;
-
-	div:last-child {
-		margin-top: 10px;
-	}
-}
-
-.settings-group {
-	display: flex;
-	flex-direction: row;
-	flex-wrap: nowrap;
-
-	.group-inputs {
-		margin: 10px;
-		flex-grow: 1;
-		.config-button {
-			display: inline-block;
-			margin-top: 10px;
-			margin-inline: 4px;
-		}
-	}
-}
-
-h4 {
-	font-weight: bold;
-}
-
-form {
-	label {
-		color: var(--color-text-maxcontrast);
-	}
-}
-</style>

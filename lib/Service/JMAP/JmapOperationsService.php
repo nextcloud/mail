@@ -11,6 +11,7 @@ namespace OCA\Mail\Service\JMAP;
 
 use Generator;
 use JmapClient\Client;
+use JmapClient\Enums\Mail\MailMdnType;
 use JmapClient\Exceptions\MethodException;
 use JmapClient\Requests\Mail\MailboxGet;
 use JmapClient\Requests\Mail\MailboxQuery;
@@ -18,6 +19,7 @@ use JmapClient\Requests\Mail\MailboxSet;
 use JmapClient\Requests\Mail\MailChanges;
 use JmapClient\Requests\Mail\MailGet;
 use JmapClient\Requests\Mail\MailIdentityGet;
+use JmapClient\Requests\Mail\MailMdnSend;
 use JmapClient\Requests\Mail\MailParameters as MailParametersRequest;
 use JmapClient\Requests\Mail\MailQuery;
 use JmapClient\Requests\Mail\MailQueryChanges;
@@ -1177,6 +1179,42 @@ class JmapOperationsService {
 	}
 
 	/**
+	 * Send a read receipt for a message the user has read, the server marks the message with $mdnsent.
+	 *
+	 * @param string $identity JMAP identity to send from
+	 * @param string $identifier JMAP remote ID of the message to send the receipt for
+	 *
+	 * @throws JmapException when the receipt could not be sent
+	 * @throws ServiceException when the server does not support read receipts
+	 */
+	public function entitySendMdn(string $identity, string $identifier): void {
+		if (!$this->dataStore->sessionCapable('mdn')) {
+			throw new ServiceException('JMAP server does not support sending read receipts');
+		}
+		$r0 = new MailMdnSend($this->account());
+		$r0->identity($identity);
+		$r0->send('1', $identifier)->disposition(MailMdnType::Displayed);
+		try {
+			$bundle = $this->dataStore->perform([$r0]);
+		} catch (Throwable $e) {
+			// The server may have sent the receipt even though no response arrived
+			throw new JmapException('Read receipt request failed: ' . $e->getMessage(), 'requestFailed', true, $e);
+		}
+		$response = $bundle->first();
+		if ($response instanceof ResponseException) {
+			throw new JmapException('Read receipt sending failed: ' . $response->type() . ': ' . $response->description(), $response->type());
+		}
+		$failure = $response->sendFailure('1');
+		if ($failure !== null) {
+			$type = $failure['type'] ?? 'unknownError';
+			throw new JmapException('Read receipt sending failed: ' . $type, $type);
+		}
+		if ($response->sendSuccess('1') === null) {
+			throw new JmapException('Read receipt was not confirmed by the server', 'unknownError', true);
+		}
+	}
+
+	/**
 	 * Removes an email that was staged for a submission the server rejected,
 	 * because onSuccessUpdateEmail only moves it out of the staging mailbox on success.
 	 */
@@ -1282,9 +1320,14 @@ class JmapOperationsService {
 	/**
 	 * Upload a blob (e.g. attachment content) to the remote storage and return its blob id.
 	 *
+	 * @throws JmapException if the content is larger than the server accepts
 	 * @throws ServiceException if the upload fails or does not return a blob id
 	 */
 	public function attachmentUpload(string $mimeType, string $content): string {
+		$limit = $this->dataStore->sessionData()?->coreCapability()?->maxSizeUpload();
+		if ($limit !== null && strlen($content) > $limit) {
+			throw new JmapException("Upload exceeds the server limit of $limit bytes", 'tooLarge');
+		}
 		try {
 			$response = json_decode($this->dataStore->upload($this->account(), $mimeType, $content), true, 512, JSON_THROW_ON_ERROR);
 		} catch (Throwable $e) {

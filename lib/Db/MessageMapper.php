@@ -657,8 +657,6 @@ class MessageMapper extends QBMapper {
 				->set('imip_message', $query->createParameter('imip_message'))
 				->set('encrypted', $query->createParameter('encrypted'))
 				->set('mentions_me', $query->createParameter('mentions_me'))
-				->set('governance_ref', $query->createParameter('governance_ref'))
-				->set('governance_sender', $query->createParameter('governance_sender'))
 				->where($query->expr()->andX(
 					$query->expr()->eq('uid', $query->createParameter('uid')),
 					$query->expr()->eq('mailbox_id', $query->createParameter('mailbox_id'))
@@ -691,10 +689,6 @@ class MessageMapper extends QBMapper {
 				$query->setParameter('imip_message', $message->isImipMessage(), IQueryBuilder::PARAM_BOOL);
 				$query->setParameter('encrypted', $message->isEncrypted(), IQueryBuilder::PARAM_BOOL);
 				$query->setParameter('mentions_me', $message->getMentionsMe(), IQueryBuilder::PARAM_BOOL);
-				$governanceRef = $message->getGovernanceRef();
-				$query->setParameter('governance_ref', $governanceRef, $governanceRef === null ? IQueryBuilder::PARAM_NULL : IQueryBuilder::PARAM_STR);
-				$governanceSender = $message->getGovernanceSender();
-				$query->setParameter('governance_sender', $governanceSender, $governanceSender === null ? IQueryBuilder::PARAM_NULL : IQueryBuilder::PARAM_STR);
 
 				$query->executeStatement();
 			}

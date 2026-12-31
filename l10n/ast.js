@@ -264,13 +264,14 @@ OC.L10N.register(
     "Help" : "Ayuda",
     "contains" : "contién",
     "matches" : "concasa",
+    "is not" : "nun ye",
+    "does not match" : "nun concasa",
     "Actions" : "Aiciones",
     "Priority" : "Prioridá",
     "delete" : "desaniciar",
     "Error saving config" : "Hebo un error al guardar la configuración",
     "Anti Spam Service" : "Serviciu de antispam",
     "Gmail integration" : "Integración con Gmail",
-    "Anti Spam" : "Antispam",
     "Reset" : "Reafitar",
     "Client ID" : "ID de veceru",
     "Client secret" : "Secretu de veceru",
@@ -332,8 +333,6 @@ OC.L10N.register(
     "Tag name cannot be empty" : "El nome de la etiqueta nun pue tar baleru",
     "Tag already exists" : "La etiqueta yá esiste",
     "Error loading message" : "Hebo un error al cargar el mensaxe",
-    "You have been invited to an event" : "Convidáronte a un eventu",
-    "Set tag" : "Afitar la etiqueta",
-    "Unset tag" : "Quitar la etiqueta"
+    "Anti Spam" : "Antispam"
 },
 "nplurals=2; plural=(n != 1);");

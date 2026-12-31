@@ -24,7 +24,7 @@ class ThreadMapper extends QBMapper {
 	/**
 	 * @return array<array-key, array{mailboxName: string, messageUid: int}>
 	 */
-	public function findMessageUidsAndMailboxNamesByAccountAndThreadRoot(MailAccount $mailAccount, string $threadRootId, bool $trash): array {
+	public function findMessageUidsAndMailboxNamesByAccountAndThreadRoot(MailAccount $mailAccount, string $threadRootId, bool $trash, bool $drafts = false): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('messages.uid', 'mailboxes.name')
 			->from($this->tableName, 'messages')
@@ -40,6 +40,15 @@ class ThreadMapper extends QBMapper {
 				$qb->andWhere($qb->expr()->eq('mailboxes.id', $qb->createNamedParameter($trashMailboxId, IQueryBuilder::PARAM_INT)));
 			} else {
 				$qb->andWhere($qb->expr()->neq('mailboxes.id', $qb->createNamedParameter($trashMailboxId, IQueryBuilder::PARAM_INT)));
+			}
+		}
+
+		$draftsMailboxId = $mailAccount->getDraftsMailboxId();
+		if ($draftsMailboxId !== null) {
+			if ($drafts) {
+				$qb->andWhere($qb->expr()->eq('mailboxes.id', $qb->createNamedParameter($draftsMailboxId, IQueryBuilder::PARAM_INT)));
+			} else {
+				$qb->andWhere($qb->expr()->neq('mailboxes.id', $qb->createNamedParameter($draftsMailboxId, IQueryBuilder::PARAM_INT)));
 			}
 		}
 
