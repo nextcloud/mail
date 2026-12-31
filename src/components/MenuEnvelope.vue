@@ -322,6 +322,7 @@ import { saveMessage } from '../service/MessageService.js'
 import useMainStore from '../store/mainStore.js'
 import { mailboxHasRights } from '../util/acl.js'
 import { pickFolder } from '../util/filePicker.js'
+import { getMessageLink } from '../util/messageLink.js'
 
 export default {
 	name: 'MenuEnvelope',
@@ -711,8 +712,7 @@ export default {
 				return
 			}
 
-			const trimmedMessageId = this.envelope.messageId.trim().replace(/^<|>$/g, '')
-			const url = window.location.origin + generateUrl('/apps/mail/open/' + Base64.encodeURL(trimmedMessageId))
+			const url = getMessageLink(this.envelope.messageId)
 
 			try {
 				await navigator.clipboard.writeText(url)

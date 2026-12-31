@@ -87,6 +87,7 @@ import CalendarPickerOption from './CalendarPickerOption.vue'
 import logger from '../logger.js'
 import useMainStore from '../store/mainStore.js'
 import Task from '../task.js'
+import { getMessageLink } from '../util/messageLink.js'
 
 export default {
 	name: 'TaskModal',
@@ -200,6 +201,9 @@ export default {
 			if (taskData.complete) {
 				task.complete = taskData.complete
 			}
+			if (taskData.url) {
+				task.vtodo.addPropertyWithValue('url', taskData.url)
+			}
 			if (taskData.note) {
 				task.note = taskData.note
 			}
@@ -229,6 +233,11 @@ export default {
 				due: this.endDate ? moment(this.endDate).set().format().toString() : null,
 				allDay: this.isAllDay,
 				note: this.note,
+			}
+			// Others with access to a shared calendar cannot open the message
+			const isOwnCalendar = this.selectedCalendar.owner === this.mainStore.getCurrentUserPrincipal?.url
+			if (isOwnCalendar && this.envelope.messageId) {
+				taskData.url = getMessageLink(this.envelope.messageId)
 			}
 			try {
 				logger.debug('create task', taskData)
