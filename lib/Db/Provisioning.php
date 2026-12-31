@@ -51,7 +51,7 @@ use ReturnTypeWillChange;
  * @method void setSieveSslMode(?string $sieveSslMode)
  * @method string|null getSieveUser()
  * @method void setSieveUser(?string $sieveUser)
- * @method array getAliases()
+ * @method array<array-key, string> getAliases()
  * @method void setAliases(array $aliases)
  * @method bool getLdapAliasesProvisioning()
  * @method void setLdapAliasesProvisioning(bool $ldapAliasesProvisioning)
