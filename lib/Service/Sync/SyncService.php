@@ -15,6 +15,7 @@ use OCA\Mail\Contracts\IMailSearch;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
+use OCA\Mail\Db\MessageTagChangeMapper;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\MailboxLockedException;
 use OCA\Mail\Exception\MailboxNotCachedException;
@@ -33,9 +34,15 @@ use function array_filter;
 use function array_map;
 use function array_values;
 
+/**
+ * @psalm-import-type MessageSyncState from MessageMapper
+ */
 class SyncService {
 	// Matches PAGE_SIZE in src/store/constants.js, so a sync returns as many messages as a page of the list
 	public const FIRST_PAGE_SIZE = 20;
+
+	// Covers writers without a mailbox lock that commit after reading the clock, and clock drift between web and cron nodes
+	public const CHANGE_MARGIN = 300;
 
 	public function __construct(
 		private ProtocolFactory $protocolFactory,
@@ -48,6 +55,7 @@ class SyncService {
 		private ITimeFactory $timeFactory,
 		private IMailSearch $mailSearch,
 		private GovernanceLabelService $governanceLabelService,
+		private MessageTagChangeMapper $messageTagChangeMapper,
 	) {
 	}
 
@@ -80,6 +88,7 @@ class SyncService {
 	 * @param string|null $filter
 	 *
 	 * @param int[] $knownIds
+	 * @param int|null $changedSince syncedAt of the previous sync, to only return the known messages that changed since
 	 *
 	 * @return Response
 	 * @throws ClientException
@@ -96,13 +105,15 @@ class SyncService {
 		string $sortOrder = IMailSearch::ORDER_NEWEST_FIRST,
 		?string $filter = null,
 		bool $threaded = false,
+		?int $changedSince = null,
 	): Response {
 		$isCached = $mailbox->isCached();
 		if ($partialOnly && !$isCached) {
 			throw MailboxNotCachedException::from($mailbox);
 		}
+		$now = $this->timeFactory->getTime();
 		// Web syncs need all three locks, which the synchronizer only tries to take after logging in to the mail server
-		if ($mailbox->hasLocks($this->timeFactory->getTime())) {
+		if ($mailbox->hasLocks($now)) {
 			throw MailboxLockedException::from($mailbox);
 		}
 
@@ -128,8 +139,10 @@ class SyncService {
 			return new Response([], [], [], $mailbox->getStats());
 		}
 
+		$syncedAt = $now - self::CHANGE_MARGIN;
 		$knownIds ??= [];
-		if ($knownIds === [] || $this->messageMapper->findUidsForIds($mailbox, $knownIds) === []) {
+		$knownMessages = $this->messageMapper->findSyncStateByIds($mailbox, $knownIds);
+		if ($knownMessages === []) {
 			// Without a known message to anchor on, the client gets the first page and loads further pages itself
 			return new Response(
 				$this->mailSearch->findMessages(
@@ -146,6 +159,7 @@ class SyncService {
 				[],
 				$knownIds,
 				$mailbox->getStats(),
+				$syncedAt,
 			);
 		}
 
@@ -155,55 +169,63 @@ class SyncService {
 			$account,
 			$mailbox,
 			$knownIds,
+			$knownMessages,
 			$lastMessageTimestamp,
 			$sortOrder,
 			$query,
-			$threaded
+			$threaded,
+			$changedSince,
+			$syncedAt,
 		);
 	}
 
 	/**
-	 * @param Account $account
-	 * @param Mailbox $mailbox
 	 * @param int[] $knownIds
-	 * @param SearchQuery $query
+	 * @param non-empty-array<int, MessageSyncState> $knownMessages the known messages that are still in the mailbox
 	 *
-	 * @return Response
 	 * @todo does not work with text token search queries
-	 *
 	 */
 	private function getDatabaseSyncChanges(Account $account,
 		Mailbox $mailbox,
 		array $knownIds,
+		array $knownMessages,
 		?int $lastMessageTimestamp,
 		string $sortOrder,
 		?SearchQuery $query,
-		bool $threaded): Response {
+		bool $threaded,
+		?int $changedSince,
+		int $syncedAt): Response {
 		$newIds = $this->messageMapper->findNewIds($mailbox, $knownIds, $lastMessageTimestamp, $sortOrder, $threaded);
 		$order = $sortOrder === 'oldest' ? IMailSearch::ORDER_OLDEST_FIRST : IMailSearch::ORDER_NEWEST_FIRST;
+		$isTrash = $mailbox->isSpecialUse(Horde_Imap_Client::SPECIALUSE_TRASH);
+		$matchingIds = array_keys(array_filter($knownMessages, static fn (array $message): bool => $isTrash || !$message['deleted']));
 		if ($query !== null) {
 			$newIds = $this->messageMapper->findIdsByQuery($mailbox, $query, $order, null, null, $newIds, $threaded);
+			$matchingIds = $this->messageMapper->findIdsByQuery($mailbox, $query, $order, null, null, $matchingIds, $threaded);
 		}
 		$new = $this->messageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $newIds, true);
 
-		// TODO: $changed = $this->messageMapper->findChanged($account, $mailbox, $uids);
-		if ($query !== null) {
-			$changedIds = $this->messageMapper->findIdsByQuery($mailbox, $query, $order, null, null, $knownIds, $threaded);
-		} else {
-			$changedIds = $knownIds;
+		$changedIds = $matchingIds;
+		// Half the retention, so the cleanup can't have deleted tag changes after the marker, even with clock drift or a slow sync
+		if ($changedSince !== null && $changedSince >= $syncedAt - intdiv(MessageTagChangeMapper::RETENTION, 2)) {
+			$retagged = array_flip($this->messageTagChangeMapper->findMessageIdsChangedSince($account->getUserId(), $changedSince));
+			$changedIds = array_filter($matchingIds, static fn (int $id): bool => $knownMessages[$id]['updatedAt'] >= $changedSince
+				|| isset($retagged[$knownMessages[$id]['messageId'] ?? '']));
 		}
 		$changed = $this->messageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $changedIds, true);
-		if (!$mailbox->isSpecialUse(Horde_Imap_Client::SPECIALUSE_TRASH)) {
+		if (!$isTrash) {
 			$new = $this->withoutDeleted($new);
-			$changed = $this->withoutDeleted($changed);
 		}
+		$idsInUnreadThreads = null;
 		if ($threaded) {
 			$new = $this->messageMapper->findThreadUnreadState($new);
-			$changed = $this->messageMapper->findThreadUnreadState($changed);
+			$idsInUnreadThreads = $this->messageMapper->findIdsInUnreadThreads($mailbox, array_map(static fn (array $message): ?string => $message['threadRootId'], $knownMessages));
+			$inUnreadThread = array_flip($idsInUnreadThreads);
+			// Browser tabs with JavaScript from before idsInUnreadThreads read the state from the changed messages
+			foreach ($changed as $message) {
+				$message->setThreadHasUnread(isset($inUnreadThread[$message->getId()]));
+			}
 		}
-
-		$stillKnownIds = array_map(static fn (Message $msg) => $msg->getId(), $changed);
-		$vanished = array_values(array_diff($knownIds, $stillKnownIds));
 
 		$new = $this->previewEnhancer->process($account, $mailbox, $new);
 		$this->governanceLabelService->applyAssignedLabels($account->getUserId(), [...$new, ...$changed]);
@@ -211,8 +233,10 @@ class SyncService {
 		return new Response(
 			$new,
 			$changed,
-			$vanished,
-			$mailbox->getStats()
+			array_values(array_diff($knownIds, $matchingIds)),
+			$mailbox->getStats(),
+			$syncedAt,
+			$idsInUnreadThreads,
 		);
 	}
 

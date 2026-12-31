@@ -143,10 +143,10 @@ final class MailboxesControllerTest extends TestCase {
 		$this->accountService->method('find')->willReturn($account);
 		$this->syncService->expects($this->once())
 			->method('syncMailbox')
-			->with($account, $mailbox, $this->anything(), true, null, [1], IMailSearch::ORDER_NEWEST_FIRST, 'is:unread', $threaded)
+			->with($account, $mailbox, $this->anything(), true, null, [1], IMailSearch::ORDER_NEWEST_FIRST, 'is:unread', $threaded, 1_000)
 			->willReturn(new Response([], [], [], null));
 
-		$this->controller->sync(99, [1], null, false, 'newest', 'is:unread', $view);
+		$this->controller->sync(99, [1], null, false, 'newest', 'is:unread', $view, 1_000);
 	}
 
 	public function testShow(): void {

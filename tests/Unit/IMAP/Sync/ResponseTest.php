@@ -23,6 +23,8 @@ final class ResponseTest extends TestCase {
 			'changedMessages' => [],
 			'vanishedMessages' => [],
 			'stats' => null,
+			'syncedAt' => null,
+			'idsInUnreadThreads' => null,
 		];
 
 		$json = $response->jsonSerialize();

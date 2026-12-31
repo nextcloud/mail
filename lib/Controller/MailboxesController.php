@@ -145,6 +145,7 @@ class MailboxesController extends Controller {
 	 * @param bool $init
 	 * @param string|null $query
 	 * @param string|null $view the list view of the client ('singleton' or 'threaded')
+	 * @param int|null $changedSince syncedAt of the previous sync of this list
 	 *
 	 * @return JSONResponse
 	 * @throws ClientException
@@ -152,7 +153,7 @@ class MailboxesController extends Controller {
 	 */
 	#[NoAdminRequired]
 	#[TrapError]
-	public function sync(int $id, array $ids = [], ?int $lastMessageTimestamp = null, bool $init = false, string $sortOrder = 'newest', ?string $query = null, ?string $view = null): JSONResponse {
+	public function sync(int $id, array $ids = [], ?int $lastMessageTimestamp = null, bool $init = false, string $sortOrder = 'newest', ?string $query = null, ?string $view = null, ?int $changedSince = null): JSONResponse {
 		if ($this->userId === null) {
 			return new JSONResponse([], Http::STATUS_UNAUTHORIZED);
 		}
@@ -183,7 +184,8 @@ class MailboxesController extends Controller {
 				array_map(static fn ($id) => (int)$id, $ids),
 				$order,
 				$query,
-				$view === IMailSearch::VIEW_THREADED
+				$view === IMailSearch::VIEW_THREADED,
+				$changedSince,
 			);
 		} catch (MailboxNotCachedException $e) {
 			return new JSONResponse([], Http::STATUS_PRECONDITION_REQUIRED);

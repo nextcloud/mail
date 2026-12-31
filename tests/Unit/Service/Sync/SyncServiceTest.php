@@ -16,6 +16,7 @@ use OCA\Mail\Contracts\IMessageConnector;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
+use OCA\Mail\Db\MessageTagChangeMapper;
 use OCA\Mail\Exception\MailboxLockedException;
 use OCA\Mail\Exception\MailboxNotCachedException;
 use OCA\Mail\IMAP\MailboxStats;
@@ -33,6 +34,12 @@ use PHPUnit\Framework\TestCase;
 
 final class SyncServiceTest extends TestCase {
 	private const NOW = 1_000_000;
+	private const MARKER = self::NOW - SyncService::CHANGE_MARGIN - 60;
+	private const KNOWN_MESSAGES = [
+		1 => ['updatedAt' => 0, 'threadRootId' => '<thread-1@example.com>', 'messageId' => null, 'deleted' => false],
+		2 => ['updatedAt' => 0, 'threadRootId' => null, 'messageId' => null, 'deleted' => false],
+	];
+	private const SECOND_DELETED = [1 => self::KNOWN_MESSAGES[1], 2 => ['deleted' => true] + self::KNOWN_MESSAGES[2]];
 
 	private ProtocolFactory&MockObject $protocolFactory;
 
@@ -50,6 +57,8 @@ final class SyncServiceTest extends TestCase {
 
 	private IMailSearch&MockObject $mailSearch;
 
+	private MessageTagChangeMapper&MockObject $messageTagChangeMapper;
+
 	/** @var SyncService */
 	private $syncService;
 
@@ -64,24 +73,14 @@ final class SyncServiceTest extends TestCase {
 		$this->mailboxSync = $this->createMock(MailboxSync::class);
 		$this->timeFactory = $this->createMock(ITimeFactory::class);
 		$this->mailSearch = $this->createMock(IMailSearch::class);
+		$this->messageTagChangeMapper = $this->createMock(MessageTagChangeMapper::class);
 
 		$this->protocolFactory->method('mailboxConnector')
 			->willReturn($this->mailboxConnector);
 		$this->protocolFactory->method('messageConnector')
 			->willReturn($this->messageConnector);
 
-		$this->syncService = new SyncService(
-			$this->protocolFactory,
-			$this->synchronizer,
-			$this->createStub(FilterStringParser::class),
-			$this->messageMapper,
-			$this->createStub(PreviewEnhancer::class),
-			$this->createStub(\Psr\Log\LoggerInterface::class),
-			$this->mailboxSync,
-			$this->timeFactory,
-			$this->mailSearch,
-			$this->createStub(\OCA\Mail\Service\GovernanceLabelService::class),
-		);
+		$this->syncService = $this->createSyncService();
 	}
 
 	public function testPartialSyncOnUncachedMailbox(): void {
@@ -227,6 +226,7 @@ final class SyncServiceTest extends TestCase {
 		$account->method('getUserId')->willReturn('user');
 		$mailbox = $this->createCachedMailbox();
 		$cached = [new Message()];
+		$this->timeFactory->method('getTime')->willReturn(self::NOW);
 		$this->messageConnector->expects($this->once())
 			->method('syncMailbox')
 			->willReturn(new \OCA\Mail\Protocol\SyncResult());
@@ -243,7 +243,7 @@ final class SyncServiceTest extends TestCase {
 			[]
 		);
 
-		$this->assertEquals(new Response($cached, [], [], new MailboxStats(20000, 3, null)), $response);
+		$this->assertEquals(new Response($cached, [], [], new MailboxStats(20000, 3, null), self::NOW - SyncService::CHANGE_MARGIN), $response);
 	}
 
 	/**
@@ -256,9 +256,9 @@ final class SyncServiceTest extends TestCase {
 		$this->messageConnector->expects($this->once())
 			->method('syncMailbox')
 			->willReturn(new \OCA\Mail\Protocol\SyncResult());
-		$this->messageMapper->method('findUidsForIds')
+		$this->messageMapper->method('findSyncStateByIds')
 			->with($mailbox, [1, 2])
-			->willReturn([10, 20]);
+			->willReturn(self::KNOWN_MESSAGES);
 		$this->messageMapper->expects($this->once())
 			->method('findNewIds')
 			->with($mailbox, [1, 2], null, IMailSearch::ORDER_NEWEST_FIRST, $threaded)
@@ -295,7 +295,7 @@ final class SyncServiceTest extends TestCase {
 		$mailbox = $this->createCachedMailbox();
 		$this->messageConnector->method('syncMailbox')
 			->willReturn(new \OCA\Mail\Protocol\SyncResult());
-		$this->messageMapper->method('findUidsForIds')->willReturn([10, 20]);
+		$this->messageMapper->method('findSyncStateByIds')->willReturn(self::KNOWN_MESSAGES);
 		$this->messageMapper->method('findNewIds')->willReturn([3]);
 		$this->messageMapper->method('findByMailboxAndIds')->willReturn([]);
 		$query = new SearchQuery();
@@ -305,23 +305,12 @@ final class SyncServiceTest extends TestCase {
 			->method('findIdsByQuery')
 			->with($mailbox, $query, $this->anything(), null, null, $this->anything(), $threaded)
 			->willReturn([]);
-		$this->messageMapper->expects($threaded ? $this->exactly(2) : $this->never())
+		$this->messageMapper->expects($threaded ? $this->once() : $this->never())
 			->method('findThreadUnreadState')
 			->willReturn([]);
-		$syncService = new SyncService(
-			$this->protocolFactory,
-			$this->synchronizer,
-			$filterStringParser,
-			$this->messageMapper,
-			$this->createStub(PreviewEnhancer::class),
-			$this->createStub(\Psr\Log\LoggerInterface::class),
-			$this->mailboxSync,
-			$this->timeFactory,
-			$this->mailSearch,
-			$this->createStub(\OCA\Mail\Service\GovernanceLabelService::class),
-		);
 
-		$syncService->syncMailbox($account, $mailbox, 0, true, null, [1, 2], 'newest', 'is:unread', $threaded);
+		$this->createSyncService(null, $filterStringParser)
+			->syncMailbox($account, $mailbox, 0, true, null, [1, 2], 'newest', 'is:unread', $threaded);
 
 		self::assertSame($threaded, $query->getThreaded());
 	}
@@ -337,7 +326,7 @@ final class SyncServiceTest extends TestCase {
 		$mailbox->setSyncVanishedToken('token');
 		$this->messageConnector->method('syncMailbox')
 			->willReturn(new \OCA\Mail\Protocol\SyncResult());
-		$this->messageMapper->method('findUidsForIds')->willReturn([10]);
+		$this->messageMapper->method('findSyncStateByIds')->willReturn([1 => self::KNOWN_MESSAGES[1]]);
 		$this->messageMapper->method('findNewIds')->willReturn([3]);
 		$new = new Message();
 		$new->setId(3);
@@ -345,7 +334,7 @@ final class SyncServiceTest extends TestCase {
 		$changed->setId(1);
 		$this->messageMapper->method('findByMailboxAndIds')
 			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids): array => $ids === [3] ? [$new] : [$changed]);
-		$this->messageMapper->expects($this->exactly(2))
+		$this->messageMapper->expects($this->once())
 			->method('findThreadUnreadState')
 			->willReturnCallback(static function (array $messages): array {
 				foreach ($messages as $message) {
@@ -353,27 +342,70 @@ final class SyncServiceTest extends TestCase {
 				}
 				return $messages;
 			});
-		$previewEnhancer = $this->createMock(PreviewEnhancer::class);
-		$previewEnhancer->method('process')->willReturnArgument(2);
-		$syncService = new SyncService(
-			$this->protocolFactory,
-			$this->synchronizer,
-			$this->createStub(FilterStringParser::class),
-			$this->messageMapper,
-			$previewEnhancer,
-			$this->createStub(\Psr\Log\LoggerInterface::class),
-			$this->mailboxSync,
-			$this->timeFactory,
-			$this->mailSearch,
-			$this->createStub(\OCA\Mail\Service\GovernanceLabelService::class),
-		);
+		$this->messageMapper->method('findIdsInUnreadThreads')
+			->with($mailbox, [1 => '<thread-1@example.com>'])
+			->willReturn([1]);
 
-		$response = $syncService->syncMailbox($account, $mailbox, 0, true, null, [1], 'newest', null, true);
+		$response = $this->syncService->syncMailbox($account, $mailbox, 0, true, null, [1], 'newest', null, true);
 
 		$this->assertSame([$new], $response->getNewMessages());
 		$this->assertSame([$changed], $response->getChangedMessages());
 		$this->assertTrue($new->jsonSerialize()['threadHasUnread']);
 		$this->assertTrue($changed->jsonSerialize()['threadHasUnread']);
+		$this->assertSame([1], $response->jsonSerialize()['idsInUnreadThreads']);
+	}
+
+	public function testPartialSyncWithAMarkerOnlyLoadsChangedMessages(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = $this->createCachedMailbox();
+		$this->timeFactory->method('getTime')->willReturn(self::NOW);
+		$this->messageConnector->method('syncMailbox')
+			->willReturn(new \OCA\Mail\Protocol\SyncResult());
+		$this->messageMapper->method('findSyncStateByIds')
+			->willReturn([
+				1 => self::KNOWN_MESSAGES[1],
+				2 => ['updatedAt' => self::MARKER - 1] + self::KNOWN_MESSAGES[2],
+				3 => ['updatedAt' => self::MARKER] + self::KNOWN_MESSAGES[2],
+				4 => ['messageId' => '<retagged@example.com>'] + self::KNOWN_MESSAGES[2],
+				5 => ['updatedAt' => self::MARKER] + self::KNOWN_MESSAGES[2],
+				6 => ['updatedAt' => self::MARKER, 'deleted' => true] + self::KNOWN_MESSAGES[2],
+			]);
+		$this->messageMapper->method('findNewIds')->willReturn([]);
+		$this->messageMapper->method('findIdsByQuery')
+			->willReturnCallback(static fn (Mailbox $mailbox, SearchQuery $query, string $sortOrder, ?int $limit, ?array $uids, array $ids): array => array_values(array_diff($ids, [5])));
+		$this->messageTagChangeMapper->method('findMessageIdsChangedSince')
+			->with('user', self::MARKER)
+			->willReturn(['<retagged@example.com>', '<elsewhere@example.com>', '<retagged@example.com>']);
+		$this->messageMapper->method('findByMailboxAndIds')
+			->willReturnCallback(fn (Mailbox $mailbox, string $userId, array $ids): array => array_map(fn (int $id): Message => $this->createMessage($id, false), array_values($ids)));
+		$filterStringParser = $this->createStub(FilterStringParser::class);
+		$filterStringParser->method('parse')->willReturn(new SearchQuery());
+
+		$response = $this->createSyncService(null, $filterStringParser)
+			->syncMailbox($account, $mailbox, 0, true, null, [1, 2, 3, 4, 5, 6, 7], 'newest', 'is:unread', changedSince: self::MARKER);
+
+		$this->assertSame([3, 4], array_map(static fn (Message $message): int => $message->getId(), $response->getChangedMessages()));
+		$this->assertSame([5, 6, 7], $response->getVanishedMessageUids());
+		$this->assertSame(self::NOW - SyncService::CHANGE_MARGIN, $response->jsonSerialize()['syncedAt']);
+	}
+
+	public function testPartialSyncIgnoresAMarkerThatTheTagChangeLogMayNotCover(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = $this->createCachedMailbox();
+		$this->timeFactory->method('getTime')->willReturn(self::NOW);
+		$this->messageConnector->method('syncMailbox')
+			->willReturn(new \OCA\Mail\Protocol\SyncResult());
+		$this->messageMapper->method('findSyncStateByIds')->willReturn(self::KNOWN_MESSAGES);
+		$this->messageMapper->method('findNewIds')->willReturn([]);
+		$changed = [$this->createMessage(1, false), $this->createMessage(2, false)];
+		$this->messageMapper->method('findByMailboxAndIds')
+			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids): array => $ids === [1, 2] ? $changed : []);
+
+		$response = $this->syncService->syncMailbox($account, $mailbox, 0, true, null, [1, 2], changedSince: self::NOW - SyncService::CHANGE_MARGIN - intdiv(MessageTagChangeMapper::RETENTION, 2) - 1);
+
+		$this->assertSame($changed, $response->getChangedMessages());
 	}
 
 	public function testPartialSyncReportsKnownDeletedMessagesAsVanished(): void {
@@ -381,13 +413,12 @@ final class SyncServiceTest extends TestCase {
 		$account->method('getUserId')->willReturn('user');
 		$mailbox = $this->createCachedMailbox();
 		$kept = $this->createMessage(1, false);
-		$deleted = $this->createMessage(2, true);
 		$this->messageConnector->method('syncMailbox')
 			->willReturn(new \OCA\Mail\Protocol\SyncResult());
-		$this->messageMapper->method('findUidsForIds')->willReturn([10, 20]);
+		$this->messageMapper->method('findSyncStateByIds')->willReturn(self::SECOND_DELETED);
 		$this->messageMapper->method('findNewIds')->willReturn([]);
 		$this->messageMapper->method('findByMailboxAndIds')
-			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids): array => $ids === [1, 2] ? [$kept, $deleted] : []);
+			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids): array => $ids === [1] ? [$kept] : []);
 
 		$response = $this->createSyncService()->syncMailbox($account, $mailbox, 0, true, null, [1, 2]);
 
@@ -400,10 +431,10 @@ final class SyncServiceTest extends TestCase {
 		$account->method('getUserId')->willReturn('user');
 		$mailbox = $this->createCachedMailbox();
 		$deleted = $this->createMessage(3, true);
-		$kept = $this->createMessage(4, false);
+		$kept = $this->createMessage(4, null);
 		$this->messageConnector->method('syncMailbox')
 			->willReturn(new \OCA\Mail\Protocol\SyncResult());
-		$this->messageMapper->method('findUidsForIds')->willReturn([10]);
+		$this->messageMapper->method('findSyncStateByIds')->willReturn([1 => self::KNOWN_MESSAGES[1]]);
 		$this->messageMapper->method('findNewIds')->willReturn([3, 4]);
 		$this->messageMapper->method('findByMailboxAndIds')
 			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids): array => $ids === [3, 4] ? [$deleted, $kept] : []);
@@ -427,7 +458,7 @@ final class SyncServiceTest extends TestCase {
 		$changedDeleted = $this->createMessage(2, true);
 		$this->messageConnector->method('syncMailbox')
 			->willReturn(new \OCA\Mail\Protocol\SyncResult());
-		$this->messageMapper->method('findUidsForIds')->willReturn([20]);
+		$this->messageMapper->method('findSyncStateByIds')->willReturn([2 => ['deleted' => true] + self::KNOWN_MESSAGES[2]]);
 		$this->messageMapper->method('findNewIds')->willReturn([3]);
 		$this->messageMapper->method('findByMailboxAndIds')
 			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids): array => $ids === [3] ? [$newDeleted] : [$changedDeleted]);
@@ -444,14 +475,13 @@ final class SyncServiceTest extends TestCase {
 		$account->method('getUserId')->willReturn('user');
 		$mailbox = $this->createCachedMailbox();
 		$kept = $this->createMessage(1, false);
-		$deleted = $this->createMessage(2, true);
 		$this->messageConnector->method('syncMailbox')
 			->willReturn(new \OCA\Mail\Protocol\SyncResult());
-		$this->messageMapper->method('findUidsForIds')->willReturn([10, 20]);
+		$this->messageMapper->method('findSyncStateByIds')->willReturn(self::SECOND_DELETED);
 		$this->messageMapper->method('findNewIds')->willReturn([]);
 		$this->messageMapper->method('findIdsByQuery')->willReturnArgument(5);
 		$this->messageMapper->method('findByMailboxAndIds')
-			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids): array => $ids === [1, 2] ? [$kept, $deleted] : []);
+			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids): array => $ids === [1] ? [$kept] : []);
 		$filterStringParser = $this->createMock(FilterStringParser::class);
 		$filterStringParser->method('parse')->willReturn(new SearchQuery());
 
@@ -467,46 +497,20 @@ final class SyncServiceTest extends TestCase {
 		$account->method('getUserId')->willReturn('user');
 		$mailbox = $this->createCachedMailbox();
 		$newKept = $this->createMessage(4, false);
-		$changedKept = $this->createMessage(1, false);
 		$this->messageConnector->method('syncMailbox')
 			->willReturn(new \OCA\Mail\Protocol\SyncResult());
-		$this->messageMapper->method('findUidsForIds')->willReturn([10, 20]);
+		$this->messageMapper->method('findSyncStateByIds')->willReturn(self::SECOND_DELETED);
 		$this->messageMapper->method('findNewIds')->willReturn([3, 4]);
 		$this->messageMapper->method('findByMailboxAndIds')
-			->willReturnCallback(fn (Mailbox $mailbox, string $userId, array $ids): array => match ($ids) {
-				[3, 4] => [$this->createMessage(3, true), $newKept],
-				[1, 2] => [$changedKept, $this->createMessage(2, true)],
-				default => [],
-			});
-		$unreadStateInputs = [];
-		$this->messageMapper->expects($this->exactly(2))
+			->willReturnCallback(fn (Mailbox $mailbox, string $userId, array $ids): array => $ids === [3, 4] ? [$this->createMessage(3, true), $newKept] : []);
+		$this->messageMapper->expects($this->once())
 			->method('findThreadUnreadState')
-			->willReturnCallback(static function (array $messages) use (&$unreadStateInputs): array {
-				$unreadStateInputs[] = $messages;
-				return $messages;
-			});
+			->with([$newKept])
+			->willReturnArgument(0);
 
 		$response = $this->createSyncService()->syncMailbox($account, $mailbox, 0, true, null, [1, 2], 'newest', null, true);
 
-		$this->assertSame([[$newKept], [$changedKept]], $unreadStateInputs);
 		$this->assertSame([2], $response->getVanishedMessageUids());
-	}
-
-	public function testPartialSyncKeepsMessagesWithoutAKnownDeletedFlag(): void {
-		$account = $this->createMock(Account::class);
-		$account->method('getUserId')->willReturn('user');
-		$mailbox = $this->createCachedMailbox();
-		$unflagged = $this->createMessage(1, null);
-		$this->messageConnector->method('syncMailbox')
-			->willReturn(new \OCA\Mail\Protocol\SyncResult());
-		$this->messageMapper->method('findUidsForIds')->willReturn([10]);
-		$this->messageMapper->method('findNewIds')->willReturn([]);
-		$this->messageMapper->method('findByMailboxAndIds')->willReturn([$unflagged]);
-
-		$response = $this->createSyncService()->syncMailbox($account, $mailbox, 0, true, null, [1]);
-
-		$this->assertSame([$unflagged], $response->getChangedMessages());
-		$this->assertSame([], $response->getVanishedMessageUids());
 	}
 
 	public static function firstPageRequests(): \Iterator {
@@ -523,9 +527,10 @@ final class SyncServiceTest extends TestCase {
 		$account->method('getUserId')->willReturn('user');
 		$mailbox = $this->createCachedMailbox();
 		$firstPage = [new Message(), new Message()];
+		$this->timeFactory->method('getTime')->willReturn(self::NOW);
 		$this->messageConnector->method('syncMailbox')
 			->willReturn(new \OCA\Mail\Protocol\SyncResult());
-		$this->messageMapper->method('findUidsForIds')
+		$this->messageMapper->method('findSyncStateByIds')
 			->willReturn([]);
 		$this->mailSearch->expects($this->once())
 			->method('findMessages')
@@ -536,7 +541,7 @@ final class SyncServiceTest extends TestCase {
 
 		$response = $this->syncService->syncMailbox($account, $mailbox, 0, true, null, $knownIds, $sortOrder, $filter, $threaded);
 
-		$this->assertEquals(new Response($firstPage, [], $knownIds ?? [], new MailboxStats(20000, 3, null)), $response);
+		$this->assertEquals(new Response($firstPage, [], $knownIds ?? [], new MailboxStats(20000, 3, null), self::NOW - SyncService::CHANGE_MARGIN), $response);
 	}
 
 	public function testPartialSyncWithKnownIdsVanishingDuringTheSyncReturnsTheFirstPage(): void {
@@ -545,15 +550,16 @@ final class SyncServiceTest extends TestCase {
 		$mailbox = $this->createCachedMailbox();
 		$firstPage = [new Message()];
 		$synced = false;
+		$this->timeFactory->method('getTime')->willReturn(self::NOW);
 		$this->messageConnector->method('syncMailbox')
 			->willReturnCallback(static function () use (&$synced): \OCA\Mail\Protocol\SyncResult {
 				$synced = true;
 				return new \OCA\Mail\Protocol\SyncResult();
 			});
-		$this->messageMapper->method('findUidsForIds')
+		$this->messageMapper->method('findSyncStateByIds')
 			->with($mailbox, [1, 2])
 			->willReturnCallback(static function () use (&$synced): array {
-				return $synced ? [] : [10, 20];
+				return $synced ? [] : self::KNOWN_MESSAGES;
 			});
 		$this->mailSearch->expects($this->once())
 			->method('findMessages')
@@ -563,7 +569,7 @@ final class SyncServiceTest extends TestCase {
 
 		$response = $this->syncService->syncMailbox($account, $mailbox, 0, true, null, [1, 2]);
 
-		$this->assertEquals(new Response($firstPage, [], [1, 2], new MailboxStats(20000, 3, null)), $response);
+		$this->assertEquals(new Response($firstPage, [], [1, 2], new MailboxStats(20000, 3, null), self::NOW - SyncService::CHANGE_MARGIN), $response);
 	}
 
 	public function testPartialSyncWithoutKnownIdsPropagatesSearchErrors(): void {
@@ -604,6 +610,7 @@ final class SyncServiceTest extends TestCase {
 			$this->timeFactory,
 			$this->mailSearch,
 			$this->createStub(\OCA\Mail\Service\GovernanceLabelService::class),
+			$this->messageTagChangeMapper,
 		);
 	}
 

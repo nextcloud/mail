@@ -15,6 +15,7 @@ use OCA\Mail\Account;
 use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Controller\MailboxesController;
 use OCA\Mail\Db\MailboxMapper;
+use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper as DbMessageMapper;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\DelegationService;
@@ -158,6 +159,7 @@ final class MailboxSynchronizationTest extends TestCase {
 			->to('user@domain.tld')
 			->finish();
 		$uid = $this->saveMessage($mailbox, $message, $this->account);
+		$unchangedUid = $this->saveMessage($mailbox, $message, $this->account);
 		/** @var MailManager $mailManager */
 		$mailManager = Server::get(MailManager::class);
 		$mailBoxes = $mailManager->getMailboxes(new Account($this->account));
@@ -176,19 +178,16 @@ final class MailboxSynchronizationTest extends TestCase {
 			null,
 			[]
 		);
-		$this->flagMessage($mailbox, $uid, $this->account);
 		$id = $mailManager->getMessageIdForUid($inbox, $uid);
+		$knownIds = [$id, $mailManager->getMessageIdForUid($inbox, $unchangedUid)];
+		$syncedAt = $this->foldersController->sync($inbox->getId(), $knownIds)->getData()->jsonSerialize()['syncedAt'];
+		$this->flagMessage($mailbox, $uid, $this->account);
 
-		$jsonResponse = $this->foldersController->sync(
-			$inbox->getId(),
-			[
-				$id
-			],
-			null);
+		$jsonResponse = $this->foldersController->sync($inbox->getId(), $knownIds, changedSince: $syncedAt);
 		$syncJson = $jsonResponse->getData()->jsonSerialize();
 
 		self::assertCount(0, $syncJson['newMessages']);
-		self::assertCount(1, $syncJson['changedMessages']);
+		self::assertSame([$id], array_map(static fn (Message $message): int => $message->getId(), $syncJson['changedMessages']));
 		self::assertCount(0, $syncJson['vanishedMessages']);
 	}
 

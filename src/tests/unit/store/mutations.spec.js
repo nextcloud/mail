@@ -725,7 +725,7 @@ describe('Pinia store mutations', () => {
 		})
 	})
 
-	it('keeps the sub-mailboxes and envelope lists of an updated mailbox', () => {
+	it('keeps the sub-mailboxes, envelope lists and sync markers of an updated mailbox', () => {
 		store.$patch({
 			accountsUnmapped: {
 				13: {
@@ -744,6 +744,7 @@ describe('Pinia store mutations', () => {
 					syncInBackground: false,
 					mailboxes: [28],
 					envelopeLists: { '': [100] },
+					syncMarkers: { '': 1000 },
 				},
 			},
 		})
@@ -764,6 +765,7 @@ describe('Pinia store mutations', () => {
 			syncInBackground: true,
 			mailboxes: [28],
 			envelopeLists: { '': [100] },
+			syncMarkers: { '': 1000 },
 		})
 		expect(store.mailboxes[27].isSubscribed).toBe(true)
 	})
