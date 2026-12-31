@@ -328,6 +328,7 @@ export default {
 		canMarkAllAsRead() {
 			if (this.mailbox.isUnified) {
 				return this.mailbox.specialRole === 'inbox'
+					&& this.mainStore.getMailboxesToMarkRead('inbox').length > 0
 			}
 			return this.hasMessageActions && this.hasSeenAcl
 		},
