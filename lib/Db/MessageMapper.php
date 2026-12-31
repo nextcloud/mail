@@ -259,6 +259,26 @@ class MessageMapper extends QBMapper {
 	}
 
 	/**
+	 * @param int[] $uids
+	 *
+	 * @return int[] those of the given UIDs that are stored for the mailbox
+	 */
+	public function findStoredUids(Mailbox $mailbox, array $uids): array {
+		$query = $this->db->getQueryBuilder();
+		$query->select('uid')
+			->from($this->getTableName())
+			->where(
+				$query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
+				$query->expr()->in('uid', $query->createParameter('uids'), IQueryBuilder::PARAM_INT_ARRAY)
+			);
+
+		return array_flat_map(function (array $chunk) use ($query) {
+			$query->setParameter('uids', $chunk, IQueryBuilder::PARAM_INT_ARRAY);
+			return $this->findUids($query);
+		}, array_chunk($uids, self::MAX_IN_PARAMETERS));
+	}
+
+	/**
 	 * @param Account $account
 	 *
 	 * @return DatabaseMessage[]
