@@ -19,6 +19,7 @@ use OCA\Mail\Html\ProxyHmacGenerator;
 use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Service\HtmlPurify\CidURIScheme;
 use OCA\Mail\Service\HtmlPurify\CloseNestedLinks;
+use OCA\Mail\Service\HtmlPurify\Html5Lexer;
 use OCA\Mail\Service\HtmlPurify\NotesURIScheme;
 use OCA\Mail\Service\HtmlPurify\TransformCidDataAttr;
 use OCA\Mail\Service\HtmlPurify\TransformHTMLLinks;
@@ -166,6 +167,16 @@ class Html {
 		$config->set('Attr.EnableID', true);
 		$config->set('AutoFormat.Custom', [new CloseNestedLinks()]);
 
+		// The DOMLex lexer (libxml2) parses against an XHTML 1.0 DTD where <a> is
+		// inline-only, so it detaches a <table> nested in a link before the
+		// purifier ever sees the nesting (https://github.com/nextcloud/mail/issues/14516).
+		// HTML 5 allows flow content inside links; masterminds/html5 ships in
+		// 3rdparty. The lexer only takes the HTML 5 path for documents that hold
+		// that nesting and falls back to DOMLex everywhere else.
+		if (class_exists(\Masterminds\HTML5::class)) {
+			$config->set('Core.LexerImpl', new Html5Lexer());
+		}
+
 		// Disable the cache since ownCloud has no really appcache
 		// TODO: Fix this - requires https://github.com/owncloud/core/issues/10767 to be fixed
 		$config->set('Cache.DefinitionImpl', null);
@@ -177,6 +188,11 @@ class Html {
 		// HTMLPurifier only knows XHTML 1.0, which predates these
 		$def->addElement('figure', 'Block', 'Flow', 'Common');
 		$def->addElement('figcaption', 'Block', 'Flow', 'Common');
+
+		// Match HTML 5: links may wrap flow content like a table
+		$anchor = $def->addBlankElement('a');
+		$anchor->content_model = '#PCDATA | Flow';
+		$anchor->content_model_type = 'optional';
 
 		$def->info_attr_transform_post['imagesrc'] = new TransformImageSrc($this->urlGenerator);
 		$def->info_attr_transform_post['cssbackground'] = new TransformStyleURLs($this->urlGenerator);
