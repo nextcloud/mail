@@ -33,6 +33,7 @@ use OCA\Mail\IMAP\ImapFlag;
 use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\Search\SearchQuery;
+use OCA\Mail\Service\Sync\RecentSync;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\EventDispatcher\IEventDispatcher;
 use Psr\Log\LoggerInterface;
@@ -54,6 +55,7 @@ class MailManager {
 		private readonly ImapFlag $imapFlag,
 		private readonly ThreadMapper $threadMapper,
 		private readonly AuditLogger $auditLogger,
+		private readonly RecentSync $recentSync,
 	) {
 	}
 
@@ -252,9 +254,14 @@ class MailManager {
 		}
 
 		// update remote store
-		$mutatedMessages = $this->protocolFactory
-			->messageConnector($account)
-			->moveMessages($account, $targetMailbox, $sourceMailbox, ...$messages);
+		try {
+			$mutatedMessages = $this->protocolFactory
+				->messageConnector($account)
+				->moveMessages($account, $targetMailbox, $sourceMailbox, ...$messages);
+		} finally {
+			$this->recentSync->forget($sourceMailbox);
+			$this->recentSync->forget($targetMailbox);
+		}
 
 		// update local store
 		$mutatedUids = [];
@@ -309,14 +316,18 @@ class MailManager {
 		}
 
 		// update remote store
-		$mutatedMessages = match ($operation) {
-			'move' => $this->protocolFactory
-				->messageConnector($account)
-				->moveMessages($account, $trashMailbox, $sourceMailbox, ...$messages),
-			'delete' => $this->protocolFactory
-				->messageConnector($account)
-				->deleteMessages($account, $sourceMailbox, ...$messages),
-		};
+		try {
+			$mutatedMessages = match ($operation) {
+				'move' => $this->protocolFactory
+					->messageConnector($account)
+					->moveMessages($account, $trashMailbox, $sourceMailbox, ...$messages),
+				'delete' => $this->protocolFactory
+					->messageConnector($account)
+					->deleteMessages($account, $sourceMailbox, ...$messages),
+			};
+		} finally {
+			$this->recentSync->forget($sourceMailbox);
+		}
 
 		// update local store
 		if ($operation === 'move') {
@@ -343,9 +354,15 @@ class MailManager {
 			return;
 		}
 		// update remote store
-		$mutatedMessages = $this->protocolFactory
-			->messageConnector($account)
-			->flagMessages($account, $mailbox, $flag, $value, ...$messages);
+		try {
+			$mutatedMessages = $this->protocolFactory
+				->messageConnector($account)
+				->flagMessages($account, $mailbox, $flag, $value, ...$messages);
+		} finally {
+			if ($flag === 'seen') {
+				$this->recentSync->forget($mailbox);
+			}
+		}
 
 		// update local store
 		$this->dbMessageMapper->updateBulk($account, false, ...$mutatedMessages);
@@ -385,9 +402,13 @@ class MailManager {
 		// messages synced while the remote is updated may not be read on the remote
 		$highestId = $this->dbMessageMapper->findHighestId($mailbox);
 
-		$this->protocolFactory
-			->messageConnector($account)
-			->markFolderRead($account, $mailbox);
+		try {
+			$this->protocolFactory
+				->messageConnector($account)
+				->markFolderRead($account, $mailbox);
+		} finally {
+			$this->recentSync->forget($mailbox);
+		}
 
 		if ($highestId !== null) {
 			$this->dbMessageMapper->markReadUpToId($mailbox, $highestId);

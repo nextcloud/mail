@@ -16,8 +16,10 @@ use OCA\Mail\Contracts\IMessageConnector;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
+use OCA\Mail\Exception\CouldNotConnectException;
 use OCA\Mail\Exception\MailboxLockedException;
 use OCA\Mail\Exception\MailboxNotCachedException;
+use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\IMAP\MailboxStats;
 use OCA\Mail\IMAP\MailboxSync;
 use OCA\Mail\IMAP\PreviewEnhancer;
@@ -26,6 +28,7 @@ use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\Search\FilterStringParser;
 use OCA\Mail\Service\Search\SearchQuery;
 use OCA\Mail\Service\Sync\ImapToDbSynchronizer;
+use OCA\Mail\Service\Sync\RecentSync;
 use OCA\Mail\Service\Sync\SyncService;
 use OCP\AppFramework\Utility\ITimeFactory;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -50,6 +53,8 @@ final class SyncServiceTest extends TestCase {
 
 	private IMailSearch&MockObject $mailSearch;
 
+	private RecentSync&MockObject $recentSync;
+
 	/** @var SyncService */
 	private $syncService;
 
@@ -64,6 +69,7 @@ final class SyncServiceTest extends TestCase {
 		$this->mailboxSync = $this->createMock(MailboxSync::class);
 		$this->timeFactory = $this->createMock(ITimeFactory::class);
 		$this->mailSearch = $this->createMock(IMailSearch::class);
+		$this->recentSync = $this->createMock(RecentSync::class);
 
 		$this->protocolFactory->method('mailboxConnector')
 			->willReturn($this->mailboxConnector);
@@ -81,6 +87,7 @@ final class SyncServiceTest extends TestCase {
 			$this->timeFactory,
 			$this->mailSearch,
 			$this->createStub(\OCA\Mail\Service\GovernanceLabelService::class),
+			$this->recentSync,
 		);
 	}
 
@@ -149,6 +156,111 @@ final class SyncServiceTest extends TestCase {
 			->willReturn(new \OCA\Mail\Protocol\SyncResult());
 
 		$this->syncService->syncMailbox($account, $mailbox, 0, false, null);
+	}
+
+	public function testAcceptsARecentSync(): void {
+		$account = $this->createStub(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = $this->createCachedMailbox();
+		$this->recentSync->method('isRecent')->with($mailbox)->willReturn(true);
+		$this->mailboxConnector->expects($this->never())->method('syncOne');
+		$this->messageConnector->expects($this->never())->method('syncMailbox');
+		$message = $this->createMessage(3, false);
+		$this->messageMapper->method('findUidsForIds')->willReturn([10]);
+		$this->messageMapper->method('findNewIds')->willReturn([3]);
+		$this->messageMapper->method('findByMailboxAndIds')
+			->willReturnCallback(static fn (Mailbox $mailbox, string $userId, array $ids): array => $ids === [3] ? [$message] : []);
+
+		$response = $this->createSyncService()
+			->syncMailbox($account, $mailbox, 0, true, null, [1], acceptRecent: true);
+
+		$this->assertEquals(new Response([$message], [], [1], $mailbox->getStats()), $response);
+	}
+
+	public static function noRecentSyncProvider(): \Iterator {
+		yield 'no recent sync' => [true, false, true];
+		yield 'not accepted' => [false, true, true];
+		yield 'mailbox without a cache' => [true, true, false];
+	}
+
+	/**
+	 * @dataProvider noRecentSyncProvider
+	 */
+	public function testSyncsWithTheMailServer(bool $acceptRecent, bool $isRecent, bool $isCached): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = $this->createCachedMailbox();
+		$mailbox->setSyncNewToken($isCached ? 'abc' : null);
+		$this->recentSync->method('isRecent')->willReturn($isRecent);
+		$this->mailboxConnector->expects($this->once())->method('syncOne');
+		$this->messageConnector->expects($this->once())
+			->method('syncMailbox')
+			->willReturn(new \OCA\Mail\Protocol\SyncResult());
+
+		$this->syncService->syncMailbox($account, $mailbox, 0, false, null, acceptRecent: $acceptRecent);
+	}
+
+	public static function rememberProvider(): \Iterator {
+		yield 'complete poll' => [true, true, true];
+		yield 'poll of the known messages only' => [true, false, false];
+		yield 'complete sync that is not a poll' => [false, true, false];
+	}
+
+	/**
+	 * @dataProvider rememberProvider
+	 */
+	public function testRemembersOnlyACompletePoll(bool $acceptRecent, bool $complete, bool $remembered): void {
+		$mailbox = $this->createCachedMailbox();
+		$now = self::NOW;
+		$this->timeFactory->method('getTime')->willReturnCallback(static function () use (&$now): int {
+			return $now;
+		});
+		$this->mailboxConnector->method('syncOne')->willReturnCallback(static function () use (&$now): void {
+			$now += 5;
+		});
+		$this->messageConnector->method('syncMailbox')
+			->willReturn(new \OCA\Mail\Protocol\SyncResult(complete: $complete));
+		$this->recentSync->expects($remembered ? $this->once() : $this->never())
+			->method('remember')
+			->with($mailbox, self::NOW);
+
+		$this->syncService->syncMailbox($this->createStub(Account::class), $mailbox, 0, true, null, acceptRecent: $acceptRecent);
+	}
+
+	public function testDoesNotRememberAFailedPoll(): void {
+		$this->messageConnector->method('syncMailbox')
+			->willThrowException(new ServiceException('failed'));
+		$this->recentSync->expects($this->never())->method('remember');
+		$this->expectException(ServiceException::class);
+
+		$this->syncService->syncMailbox($this->createStub(Account::class), $this->createCachedMailbox(), 0, true, null, acceptRecent: true);
+	}
+
+	public static function failedSyncProvider(): \Iterator {
+		yield 'mail server cannot be reached' => [new CouldNotConnectException(new \Exception('refused'), 'IMAP', 'mail.example.test', 143)];
+		yield 'connection lost after the unread count was updated' => [new ServiceException('connection lost')];
+		yield 'mailbox locked after the unread count was updated' => [MailboxLockedException::from(new Mailbox())];
+	}
+
+	/**
+	 * @dataProvider failedSyncProvider
+	 */
+	public function testForgetsARecentSyncWhenASyncFails(ServiceException|MailboxLockedException $exception): void {
+		$mailbox = $this->createCachedMailbox();
+		$this->messageConnector->method('syncMailbox')->willThrowException($exception);
+		$this->recentSync->expects($this->once())->method('forget')->with($mailbox);
+		$this->expectExceptionObject($exception);
+
+		$this->syncService->syncMailbox($this->createStub(Account::class), $mailbox, 0, true, null);
+	}
+
+	public function testRecentSyncDoesNotHideALock(): void {
+		$mailbox = $this->createCachedMailbox();
+		$mailbox->setSyncNewLock(self::NOW);
+		$this->timeFactory->method('getTime')->willReturn(self::NOW);
+		$this->recentSync->method('isRecent')->willReturn(true);
+		$this->expectException(MailboxLockedException::class);
+
+		$this->syncService->syncMailbox($this->createStub(Account::class), $mailbox, 0, true, null, acceptRecent: true);
 	}
 
 	public function testSyncMailboxReturnsFolderStats(): void {
@@ -319,6 +431,7 @@ final class SyncServiceTest extends TestCase {
 			$this->timeFactory,
 			$this->mailSearch,
 			$this->createStub(\OCA\Mail\Service\GovernanceLabelService::class),
+			$this->recentSync,
 		);
 
 		$syncService->syncMailbox($account, $mailbox, 0, true, null, [1, 2], 'newest', 'is:unread', $threaded);
@@ -366,6 +479,7 @@ final class SyncServiceTest extends TestCase {
 			$this->timeFactory,
 			$this->mailSearch,
 			$this->createStub(\OCA\Mail\Service\GovernanceLabelService::class),
+			$this->recentSync,
 		);
 
 		$response = $syncService->syncMailbox($account, $mailbox, 0, true, null, [1], 'newest', null, true);
@@ -604,6 +718,7 @@ final class SyncServiceTest extends TestCase {
 			$this->timeFactory,
 			$this->mailSearch,
 			$this->createStub(\OCA\Mail\Service\GovernanceLabelService::class),
+			$this->recentSync,
 		);
 	}
 

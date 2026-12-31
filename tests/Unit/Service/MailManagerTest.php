@@ -38,6 +38,7 @@ use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\IMAP\ImapFlag;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\MailManager;
+use OCA\Mail\Service\Sync\RecentSync;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\EventDispatcher\IEventDispatcher;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -63,6 +64,9 @@ final class MailManagerTest extends TestCase {
 
 	private ThreadMapper&MockObject $threadMapper;
 	private AuditLogger&MockObject $auditLogger;
+	private RecentSync&MockObject $recentSync;
+	/** @var list<Mailbox> mailboxes whose recent sync was forgotten */
+	private array $forgotten = [];
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -76,6 +80,11 @@ final class MailManagerTest extends TestCase {
 		$this->messageTagsMapper = $this->createMock(MessageTagsMapper::class);
 		$this->threadMapper = $this->createMock(ThreadMapper::class);
 		$this->auditLogger = $this->createMock(AuditLogger::class);
+		$this->recentSync = $this->createMock(RecentSync::class);
+		$this->recentSync->method('forget')
+			->willReturnCallback(function (Mailbox $mailbox): void {
+				$this->forgotten[] = $mailbox;
+			});
 
 		$this->manager = new MailManager(
 			$this->mailboxMapper,
@@ -88,6 +97,7 @@ final class MailManagerTest extends TestCase {
 			new ImapFlag(),
 			$this->threadMapper,
 			$this->auditLogger,
+			$this->recentSync,
 		);
 	}
 
@@ -197,6 +207,8 @@ final class MailManagerTest extends TestCase {
 			$inbox,
 			$message
 		);
+
+		self::assertSame([$inbox], $this->forgotten);
 	}
 
 	public function testExpungeMessage(): void {
@@ -261,6 +273,21 @@ final class MailManagerTest extends TestCase {
 			->method('dispatchTyped');
 
 		$this->manager->flagMessages($account, $mailbox, 'seen', true, $message);
+
+		self::assertSame([$mailbox], $this->forgotten);
+	}
+
+	public function testOtherFlagsKeepTheRecentSync(): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = new Mailbox();
+		$message = new Message();
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
+		$messageConnector->method('flagMessages')->willReturn([$message]);
+
+		$this->manager->flagMessages($account, $mailbox, Tag::LABEL_IMPORTANT, true, $message);
+
+		self::assertSame([], $this->forgotten);
 	}
 
 	public function testFlagMessagesKeepsCacheWhenTheRemoteFails(): void {
@@ -340,6 +367,7 @@ final class MailManagerTest extends TestCase {
 		$this->manager->markFolderAsRead($account, $mailbox);
 
 		self::assertSame(['findHighestId', 'remote', 'markReadUpToId', 'stats'], $calls);
+		self::assertSame([$mailbox], $this->forgotten);
 	}
 
 	public function testMarkFolderAsReadWithEmptyCacheStillUpdatesTheRemote(): void {
@@ -385,6 +413,42 @@ final class MailManagerTest extends TestCase {
 			->method('info');
 
 		$this->manager->markFolderAsRead($account, $mailbox);
+	}
+
+	public static function remoteChangeProvider(): \Iterator {
+		yield 'move' => ['moveMessages', [1, 2], static fn (MailManager $manager, Account $account, Mailbox $inbox, Mailbox $archive, Message $message): array => $manager->moveMessages($account, $archive, $inbox, $message)];
+		yield 'move to trash' => ['moveMessages', [1], static fn (MailManager $manager, Account $account, Mailbox $inbox, Mailbox $archive, Message $message) => $manager->deleteMessages($account, $inbox, $message)];
+		yield 'read state' => ['flagMessages', [1], static fn (MailManager $manager, Account $account, Mailbox $inbox, Mailbox $archive, Message $message) => $manager->flagMessages($account, $inbox, 'seen', true, $message)];
+		yield 'read state of a folder' => ['markFolderRead', [1], static fn (MailManager $manager, Account $account, Mailbox $inbox) => $manager->markFolderAsRead($account, $inbox)];
+	}
+
+	/**
+	 * @dataProvider remoteChangeProvider
+	 */
+	public function testForgetsTheRecentSyncWhenTheRemoteFails(string $method, array $forgottenIds, \Closure $change): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setTrashMailboxId(3);
+		$inbox = new Mailbox();
+		$inbox->setId(1);
+		$archive = new Mailbox();
+		$archive->setId(2);
+		$trash = new Mailbox();
+		$trash->setId(3);
+		$this->mailboxMapper->method('findById')->willReturn($trash);
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
+		$messageConnector->method($method)
+			->willThrowException(new ServiceException('connection lost'));
+		$message = new Message();
+		$message->setUid(123);
+
+		try {
+			$change($this->manager, new Account($mailAccount), $inbox, $archive, $message);
+			self::fail('The error of the mail server was hidden');
+		} catch (ServiceException) {
+		}
+
+		self::assertSame($forgottenIds, array_map(static fn (Mailbox $mailbox): int => $mailbox->getId(), $this->forgotten));
 	}
 
 	public function testMarkFolderAsReadKeepsCacheWhenTheRemoteFails(): void {
@@ -824,6 +888,8 @@ final class MailManagerTest extends TestCase {
 			$dstMailbox,
 			$threadRootId
 		);
+
+		self::assertSame([$srcMailbox, $dstMailbox], $this->forgotten);
 	}
 
 	public function testMoveTrash(): void {

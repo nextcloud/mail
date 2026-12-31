@@ -26,6 +26,7 @@ use OCA\Mail\IMAP\FolderMapper;
 use OCA\Mail\IMAP\MailboxStats;
 use OCA\Mail\IMAP\MailboxSync;
 use OCA\Mail\Protocol\ProtocolFactory;
+use OCA\Mail\Service\Sync\RecentSync;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IDBConnection;
@@ -48,6 +49,7 @@ final class MailboxSyncTest extends TestCase {
 
 	private IEventDispatcher&MockObject $dispatcher;
 	private IDBConnection&MockObject $dbConnection;
+	private RecentSync&MockObject $recentSync;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -59,6 +61,7 @@ final class MailboxSyncTest extends TestCase {
 		$this->timeFactory = $this->createMock(ITimeFactory::class);
 		$this->dispatcher = $this->createMock(IEventDispatcher::class);
 		$this->dbConnection = $this->createMock(IDBConnection::class);
+		$this->recentSync = $this->createMock(RecentSync::class);
 
 		$this->sync = new MailboxSync(
 			$this->mailboxMapper,
@@ -68,6 +71,7 @@ final class MailboxSyncTest extends TestCase {
 			$this->timeFactory,
 			$this->dispatcher,
 			$this->dbConnection,
+			$this->recentSync,
 		);
 	}
 
@@ -314,6 +318,42 @@ final class MailboxSyncTest extends TestCase {
 			->method('logout');
 
 		$this->sync->sync($account, new NullLogger(), false, $client);
+	}
+
+	public function testSyncForgetsRecentPolls(): void {
+		$account = $this->createStub(Account::class);
+		$account->method('getMailAccount')->willReturn(new MailAccount());
+		$client = $this->createStub(Horde_Imap_Client_Socket::class);
+		$client->method('getNamespaces')->willThrowException(new Horde_Imap_Client_Exception());
+		$folder = $this->createStub(Folder::class);
+		$folder->method('getMailbox')->willReturn('INBOX');
+		$this->folderMapper->method('getFolders')->willReturn([$folder]);
+		$inbox = new Mailbox();
+		$inbox->setName('INBOX');
+		$this->mailboxMapper->method('findAll')->willReturn([$inbox]);
+		$this->mailboxMapper->method('update')->willReturnArgument(0);
+		$this->recentSync->expects($this->once())
+			->method('forget')
+			->with($inbox);
+
+		$this->sync->sync($account, new NullLogger(), true, $client);
+	}
+
+	public static function statsProvider(): \Iterator {
+		yield 'updated unread count' => [new MailboxStats(2, 1), 0];
+		yield 'unknown unread count' => [null, 1];
+	}
+
+	/** @dataProvider statsProvider */
+	public function testSyncStatsForgetsRecentPollsWithoutAnUnreadCount(?MailboxStats $stats, int $forgotten): void {
+		$mailbox = new Mailbox();
+		$mailbox->setName('INBOX');
+		$this->folderMapper->method('getFolderStatus')->willReturn($stats);
+		$this->recentSync->expects($this->exactly($forgotten))
+			->method('forget')
+			->with($mailbox);
+
+		$this->sync->syncStats($this->createStub(Horde_Imap_Client_Socket::class), $mailbox);
 	}
 
 	public static function provideNonSelectableMailboxData(): \Iterator {

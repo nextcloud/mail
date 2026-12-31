@@ -71,6 +71,7 @@ class ImapMessageConnector implements IMessageConnector {
 			stats: [
 				'rebuildThreads' => $rebuildThreads,
 			],
+			complete: $client->capability->isEnabled('QRESYNC'),
 		);
 	}
 

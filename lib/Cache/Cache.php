@@ -14,6 +14,7 @@ use Horde_Imap_Client_Cache_Backend;
 use OCA\Mail\Account;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\MessageMapper;
+use OCA\Mail\Service\Sync\RecentSync;
 
 /**
  * This class passes the minimum amount of data from the db cache to Horde to make QRESYNC work
@@ -28,6 +29,7 @@ class Cache extends Horde_Imap_Client_Cache_Backend {
 		private MailboxMapper $mailboxMapper,
 		private HordeSyncTokenParser $syncTokenParser,
 		private Account $account,
+		private RecentSync $recentSync,
 	) {
 		parent::__construct();
 	}
@@ -126,6 +128,7 @@ class Cache extends Horde_Imap_Client_Cache_Backend {
 	#[\Override]
 	public function deleteMsgs($mailbox, $uids) {
 		$mailboxEntity = $this->mailboxMapper->find($this->account, $mailbox);
+		$this->recentSync->forget($mailboxEntity);
 		$this->dbMessageMapper->deleteByUid($mailboxEntity, ...$uids);
 
 		if (!isset($this->cachedMailboxes[$mailbox])) {

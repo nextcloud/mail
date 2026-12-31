@@ -40,6 +40,7 @@ use OCA\Mail\Service\Classification\NewMessagesClassifier;
 use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\Sync\ImapToDbSynchronizer;
+use OCA\Mail\Service\Sync\RecentSync;
 use OCA\Mail\Support\PerformanceLogger;
 use OCA\Mail\Support\PerformanceLoggerTask;
 use OCP\DB\Exception as DBException;
@@ -63,6 +64,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	private MailManager&MockObject $mailManager;
 	private IDBConnection&MockObject $db;
 	private GovernanceLabelService&MockObject $governanceLabelService;
+	private RecentSync&MockObject $recentSync;
 	private ImapToDbSynchronizer $synchronizer;
 	/** @var list<int[]> UID chunks passed to findByIds, in call order */
 	private array $fetchedChunks = [];
@@ -85,6 +87,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->mailManager = $this->createMock(MailManager::class);
 		$this->db = $this->createMock(IDBConnection::class);
 		$this->governanceLabelService = $this->createMock(GovernanceLabelService::class);
+		$this->recentSync = $this->createMock(RecentSync::class);
 		$this->synchronizer = new ImapToDbSynchronizer(
 			$this->dbMapper,
 			$this->protocolFactory,
@@ -100,6 +103,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 			$this->createStub(NewMessagesClassifier::class),
 			$this->db,
 			$this->governanceLabelService,
+			$this->recentSync,
 		);
 	}
 
@@ -554,6 +558,33 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->synchronizer->syncAccount($account, $this->createStub(LoggerInterface::class));
 	}
 
+	public function testSyncAccountForgetsRecentPolls(): void {
+		[$account, , $client] = $this->createPartialSyncFixture();
+		$mailbox = $this->createBackgroundMailbox(101);
+		$this->protocolFactory->method('imapClient')->willReturn($client);
+		$this->mailboxMapper->method('findAll')->willReturn([$mailbox]);
+		$this->mockImapSync([], []);
+		$this->recentSync->expects($this->once())
+			->method('forget')
+			->with($mailbox);
+
+		$this->synchronizer->syncAccount($account, $this->createStub(LoggerInterface::class));
+	}
+
+	public function testSyncAccountForgetsRecentPollsWhenASyncFails(): void {
+		[$account, , $client] = $this->createPartialSyncFixture();
+		$mailbox = $this->createBackgroundMailbox(101);
+		$this->protocolFactory->method('imapClient')->willReturn($client);
+		$this->mailboxMapper->method('findAll')->willReturn([$mailbox]);
+		$this->imapSynchronizer->method('sync')->willThrowException(new ServiceException('connection lost'));
+		$this->recentSync->expects($this->once())
+			->method('forget')
+			->with($mailbox);
+		$this->expectException(ServiceException::class);
+
+		$this->synchronizer->syncAccount($account, $this->createStub(LoggerInterface::class));
+	}
+
 	public function testRepairSyncRefreshesTheLockBeforeDeleting(): void {
 		[$account, $mailbox] = $this->createAccountAndMailbox();
 		$this->stubRepairClient($account, [5]);
@@ -569,6 +600,23 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->synchronizer->repairSync($account, $mailbox, $this->createStub(LoggerInterface::class));
 
 		$this->assertSame(['refresh', 'delete 5'], $steps);
+	}
+
+	public static function repairProvider(): \Iterator {
+		yield 'deleted messages' => [[5], 1];
+		yield 'nothing to delete' => [[], 0];
+	}
+
+	/** @dataProvider repairProvider */
+	public function testRepairSyncForgetsRecentPollsWhenItDeletesMessages(array $vanishedUids, int $forgotten): void {
+		[$account, $mailbox] = $this->createAccountAndMailbox();
+		$this->stubRepairClient($account, $vanishedUids);
+		$this->dbMapper->method('findAllUids')->willReturn([5, 6]);
+		$this->recentSync->expects($this->exactly($forgotten))
+			->method('forget')
+			->with($mailbox);
+
+		$this->synchronizer->repairSync($account, $mailbox, $this->createStub(LoggerInterface::class));
 	}
 
 	public function testRepairSyncReportsAFailedLogin(): void {

@@ -1127,7 +1127,7 @@ describe('Vuex store actions', () => {
 
 			await store.syncEnvelopes({ mailboxId: 27, query: 'is:unread' })
 
-			expect(MessageService.syncEnvelopes).toHaveBeenCalledWith(13, 27, expect.anything(), undefined, 'is:unread', false, undefined, 'singleton')
+			expect(MessageService.syncEnvelopes).toHaveBeenCalledWith(13, 27, expect.anything(), undefined, 'is:unread', false, undefined, 'singleton', false)
 		})
 	})
 
@@ -1288,9 +1288,11 @@ describe('Vuex store actions', () => {
 			expect(store.syncEnvelopes).toHaveBeenCalledTimes(2)
 			expect(store.syncEnvelopes).toHaveBeenNthCalledWith(1, {
 				mailboxId: 11,
+				acceptRecent: true,
 			})
 			expect(store.syncEnvelopes).toHaveBeenNthCalledWith(2, {
 				mailboxId: 21,
+				acceptRecent: true,
 			})
 
 			// We can't detect new messages here
@@ -1357,17 +1359,21 @@ describe('Vuex store actions', () => {
 			expect(store.syncEnvelopes).toHaveBeenCalledTimes(4)
 			expect(store.syncEnvelopes).toHaveBeenNthCalledWith(1, {
 				mailboxId: 11,
+				acceptRecent: true,
 			})
 			expect(store.syncEnvelopes).toHaveBeenNthCalledWith(2, {
 				mailboxId: 21,
+				acceptRecent: true,
 			})
 			expect(store.syncEnvelopes).toHaveBeenNthCalledWith(3, {
 				mailboxId: UNIFIED_INBOX_ID,
 				query: 'is:pi-important',
+				acceptRecent: true,
 			})
 			expect(store.syncEnvelopes).toHaveBeenNthCalledWith(4, {
 				mailboxId: UNIFIED_INBOX_ID,
 				query: 'is:pi-other',
+				acceptRecent: true,
 			})
 			// Here we expect notifications
 			expect(NotificationService.showNewMessagesNotification).toHaveBeenCalled()
