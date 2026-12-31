@@ -8,8 +8,11 @@ import { createPinia } from 'pinia'
 import { vi } from 'vitest'
 import Composer from '../../../components/Composer.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
+import { findRecipient } from '../../../service/AutocompleteService.js'
 import { DRAFT_KEEP_ALIVE_INTERVAL } from '../../../store/constants.js'
 import useMainStore from '../../../store/mainStore.js'
+
+vi.mock('../../../service/AutocompleteService.js')
 
 const pinia = createPinia()
 
@@ -683,6 +686,159 @@ describe('Composer', () => {
 			open: true,
 			search: 'alice',
 		})).toEqual(true)
+	})
+
+	it('finds a reply recipient by the contact name after removing it', async () => {
+		vi.useFakeTimers()
+		findRecipient.mockResolvedValue([
+			{ id: 1, email: 'yankovsky_ol@example.com', label: 'Янковский Олег Леонидович' },
+		])
+		const view = shallowMount(Composer, {
+			props: {
+				isFirstOpen: true,
+				to: [{ email: 'yankovsky_ol@example.com', label: 'yankovsky_ol@example.com' }],
+				accounts: [
+					{
+						id: 123,
+						editorMode: 'plaintext',
+						isUnified: false,
+						aliases: [],
+						emailAddress: 'test@example.com',
+						name: 'Test Account',
+					},
+				],
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route,
+				},
+			},
+		})
+
+		view.vm.removeRecipientTo({ email: 'yankovsky_ol@example.com' })
+		view.vm.onAutocomplete('янковский', 'cc')
+		await vi.advanceTimersByTimeAsync(500)
+		vi.useRealTimers()
+
+		const option = view.vm.selectableRecipients.find((recipient) => recipient.email === 'yankovsky_ol@example.com')
+		expect(view.vm.filterOption(option, option.label, 'янковский', 'cc')).toEqual(true)
+	})
+
+	it('keeps the reply recipient name when the search result has no name', async () => {
+		vi.useFakeTimers()
+		findRecipient.mockResolvedValue([
+			{ id: 1, email: 'yankovsky_ol@example.com', label: 'yankovsky_ol@example.com' },
+		])
+		const view = shallowMount(Composer, {
+			props: {
+				isFirstOpen: true,
+				to: [{ email: 'yankovsky_ol@example.com', label: 'Янковский Олег Леонидович' }],
+				accounts: [
+					{
+						id: 123,
+						editorMode: 'plaintext',
+						isUnified: false,
+						aliases: [],
+						emailAddress: 'test@example.com',
+						name: 'Test Account',
+					},
+				],
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route,
+				},
+			},
+		})
+
+		view.vm.removeRecipientTo({ email: 'yankovsky_ol@example.com' })
+		view.vm.onAutocomplete('yankovsky', 'cc')
+		await vi.advanceTimersByTimeAsync(500)
+		vi.useRealTimers()
+
+		const option = view.vm.selectableRecipients.find((recipient) => recipient.email === 'yankovsky_ol@example.com')
+		expect(option.label).toEqual('Янковский Олег Леонидович')
+		expect(view.vm.filterOption(option, option.label, 'янковский', 'cc')).toEqual(true)
+	})
+
+	it('keeps the order of the suggestions when search results carry a name', async () => {
+		vi.useFakeTimers()
+		findRecipient.mockResolvedValue([
+			{ id: 1, email: 'annabel@example.com', label: 'Annabel Contact' },
+			{ id: 2, email: 'anna@example.com', label: 'Anna Contact' },
+		])
+		const view = shallowMount(Composer, {
+			props: {
+				isFirstOpen: true,
+				to: [{ email: 'anna@example.com', label: 'Anna Header' }],
+				accounts: [
+					{
+						id: 123,
+						editorMode: 'plaintext',
+						isUnified: false,
+						aliases: [],
+						emailAddress: 'test@example.com',
+						name: 'Test Account',
+					},
+				],
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route,
+				},
+			},
+		})
+
+		view.vm.removeRecipientTo({ email: 'anna@example.com' })
+		view.vm.onAutocomplete('ann', 'cc')
+		await vi.advanceTimersByTimeAsync(500)
+		vi.useRealTimers()
+
+		const emails = view.vm.selectableRecipients.map((recipient) => recipient.email)
+		expect(emails.indexOf('anna@example.com')).toBeLessThan(emails.indexOf('annabel@example.com'))
+		const anna = view.vm.selectableRecipients.find((recipient) => recipient.email === 'anna@example.com')
+		expect(anna.label).toEqual('Anna Contact')
+	})
+
+	it('keeps the first named search result for an address', async () => {
+		vi.useFakeTimers()
+		findRecipient.mockResolvedValue([
+			{ id: 1, email: 'anna@example.com', label: 'Anna Contact' },
+			{ id: 2, email: 'anna@example.com', label: 'Anna Header' },
+		])
+		const view = shallowMount(Composer, {
+			props: {
+				isFirstOpen: true,
+				accounts: [
+					{
+						id: 123,
+						editorMode: 'plaintext',
+						isUnified: false,
+						aliases: [],
+						emailAddress: 'test@example.com',
+						name: 'Test Account',
+					},
+				],
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route,
+				},
+			},
+		})
+
+		view.vm.onAutocomplete('an', 'to')
+		await vi.advanceTimersByTimeAsync(500)
+		view.vm.onAutocomplete('ann', 'to')
+		await vi.advanceTimersByTimeAsync(500)
+		vi.useRealTimers()
+
+		const anna = view.vm.selectableRecipients.find((recipient) => recipient.email === 'anna@example.com')
+		expect(anna.label).toEqual('Anna Contact')
 	})
 
 	it('inserts the signature when composing a new message', () => {
