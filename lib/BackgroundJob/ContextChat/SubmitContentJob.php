@@ -17,6 +17,7 @@ use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\AccountService;
+use OCA\Mail\Service\ContextChat\ContextChatSettingsService;
 use OCA\Mail\Service\ContextChat\TaskService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Support\PerformanceLogger;
@@ -43,6 +44,7 @@ class SubmitContentJob extends TimedJob {
 		private MailboxMapper $mailboxMapper,
 		private ProtocolFactory $protocolFactory,
 		private PerformanceLogger $performanceLogger,
+		private ContextChatSettingsService $contextChatSettingsService,
 	) {
 		parent::__construct($time);
 
@@ -80,6 +82,28 @@ class SubmitContentJob extends TimedJob {
 			return;
 		}
 
+		try {
+			$account = $this->accountService->findById($mailbox->getAccountId());
+		} catch (DoesNotExistException $e) {
+			try {
+				$this->taskService->delete($task->getId());
+			} catch (MultipleObjectsReturnedException|Exception $e) {
+				$this->logger->warning('Exception occurred when trying to delete task', ['exception' => $e]);
+			}
+			return;
+		}
+
+		if (!$this->contextChatSettingsService->isIndexingEnabled($account->getUserId())) {
+			try {
+				// Import the skipped messages once indexing is turned on
+				$this->taskService->resetImport($mailbox->getId());
+				$this->taskService->delete($task->getId());
+			} catch (MultipleObjectsReturnedException|Exception $e) {
+				$this->logger->warning('Exception occurred when trying to delete task', ['exception' => $e]);
+			}
+			return;
+		}
+
 		$processMailsAfter = $this->time->getTime() - ContextChatProvider::CONTEXT_CHAT_MESSAGE_MAX_AGE;
 		$messageIds = $this->messageMapper->findIdsAfter($mailbox, $task->getLastMessageId(), $processMailsAfter, ContextChatProvider::CONTEXT_CHAT_IMPORT_MAX_ITEMS);
 
@@ -89,13 +113,6 @@ class SubmitContentJob extends TimedJob {
 			} catch (MultipleObjectsReturnedException|Exception $e) {
 				$this->logger->warning('Exception occurred when trying to delete task', ['exception' => $e]);
 			}
-			return;
-		}
-
-		try {
-			$account = $this->accountService->findById($mailbox->getAccountId());
-		} catch (DoesNotExistException $e) {
-			// well, what do you know. Then let's just skip this and wait for the next iteration of this job. tasks should be cascade deleted anyway
 			return;
 		}
 
