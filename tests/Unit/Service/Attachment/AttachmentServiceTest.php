@@ -18,6 +18,7 @@ use OCA\Mail\Db\LocalAttachmentMapper;
 use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
+use OCA\Mail\Exception\AttachmentNotFoundException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\Exception\UploadException;
@@ -32,6 +33,7 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\Folder;
 use OCP\Files\IMimeTypeDetector;
 use OCP\Files\NotPermittedException;
+use OCP\Files\SimpleFS\ISimpleFile;
 use OCP\Files\Storage\ISharedStorage;
 use OCP\ICache;
 use OCP\ICacheFactory;
@@ -753,6 +755,56 @@ final class AttachmentServiceTest extends TestCase {
 			->method('delete')
 			->with($userId, 5678);
 		$this->service->updateLocalMessageAttachments($userId, $message, $attachmentIds);
+	}
+
+	public function testLoadSizes(): void {
+		$a1 = LocalAttachment::fromParams(['id' => 4, 'userId' => 'linus']);
+		$a2 = LocalAttachment::fromParams(['id' => 5, 'userId' => 'lucy']);
+		$file1 = $this->createConfiguredMock(ISimpleFile::class, ['getSize' => 10]);
+		$file2 = $this->createConfiguredMock(ISimpleFile::class, ['getSize' => 2048]);
+		$this->storage->expects(self::exactly(2))
+			->method('retrieve')
+			->willReturnCallback(static fn (string $userId, int $id) => match ([$userId, $id]) {
+				['linus', 4] => $file1,
+				['lucy', 5] => $file2,
+			});
+
+		$this->service->loadSizes([$a1, $a2]);
+
+		$this->assertSame(10, $a1->getSize());
+		$this->assertSame(2048, $a2->getSize());
+	}
+
+	public function testLoadSizesFileMissing(): void {
+		$a1 = LocalAttachment::fromParams(['id' => 4, 'userId' => 'linus']);
+		$a2 = LocalAttachment::fromParams(['id' => 5, 'userId' => 'linus']);
+		$file = $this->createConfiguredMock(ISimpleFile::class, ['getSize' => 2048]);
+		$this->storage->expects(self::exactly(2))
+			->method('retrieve')
+			->willReturnCallback(static function (string $userId, int $id) use ($file) {
+				if ($id === 4) {
+					throw new AttachmentNotFoundException();
+				}
+				return $file;
+			});
+		$this->logger->expects(self::once())
+			->method('debug');
+
+		$this->service->loadSizes([$a1, $a2]);
+
+		$this->assertNull($a1->getSize());
+		$this->assertSame(2048, $a2->getSize());
+	}
+
+	public function testLoadSizesNotPermitted(): void {
+		$attachment = LocalAttachment::fromParams(['id' => 4, 'userId' => 'linus']);
+		$this->storage->expects(self::once())
+			->method('retrieve')
+			->willThrowException(new NotPermittedException());
+
+		$this->service->loadSizes([$attachment]);
+
+		$this->assertNull($attachment->getSize());
 	}
 
 	public function testGetAttachmentNamesCacheHit(): void {

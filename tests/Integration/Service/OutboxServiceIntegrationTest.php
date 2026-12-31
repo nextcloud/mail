@@ -263,6 +263,19 @@ final class OutboxServiceIntegrationTest extends TestCase {
 		$this->assertCount(1, $attachments);
 		$this->assertEquals('test.txt', $attachment->getFileName());
 		$this->assertEquals($message->getId(), $attachment->getLocalMessageId());
+		$expectedSize = filesize(__DIR__ . '/../../data/test.txt');
+		$this->assertSame($expectedSize, $attachment->getSize());
+
+		$updated = $this->outbox->updateMessage(
+			new Account($this->account),
+			$result,
+			[],
+			[],
+			[],
+			[['type' => 'local', 'id' => $attachment->getId()]],
+		);
+
+		$this->assertSame($expectedSize, $updated->getAttachments()[0]->getSize());
 	}
 
 	public function testSaveAndDeleteMessage(): void {

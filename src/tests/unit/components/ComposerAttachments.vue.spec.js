@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { showError } from '@nextcloud/dialogs'
+import { showError, showWarning } from '@nextcloud/dialogs'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import mitt from 'mitt'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -15,6 +15,7 @@ import { shareFile } from '../../../service/FileSharingService.js'
 vi.mock('@nextcloud/dialogs', async (importOriginal) => ({
 	...await importOriginal(),
 	showError: vi.fn(),
+	showWarning: vi.fn(),
 }))
 vi.mock('../../../service/AttachmentService.js')
 vi.mock('../../../service/FileSharingService.js')
@@ -191,5 +192,54 @@ describe('ComposerAttachments', () => {
 		await view.vm.onAddCloudAttachmentLink([{ path: '/a.txt' }])
 
 		expect(view.vm.sharingLinks).toBe(false)
+	})
+
+	describe('with attachments of a stored message', () => {
+		const mountWith = (modelValue, props = {}) => shallowMount(ComposerAttachments, {
+			props: {
+				modelValue,
+				bus: mitt(),
+				...props,
+			},
+			global: {
+				mixins: [Nextcloud],
+			},
+		})
+
+		it('shows the size of a stored attachment', () => {
+			const wrapper = mountWith([{ id: 1, type: 'local', fileName: 'a.txt', size: 2048 }])
+
+			expect(wrapper.vm.attachments[0].sizeString).toBe('2 KB')
+		})
+
+		it.each([
+			['null', { id: 1, type: 'local', fileName: 'a.txt', size: null }],
+			['missing', { id: 1, type: 'local', fileName: 'a.txt' }],
+		])('shows no size when the size is %s', (name, attachment) => {
+			const wrapper = mountWith([attachment])
+
+			expect(wrapper.vm.attachments[0].sizeString).toBe('')
+		})
+
+		it('ignores attachments of unknown size in the total', () => {
+			const wrapper = mountWith([
+				{ id: 1, type: 'local', fileName: 'a.txt', size: 2048 },
+				{ id: 2, type: 'local', fileName: 'b.txt' },
+			])
+
+			expect(wrapper.vm.totalSizeOfUpload()).toBe(2048)
+		})
+
+		it('still applies the size limit when an attachment has an unknown size', async () => {
+			const wrapper = mountWith([
+				{ id: 1, type: 'local', fileName: 'a.txt', size: 2048 },
+				{ id: 2, type: 'local', fileName: 'b.txt' },
+			], { uploadSizeLimit: 3000 })
+
+			await wrapper.vm.addLocalFiles([new File(['x'.repeat(1536)], 'c.txt')])
+
+			expect(showWarning).toHaveBeenCalledTimes(1)
+			expect(uploadLocalAttachment).not.toHaveBeenCalled()
+		})
 	})
 })

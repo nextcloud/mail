@@ -216,6 +216,24 @@ class AttachmentService implements IAttachmentService {
 	}
 
 	/**
+	 * @param LocalAttachment[] $attachments
+	 */
+	public function loadSizes(array $attachments): void {
+		foreach ($attachments as $attachment) {
+			try {
+				$file = $this->storage->retrieve($attachment->getUserId(), $attachment->getId());
+			} catch (AttachmentNotFoundException|NotPermittedException $e) {
+				$this->logger->debug('Could not load the size of attachment {id}', [
+					'id' => $attachment->getId(),
+					'exception' => $e,
+				]);
+				continue;
+			}
+			$attachment->setSize((int)$file->getSize());
+		}
+	}
+
+	/**
 	 * @param array $attachments
 	 * @return int[]
 	 */

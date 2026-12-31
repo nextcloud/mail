@@ -240,7 +240,7 @@ export default {
 					return acc
 				}
 
-				return acc + upload.size
+				return acc + (upload.size ?? 0)
 			}, 0)
 		},
 
@@ -474,6 +474,9 @@ export default {
 		},
 
 		formatBytes(bytes, decimals = 2) {
+			if (!Number.isFinite(bytes)) {
+				return ''
+			}
 			if (bytes === 0) {
 				return '0 B'
 			}
