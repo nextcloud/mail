@@ -49,7 +49,8 @@ class TransformStyleURLs extends HTMLPurifier_AttrTransform {
 			[$name, $value] = explode(':', $cssAttribute, 2);
 			if (str_contains($value, 'url(')) {
 				// Replace image URL
-				$value = preg_replace('/url\(("|\')?http.*\)/i',
+				$proxyPath = preg_quote($this->urlGenerator->linkToRoute('mail.proxy.proxy'), '~');
+				$value = preg_replace('~url\(("|\')?(?:http.*|' . $proxyPath . '\?[^)]*)\)~i',
 					'url(' . $this->urlGenerator->imagePath('mail', 'blocked-image.png') . ')',
 					$value);
 				return $name . ':' . $value;

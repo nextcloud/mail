@@ -20,7 +20,6 @@ use OCA\Mail\Db\Tag;
 use OCA\Mail\Html\ProxyHmacGenerator;
 use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Service\Html;
-use OCP\IRequest;
 use OCP\IURLGenerator;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
@@ -41,11 +40,8 @@ final class IMAPMessageTest extends TestCase {
 		$urlGenerator->expects($this->any())
 			->method('linkToRoute')
 			->willReturnCallback(fn ($url) => "https://docs.example.com/server/go.php?to=$url");
-		$request = $this->getMockBuilder(IRequest::class)
-			->disableOriginalConstructor()
-			->getMock();
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
-		$htmlService = new Html($urlGenerator, $request, $hmacGenerator, $this->createStub(LoggerInterface::class));
+		$htmlService = new Html($urlGenerator, $hmacGenerator, $this->createStub(LoggerInterface::class));
 
 		$part = Horde_Mime_Part::parseMessage(file_get_contents(__DIR__ . '/../../data/mail-message-123.txt'),
 			['level' => 1]);

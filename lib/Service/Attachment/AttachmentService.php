@@ -267,7 +267,8 @@ class AttachmentService implements IAttachmentService {
 			$account->getUserId(),
 			(string)$account->getId(),
 			(string)$mailbox->getId(),
-			(string)$message->getId()
+			(string)$message->getId(),
+			$this->urlGenerator->getAbsoluteURL('/'),
 		]));
 
 		$cached = $cache->get($cacheKey);
