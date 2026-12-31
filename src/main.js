@@ -26,7 +26,11 @@ registerDavProperty('nc:share-attributes', { nc: 'http://nextcloud.org/ns' })
 const app = createApp(App)
 app.use(router)
 app.use(pinia)
-app.use(VueShortKey, { prevent: ['input', 'div', 'textarea'] })
+
+// .editor-wrapper is the wrapper of CKEditor, in TextEditor.
+// Any keypress from there should not be considered a global shortcut
+app.use(VueShortKey, { prevent: ['input', 'textarea', '.editor-wrapper *'] })
+
 app.config.globalProperties.t = t
 app.config.globalProperties.n = n
 app.mount('#content')

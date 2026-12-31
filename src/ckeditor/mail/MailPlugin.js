@@ -34,7 +34,7 @@ export default class Mail extends Plugin {
 			view: {
 				name: 'p',
 				styles: {
-					margin: 0,
+					margin: '0',
 				},
 			},
 			converterPriority: 'high',
