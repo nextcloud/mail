@@ -5,7 +5,6 @@
 
 import { showConfirmation, showError, TOAST_DEFAULT_TIMEOUT } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
-import DOMPurify from 'dompurify'
 import escapeRegExp from 'lodash/fp/escapeRegExp.js'
 import flatMapDeep from 'lodash/fp/flatMapDeep.js'
 import isEqual from 'lodash/fp/isEqual.js'
@@ -43,6 +42,8 @@ import {
 	buildForwardSubject,
 	buildRecipients as buildReplyRecipients,
 	buildReplySubject,
+	isSameEmailAddress,
+	selectReplyIdentity,
 } from '../../ReplyBuilder.js'
 import {
 	create as createAccount,
@@ -126,12 +127,14 @@ import {
 	priorityImportantQuery,
 	priorityOtherQuery,
 } from '../../util/priorityInbox.js'
+import { sanitizeQuotedHtml } from '../../util/sanitizeQuotedHtml.js'
 import { isExposedTag } from '../../util/tag.js'
 import { wait } from '../../util/wait.js'
 import {
 	FOLLOW_UP_MAILBOX_ID,
 	FOLLOW_UP_TAG_LABEL,
 	PAGE_SIZE,
+	PRIORITY_INBOX_ID,
 	UNIFIED_ACCOUNT_ID,
 	UNIFIED_INBOX_ID,
 } from '../constants.js'
@@ -238,6 +241,24 @@ export default function mainStoreActions() {
 					value: newValue.value,
 				})
 			})
+		},
+		/**
+		 * Switch the composer size and save it on the server.
+		 * The new size is stored right away. If saving fails, the previous size is
+		 * restored. Callers must not start a second save while one is running.
+		 *
+		 * @param {'normal'|'large'} size the composer size to switch to
+		 */
+		async saveModalSize(size) {
+			const key = 'modal-size'
+			const previous = this.getPreference(key)
+			this.savePreferenceMutation({ key, value: size })
+			try {
+				await handleHttpAuthErrors(() => savePreference(key, size))
+			} catch (error) {
+				this.savePreferenceMutation({ key, value: previous })
+				throw error
+			}
 		},
 		async fetchAccounts() {
 			return handleHttpAuthErrors(async () => {
@@ -534,6 +555,22 @@ export default function mainStoreActions() {
 				})
 			})
 		},
+		getReplyContext(envelope, { followUp = false } = {}) {
+			const account = this.getAccount(envelope.accountId)
+			const fallback = {
+				accountId: account.id,
+				aliasId: null,
+				email: account.emailAddress,
+				label: account.name,
+			}
+			const mailbox = this.getMailbox(envelope.mailboxId)
+			const preferSender = followUp || mailbox?.specialRole === 'sent'
+				|| (envelope.mailboxId !== undefined && envelope.mailboxId === account.sentMailboxId)
+			const identity = selectReplyIdentity(envelope, account, preferSender) ?? fallback
+			const isOwnMessage = envelope.from?.length > 0
+				&& envelope.from.every((address) => isSameEmailAddress(address.email, identity.email))
+			return { identity, followUp: preferSender || isOwnMessage }
+		},
 		async startComposerSession({
 			type = 'imap',
 			data = {},
@@ -595,21 +632,28 @@ export default function mainStoreActions() {
 						}
 					}
 
+					let replyIdentity
+					let isFollowUp = false
+					if (reply.mode === 'reply' || reply.mode === 'replyAll') {
+						const context = this.getReplyContext(reply.data, { followUp: reply.followUp })
+						replyIdentity = context.identity
+						isFollowUp = context.followUp
+					}
+
 					if (reply.mode === 'reply') {
 						logger.debug('Show simple reply composer', { reply })
-						const account = this.getAccount(reply.data.accountId)
 						// RFC 5322 (3.6.2 and Appendix A.2) state Reply-To should take precedence.
 						let to = original.replyTo?.length > 0 ? original.replyTo : reply.data.from
 						// Replying to a message we sent ourselves: follow up with the
 						// original recipient(s) instead of addressing ourselves.
-						const isOwnMessage = to.length > 0
-							&& to.every((addr) => addr.email === account.emailAddress)
-						if (reply.followUp || isOwnMessage) {
-							to = reply.data.to
+						if (isFollowUp) {
+							const recipients = buildReplyRecipients(reply.data, replyIdentity, undefined, true)
+							to = recipients.to.length > 0 ? recipients.to : recipients.cc
 						}
 						await this.replaceComposerSession({
 							data: {
-								accountId: reply.data.accountId,
+								accountId: replyIdentity.accountId,
+								aliasId: replyIdentity.aliasId,
 								to,
 								cc: [],
 								subject: buildReplySubject(reply.data.subject),
@@ -624,14 +668,16 @@ export default function mainStoreActions() {
 						return
 					} else if (reply.mode === 'replyAll') {
 						logger.debug('Show reply all reply composer', { reply })
-						const account = this.getAccount(reply.data.accountId)
-						const recipients = buildReplyRecipients(reply.data, {
-							email: account.emailAddress,
-							label: account.name,
-						}, original.replyTo)
+						const recipients = buildReplyRecipients(
+							reply.data,
+							replyIdentity,
+							original.replyTo,
+							isFollowUp,
+						)
 						await this.replaceComposerSession({
 							data: {
-								accountId: reply.data.accountId,
+								accountId: replyIdentity.accountId,
+								aliasId: replyIdentity.aliasId,
 								to: recipients.to,
 								cc: recipients.cc,
 								subject: buildReplySubject(reply.data.subject),
@@ -694,6 +740,9 @@ export default function mainStoreActions() {
 						message,
 						isAiGenerated: data.isAiGenerated ?? message.hasAiGeneratedHeader ?? false,
 						attachments: this.prepareAttachments(message, true),
+					}
+					if (data.draftId !== undefined && data.inReplyTo) {
+						data.inReplyToMessageId = data.inReplyTo
 					}
 					if (data.draftId !== undefined && message.governanceDraftLabel) {
 						data.governanceLabelId = message.governanceDraftLabel.id
@@ -2702,6 +2751,19 @@ export default function mainStoreActions() {
 		getPreference(key, def) {
 			return defaultTo(def, this.preferences[key])
 		},
+		isPriorityInboxShown() {
+			return this.getPreference('priority-inbox', 'true') !== 'false'
+		},
+		getDefaultMailboxId() {
+			if (this.isPriorityInboxShown()) {
+				return PRIORITY_INBOX_ID
+			}
+			const accounts = this.getAccounts.filter((account) => account.id !== UNIFIED_ACCOUNT_ID)
+			if (accounts.length !== 1) {
+				return UNIFIED_INBOX_ID
+			}
+			return this.getInbox(accounts[0].id)?.databaseId ?? UNIFIED_INBOX_ID
+		},
 		getAccount(id) {
 			return this.accountsUnmapped[id]
 		},
@@ -2709,7 +2771,11 @@ export default function mainStoreActions() {
 			return this.mailboxes[id]
 		},
 		getMailboxes(accountId) {
-			return this.accountsUnmapped[accountId].mailboxes.map((id) => this.mailboxes[id])
+			const ids = this.accountsUnmapped[accountId].mailboxes
+			const shownIds = accountId === UNIFIED_ACCOUNT_ID && !this.isPriorityInboxShown()
+				? ids.filter((id) => id !== PRIORITY_INBOX_ID)
+				: ids
+			return shownIds.map((id) => this.mailboxes[id])
 		},
 		* getRecursiveMailboxIterator(accountId) {
 			const iterate = function* (store, mailboxes) {
@@ -2837,9 +2903,7 @@ export default function mainStoreActions() {
 				const body = await handleHttpAuthErrors(async () => {
 					return await fetchMessageHtmlBody(id)
 				})
-				return DOMPurify.sanitize(body, {
-					FORBID_TAGS: ['style'],
-				})
+				return sanitizeQuotedHtml(body)
 			} catch (error) {
 				if (error.response?.status === 404) {
 					showError(t('mail', 'Sorry, the message could not be loaded. The draft may no longer exist. Please refresh the page and try again.'), { timeout: TOAST_DEFAULT_TIMEOUT * 2 })

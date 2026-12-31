@@ -37,6 +37,7 @@ use OCA\Mail\IMAP\Sync\Synchronizer;
 use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\Classification\NewMessagesClassifier;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\Sync\ImapToDbSynchronizer;
 use OCA\Mail\Service\Sync\RecentSync;
@@ -62,6 +63,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	private PerformanceLogger&MockObject $performanceLogger;
 	private MailManager&MockObject $mailManager;
 	private IDBConnection&MockObject $db;
+	private GovernanceLabelService&MockObject $governanceLabelService;
 	private RecentSync&MockObject $recentSync;
 	private ImapToDbSynchronizer $synchronizer;
 	/** @var list<int[]> UID chunks passed to findByIds, in call order */
@@ -84,6 +86,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 			->willReturn($this->createStub(PerformanceLoggerTask::class));
 		$this->mailManager = $this->createMock(MailManager::class);
 		$this->db = $this->createMock(IDBConnection::class);
+		$this->governanceLabelService = $this->createMock(GovernanceLabelService::class);
 		$this->recentSync = $this->createMock(RecentSync::class);
 		$this->synchronizer = new ImapToDbSynchronizer(
 			$this->dbMapper,
@@ -99,6 +102,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 			$this->createStub(TagMapper::class),
 			$this->createStub(NewMessagesClassifier::class),
 			$this->db,
+			$this->governanceLabelService,
 			$this->recentSync,
 		);
 	}
@@ -342,6 +346,49 @@ final class ImapToDbSynchronizerTest extends TestCase {
 			->with($mailbox, true, true, true);
 
 		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+	}
+
+	public function testInitialSyncStoresGovernanceReference(): void {
+		$client = $this->createInitialSyncFixture(['messages' => [$this->createGovernedImapMessage()], 'all' => true, 'total' => 1]);
+		[$account, $mailbox] = $this->createAccountAndMailbox();
+		$inserted = [];
+		$this->dbMapper->method('insertBulk')
+			->willReturnCallback(function (Account $account, Message ...$messages) use (&$inserted): void {
+				$inserted = $messages;
+			});
+
+		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertCount(1, $inserted);
+		$this->assertSame(str_repeat('a', 32), $inserted[0]->getGovernanceRef());
+		$this->assertSame('alice', $inserted[0]->getGovernanceSender());
+	}
+
+	public function testPartialSyncStoresGovernanceReferenceOfNewMessages(): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		$this->mockImapSync([1], []);
+		$this->imapMapper->method('findByIds')
+			->willReturn([$this->createGovernedImapMessage()]);
+		$inserted = [];
+		$this->dbMapper->method('insertBulk')
+			->willReturnCallback(function (Account $account, Message ...$messages) use (&$inserted): void {
+				$inserted = $messages;
+			});
+
+		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertCount(1, $inserted);
+		$this->assertSame(str_repeat('a', 32), $inserted[0]->getGovernanceRef());
+		$this->assertSame('alice', $inserted[0]->getGovernanceSender());
+	}
+
+	private function createGovernedImapMessage(): IMAPMessage&MockObject {
+		$imapMessage = $this->createMock(IMAPMessage::class);
+		$imapMessage->method('toDbMessage')->willReturnCallback(static fn (): Message => new Message());
+		$imapMessage->method('getGovernanceHeader')->willReturn('signed header');
+		$this->governanceLabelService->method('parseHeader')
+			->willReturnCallback(static fn (?string $header): ?array => $header === 'signed header' ? ['ref' => str_repeat('a', 32), 'sender' => 'alice'] : null);
+		return $imapMessage;
 	}
 
 	public function testPartialSyncRefreshesTheLocksBeforeEachWriteAndTheTokens(): void {

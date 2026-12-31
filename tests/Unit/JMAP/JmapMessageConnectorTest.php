@@ -13,11 +13,13 @@ use ChristophWurst\Nextcloud\Testing\TestCase;
 use Generator;
 use JmapClient\Responses\Quota\QuotaParameters;
 use OCA\Mail\Account;
+use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper;
 use OCA\Mail\Events\MailboxCacheClearedEvent;
+use OCA\Mail\Events\SynchronizationEvent;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\JMAP\JmapMessageAdapter;
 use OCA\Mail\JMAP\JmapMessageConnector;
@@ -141,6 +143,20 @@ final class JmapMessageConnectorTest extends TestCase {
 		$this->connector->getQuota($this->account);
 	}
 
+	public function testSyncAllDoesNotRebuildThreads(): void {
+		$this->mailbox->setName('INBOX');
+		$this->account->method('getMailAccount')->willReturn(new MailAccount());
+		$this->mailboxMapper->method('findAll')->willReturn([$this->mailbox]);
+		$this->jmapOperationsService->expects(self::once())
+			->method('entityDelta')
+			->willReturn(['state' => 'query-state', 'additions' => [], 'modifications' => [], 'deletions' => []]);
+		$this->eventDispatcher->expects(self::once())
+			->method('dispatchTyped')
+			->with(self::callback(static fn (SynchronizationEvent $event): bool => !$event->isRebuildThreads()));
+
+		$this->connector->syncAll($this->account);
+	}
+
 	public function testSyncMailboxStoresEveryPage(): void {
 		$local = $this->message('m3');
 		$local->setUid(5);
@@ -178,6 +194,30 @@ final class JmapMessageConnectorTest extends TestCase {
 		$this->assertSame('query-state', $result->state);
 		$this->assertSame([11, 12], array_map(static fn (Message $message): int => $message->getUid(), $inserted));
 		$this->assertSame(7, $inserted[0]->getMailboxId());
+	}
+
+	public function testSyncMailboxKeepsTheStoredMessageIdOfAKnownMessage(): void {
+		$local = $this->message('m1');
+		$local->setUid(5);
+		$local->setMessageId('<generated-on-first-sync@example.com>');
+		$remote = $this->message('m1');
+		$remote->setMessageId('<generated-on-this-sync@example.com>');
+		$this->jmapOperationsService->method('entityDelta')
+			->willReturn(['state' => 'query-state', 'additions' => [], 'modifications' => ['m1'], 'deletions' => []]);
+		$this->jmapOperationsService->method('entityFetchMessagePages')
+			->willReturn($this->pages(['m1' => $remote]));
+		$this->dbMessageMapper->method('findByRemoteIds')->willReturn([$local]);
+		$updatedMessageIds = [];
+		$this->dbMessageMapper->expects(self::once())
+			->method('updateBulk')
+			->willReturnCallback(function (Account $account, bool $permflagsEnabled, Message ...$messages) use (&$updatedMessageIds): array {
+				$updatedMessageIds = array_map(static fn (Message $message): ?string => $message->getMessageId(), $messages);
+				return $messages;
+			});
+
+		$this->connector->syncMailbox($this->account, $this->mailbox, $this->createMock(LoggerInterface::class), 0);
+
+		$this->assertSame(['<generated-on-first-sync@example.com>'], $updatedMessageIds);
 	}
 
 	public function testSyncMailboxStoresEachPageBeforeFetchingTheNext(): void {

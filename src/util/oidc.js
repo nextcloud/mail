@@ -34,8 +34,8 @@ export function findProviderForEmail(email, providers) {
 
 /**
  * Open the provider's consent popup for an account, binding a fresh CSRF state.
- * Resolves when the popup reports success and rejects (with CONSENT_ABORTED) when
- * the user closes it.
+ * Resolves when the popup reports success and rejects with CONSENT_ABORTED when
+ * the user closes it, or with CONSENT_FAILED when the authorization failed.
  *
  * @param {object} provider the matched provider
  * @param {number} accountId the account being (re)connected

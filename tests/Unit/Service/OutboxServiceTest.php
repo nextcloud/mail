@@ -612,15 +612,34 @@ final class OutboxServiceTest extends TestCase {
 		$this->outboxService->flush();
 	}
 
-	public function testFlushMarksErrorAsFailedImmediately(): void {
+	public static function dataNotRetriedStatuses(): \Iterator {
+		yield 'unclear sent state' => [LocalMessage::STATUS_ERROR];
+		yield 'message too large' => [LocalMessage::STATUS_MESSAGE_TOO_LARGE];
+	}
+
+	/**
+	 * @dataProvider dataNotRetriedStatuses
+	 */
+	public function testFlushMarksNotRetriedStatusAsFailedImmediately(int $status): void {
 		$this->givenDueMessage(100000);
-		$this->givenChainResultsInStatus(LocalMessage::STATUS_ERROR);
+		$this->givenChainResultsInStatus($status);
 		$this->mapper->expects(self::once())
 			->method('update')
 			->with(self::callback(fn (LocalMessage $message): bool => $message->isFailed() === true))
 			->willReturnArgument(0);
 		$this->logger->expects(self::once())
 			->method('warning');
+
+		$this->outboxService->flush();
+	}
+
+	/**
+	 * @dataProvider dataNotRetriedStatuses
+	 */
+	public function testFlushSkipsNotRetriedStatus(int $status): void {
+		$this->givenDueMessage(100000)->setStatus($status);
+		$this->chain->expects(self::never())
+			->method('process');
 
 		$this->outboxService->flush();
 	}

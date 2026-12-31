@@ -13,6 +13,7 @@ OC.L10N.register(
     "Name" : "Enw",
     "Password" : "Cyfrinair",
     "Not found" : "Heb ei ganfod",
+    "Continue" : "Continue",
     "None" : "Dim",
     "SSL/TLS" : "SSL/TLS",
     "STARTTLS" : "STARTTLS",

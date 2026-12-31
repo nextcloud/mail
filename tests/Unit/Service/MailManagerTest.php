@@ -353,12 +353,20 @@ final class MailManagerTest extends TestCase {
 			->willReturnCallback(static function () use (&$calls): void {
 				$calls[] = 'markReadUpToId';
 			});
+		$mailboxConnector = $this->createMock(IMailboxConnector::class);
+		$this->protocolFactory->method('mailboxConnector')->willReturn($mailboxConnector);
+		$mailboxConnector->expects(self::once())
+			->method('syncOne')
+			->with($account, $mailbox)
+			->willReturnCallback(static function () use (&$calls): void {
+				$calls[] = 'stats';
+			});
 		$this->eventDispatcher->expects(self::never())
 			->method('dispatchTyped');
 
 		$this->manager->markFolderAsRead($account, $mailbox);
 
-		self::assertSame(['findHighestId', 'remote', 'markReadUpToId'], $calls);
+		self::assertSame(['findHighestId', 'remote', 'markReadUpToId', 'stats'], $calls);
 		self::assertSame([$mailbox], $this->forgotten);
 	}
 
@@ -374,6 +382,35 @@ final class MailManagerTest extends TestCase {
 			->with($account, $mailbox);
 		$this->dbMessageMapper->expects(self::never())
 			->method('markReadUpToId');
+		$mailboxConnector = $this->createMock(IMailboxConnector::class);
+		$this->protocolFactory->method('mailboxConnector')->willReturn($mailboxConnector);
+		$mailboxConnector->expects(self::once())
+			->method('syncOne')
+			->with($account, $mailbox);
+
+		$this->manager->markFolderAsRead($account, $mailbox);
+	}
+
+	public function testMarkFolderAsReadSucceedsWhenTheStatsCannotBeRefreshed(): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = new Mailbox();
+		$mailbox->setId(7);
+		$this->dbMessageMapper->method('findHighestId')
+			->willReturn(42);
+		$messageConnector = $this->createMock(IMessageConnector::class);
+		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
+		$messageConnector->expects(self::once())
+			->method('markFolderRead')
+			->with($account, $mailbox);
+		$this->dbMessageMapper->expects(self::once())
+			->method('markReadUpToId')
+			->with($mailbox, 42);
+		$mailboxConnector = $this->createMock(IMailboxConnector::class);
+		$this->protocolFactory->method('mailboxConnector')->willReturn($mailboxConnector);
+		$mailboxConnector->method('syncOne')
+			->willThrowException(new ServiceException('stats failed'));
+		$this->logger->expects(self::once())
+			->method('info');
 
 		$this->manager->markFolderAsRead($account, $mailbox);
 	}
@@ -425,6 +462,10 @@ final class MailManagerTest extends TestCase {
 			->willThrowException(new ServiceException('remote failed'));
 		$this->dbMessageMapper->expects(self::never())
 			->method('markReadUpToId');
+		$mailboxConnector = $this->createMock(IMailboxConnector::class);
+		$this->protocolFactory->method('mailboxConnector')->willReturn($mailboxConnector);
+		$mailboxConnector->expects(self::never())
+			->method('syncOne');
 
 		$this->expectException(ServiceException::class);
 
@@ -720,7 +761,7 @@ final class MailManagerTest extends TestCase {
 		}
 		$this->threadMapper->expects(self::once())
 			->method('findMessageUidsAndMailboxNamesByAccountAndThreadRoot')
-			->with($mailAccount, 'thread', false)
+			->with($mailAccount, 'thread', false, false)
 			->willReturn([
 				['messageUid' => 10, 'mailboxName' => 'INBOX'],
 				['messageUid' => 10, 'mailboxName' => 'Sent'],

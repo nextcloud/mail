@@ -172,6 +172,8 @@ OC.L10N.register(
     "Recipient" : "Destinatario",
     "Help" : "Ayuda",
     "matches" : "coincide",
+    "is not" : "no es",
+    "does not match" : "No coincide",
     "Actions" : "Acciones",
     "Priority" : "Prioridad",
     "delete" : "borrar",

@@ -171,6 +171,72 @@ final class ImapMessageFetcherIntegrationTest extends TestCase {
 		$this->assertTrue($message->isSignatureValid());
 	}
 
+	public function openPgpProtocolProvider(): \Iterator {
+		yield ['application/pgp-signature'];
+		yield ['Application/PGP-Signature'];
+	}
+
+	/**
+	 * @dataProvider openPgpProtocolProvider
+	 */
+	public function testFetchMessageWithOpenPgpSignedMessage(string $protocol): void {
+		$uid = $this->saveMimeMessage('INBOX', $this->createDetachedSignedMessage('micalg=pgp-sha256; protocol="' . $protocol . '"', 'application/pgp-signature'));
+		$fetcher = $this->fetcherFactory
+			->build(
+				$uid,
+				'INBOX',
+				$this->getTestClient(),
+				$this->account->getUserId()
+			)
+			->withBody(true);
+
+		$message = $fetcher->fetchMessage();
+
+		$this->assertEquals(self::LOREM, $message->getPlainBody());
+		$this->assertFalse($message->isEncrypted());
+		$this->assertFalse($message->isSigned());
+		$this->assertFalse($message->isSignatureValid());
+		$this->assertSame([], $message->getAttachments());
+	}
+
+	public function testFetchMessageWithSignedMessageWithoutProtocol(): void {
+		$uid = $this->saveMimeMessage('INBOX', $this->createDetachedSignedMessage('micalg=sha-256', 'application/pkcs7-signature'));
+		$fetcher = $this->fetcherFactory
+			->build(
+				$uid,
+				'INBOX',
+				$this->getTestClient(),
+				$this->account->getUserId()
+			)
+			->withBody(true);
+
+		$message = $fetcher->fetchMessage();
+
+		$this->assertEquals(self::LOREM, $message->getPlainBody());
+		$this->assertTrue($message->isSigned());
+		$this->assertFalse($message->isSignatureValid());
+	}
+
+	private function createDetachedSignedMessage(string $contentTypeParameters, string $signatureType): string {
+		return "From: sender@domain.tld\r\n"
+			. "To: user@domain.tld\r\n"
+			. "Subject: Detached signed message\r\n"
+			. 'Message-ID: <' . bin2hex(random_bytes(8)) . "@domain.tld>\r\n"
+			. "MIME-Version: 1.0\r\n"
+			. "Content-Type: multipart/signed; $contentTypeParameters; boundary=\"signed-boundary\"\r\n"
+			. "\r\n"
+			. "--signed-boundary\r\n"
+			. "Content-Type: text/plain; charset=utf-8\r\n"
+			. "\r\n"
+			. self::LOREM . "\r\n"
+			. "--signed-boundary\r\n"
+			. "Content-Type: $signatureType; name=\"signature.asc\"\r\n"
+			. "Content-Disposition: attachment; filename=\"signature.asc\"\r\n"
+			. "\r\n"
+			. "-----BEGIN PGP SIGNATURE-----\r\n"
+			. "--signed-boundary--\r\n";
+	}
+
 	public function testFetchMessageWithSignedMessageWithAttachment(): void {
 		$uid = $this->saveMimeMessage('INBOX', $this->createSignedMessageWithAttachment('attachment'));
 		$fetcher = $this->fetcherFactory
@@ -410,6 +476,35 @@ final class ImapMessageFetcherIntegrationTest extends TestCase {
 		$attachment = $message->attachments[0];
 		$this->assertEquals('attach.zip', $attachment['fileName']);
 		$this->assertSame('application/zip', $attachment['mime']);
+	}
+
+	public function testFetchMessageWithInvalidUtf8InHeaders(): void {
+		$mimeMessage = "From: \"Ren\xC1\xBE\" <debug@imap.localhost>\r\n"
+			. "To: user@imap.localhost\r\n"
+			. "Subject: Invalid UTF-8\r\n"
+			. "Message-ID: <id\xC1\xBE@imap.localhost>\r\n"
+			. "In-Reply-To: <parent\xC1\xBE@imap.localhost>\r\n"
+			. "References: <root\xC1\xBE@imap.localhost>\r\n"
+			. "\r\n"
+			. "Hello\r\n";
+		$uid = $this->saveMimeMessage('INBOX', $mimeMessage);
+		$fetcher = $this->fetcherFactory
+			->build(
+				$uid,
+				'INBOX',
+				$this->getTestClient(),
+				$this->account->getUserId()
+			)
+			->withBody(true);
+
+		$message = $fetcher->fetchMessage();
+		$dbMessage = $message->toDbMessage(1, $this->account);
+
+		$this->assertNotFalse(json_encode($message->jsonSerialize()));
+		$this->assertSame('Ren??', $message->getFrom()->first()?->getLabel());
+		$this->assertSame('<id??@imap.localhost>', $dbMessage->getMessageId());
+		$this->assertSame('<parent??@imap.localhost>', $dbMessage->getInReplyTo());
+		$this->assertSame('["<root??@imap.localhost>"]', $dbMessage->getReferences());
 	}
 
 	/**

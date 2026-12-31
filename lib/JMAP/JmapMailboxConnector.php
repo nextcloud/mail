@@ -286,8 +286,8 @@ class JmapMailboxConnector implements IMailboxConnector {
 			return $path;
 		};
 
-		foreach (array_keys($mailboxesByRid) as $rid) {
-			$resolveMailboxPath($rid);
+		foreach ($mailboxesByRid as $mailbox) {
+			$resolveMailboxPath((string)$mailbox->getRemoteId());
 		}
 
 		return $lookup;

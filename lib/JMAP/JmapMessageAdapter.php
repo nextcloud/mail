@@ -55,6 +55,9 @@ class JmapMessageAdapter {
 		$message = new Message();
 		$message->setRemoteId($source->id());
 		$message->setMessageId($this->firstString($source->messageId()));
+		if ($message->getMessageId() === null) {
+			$message->setMessageId(IMAPMessage::generateMessageId());
+		}
 		$message->setInReplyTo($this->firstString($source->inReplyTo()));
 		$message->setReferences($this->normalizeReferenceValue($source->references()));
 		$message->setThreadRootId($source->thread());
@@ -299,7 +302,7 @@ class JmapMessageAdapter {
 			if ($type === 'multipart/encrypted' || $type === 'application/pkcs7-mime' || $type === 'application/x-pkcs7-mime') {
 				$state['isEncrypted'] = true;
 			}
-			if ($type === 'multipart/signed' || $type === 'application/pkcs7-signature' || $type === 'application/x-pkcs7-signature' || $type === 'application/pgp-signature') {
+			if ($type === 'application/pkcs7-signature' || $type === 'application/x-pkcs7-signature') {
 				$state['isSigned'] = true;
 			}
 			if ($type === 'application/pgp-encrypted') {

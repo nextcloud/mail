@@ -413,6 +413,16 @@ class MailManager {
 		if ($highestId !== null) {
 			$this->dbMessageMapper->markReadUpToId($mailbox, $highestId);
 		}
+
+		try {
+			$this->protocolFactory
+				->mailboxConnector($account)
+				->syncOne($account, $mailbox);
+		} catch (ServiceException $e) {
+			$this->logger->info('Could not refresh the unread count of mailbox ' . $mailbox->getId() . ' after marking it as read', [
+				'exception' => $e,
+			]);
+		}
 	}
 
 	public function getThread(Account $account, string $threadRootId): array {
@@ -432,6 +442,7 @@ class MailManager {
 			$mailAccount,
 			$threadRootId,
 			$messageInTrash,
+			$mailbox->getId() === $mailAccount->getDraftsMailboxId(),
 		);
 
 		// group message uids by mailbox

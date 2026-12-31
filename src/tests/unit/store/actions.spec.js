@@ -222,6 +222,24 @@ describe('Vuex store actions', () => {
 		expect(store.accountsUnmapped[13].folded).toBe(true)
 	})
 
+	it('saves the composer size and keeps it in the store', async () => {
+		PreferenceService.savePreference.mockResolvedValue(undefined)
+
+		await store.saveModalSize('large')
+
+		expect(store.getPreference('modal-size')).toBe('large')
+		expect(PreferenceService.savePreference).toHaveBeenCalledWith('modal-size', 'large')
+	})
+
+	it('restores the composer size when saving it fails', async () => {
+		store.savePreferenceMutation({ key: 'modal-size', value: 'normal' })
+		PreferenceService.savePreference.mockRejectedValue(new Error('network down'))
+
+		await expect(store.saveModalSize('large')).rejects.toThrow('network down')
+
+		expect(store.getPreference('modal-size')).toBe('normal')
+	})
+
 	it('restores the folded state when saving it fails', async () => {
 		store.addAccountMutation({
 			id: 13,
@@ -1113,6 +1131,61 @@ describe('Vuex store actions', () => {
 		})
 	})
 
+	describe('priority inbox preference', () => {
+		it('lists the priority inbox among the unified mailboxes by default', () => {
+			const ids = store.getMailboxes(UNIFIED_ACCOUNT_ID).map((mailbox) => mailbox.databaseId)
+
+			expect(ids).toContain(PRIORITY_INBOX_ID)
+			expect(store.isPriorityInboxShown()).toBe(true)
+		})
+
+		it('leaves the priority inbox out when it is turned off', () => {
+			store.savePreferenceMutation({ key: 'priority-inbox', value: 'false' })
+
+			const ids = store.getMailboxes(UNIFIED_ACCOUNT_ID).map((mailbox) => mailbox.databaseId)
+
+			expect(ids).not.toContain(PRIORITY_INBOX_ID)
+			expect(ids).toContain(UNIFIED_INBOX_ID)
+			expect(store.getMailbox(PRIORITY_INBOX_ID)).toBeDefined()
+		})
+
+		describe('default mailbox', () => {
+			const addAccountWithInbox = (id, inboxId) => {
+				const account = { id }
+				store.addAccountMutation(account)
+				store.addMailboxMutation({ account, mailbox: { name: 'INBOX', databaseId: inboxId, specialRole: 'inbox' } })
+			}
+
+			it('is the priority inbox while it is shown', () => {
+				addAccountWithInbox(13, 11)
+
+				expect(store.getDefaultMailboxId()).toBe(PRIORITY_INBOX_ID)
+			})
+
+			it('is the inbox of the only account when the priority inbox is hidden', () => {
+				addAccountWithInbox(13, 11)
+				store.savePreferenceMutation({ key: 'priority-inbox', value: 'false' })
+
+				expect(store.getDefaultMailboxId()).toBe(11)
+			})
+
+			it('is the unified inbox of several accounts when the priority inbox is hidden', () => {
+				addAccountWithInbox(13, 11)
+				addAccountWithInbox(26, 21)
+				store.savePreferenceMutation({ key: 'priority-inbox', value: 'false' })
+
+				expect(store.getDefaultMailboxId()).toBe(UNIFIED_INBOX_ID)
+			})
+
+			it('is the unified inbox when the only account has no inbox', () => {
+				store.addAccountMutation({ id: 13 })
+				store.savePreferenceMutation({ key: 'priority-inbox', value: 'false' })
+
+				expect(store.getDefaultMailboxId()).toBe(UNIFIED_INBOX_ID)
+			})
+		})
+	})
+
 	describe('inbox sync', () => {
 		it.each([
 			['unified', UNIFIED_INBOX_ID],
@@ -1807,6 +1880,64 @@ describe('Vuex store actions', () => {
 			}))
 		})
 
+		it('keeps the reply reference of a draft', async () => {
+			MessageService.fetchMessage.mockResolvedValue({
+				databaseId: 46,
+				mailboxId: 1,
+				hasHtmlBody: false,
+				body: 'Body',
+				attachments: [],
+				inlineAttachments: [],
+			})
+
+			await store.startComposerSession({
+				data: { draftId: 46, inReplyTo: '<original@example.com>' },
+				templateMessageId: 46,
+			})
+
+			expect(store.startComposerSessionMutation).toHaveBeenCalledWith(expect.objectContaining({
+				data: expect.objectContaining({ inReplyToMessageId: '<original@example.com>' }),
+			}))
+		})
+
+		it('does not add a reply reference to a draft that is not a reply', async () => {
+			MessageService.fetchMessage.mockResolvedValue({
+				databaseId: 47,
+				mailboxId: 1,
+				hasHtmlBody: false,
+				body: 'Body',
+				attachments: [],
+				inlineAttachments: [],
+			})
+
+			await store.startComposerSession({
+				data: { draftId: 47, inReplyTo: null },
+				templateMessageId: 47,
+			})
+
+			const { data } = store.startComposerSessionMutation.mock.calls[0][0]
+			expect(data).not.toHaveProperty('inReplyToMessageId')
+		})
+
+		it('does not copy the reply reference when editing a message as new', async () => {
+			MessageService.fetchMessage.mockResolvedValue({
+				databaseId: 48,
+				mailboxId: 1,
+				hasHtmlBody: false,
+				body: 'Body',
+				attachments: [],
+				inlineAttachments: [],
+			})
+
+			await store.startComposerSession({
+				data: { inReplyTo: '<original@example.com>' },
+				templateMessageId: 48,
+			})
+
+			const { data } = store.startComposerSessionMutation.mock.calls[0][0]
+			expect(data).not.toHaveProperty('inReplyToMessageId')
+		})
+
 		it('restores the sensitivity label of a draft', async () => {
 			MessageService.fetchMessage.mockResolvedValue({
 				databaseId: 44,
@@ -2173,6 +2304,220 @@ describe('Vuex store actions', () => {
 			await store.refreshInternalAddresses()
 
 			expect(store.getInternalAddresses).toEqual([exampleDomain])
+		})
+	})
+
+	describe('reply sender identities', () => {
+		const primary = { email: 'me@example.com', label: 'Me' }
+		const alias = { email: 'work@example.com', label: 'Work' }
+		const external = { email: 'sender@example.com', label: 'Sender' }
+		const other = { email: 'other@example.com', label: 'Other' }
+		const envelope = {
+			databaseId: 42,
+			accountId: 1,
+			mailboxId: 10,
+			from: [external],
+			to: [alias],
+			cc: [],
+			subject: 'Test subject',
+			messageId: 'original-message',
+		}
+
+		beforeEach(() => {
+			store.addAccountMutation({
+				id: 1,
+				emailAddress: primary.email,
+				name: primary.label,
+				sentMailboxId: 11,
+				aliases: [{ id: 21, alias: alias.email, name: alias.label }],
+			})
+			store.addAccountMutation({
+				id: 2,
+				emailAddress: other.email,
+				name: other.label,
+				aliases: [{ id: 22, alias: 'other-alias@example.com', name: 'Other alias' }],
+			})
+			store.mailboxes[10] = { databaseId: 10, accountId: 1, specialRole: 'inbox' }
+			store.mailboxes[11] = { databaseId: 11, accountId: 1, specialRole: 'sent' }
+			MessageService.fetchMessage.mockResolvedValue({
+				databaseId: 42,
+				hasHtmlBody: false,
+				body: 'Message body',
+				attachments: [],
+			})
+		})
+
+		it.each(['reply', 'replyAll'])('initializes %s with the receiving alias', async (mode) => {
+			await store.startComposerSession({ reply: { mode, data: envelope } })
+
+			expect(store.composerMessage.data).toMatchObject({
+				accountId: 1,
+				aliasId: 21,
+				to: [external],
+				cc: [],
+				subject: 'Re: Test subject',
+				bodyPlain: 'Message body',
+				replyTo: envelope,
+			})
+		})
+
+		it('keeps the receiving alias while honoring a mailing list Reply-To', async () => {
+			const replyTo = [{ email: 'list@example.com' }]
+			MessageService.fetchMessage.mockResolvedValue({
+				body: '',
+				replyTo,
+				unsubscribeMailto: 'mailto:list-unsubscribe@example.com',
+			})
+
+			await store.startComposerSession({ reply: { mode: 'reply', data: envelope } })
+
+			expect(store.composerMessage.data).toMatchObject({ accountId: 1, aliasId: 21, to: replyTo, cc: [] })
+		})
+
+		it.each([
+			['reply', [other]],
+			['replyAll', [other]],
+			['reply', [{ email: 'other-alias@example.com' }]],
+			['replyAll', [{ email: 'other-alias@example.com' }]],
+		])('keeps the containing account for %s to %j', async (mode, to) => {
+			await store.startComposerSession({ reply: { mode, data: { ...envelope, to } } })
+
+			expect(store.composerMessage.data).toMatchObject({ accountId: 1, aliasId: null })
+		})
+
+		it('uses its own Cc alias when To matches another connected account', async () => {
+			await store.startComposerSession({ reply: {
+				mode: 'reply',
+				data: { ...envelope, to: [other], cc: [alias] },
+			} })
+
+			expect(store.composerMessage.data).toMatchObject({ accountId: 1, aliasId: 21, to: [external], cc: [] })
+		})
+
+		it('uses the alias in Cc and keeps other identities in reply-all recipients', async () => {
+			await store.startComposerSession({ reply: {
+				mode: 'replyAll',
+				data: { ...envelope, to: [external], cc: [alias, other] },
+			} })
+
+			expect(store.composerMessage.data).toMatchObject({ accountId: 1, aliasId: 21, cc: [other] })
+			expect(store.composerMessage.data.to).not.toContainEqual(alias)
+		})
+
+		it.each([
+			['no match', { ...envelope, to: [external] }],
+			['hidden receiving alias', { ...envelope, to: [], cc: [], bcc: [alias] }],
+		])('falls back to the containing account primary for %s', (_, message) => {
+			expect(store.getReplyContext(message).identity).toEqual({ accountId: 1, aliasId: null, ...primary })
+		})
+
+		it.each([
+			['Sent role', { specialRole: 'sent' }],
+			['configured Sent mailbox', { specialRole: '' }],
+		])('recognizes %s using the message mailbox', (_, mailbox) => {
+			store.mailboxes[11] = { databaseId: 11, accountId: 1, ...mailbox }
+
+			const { identity } = store.getReplyContext({ ...envelope, mailboxId: 11, from: [alias], to: [primary] })
+
+			expect(identity).toMatchObject({ accountId: 1, aliasId: 21 })
+		})
+
+		it.each(['reply', 'replyAll'])('preserves the sent alias and original recipients for %s', async (mode) => {
+			MessageService.fetchMessage.mockResolvedValue({ body: '', replyTo: [{ email: 'reply-elsewhere@example.com' }] })
+
+			await store.startComposerSession({ reply: {
+				mode,
+				data: { ...envelope, mailboxId: 11, from: [alias], to: [external], cc: [other] },
+			} })
+
+			expect(store.composerMessage.data).toMatchObject({
+				accountId: 1,
+				aliasId: 21,
+				to: [external],
+				cc: mode === 'replyAll' ? [other] : [],
+			})
+		})
+
+		it.each(['reply', 'replyAll'])('follows up from the original account for %s when another account is in Cc', async (mode) => {
+			await store.startComposerSession({ reply: {
+				mode,
+				data: { ...envelope, from: [primary], to: [external], cc: [other] },
+			} })
+
+			expect(store.composerMessage.data).toMatchObject({
+				accountId: 1,
+				aliasId: null,
+				to: [external],
+				cc: mode === 'replyAll' ? [other] : [],
+			})
+		})
+
+		it.each([
+			['received copy', 10, false, 1, null, [alias]],
+			['Sent copy', 11, false, 1, 21, [primary]],
+			['explicit follow-up', 10, true, 1, 21, [primary]],
+		])('uses mailbox context for the %s of mail between own identities', async (_, mailboxId, followUp, accountId, aliasId, to) => {
+			await store.startComposerSession({ reply: {
+				mode: 'reply',
+				data: { ...envelope, mailboxId, from: [alias], to: [primary] },
+				followUp,
+			} })
+
+			expect(store.composerMessage.data).toMatchObject({ accountId, aliasId, to })
+		})
+
+		it('preserves the alias for archived outgoing messages', async () => {
+			await store.startComposerSession({ reply: {
+				mode: 'reply',
+				data: { ...envelope, from: [alias], to: [external] },
+			} })
+
+			expect(store.composerMessage.data).toMatchObject({ accountId: 1, aliasId: 21, to: [external] })
+		})
+
+		it.each(['reply', 'replyAll'])('keeps outgoing recipients for %s when the original alias is no longer configured', async (mode) => {
+			const previousAlias = { email: 'previous-alias@example.com' }
+			const cc = [{ email: 'cc-recipient@example.com' }]
+			MessageService.fetchMessage.mockResolvedValue({ body: '', replyTo: [previousAlias] })
+
+			await store.startComposerSession({ reply: {
+				mode,
+				data: { ...envelope, mailboxId: 11, from: [previousAlias], to: [external], cc },
+			} })
+
+			expect(store.composerMessage.data).toMatchObject({
+				accountId: 1,
+				aliasId: null,
+				to: [external],
+				cc: mode === 'replyAll' ? cc : [],
+			})
+		})
+
+		it.each([
+			['Sent reply', 'reply', 11, false],
+			['Sent reply-all', 'replyAll', 11, false],
+			['explicit follow-up', 'reply', 10, true],
+			['explicit group follow-up', 'replyAll', 10, true],
+		])('retains Cc-only recipients for %s', async (_, mode, mailboxId, followUp) => {
+			await store.startComposerSession({ reply: {
+				mode,
+				data: { ...envelope, mailboxId, from: [alias], to: [], cc: [external] },
+				followUp,
+			} })
+
+			expect(store.composerMessage.data).toMatchObject({
+				accountId: 1,
+				aliasId: 21,
+				to: mode === 'replyAll' ? [] : [external],
+				cc: mode === 'replyAll' ? [external] : [],
+			})
+		})
+
+		it('does not select a matching alias when forwarding', async () => {
+			await store.startComposerSession({ reply: { mode: 'forward', data: envelope } })
+
+			expect(store.composerMessage.data.accountId).toBe(1)
+			expect(store.composerMessage.data.aliasId).toBeUndefined()
 		})
 	})
 
@@ -2601,6 +2946,32 @@ describe('Vuex store actions', () => {
 			]
 
 			expect(store.getSmimeCertificate(1)).toBeUndefined()
+		})
+	})
+
+	describe('processHtmlBody', () => {
+		it.each([
+			'notes://server/database.nsf',
+			'Notes://somewhere-else',
+			'notes:///C12574E4004C2B5F/0/A1B2C3?OpenDocument',
+		])('keeps the destination of the link %s', async (url) => {
+			MessageService.fetchMessageHtmlBody.mockResolvedValue(`<a href="${url}">Link</a>`)
+
+			const body = await store.processHtmlBody(1)
+
+			expect(body).toContain(`href="${url}"`)
+		})
+
+		it.each([
+			'<a href="obsidian://open">Link</a>',
+			'<img src="notes://server/image.png">',
+			'<map name="m"><area href="notes://server/database.nsf"></map>',
+		])('strips the destination from %s', async (html) => {
+			MessageService.fetchMessageHtmlBody.mockResolvedValue(html)
+
+			const body = await store.processHtmlBody(1)
+
+			expect(body).not.toContain('://')
 		})
 	})
 })

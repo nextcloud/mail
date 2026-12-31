@@ -9,6 +9,7 @@ import { createPinia } from 'pinia'
 import { vi } from 'vitest'
 import Composer from '../../../components/Composer.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
+import { findRecipient } from '../../../service/AutocompleteService.js'
 import { DRAFT_KEEP_ALIVE_INTERVAL } from '../../../store/constants.js'
 import useMainStore from '../../../store/mainStore.js'
 
@@ -21,6 +22,8 @@ const governanceLabelsByAccount = {}
 vi.mock('../../../service/GovernanceLabelService.ts', () => ({
 	getGovernanceLabels: (accountId) => governanceLabelsByAccount[accountId] ?? [],
 }))
+
+vi.mock('../../../service/AutocompleteService.js')
 
 const pinia = createPinia()
 
@@ -197,6 +200,84 @@ describe('Composer', () => {
 		expect(view.find('#cc').exists()).toBe(true)
 	})
 
+	it('initializes the alias identity, signature, certificate, and reply message ID', () => {
+		const alias = { id: 21, alias: 'work@example.com', name: 'Work', signature: 'Work signature', smimeCertificateId: 31 }
+		const view = shallowMount(Composer, {
+			props: {
+				fromAccount: 456,
+				fromAlias: alias.id,
+				isFirstOpen: true,
+				replyTo: { messageId: 'original-message', from: [{ email: 'sender@example.com' }], dateInt: 0 },
+				accounts: [{
+					id: 456,
+					emailAddress: 'other@example.com',
+					name: 'Other',
+					editorMode: 'plaintext',
+					connectionStatus: true,
+					aliases: [alias],
+				}],
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: { $route },
+			},
+		})
+
+		const data = view.vm.getMessageData()
+
+		expect(data).toMatchObject({ accountId: 456, aliasId: 21, inReplyToMessageId: 'original-message' })
+		expect(view.vm.selectedAlias).toMatchObject({
+			emailAddress: alias.alias,
+			signature: alias.signature,
+			smimeCertificateId: alias.smimeCertificateId,
+		})
+	})
+
+	it.each([456, 789])('keeps a manually selected primary address on account %s when reopening', (accountId) => {
+		const accounts = [456, 789].map((id) => ({
+			id,
+			emailAddress: `account${id}@example.com`,
+			name: `Account ${id}`,
+			editorMode: 'plaintext',
+			connectionStatus: true,
+			aliases: id === 456 ? [{ id: 21, alias: 'work@example.com', name: 'Work' }] : [],
+		}))
+		for (const account of accounts) {
+			store.addAccountMutation(account)
+		}
+		store.startComposerSessionMutation({ data: { accountId: 456, aliasId: 21 } })
+		const mountComposer = () => shallowMount(Composer, {
+			props: {
+				accounts,
+				fromAccount: store.composerMessage.data.accountId,
+				fromAlias: store.composerMessage.data.aliasId,
+				isFirstOpen: true,
+				'onUpdate:fromAccount': (accountId) => store.patchComposerDataMutation({ accountId }),
+				'onUpdate:fromAlias': (aliasId) => store.patchComposerDataMutation({ aliasId }),
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: { $route },
+				stubs: {
+					TextEditor: {
+						template: '<div />',
+						methods: { editorExecute: vi.fn() },
+					},
+				},
+			},
+		})
+		const view = mountComposer()
+		const primary = view.vm.aliases.find((identity) => identity.id === accountId && identity.aliasId === null)
+
+		view.vm.onAliasChange(primary)
+
+		expect(store.composerMessage.data).toMatchObject({ accountId, aliasId: null })
+		view.unmount()
+		const reopened = mountComposer()
+		expect(reopened.vm.getMessageData()).toMatchObject({ accountId, aliasId: null })
+		reopened.unmount()
+	})
+
 	it('does not drop the reply message ID', () => {
 		const view = shallowMount(Composer, {
 			props: {
@@ -222,6 +303,99 @@ describe('Composer', () => {
 		const composerData = view.vm.getMessageData()
 
 		expect(composerData.inReplyToMessageId).toEqual('abc123')
+	})
+
+	it.each([
+		['plaintext', '<div class="signature">--&nbsp;<p>&nbsp;</p><p>Jane Doe</p></div>'],
+		['richtext', '<div class="signature"><p>Jane Doe</p></div>'],
+	])('treats an unchanged signature as an empty body in %s mode', (editorMode, editorBody) => {
+		const view = shallowMount(Composer, {
+			props: {
+				isFirstOpen: true,
+				editorBody,
+				accounts: [
+					{
+						id: 123,
+						editorMode,
+						isUnified: false,
+						aliases: [],
+						signature: '<p>Jane Doe</p>',
+					},
+				],
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route,
+				},
+			},
+		})
+
+		const composerData = view.vm.getMessageData()
+
+		expect(composerData.bodyIsEmpty).toBe(true)
+	})
+
+	it.each([
+		['plaintext', '<div class="signature">--&nbsp;<p>&nbsp;</p><p>Jane Doe<br>ACME</p></div>'],
+		['richtext', '<div class="signature"><p>Jane Doe<br>ACME</p></div>'],
+	])('treats an unchanged multi-line plain text signature as an empty body in %s mode', (editorMode, editorBody) => {
+		const view = shallowMount(Composer, {
+			props: {
+				isFirstOpen: true,
+				editorBody,
+				accounts: [
+					{
+						id: 123,
+						editorMode,
+						isUnified: false,
+						aliases: [],
+						signature: 'Jane Doe\nACME',
+					},
+				],
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route,
+				},
+			},
+		})
+
+		const composerData = view.vm.getMessageData()
+
+		expect(composerData.bodyIsEmpty).toBe(true)
+	})
+
+	it.each([
+		['plaintext', '<div class="signature">--&nbsp;<p>&nbsp;</p><p>Jane Doe</p><p>bonjour bonjour</p></div>'],
+		['richtext', '<div class="signature"><p>Jane Doe</p><p>bonjour bonjour</p></div>'],
+	])('keeps text added inside the signature block in %s mode', (editorMode, editorBody) => {
+		const view = shallowMount(Composer, {
+			props: {
+				isFirstOpen: true,
+				editorBody,
+				accounts: [
+					{
+						id: 123,
+						editorMode,
+						isUnified: false,
+						aliases: [],
+						signature: '<p>Jane Doe</p>',
+					},
+				],
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route,
+				},
+			},
+		})
+
+		const composerData = view.vm.getMessageData()
+
+		expect(composerData.bodyIsEmpty).toBe(false)
 	})
 
 	it('disabled the send button', () => {
@@ -616,6 +790,159 @@ describe('Composer', () => {
 			open: true,
 			search: 'alice',
 		})).toEqual(true)
+	})
+
+	it('finds a reply recipient by the contact name after removing it', async () => {
+		vi.useFakeTimers()
+		findRecipient.mockResolvedValue([
+			{ id: 1, email: 'yankovsky_ol@example.com', label: 'Янковский Олег Леонидович' },
+		])
+		const view = shallowMount(Composer, {
+			props: {
+				isFirstOpen: true,
+				to: [{ email: 'yankovsky_ol@example.com', label: 'yankovsky_ol@example.com' }],
+				accounts: [
+					{
+						id: 123,
+						editorMode: 'plaintext',
+						isUnified: false,
+						aliases: [],
+						emailAddress: 'test@example.com',
+						name: 'Test Account',
+					},
+				],
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route,
+				},
+			},
+		})
+
+		view.vm.removeRecipientTo({ email: 'yankovsky_ol@example.com' })
+		view.vm.onAutocomplete('янковский', 'cc')
+		await vi.advanceTimersByTimeAsync(500)
+		vi.useRealTimers()
+
+		const option = view.vm.selectableRecipients.find((recipient) => recipient.email === 'yankovsky_ol@example.com')
+		expect(view.vm.filterOption(option, option.label, 'янковский', 'cc')).toEqual(true)
+	})
+
+	it('keeps the reply recipient name when the search result has no name', async () => {
+		vi.useFakeTimers()
+		findRecipient.mockResolvedValue([
+			{ id: 1, email: 'yankovsky_ol@example.com', label: 'yankovsky_ol@example.com' },
+		])
+		const view = shallowMount(Composer, {
+			props: {
+				isFirstOpen: true,
+				to: [{ email: 'yankovsky_ol@example.com', label: 'Янковский Олег Леонидович' }],
+				accounts: [
+					{
+						id: 123,
+						editorMode: 'plaintext',
+						isUnified: false,
+						aliases: [],
+						emailAddress: 'test@example.com',
+						name: 'Test Account',
+					},
+				],
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route,
+				},
+			},
+		})
+
+		view.vm.removeRecipientTo({ email: 'yankovsky_ol@example.com' })
+		view.vm.onAutocomplete('yankovsky', 'cc')
+		await vi.advanceTimersByTimeAsync(500)
+		vi.useRealTimers()
+
+		const option = view.vm.selectableRecipients.find((recipient) => recipient.email === 'yankovsky_ol@example.com')
+		expect(option.label).toEqual('Янковский Олег Леонидович')
+		expect(view.vm.filterOption(option, option.label, 'янковский', 'cc')).toEqual(true)
+	})
+
+	it('keeps the order of the suggestions when search results carry a name', async () => {
+		vi.useFakeTimers()
+		findRecipient.mockResolvedValue([
+			{ id: 1, email: 'annabel@example.com', label: 'Annabel Contact' },
+			{ id: 2, email: 'anna@example.com', label: 'Anna Contact' },
+		])
+		const view = shallowMount(Composer, {
+			props: {
+				isFirstOpen: true,
+				to: [{ email: 'anna@example.com', label: 'Anna Header' }],
+				accounts: [
+					{
+						id: 123,
+						editorMode: 'plaintext',
+						isUnified: false,
+						aliases: [],
+						emailAddress: 'test@example.com',
+						name: 'Test Account',
+					},
+				],
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route,
+				},
+			},
+		})
+
+		view.vm.removeRecipientTo({ email: 'anna@example.com' })
+		view.vm.onAutocomplete('ann', 'cc')
+		await vi.advanceTimersByTimeAsync(500)
+		vi.useRealTimers()
+
+		const emails = view.vm.selectableRecipients.map((recipient) => recipient.email)
+		expect(emails.indexOf('anna@example.com')).toBeLessThan(emails.indexOf('annabel@example.com'))
+		const anna = view.vm.selectableRecipients.find((recipient) => recipient.email === 'anna@example.com')
+		expect(anna.label).toEqual('Anna Contact')
+	})
+
+	it('keeps the first named search result for an address', async () => {
+		vi.useFakeTimers()
+		findRecipient.mockResolvedValue([
+			{ id: 1, email: 'anna@example.com', label: 'Anna Contact' },
+			{ id: 2, email: 'anna@example.com', label: 'Anna Header' },
+		])
+		const view = shallowMount(Composer, {
+			props: {
+				isFirstOpen: true,
+				accounts: [
+					{
+						id: 123,
+						editorMode: 'plaintext',
+						isUnified: false,
+						aliases: [],
+						emailAddress: 'test@example.com',
+						name: 'Test Account',
+					},
+				],
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route,
+				},
+			},
+		})
+
+		view.vm.onAutocomplete('an', 'to')
+		await vi.advanceTimersByTimeAsync(500)
+		view.vm.onAutocomplete('ann', 'to')
+		await vi.advanceTimersByTimeAsync(500)
+		vi.useRealTimers()
+
+		const anna = view.vm.selectableRecipients.find((recipient) => recipient.email === 'anna@example.com')
+		expect(anna.label).toEqual('Anna Contact')
 	})
 
 	it('inserts the signature when composing a new message', () => {
@@ -1064,6 +1391,37 @@ describe('Composer', () => {
 			view.vm.onEditorReady({ getData: () => '' })
 
 			expect(editorExecute).not.toHaveBeenCalledWith('moveCursorBelowQuote')
+		})
+	})
+
+	describe('smart picker', () => {
+		it('inserts the picked text with its line breaks and special characters', () => {
+			const view = shallowMount(Composer, {
+				props: {
+					isFirstOpen: true,
+					accounts: [
+						{
+							id: 123,
+							editorMode: 'plaintext',
+							isUnified: false,
+							aliases: [],
+						},
+					],
+				},
+				global: {
+					mixins: [Nextcloud],
+					mocks: {
+						$route,
+					},
+				},
+			})
+			const emit = vi.spyOn(view.vm.bus, 'emit')
+			view.vm.openPicker()
+
+			view.vm.onPicked('Dear <all>,\n\nBye')
+
+			expect(view.vm.isPickerOpen).toBe(false)
+			expect(emit).toHaveBeenCalledWith('append-to-body-at-cursor', '<p>Dear &lt;all&gt;,</p><p></p><p>Bye</p>')
 		})
 	})
 

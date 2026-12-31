@@ -22,11 +22,12 @@ use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
 use OCP\Defaults;
 use OCP\IAppConfig;
-use OCP\Settings\ISettings;
+use OCP\IL10N;
+use OCP\Settings\IDelegatedSettings;
 use OCP\TaskProcessing\TaskTypes\TextToText;
 use OCP\TaskProcessing\TaskTypes\TextToTextSummary;
 
-class AdminSettings implements ISettings {
+class AdminSettings implements IDelegatedSettings {
 	public function __construct(
 		private IInitialState $initialStateService,
 		private ProvisioningManager $provisioningManager,
@@ -38,6 +39,7 @@ class AdminSettings implements ISettings {
 		private AiIntegrationsService $aiIntegrationsService,
 		private Defaults $themingDefaults,
 		private ClassificationSettingsService $classificationSettingsService,
+		private IL10N $l10n,
 	) {
 	}
 
@@ -129,5 +131,15 @@ class AdminSettings implements ISettings {
 	#[\Override]
 	public function getPriority() {
 		return 90;
+	}
+
+	#[\Override]
+	public function getName(): ?string {
+		return $this->l10n->t('Mail app');
+	}
+
+	#[\Override]
+	public function getAuthorizedAppConfig(): array {
+		return [];
 	}
 }

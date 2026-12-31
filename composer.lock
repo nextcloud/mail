@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "c9d03f1697829bf24400d6e000dcc07d",
+    "content-hash": "4507bedbe200e935be62a854aa4277da",
     "packages": [
         {
             "name": "amphp/amp",
@@ -1774,6 +1774,52 @@
             "time": "2025-10-30T23:44:22+00:00"
         },
         {
+            "name": "enshrined/svg-sanitize",
+            "version": "1.1.1",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/darylldoyle/svg-sanitizer.git",
+                "reference": "1976ff93c8d8a234cdd3ff99626bd43ecf11bf49"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/darylldoyle/svg-sanitizer/zipball/1976ff93c8d8a234cdd3ff99626bd43ecf11bf49",
+                "reference": "1976ff93c8d8a234cdd3ff99626bd43ecf11bf49",
+                "shasum": ""
+            },
+            "require": {
+                "ext-dom": "*",
+                "ext-libxml": "*",
+                "php": "^7.1 || ^8.0"
+            },
+            "require-dev": {
+                "phpunit/phpunit": "^6.5 || ^8.5"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "enshrined\\svgSanitize\\": "src"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "GPL-2.0-or-later"
+            ],
+            "authors": [
+                {
+                    "name": "Daryll Doyle",
+                    "email": "daryll@enshrined.co.uk"
+                }
+            ],
+            "description": "An SVG sanitizer for PHP",
+            "support": {
+                "issues": "https://github.com/darylldoyle/svg-sanitizer/issues",
+                "source": "https://github.com/darylldoyle/svg-sanitizer/tree/1.1.1"
+            },
+            "time": "2026-10-20T09:45:10+00:00",
+            "published-time": "2026-10-20T09:46:58+00:00"
+        },
+        {
             "name": "ezyang/htmlpurifier",
             "version": "v4.19.1",
             "source": {
@@ -3064,16 +3110,16 @@
         },
         {
             "name": "sebastiankrupinski/jmap-client-php",
-            "version": "v2.9.0",
+            "version": "v2.10.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/SebastianKrupinski/jmap-client-php.git",
-                "reference": "e012180cecb6d418c831c3f98dd492de54ad54e0"
+                "reference": "55448a2d0d82e31979b5379b0a0e4b9b7d28c1be"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/SebastianKrupinski/jmap-client-php/zipball/e012180cecb6d418c831c3f98dd492de54ad54e0",
-                "reference": "e012180cecb6d418c831c3f98dd492de54ad54e0",
+                "url": "https://api.github.com/repos/SebastianKrupinski/jmap-client-php/zipball/55448a2d0d82e31979b5379b0a0e4b9b7d28c1be",
+                "reference": "55448a2d0d82e31979b5379b0a0e4b9b7d28c1be",
                 "shasum": ""
             },
             "require": {
@@ -3123,8 +3169,8 @@
                 "issues": "https://github.com/SebastianKrupinski/jmap-client-php/issues",
                 "source": "https://github.com/SebastianKrupinski/jmap-client-php"
             },
-            "time": "2026-12-08T03:10:01+00:00",
-            "published-time": "2026-12-08T03:13:11+00:00"
+            "time": "2026-12-29T16:51:00+00:00",
+            "published-time": "2026-12-29T16:55:26+00:00"
         },
         {
             "name": "symfony/deprecation-contracts",

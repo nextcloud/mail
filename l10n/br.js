@@ -68,6 +68,7 @@ OC.L10N.register(
     "Date" : "Deiz",
     "Tags" : "Klavioù",
     "Clear" : "Netaat",
+    "More information" : "Muioc'h a ditouroù",
     "Edit" : "Embann",
     "From:" : "Eus :",
     "To:" : "Da :",

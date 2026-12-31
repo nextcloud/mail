@@ -22,6 +22,7 @@ OC.L10N.register(
     "Security" : "सुरक्षा",
     "Delete" : "Delete",
     "Search" : "खोजें",
+    "Send" : "Send",
     "Refresh" : "रीफ़्रेश करें",
     "About" : "परिचय",
     "Confirm" : "पुष्टि करें",
