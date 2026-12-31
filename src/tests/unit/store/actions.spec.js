@@ -1901,6 +1901,122 @@ describe('Vuex store actions', () => {
 			expect(data).not.toHaveProperty('governanceLabelId')
 			expect(data).not.toHaveProperty('governanceLabelLocked')
 		})
+
+		it('ignores a second request while the first one is still loading', async () => {
+			let resolveMessage
+			MessageService.fetchMessage.mockReturnValue(new Promise((resolve) => {
+				resolveMessage = resolve
+			}))
+
+			const first = store.startComposerSession({ templateMessageId: 46 })
+			const second = store.startComposerSession({ templateMessageId: 47 })
+			resolveMessage({
+				databaseId: 46,
+				mailboxId: 1,
+				hasHtmlBody: false,
+				body: 'First body',
+				attachments: [],
+				inlineAttachments: [],
+			})
+			await Promise.all([first, second])
+
+			expect(MessageService.fetchMessage).toHaveBeenCalledTimes(1)
+			expect(MessageService.fetchMessage).toHaveBeenCalledWith(46)
+			expect(store.startComposerSessionMutation).toHaveBeenCalledTimes(1)
+			expect(store.composerLoading).toBe(false)
+		})
+
+		it('does not open the composer when loading is cancelled', async () => {
+			let resolveMessage
+			MessageService.fetchMessage.mockReturnValue(new Promise((resolve) => {
+				resolveMessage = resolve
+			}))
+
+			const session = store.startComposerSession({ templateMessageId: 46 })
+			store.cancelComposerLoading()
+			resolveMessage({
+				databaseId: 46,
+				mailboxId: 1,
+				hasHtmlBody: false,
+				body: 'Cancelled body',
+				attachments: [],
+				inlineAttachments: [],
+			})
+			await session
+
+			expect(store.startComposerSessionMutation).not.toHaveBeenCalled()
+			expect(store.composerSessionId).toBeUndefined()
+			expect(store.composerLoading).toBe(false)
+			expect(store.showMessageComposer).toBe(false)
+		})
+
+		it('lets a cancelled load finish without affecting the next one', async () => {
+			let resolveCancelled
+			let resolveNext
+			MessageService.fetchMessage
+				.mockReturnValueOnce(new Promise((resolve) => {
+					resolveCancelled = resolve
+				}))
+				.mockReturnValueOnce(new Promise((resolve) => {
+					resolveNext = resolve
+				}))
+			const message = (databaseId, body) => ({
+				databaseId,
+				mailboxId: 1,
+				hasHtmlBody: false,
+				body,
+				attachments: [],
+				inlineAttachments: [],
+			})
+
+			const cancelled = store.startComposerSession({ templateMessageId: 46 })
+			store.cancelComposerLoading()
+			const next = store.startComposerSession({ templateMessageId: 47 })
+			resolveCancelled(message(46, 'Cancelled body'))
+			await cancelled
+
+			expect(store.composerLoading).toBe(true)
+			expect(store.showMessageComposer).toBe(true)
+
+			resolveNext(message(47, 'Next body'))
+			await next
+
+			expect(store.startComposerSessionMutation).toHaveBeenCalledTimes(1)
+			expect(store.composerMessage.data.bodyPlain).toBe('Next body')
+			expect(store.composerLoading).toBe(false)
+			expect(store.showMessageComposer).toBe(true)
+		})
+	})
+
+	describe('startComposerSession forwarding messages with mixed sensitivity labels', () => {
+		beforeEach(() => {
+			vi.spyOn(store, 'getEnvelope').mockImplementation((id) => ({
+				governanceLabel: { id: id * 10 },
+			}))
+		})
+
+		it('keeps the composer closed when there is no session', async () => {
+			await store.startComposerSession({ forwardedMessages: [1, 2] })
+
+			expect(showError).toHaveBeenCalledWith('The messages have different sensitivity labels and cannot be forwarded together.')
+			expect(store.composerSessionId).toBeUndefined()
+			expect(store.composerLoading).toBe(false)
+			expect(store.showMessageComposer).toBe(false)
+		})
+
+		it('keeps a minimized session minimized', async () => {
+			store.startComposerSessionMutation({ type: 'imap', data: { subject: 'Pending' } })
+			store.setComposerMessageSavedMutation(true)
+			store.hideMessageComposerMutation()
+			const sessionId = store.composerSessionId
+
+			await store.startComposerSession({ forwardedMessages: [1, 2] })
+
+			expect(store.composerSessionId).toBe(sessionId)
+			expect(store.composerMessage.data.subject).toBe('Pending')
+			expect(store.composerLoading).toBe(false)
+			expect(store.showMessageComposer).toBe(false)
+		})
 	})
 
 	describe('folders below a level without a mailbox of its own', () => {
@@ -2635,6 +2751,40 @@ describe('Vuex store actions', () => {
 				data: expect.objectContaining({ sendAt: undefined }),
 				originalSendAt: pastSendAt,
 			}))
+		})
+
+		it('reschedules the outbox message when loading is cancelled', async () => {
+			vi.spyOn(store, 'startComposerSessionMutation')
+			const outboxStore = useOutboxStore()
+			const sendAt = Math.floor(Date.now() / 1000) + 3600
+			const message = {
+				id: 42,
+				accountId: 1,
+				sendAt,
+				to: [],
+				subject: 'Scheduled',
+			}
+			outboxStore.addMessageMutation({ message })
+			let resolveStop
+			OutboxService.updateMessage
+				.mockReturnValueOnce(new Promise((resolve) => {
+					resolveStop = resolve
+				}))
+				.mockImplementation(async (updated) => updated)
+
+			const session = store.startComposerSession({
+				type: 'outbox',
+				data: { ...message },
+			})
+			await flushPromises()
+			store.cancelComposerLoading()
+			resolveStop({ ...message, sendAt: undefined })
+			await session
+
+			expect(OutboxService.updateMessage).toHaveBeenLastCalledWith(expect.objectContaining({ sendAt }), 42)
+			expect(outboxStore.getMessage(42).sendAt).toBe(sendAt)
+			expect(store.startComposerSessionMutation).not.toHaveBeenCalled()
+			expect(store.composerSessionId).toBeUndefined()
 		})
 	})
 

@@ -56,7 +56,7 @@ export default {
 
 	computed: {
 		...mapStores(useMainStore),
-		...mapState(useMainStore, ['composerSessionId', 'showMessageComposer', 'composerMessage']),
+		...mapState(useMainStore, ['composerSessionId', 'showMessageComposer', 'composerMessage', 'composerLoading']),
 		accounts() {
 			return this.mainStore.getAccounts.filter((a) => !a.isUnified)
 		},
@@ -87,6 +87,10 @@ export default {
 			}
 
 			this.hasComposerSession = true
+		},
+
+		async composerLoading(loading) {
+			this.hasComposerSession = loading || this.composerSessionId
 		},
 	},
 

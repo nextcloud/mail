@@ -4,8 +4,7 @@
 -->
 <template>
 	<div
-		v-if="showMessageComposer"
-		ref="floatingPanel"
+		v-if="showMessageComposer && !composerLoading"
 		class="floating-composer"
 		:class="{
 			'floating-composer--maximized': largerModal,
@@ -164,6 +163,34 @@
 			</div>
 		</div>
 	</div>
+
+	<div
+		v-else-if="showMessageComposer && composerLoading"
+		class="floating-composer"
+		:class="{
+			'floating-composer--maximized': largerModal,
+		}">
+		<div class="floating-composer__header">
+			<div class="floating-composer__actions">
+				<NcButton
+					variant="tertiary-no-background"
+					:aria-label="t('mail', 'Close composer')"
+					:title="t('mail', 'Close composer')"
+					@click="onCancelLoading">
+					<template #icon>
+						<CloseIcon :size="20" />
+					</template>
+				</NcButton>
+			</div>
+		</div>
+		<div class="floating-composer__content loading-composer">
+			<NcEmptyContent :name="t('mail', 'Loading')">
+				<template #icon>
+					<NcLoadingIcon />
+				</template>
+			</NcEmptyContent>
+		</div>
+	</div>
 </template>
 
 <script>
@@ -172,6 +199,7 @@ import { t } from '@nextcloud/l10n'
 import { mapActions, mapState, mapStores } from 'pinia'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import AccountIcon from 'vue-material-design-icons/Account.vue'
 import DefaultComposerIcon from 'vue-material-design-icons/ArrowCollapse.vue'
 import MaximizeIcon from 'vue-material-design-icons/ArrowExpand.vue'
@@ -199,6 +227,7 @@ export default {
 		NcButton,
 		Composer,
 		NcEmptyContent,
+		NcLoadingIcon,
 		AccountIcon,
 		MinimizeIcon,
 		RecipientInfo,
@@ -246,7 +275,7 @@ export default {
 
 	computed: {
 		...mapStores(useOutboxStore, useMainStore),
-		...mapState(useMainStore, ['showMessageComposer']),
+		...mapState(useMainStore, ['showMessageComposer', 'composerLoading']),
 		...mapActions(useMainStore, ['getPreference']),
 		composerDataBodyAsTextInstance() {
 			return messageBodyToTextInstance(this.composerData)
@@ -710,6 +739,10 @@ export default {
 			this.mainStore.showMessageComposerMutation()
 			showError(isOutbox ? t('mail', 'Failed to save message') : t('mail', 'Failed to save draft'), { timeout: TOAST_DEFAULT_TIMEOUT * 4 })
 		},
+
+		onCancelLoading() {
+			this.mainStore.cancelComposerLoading()
+		},
 	},
 }
 
@@ -822,7 +855,8 @@ $panel-max-height: calc(100vh - (var(--body-container-margin, 0px) + var(--defau
 
 .floating-composer__actions {
 	display: flex;
-	flex-shrink: 0;
+	justify-content: flex-end;
+	flex: 1;
 	gap: 0;
 }
 
@@ -832,6 +866,11 @@ $panel-max-height: calc(100vh - (var(--body-container-margin, 0px) + var(--defau
 	flex: 1;
 	min-height: 0;
 	overflow: hidden;
+
+	&.loading-composer {
+		align-items: center;
+		justify-content: center;
+	}
 }
 
 .floating-composer__body {
