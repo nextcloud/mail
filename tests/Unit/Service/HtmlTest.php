@@ -377,6 +377,52 @@ final class HtmlTest extends TestCase {
 		self::assertStringNotContainsString('tracker.test', $result);
 	}
 
+	/**
+	 * @dataProvider colorSchemeProvider
+	 */
+	public function testSanitizeStyleSheetForcesLightColorScheme(string $styleSheet, string $expected): void {
+		$html = new Html(
+			$this->createStub(IURLGenerator::class),
+			$this->createStub(IRequest::class),
+			$this->createStub(ProxyHmacGenerator::class),
+			$this->logger,
+		);
+
+		$result = $html->sanitizeStyleSheet($styleSheet);
+
+		self::assertSame("<style type=\"text/css\" >$expected</style>", $result);
+	}
+
+	public static function colorSchemeProvider(): \Iterator {
+		yield 'dark' => ['@media (prefers-color-scheme: dark) { p { color: #fff } }', '@media (max-width: 0) { p { color: #fff } }'];
+		yield 'light' => ['@media (prefers-color-scheme: light) { p { color: #000 } }', '@media (min-width: 0) { p { color: #000 } }'];
+		yield 'spacing and case' => ["@media ( PREFERS-color-scheme :\n Dark ) { p { color: #fff } }", '@media (max-width: 0) { p { color: #fff } }'];
+		yield 'combined' => ['@media screen and (prefers-color-scheme:dark) and (max-width: 600px) { p { color: #fff } }', '@media screen and (max-width: 0) and (max-width: 600px) { p { color: #fff } }'];
+		yield 'negated' => ['@media not (prefers-color-scheme: dark) { p { color: #000 } }', '@media not (max-width: 0) { p { color: #000 } }'];
+		yield 'list' => ['@media print, (prefers-color-scheme: dark) { p { color: #fff } }', '@media print, (max-width: 0) { p { color: #fff } }'];
+		yield 'nested' => ['@media screen { @media (prefers-color-scheme: dark) { p { color: #fff } } }', '@media screen { @media (max-width: 0) { p { color: #fff } } }'];
+		yield 'other rules' => ['p { color: #000 } @media (max-width: 600px) { p { color: #111 } }', 'p { color: #000 } @media (max-width: 600px) { p { color: #111 } }'];
+	}
+
+	public function testSanitizeStyleSheetForcesLightColorSchemeOfBlockedContent(): void {
+		$urlGenerator = $this->createStub(IURLGenerator::class);
+		$urlGenerator->method('imagePath')->willReturn('/blocked.png');
+		$html = new Html(
+			$urlGenerator,
+			$this->createStub(IRequest::class),
+			$this->createStub(ProxyHmacGenerator::class),
+			$this->logger,
+		);
+
+		$result = $html->sanitizeStyleSheet('@media (prefers-color-scheme: dark) { p { background: url(https://example.com/i.png) } }');
+
+		self::assertSame(
+			'<style type="text/css" data-original-content="@media (max-width: 0) { p { background: url(https://example.com/i.png) } }">'
+			. '@media (max-width: 0){p{background:url("/blocked.png")}}</style>',
+			$result,
+		);
+	}
+
 	public function testSanitizeHtmlMailBodyPreservesId(): void {
 		$urlGenerator = $this->createStub(IURLGenerator::class);
 		$request = $this->createStub(IRequest::class);
