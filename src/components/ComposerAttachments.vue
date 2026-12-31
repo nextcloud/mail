@@ -37,6 +37,12 @@
 			multiple
 			style="display: none;"
 			@change="onLocalAttachmentSelected">
+		<input
+			ref="cloudUpload"
+			type="file"
+			multiple
+			style="display: none;"
+			@change="onCloudUploadSelected">
 	</div>
 </template>
 
@@ -53,10 +59,13 @@ import { reactive } from 'vue'
 import ChevronDown from 'vue-material-design-icons/ChevronDown.vue'
 import ChevronUp from 'vue-material-design-icons/ChevronUp.vue'
 import ComposerAttachment from './ComposerAttachment.vue'
+import { getClient } from '../dav/client.js'
 import logger from '../logger.js'
 import { uploadLocalAttachment } from '../service/AttachmentService.js'
 import { getFileData } from '../service/FileService.js'
 import { shareFile } from '../service/FileSharingService.js'
+
+const CLOUD_ATTACHMENTS_FOLDER = '/Email Attachments'
 
 const mimes = [
 	'image/gif',
@@ -216,6 +225,11 @@ export default {
 					variant: 'primary',
 					callback: this.onAddCloudAttachmentLink,
 				})
+				.addButton({
+					label: t('mail', 'Upload and share'),
+					variant: 'primary',
+					callback: this.onUploadCloudAttachment,
+				})
 				.build()
 
 			try {
@@ -227,6 +241,59 @@ export default {
 
 		onAddLocalAttachment() {
 			this.$refs.localAttachments.click()
+		},
+
+		onUploadCloudAttachment() {
+			this.$refs.cloudUpload.click()
+		},
+
+		async onCloudUploadSelected(e) {
+			const files = Array.from(e.target.files ?? [])
+			e.target.value = ''
+
+			if (files.length === 0) {
+				return
+			}
+
+			const client = getClient('files')
+			try {
+				await client.createDirectory(CLOUD_ATTACHMENTS_FOLDER)
+			} catch (error) {
+				if (error?.status !== 405) {
+					logger.error('could not create the email attachments folder', { error })
+					showError(t('mail', 'Could not upload the file'))
+					return
+				}
+			}
+
+			this.sharingLinks = true
+			const links = []
+			try {
+				for (const file of files) {
+					const path = `${CLOUD_ATTACHMENTS_FOLDER}/${file.name}`
+					try {
+						const content = await file.arrayBuffer()
+						await client.putFileContents(path, content, { contentLength: file.size })
+					} catch (error) {
+						logger.error('could not upload a file to the email attachments folder', { error, file })
+						showError(t('mail', 'Could not upload {fileName}', { fileName: file.name }))
+						continue
+					}
+
+					try {
+						const url = await shareFile(path, getRequestToken())
+						links.push(`<a href="${url}">${url}</a>`)
+					} catch (error) {
+						logger.error('could not share an uploaded file', { error, file })
+					}
+				}
+			} finally {
+				this.sharingLinks = false
+			}
+
+			if (links.length > 0) {
+				this.appendToBodyAtCursor(links.join('<br>'))
+			}
 		},
 
 		emitNewAttachments(attachments) {
