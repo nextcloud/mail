@@ -1691,7 +1691,12 @@ export default {
 					}
 				}
 
-				this.autocompleteRecipients = uniqBy('email')(this.autocompleteRecipients.concat(results))
+				const hasName = (recipient) => recipient.label !== recipient.email
+				const named = new Map(uniqBy('email')(results.filter(hasName)).map((recipient) => [recipient.email, recipient]))
+				this.autocompleteRecipients = uniqBy('email')([
+					...this.autocompleteRecipients.map((recipient) => named.get(recipient.email) ?? recipient),
+					...results,
+				])
 			})
 		},
 
