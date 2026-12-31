@@ -5,13 +5,14 @@
 
 <template>
 	<div>
-		<NcCheckboxRadioSwitch
-			id="imip-create"
-			:modelValue="imipCreate"
-			:disabled="saving"
-			@update:modelValue="onToggleImipCreate">
-			{{ t('mail', 'Automatically create tentative appointments in calendar') }}
-		</NcCheckboxRadioSwitch>
+		<NcFormBox>
+			<NcFormBoxSwitch
+				:label="t('mail', 'Automatically create tentative appointments in calendar')"
+				:modelValue="account.imipCreate"
+				:disabled="saving"
+				@update:modelValue="onToggleImipCreate" />
+		</NcFormBox>
+
 		<NcNoteCard v-if="unknownAddresses.length > 0" type="warning">
 			<p>{{ t('mail', 'Your calendar does not recognize invitations sent to: {addresses}. Add each address to your personal settings and verify it.', { addresses: unknownAddresses.join(', ') }) }}</p>
 			<NcButton variant="secondary" :href="personalSettingsUrl">
@@ -25,9 +26,10 @@
 import { generateUrl } from '@nextcloud/router'
 import { mapStores } from 'pinia'
 import NcButton from '@nextcloud/vue/components/NcButton'
-import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
+import NcFormBox from '@nextcloud/vue/components/NcFormBox'
+import NcFormBoxSwitch from '@nextcloud/vue/components/NcFormBoxSwitch'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
-import Logger from '../logger.js'
+import logger from '../logger.js'
 import useMainStore from '../store/mainStore.js'
 import { emailsFromAddressSet } from '../util/eventAttendee.ts'
 
@@ -35,7 +37,8 @@ export default {
 	name: 'CalendarSettings',
 	components: {
 		NcButton,
-		NcCheckboxRadioSwitch,
+		NcFormBox,
+		NcFormBoxSwitch,
 		NcNoteCard,
 	},
 
@@ -48,7 +51,6 @@ export default {
 
 	data() {
 		return {
-			imipCreate: this.account.imipCreate,
 			saving: false,
 			personalSettingsUrl: generateUrl('/settings/user'),
 		}
@@ -75,8 +77,6 @@ export default {
 				return
 			}
 
-			const oldVal = this.imipCreate
-			this.imipCreate = val
 			this.saving = true
 
 			try {
@@ -86,10 +86,9 @@ export default {
 						imipCreate: val,
 					},
 				})
-				Logger.info(`Automatic calendar appointment creation ${val ? 'enabled' : 'disabled'}`)
+				logger.info(`Automatic calendar appointment creation ${val ? 'enabled' : 'disabled'}`)
 			} catch (error) {
-				Logger.error(`could not ${val ? 'enable' : 'disable'} automatic calendar appointment creation`, { error })
-				this.imipCreate = oldVal
+				logger.error(`could not ${val ? 'enable' : 'disable'} automatic calendar appointment creation`, { error })
 				throw error
 			} finally {
 				this.saving = false
