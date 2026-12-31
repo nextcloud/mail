@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace OCA\Mail\Tests\Unit\Service;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
-use OC\EventDispatcher\EventDispatcher;
 use OCA\Mail\Account;
 use OCA\Mail\Contracts\ITransmissionConnector;
 use OCA\Mail\Db\LocalAttachment;
@@ -21,7 +20,6 @@ use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\Recipient;
-use OCA\Mail\Events\DraftMessageCreatedEvent;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Protocol\ProtocolFactory;
@@ -54,7 +52,6 @@ final class DraftsServiceTest extends TestCase {
 	private ProtocolFactory&MockObject $protocolFactory;
 
 	private MailManager&MockObject $mailManager;
-	private EventDispatcher&MockObject $eventDispatcher;
 	private AccountService&MockObject $accountService;
 
 	private ITimeFactory&MockObject $timeFactory;
@@ -70,13 +67,11 @@ final class DraftsServiceTest extends TestCase {
 		$this->protocolFactory = $this->createMock(ProtocolFactory::class);
 		$this->mailManager = $this->createMock(MailManager::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
-		$this->eventDispatcher = $this->createMock(EventDispatcher::class);
 		$this->accountService = $this->createMock(AccountService::class);
 		$this->timeFactory = $this->createMock(ITimeFactory::class);
 		$this->draftsService = new DraftsService(
 			$this->mapper,
 			$this->attachmentService,
-			$this->eventDispatcher,
 			$this->protocolFactory,
 			$this->mailManager,
 			$this->mailboxMapper,
@@ -588,20 +583,94 @@ final class DraftsServiceTest extends TestCase {
 
 	public function testHandleDraft(): void {
 		$mailAccount = new MailAccount();
-		$mailAccount->setUserId('admin');
+		$mailAccount->setUserId('linus');
+		$mailAccount->setDraftsMailboxId(123);
 		$account = new Account($mailAccount);
-		$draftId = 1;
 		$message = new Message();
+		$message->setMailboxId(123);
+		$mailbox = new Mailbox();
 
 		$this->mailManager->expects(self::once())
 			->method('getMessage')
-			->with($account->getUserId(), $draftId)
+			->with('linus', 1)
 			->willReturn($message);
-		$this->eventDispatcher->expects(self::once())
-			->method('dispatchTyped')
-			->with(new DraftMessageCreatedEvent($account, $message));
+		$this->mailManager->expects(self::once())
+			->method('getMailbox')
+			->with('linus', 123)
+			->willReturn($mailbox);
+		$this->mailManager->expects(self::once())
+			->method('purgeMessages')
+			->with($account, $mailbox, $message);
 
-		$this->draftsService->handleDraft($account, $draftId);
+		$this->draftsService->handleDraft($account, 1);
+	}
+
+	public function testHandleDraftNoDraftsMailboxSet(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setUserId('linus');
+
+		$this->mailManager->method('getMessage')
+			->willReturn(new Message());
+		$this->mailManager->expects(self::never())
+			->method('purgeMessages');
+		$this->logger->expects(self::once())
+			->method('warning');
+
+		$this->draftsService->handleDraft(new Account($mailAccount), 1);
+	}
+
+	public function testHandleDraftInAnotherMailboxIsNotDeleted(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setUserId('linus');
+		$mailAccount->setDraftsMailboxId(123);
+		$message = new Message();
+		$message->setMailboxId(456);
+
+		$this->mailManager->method('getMessage')
+			->willReturn($message);
+		$this->mailManager->expects(self::never())
+			->method('purgeMessages');
+
+		$this->draftsService->handleDraft(new Account($mailAccount), 1);
+	}
+
+	public function testHandleDraftMailboxNotFound(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setUserId('linus');
+		$mailAccount->setDraftsMailboxId(123);
+		$message = new Message();
+		$message->setMailboxId(123);
+
+		$this->mailManager->method('getMessage')
+			->willReturn($message);
+		$this->mailManager->method('getMailbox')
+			->willThrowException(new ClientException());
+		$this->mailManager->expects(self::never())
+			->method('purgeMessages');
+		$this->logger->expects(self::once())
+			->method('error');
+
+		$this->draftsService->handleDraft(new Account($mailAccount), 1);
+	}
+
+	public function testHandleDraftPurgeFails(): void {
+		$mailAccount = new MailAccount();
+		$mailAccount->setUserId('linus');
+		$mailAccount->setDraftsMailboxId(123);
+		$message = new Message();
+		$message->setMailboxId(123);
+
+		$this->mailManager->method('getMessage')
+			->willReturn($message);
+		$this->mailManager->method('getMailbox')
+			->willReturn(new Mailbox());
+		$this->mailManager->expects(self::once())
+			->method('purgeMessages')
+			->willThrowException(new ServiceException());
+		$this->logger->expects(self::once())
+			->method('error');
+
+		$this->draftsService->handleDraft(new Account($mailAccount), 1);
 	}
 
 	public function testFlush(): void {

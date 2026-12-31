@@ -298,40 +298,64 @@ class MailManager {
 		} catch (DoesNotExistException $e) {
 			throw new ServiceException('No trash folder', 0, $e);
 		}
-		$operation = $sourceMailbox->getId() === $trashMailbox->getId() ? 'delete' : 'move';
+		if ($sourceMailbox->getId() === $trashMailbox->getId()) {
+			$this->purgeMessages($account, $sourceMailbox, ...$messages);
+			return;
+		}
 		$mappedUids = [];
 
 		// dispatch events and map objects to their original UIDs before mutation
 		foreach ($messages as $message) {
 			$this->eventDispatcher->dispatchTyped(new BeforeMessageDeletedEvent($account, $sourceMailbox, $message->getUid()));
-			$this->logger->debug("$operation message", ['messageId' => $message->getUid(), 'mailboxId' => $message->getMailboxId()]);
+			$this->logger->debug('move message', ['messageId' => $message->getUid(), 'mailboxId' => $message->getMailboxId()]);
 			$mappedUids[spl_object_id($message)] = $message->getUid();
 		}
 
 		// update remote store
-		$mutatedMessages = match ($operation) {
-			'move' => $this->protocolFactory
-				->messageConnector($account)
-				->moveMessages($account, $trashMailbox, $sourceMailbox, ...$messages),
-			'delete' => $this->protocolFactory
-				->messageConnector($account)
-				->deleteMessages($account, $sourceMailbox, ...$messages),
-		};
+		$mutatedMessages = $this->protocolFactory
+			->messageConnector($account)
+			->moveMessages($account, $trashMailbox, $sourceMailbox, ...$messages);
 
 		// update local store
-		if ($operation === 'move') {
-			foreach ($mutatedMessages as $mutatedMessage) {
-				$this->dbMessageMapper->update($mutatedMessage);
-			}
-		}
-		if ($operation === 'delete') {
-			$mutatedUids = array_map(static fn (Message $message): int => $message->getUid(), $mutatedMessages);
-			$this->dbMessageMapper->deleteByUid($sourceMailbox, ...$mutatedUids);
+		foreach ($mutatedMessages as $mutatedMessage) {
+			$this->dbMessageMapper->update($mutatedMessage);
 		}
 
 		// dispatch events
 		foreach ($mutatedMessages as $mutatedMessage) {
 			$this->eventDispatcher->dispatchTyped(new MessageDeletedEvent($account, $sourceMailbox, $mappedUids[spl_object_id($mutatedMessage)]));
+		}
+	}
+
+	/**
+	 * Permanently delete messages, bypassing the trash
+	 *
+	 * @throws ServiceException
+	 */
+	public function purgeMessages(Account $account, Mailbox $mailbox, Message ...$messages): void {
+		if ($messages === []) {
+			return;
+		}
+		foreach ($messages as $message) {
+			$this->eventDispatcher->dispatchTyped(new BeforeMessageDeletedEvent($account, $mailbox, $message->getUid()));
+			$this->logger->debug('delete message', ['messageId' => $message->getUid(), 'mailboxId' => $message->getMailboxId()]);
+		}
+
+		// update remote store
+		$deletedMessages = $this->protocolFactory
+			->messageConnector($account)
+			->deleteMessages($account, $mailbox, ...$messages);
+		if ($deletedMessages === []) {
+			return;
+		}
+
+		// update local store
+		$deletedUids = array_map(static fn (Message $message): int => $message->getUid(), $deletedMessages);
+		$this->dbMessageMapper->deleteByUid($mailbox, ...$deletedUids);
+
+		// dispatch events
+		foreach ($deletedUids as $deletedUid) {
+			$this->eventDispatcher->dispatchTyped(new MessageDeletedEvent($account, $mailbox, $deletedUid));
 		}
 	}
 

@@ -52,6 +52,8 @@ final class OutboxControllerTest extends TestCase {
 
 	private GovernanceLabelService&MockObject $governanceLabelService;
 
+	private DraftsService&MockObject $draftsService;
+
 	private OutboxController $controller;
 	protected function setUp(): void {
 		parent::setUp();
@@ -70,6 +72,7 @@ final class OutboxControllerTest extends TestCase {
 			->willReturn($this->userId);
 		$this->aliasesService = $this->createMock(AliasesService::class);
 		$this->governanceLabelService = $this->createMock(GovernanceLabelService::class);
+		$this->draftsService = $this->createMock(DraftsService::class);
 
 		$this->controller = new OutboxController(
 			$this->appName,
@@ -82,6 +85,7 @@ final class OutboxControllerTest extends TestCase {
 			$this->auditLogger,
 			$this->aliasesService,
 			$this->governanceLabelService,
+			$this->draftsService,
 		);
 	}
 
@@ -308,8 +312,7 @@ final class OutboxControllerTest extends TestCase {
 		$draft->setAccountId(1);
 		$outboxMessage = new LocalMessage();
 		$outboxMessage->setId(41);
-		$draftsService = $this->createMock(DraftsService::class);
-		$draftsService->expects(self::once())
+		$this->draftsService->expects(self::once())
 			->method('getMessage')
 			->with($draft->getId(), $this->userId)
 			->willReturn($draft);
@@ -324,7 +327,7 @@ final class OutboxControllerTest extends TestCase {
 			->method('delegatedOutboxMessageCreatedFromDraft')
 			->with($this->userId, $this->userId, $draft->getId());
 
-		$actual = $this->controller->createFromDraft($draftsService, $draft->getId(), 1234567890);
+		$actual = $this->controller->createFromDraft($draft->getId(), 1234567890);
 
 		$this->assertEquals(JsonResponse::success($outboxMessage, Http::STATUS_CREATED), $actual);
 	}
@@ -436,7 +439,7 @@ final class OutboxControllerTest extends TestCase {
 				$calls[] = 'restoreDraftLabel';
 				$message->setGovernanceSourceRefs('ref');
 			});
-		$this->service->expects(self::once())
+		$this->draftsService->expects(self::once())
 			->method('handleDraft')
 			->with($account, 7)
 			->willReturnCallback(static function () use (&$calls): void {

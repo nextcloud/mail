@@ -15,26 +15,21 @@ use OCA\Mail\Db\LocalMessageMapper;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Recipient;
-use OCA\Mail\Events\DraftMessageCreatedEvent;
-use OCA\Mail\Events\DraftSavedEvent;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\Attachment\AttachmentService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
-use OCP\EventDispatcher\IEventDispatcher;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
 class DraftsService {
-	private IEventDispatcher $eventDispatcher;
 	private ITimeFactory $time;
 
 	public function __construct(
 		private LocalMessageMapper $mapper,
 		private AttachmentService $attachmentService,
-		IEventDispatcher $eventDispatcher,
 		private ProtocolFactory $protocolFactory,
 		private MailManager $mailManager,
 		private MailboxMapper $mailboxMapper,
@@ -42,7 +37,6 @@ class DraftsService {
 		private AccountService $accountService,
 		ITimeFactory $time,
 	) {
-		$this->eventDispatcher = $eventDispatcher;
 		$this->time = $time;
 	}
 
@@ -136,7 +130,27 @@ class DraftsService {
 
 	public function handleDraft(Account $account, int $draftId): void {
 		$message = $this->mailManager->getMessage($account->getUserId(), $draftId);
-		$this->eventDispatcher->dispatchTyped(new DraftMessageCreatedEvent($account, $message));
+		$draftsMailboxId = $account->getMailAccount()->getDraftsMailboxId();
+		if ($draftsMailboxId === null) {
+			$this->logger->warning("Account has no drafts mailbox set, can't delete the draft");
+			return;
+		}
+		// A UID is only unique within its mailbox and could match an unrelated message in the drafts mailbox
+		if ($message->getMailboxId() !== $draftsMailboxId) {
+			$this->logger->info('Not deleting the draft because it is not in the drafts mailbox', [
+				'messageId' => $message->getId(),
+				'mailboxId' => $message->getMailboxId(),
+			]);
+			return;
+		}
+
+		try {
+			$draftsMailbox = $this->mailManager->getMailbox($account->getUserId(), $draftsMailboxId);
+			$this->mailManager->purgeMessages($account, $draftsMailbox, $message);
+		} catch (ClientException|ServiceException $e) {
+			// The message can still be saved if the old draft is left behind
+			$this->logger->error('Could not delete draft', ['exception' => $e]);
+		}
 	}
 
 	/**
@@ -154,7 +168,6 @@ class DraftsService {
 			$this->mapper->update($message);
 			throw $e;
 		}
-		$this->eventDispatcher->dispatchTyped(new DraftSavedEvent($account, null));
 		$this->attachmentService->deleteLocalMessageAttachments($account->getUserId(), $message->getId());
 		$this->mapper->deleteWithRecipients($message);
 	}
