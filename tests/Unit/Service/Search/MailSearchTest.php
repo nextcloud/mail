@@ -27,6 +27,8 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use PHPUnit\Framework\MockObject\MockObject;
 
 final class MailSearchTest extends TestCase {
+	private const NOW = 1_000_000;
+
 	private FilterStringParser&MockObject $filterStringParser;
 
 	/** @var MailSearch */
@@ -78,7 +80,7 @@ final class MailSearchTest extends TestCase {
 		);
 	}
 
-	public function testFindMessagesLocked(): void {
+	public function testFindMessagesNotCachedAndLocked(): void {
 		$account = $this->createStub(Account::class);
 		$mailbox = new Mailbox();
 		$mailbox->setSyncNewLock(123);
@@ -96,15 +98,59 @@ final class MailSearchTest extends TestCase {
 		);
 	}
 
+	public function testFindMessagesNotCachedWithAnExpiredLock(): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = new Mailbox();
+		$mailbox->setSyncNewLock(self::NOW - Mailbox::LOCK_TIMEOUT);
+		$this->timeFactory->method('getTime')->willReturn(self::NOW);
+		$this->expectException(MailboxNotCachedException::class);
+
+		$this->search->findMessages($account, $mailbox, IMailSearch::ORDER_NEWEST_FIRST, null, null, null, null, null);
+	}
+
+	public function testFindMessagesOfACachedMailboxWhileItSyncs(): void {
+		$account = $this->createStub(Account::class);
+		$account->method('getUserId')->willReturn('admin');
+		$mailbox = $this->createCachedMailbox();
+		$mailbox->setSyncNewLock(self::NOW);
+		$this->timeFactory->method('getTime')->willReturn(self::NOW);
+		$message = new Message();
+		$this->messageMapper->method('findByIds')->willReturn([$message]);
+		$this->previewEnhancer->method('process')->willReturnArgument(2);
+
+		$messages = $this->search->findMessages($account, $mailbox, IMailSearch::ORDER_NEWEST_FIRST, null, null, null, null, null);
+
+		$this->assertSame([$message], $messages);
+	}
+
+	public static function provideCacheResetsWhileListing(): \Iterator {
+		yield 'reset still holds the lock' => [self::NOW, MailboxLockedException::class];
+		yield 'cache cleared and unlocked' => [null, MailboxNotCachedException::class];
+	}
+
+	/**
+	 * @dataProvider provideCacheResetsWhileListing
+	 * @param class-string<\Throwable> $exception
+	 */
+	public function testFindMessagesWhileASyncResetsTheCache(?int $lock, string $exception): void {
+		$account = $this->createStub(Account::class);
+		$account->method('getUserId')->willReturn('admin');
+		$reloaded = new Mailbox();
+		$reloaded->setSyncNewLock($lock);
+		$mailbox = $this->createCachedMailbox($reloaded);
+		$this->timeFactory->method('getTime')->willReturn(self::NOW);
+		$this->previewEnhancer->expects($this->once())->method('process')->willReturnArgument(2);
+		$this->expectException($exception);
+
+		$this->search->findMessages($account, $mailbox, IMailSearch::ORDER_NEWEST_FIRST, null, null, null, null, null);
+	}
+
 	public function testNoFindMessages(): void {
 		$account = $this->createMock(Account::class);
 		$account->expects($this->once())
 			->method('getUserId')
 			->willReturn('admin');
-		$mailbox = new Mailbox();
-		$mailbox->setSyncNewToken('abc');
-		$mailbox->setSyncChangedToken('def');
-		$mailbox->setSyncVanishedToken('ghi');
+		$mailbox = $this->createCachedMailbox();
 
 		$messages = $this->search->findMessages(
 			$account,
@@ -125,10 +171,7 @@ final class MailSearchTest extends TestCase {
 		$account->expects($this->once())
 			->method('getUserId')
 			->willReturn('admin');
-		$mailbox = new Mailbox();
-		$mailbox->setSyncNewToken('abc');
-		$mailbox->setSyncChangedToken('def');
-		$mailbox->setSyncVanishedToken('ghi');
+		$mailbox = $this->createCachedMailbox();
 		$query = new SearchQuery();
 		$query->addFlag(Flag::is(Flag::SEEN));
 		$this->filterStringParser->expects($this->once())
@@ -170,10 +213,7 @@ final class MailSearchTest extends TestCase {
 		$account->expects($this->once())
 			->method('getUserId')
 			->willReturn('admin');
-		$mailbox = new Mailbox();
-		$mailbox->setSyncNewToken('abc');
-		$mailbox->setSyncChangedToken('def');
-		$mailbox->setSyncVanishedToken('ghi');
+		$mailbox = $this->createCachedMailbox();
 		$query = new SearchQuery();
 		$query->addBody('my');
 		$query->addBody('search');
@@ -216,10 +256,7 @@ final class MailSearchTest extends TestCase {
 	public function testFindMessagesFlagsThreadsWithUnreadMessagesInTheThreadedView(): void {
 		$account = $this->createMock(Account::class);
 		$account->method('getUserId')->willReturn('admin');
-		$mailbox = new Mailbox();
-		$mailbox->setSyncNewToken('abc');
-		$mailbox->setSyncChangedToken('def');
-		$mailbox->setSyncVanishedToken('ghi');
+		$mailbox = $this->createCachedMailbox();
 		$this->filterStringParser->method('parse')->willReturn(new SearchQuery());
 		$found = [$this->createMock(Message::class)];
 		$flagged = [$this->createMock(Message::class), $this->createMock(Message::class)];
@@ -241,10 +278,7 @@ final class MailSearchTest extends TestCase {
 	public function testFindMessagesDoesNotLookUpThreadsInTheSingletonView(): void {
 		$account = $this->createMock(Account::class);
 		$account->method('getUserId')->willReturn('admin');
-		$mailbox = new Mailbox();
-		$mailbox->setSyncNewToken('abc');
-		$mailbox->setSyncChangedToken('def');
-		$mailbox->setSyncVanishedToken('ghi');
+		$mailbox = $this->createCachedMailbox();
 		$this->filterStringParser->method('parse')->willReturn(new SearchQuery());
 		$found = [$this->createMock(Message::class)];
 		$this->messageMapper->method('findByIds')->willReturn($found);
@@ -260,10 +294,7 @@ final class MailSearchTest extends TestCase {
 	public function testFindMessagesMatchesUnreadThreads(): void {
 		$account = $this->createMock(Account::class);
 		$account->method('getUserId')->willReturn('admin');
-		$mailbox = new Mailbox();
-		$mailbox->setSyncNewToken('abc');
-		$mailbox->setSyncChangedToken('def');
-		$mailbox->setSyncVanishedToken('ghi');
+		$mailbox = $this->createCachedMailbox();
 		$query = new SearchQuery();
 		$this->filterStringParser->method('parse')->willReturn($query);
 		$this->messageMapper->expects($this->once())
@@ -280,10 +311,7 @@ final class MailSearchTest extends TestCase {
 	public function testFindMessagesWithBodySearchMatchesUnreadThreads(): void {
 		$account = $this->createMock(Account::class);
 		$account->method('getUserId')->willReturn('admin');
-		$mailbox = new Mailbox();
-		$mailbox->setSyncNewToken('abc');
-		$mailbox->setSyncChangedToken('def');
-		$mailbox->setSyncVanishedToken('ghi');
+		$mailbox = $this->createCachedMailbox();
 		$query = new SearchQuery();
 		$query->addBody('text');
 		$this->filterStringParser->method('parse')->willReturn($query);
@@ -302,10 +330,7 @@ final class MailSearchTest extends TestCase {
 	public function testFindMessagesWithoutUnreadThreadsForOtherCallers(): void {
 		$account = $this->createMock(Account::class);
 		$account->method('getUserId')->willReturn('admin');
-		$mailbox = new Mailbox();
-		$mailbox->setSyncNewToken('abc');
-		$mailbox->setSyncChangedToken('def');
-		$mailbox->setSyncVanishedToken('ghi');
+		$mailbox = $this->createCachedMailbox();
 		$query = new SearchQuery();
 		$this->filterStringParser->method('parse')->willReturn($query);
 		$this->messageMapper->expects($this->once())
@@ -317,5 +342,18 @@ final class MailSearchTest extends TestCase {
 		$this->previewEnhancer->method('process')->willReturnArgument(2);
 
 		$this->search->findMessages($account, $mailbox, 'DESC', 'is:unread', null, null, null, IMailSearch::VIEW_THREADED);
+	}
+
+	/**
+	 * Creates a cached mailbox that MailManager loads again as is, or as $reloaded
+	 */
+	private function createCachedMailbox(?Mailbox $reloaded = null): Mailbox {
+		$mailbox = new Mailbox();
+		$mailbox->setId(10);
+		$mailbox->setSyncNewToken('abc');
+		$mailbox->setSyncChangedToken('def');
+		$mailbox->setSyncVanishedToken('ghi');
+		$this->mailManager->method('getMailbox')->with('admin', 10)->willReturn($reloaded ?? $mailbox);
+		return $mailbox;
 	}
 }

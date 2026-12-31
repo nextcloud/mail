@@ -417,6 +417,7 @@ OC.L10N.register(
     "Help" : "Помощ",
     "contains" : "съдържа",
     "matches" : "съвпадения",
+    "is not" : "не е",
     "does not match" : "не съвпада",
     "Actions" : "Действия",
     "Priority" : "Приоритет",

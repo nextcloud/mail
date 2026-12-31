@@ -370,6 +370,8 @@ OC.L10N.register(
     "Place signature above quoted text" : "Colocar firma sobre el texto citado",
     "Message source" : "Origen del mensaje",
     "An error occurred, unable to rename the tag." : "Ocurrió un error, no se pudo cambiar el nombre de la etiqueta.",
+    "Change tag color" : "Cambiar color de etiqueta",
+    "Tag name" : "Nombre de la etiqueta",
     "Edit" : "Editar",
     "An error occurred, unable to create the tag." : "Ocurrió un error, no se pudo crear la etiqueta.",
     "Add tag" : "Agregar etiqueta",

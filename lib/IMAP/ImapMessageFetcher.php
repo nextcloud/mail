@@ -32,6 +32,7 @@ use OCA\Mail\Service\Html;
 use OCA\Mail\Service\PhishingDetection\PhishingDetectionService;
 use OCA\Mail\Service\SmimeService;
 use OCP\AppFramework\Db\DoesNotExistException;
+use function mb_scrub;
 use function str_starts_with;
 use function strtolower;
 
@@ -61,6 +62,7 @@ class ImapMessageFetcher {
 	private bool $hasDkimSignature = false;
 	private bool $hasAiGeneratedHeader = false;
 	private ?string $governanceDraftHeader = null;
+	private ?string $governanceHeader = null;
 	private array $phishingDetails = [];
 	private ?string $unsubscribeUrl = null;
 	private bool $isOneClickUnsubscribe = false;
@@ -258,7 +260,7 @@ class ImapMessageFetcher {
 
 		return new IMAPMessage(
 			$this->uid,
-			$messageId->ids[0] ?? '',
+			mb_scrub($messageId->ids[0] ?? '', 'UTF-8'),
 			$fetch->getFlags(),
 			AddressList::fromHorde($envelope->from),
 			AddressList::fromHorde($envelope->to),
@@ -282,13 +284,14 @@ class ImapMessageFetcher {
 			$this->unsubscribeUrl,
 			$this->isOneClickUnsubscribe,
 			$this->unsubscribeMailto,
-			$inReplyTo->ids[0] ?? '',
+			mb_scrub($inReplyTo->ids[0] ?? '', 'UTF-8'),
 			$isEncrypted,
 			$isSigned,
 			$signatureIsValid,
 			$this->htmlService, // TODO: drop the html service dependency
 			$this->isPgpMimeEncrypted,
 			$this->governanceDraftHeader,
+			$this->governanceHeader,
 		);
 	}
 
@@ -571,7 +574,7 @@ class ImapMessageFetcher {
 
 		$references = $parsedHeaders->getHeader('references');
 		if ($references !== null) {
-			$this->rawReferences = $references->value_single;
+			$this->rawReferences = mb_scrub($references->value_single, 'UTF-8');
 		}
 
 		$dispositionNotificationTo = $parsedHeaders->getHeader('disposition-notification-to');
@@ -585,6 +588,7 @@ class ImapMessageFetcher {
 		$aiGeneratedHeader = $parsedHeaders->getHeader(LocalMessage::HEADER_AI_GENERATED);
 		$this->hasAiGeneratedHeader = $aiGeneratedHeader !== null && trim($aiGeneratedHeader->value_single) === '1';
 		$this->governanceDraftHeader = $parsedHeaders->getHeader(GovernanceLabelService::DRAFT_HEADER)?->value_single;
+		$this->governanceHeader = $parsedHeaders->getHeader(GovernanceLabelService::HEADER)?->value_single;
 
 		if ($this->runPhishingCheck) {
 			$this->phishingDetails = $this->phishingDetectionService->checkHeadersForPhishing($this->userId, $parsedHeaders, $fetch->getFlags(), $this->hasHtmlMessage, $this->htmlMessage);

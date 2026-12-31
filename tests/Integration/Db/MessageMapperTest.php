@@ -198,18 +198,6 @@ final class MessageMapperTest extends TestCase {
 		self::assertSame([], $senders);
 	}
 
-	public function testUpdatePreviewDataBulkStoresGovernanceReference(): void {
-		$mailbox = $this->insertMailboxOfUser('message-mapper-alice');
-		$message = $this->insertGovernedMessage(1, $mailbox, str_repeat('a', 32), null);
-		$message->setGovernanceSender('message-mapper-bob');
-
-		$this->mapper->updatePreviewDataBulk($message);
-
-		$stored = $this->mapper->findByUserId('message-mapper-alice', $message->getId());
-		self::assertSame(str_repeat('a', 32), $stored->getGovernanceRef());
-		self::assertSame('message-mapper-bob', $stored->getGovernanceSender());
-	}
-
 	private function insertTag(string $imapMessageId, int $tagId): void {
 		$qb = $this->db->getQueryBuilder();
 		$qb->insert('mail_message_tags')

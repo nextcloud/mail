@@ -267,6 +267,53 @@ final class HtmlTest extends TestCase {
 		yield 'version gate' => ['<![if gte mso 9]>'];
 	}
 
+	/**
+	 * @dataProvider conditionalStyleBlocksProvider
+	 */
+	public function testSanitizeHtmlMailBodyHandlesConditionalStyleBlocks(
+		string $opening,
+		string $closing,
+		bool $visible,
+	): void {
+		$urlGenerator = $this->createStub(IURLGenerator::class);
+		$request = $this->createStub(IRequest::class);
+		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
+
+		$mailBody = <<<HTML
+			<style>.normal-before { color: red; }</style>
+			$opening
+			<style>table td { font-size: 1px; line-height: 1px; }</style>
+			<p>Conditional content</p>
+			$closing
+			<style>.normal-after { color: blue; }</style>
+			<p>Visible message</p>
+			HTML;
+
+		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->logger);
+		$result = $html->sanitizeHtmlMailBody(42, $mailBody, []);
+
+		self::assertStringContainsString('.normal-before', $result);
+		self::assertStringContainsString('.normal-after', $result);
+		self::assertStringContainsString('Visible message', $result);
+
+		if ($visible) {
+			self::assertStringContainsString('line-height: 1px', $result);
+			self::assertStringContainsString('Conditional content', $result);
+		} else {
+			self::assertStringNotContainsString('line-height: 1px', $result);
+			self::assertStringNotContainsString('Conditional content', $result);
+		}
+	}
+
+	public function conditionalStyleBlocksProvider(): \Iterator {
+		yield 'hidden MSO' => ['<!--[if mso]>', '<![endif]-->', false];
+		yield 'hidden version gate' => ['<!--[if gte mso 9]>', '<![endif]-->', false];
+		yield 'hidden uppercase' => ['<!--[IF MSO]>', '<![ENDIF]-->', false];
+		yield 'revealed comment' => ['<!--[if !mso]><!-->', '<!--<![endif]-->', true];
+		yield 'revealed comment with space' => ['<!--[if !mso]><!-- -->', '<!--<![endif]-->', true];
+		yield 'revealed markers' => ['<![if !mso]>', '<![endif]>', true];
+	}
+
 	public function testSanitizeStyleSheet(): void {
 		$blockedUrl = '/apps/mail/img/blocked-image.png';
 		$urlGenerator = self::createMock(IURLGenerator::class);
@@ -631,5 +678,41 @@ final class HtmlTest extends TestCase {
 		$sanitized = $html->sanitizeHtmlMailBody(1, '<img src="notes://server/image.png">', []);
 
 		self::assertStringNotContainsString('notes:', $sanitized);
+	}
+
+	/**
+	 * @dataProvider schemelessHrefProvider
+	 */
+	public function testSanitizeHtmlMailBodyResolvesSchemelessHref(string $href, string $expected): void {
+		$result = $this->sanitizeMailBody("<a href=\"$href\">link</a>");
+
+		$this->assertStringContainsString("href=\"$expected\"", $result);
+	}
+
+	public static function schemelessHrefProvider(): \Iterator {
+		yield 'domain with path and query' => ['www.example.com/unsubscribe?token=abc', 'https://www.example.com/unsubscribe?token=abc'];
+		yield 'bare domain' => ['www.example.com', 'https://www.example.com'];
+		yield 'internationalized domain' => ['bücher.de/x', 'https://xn--bcher-kva.de/x'];
+		yield 'userinfo in first segment' => ['trusted.example@other.example/path', 'trusted.example@other.example/path'];
+		yield 'relative path' => ['unsubscribe/confirm', 'unsubscribe/confirm'];
+		yield 'absolute path' => ['/unsubscribe', '/unsubscribe'];
+		yield 'fragment only' => ['#section', '#section'];
+		yield 'query only' => ['?token=abc', '?token=abc'];
+	}
+
+	public function testSanitizeHtmlMailBodyProxiesSchemelessImage(): void {
+		$urlGenerator = $this->createStub(IURLGenerator::class);
+		$urlGenerator->method('linkToRoute')->willReturn('/apps/mail/proxy?id=42&hmac=abc');
+		$request = $this->createStub(IRequest::class);
+		$hmacGenerator = $this->createMock(ProxyHmacGenerator::class);
+		$hmacGenerator->expects(self::once())
+			->method('generate')
+			->with(42, 'https://www.example.com/logo.png')
+			->willReturn('abc');
+
+		$html = new Html($urlGenerator, $request, $hmacGenerator, $this->logger);
+		$result = $html->sanitizeHtmlMailBody(42, '<img src="www.example.com/logo.png" alt="">', []);
+
+		$this->assertStringContainsString('src=https%3A%2F%2Fwww.example.com%2Flogo.png', $result);
 	}
 }

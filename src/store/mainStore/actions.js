@@ -5,7 +5,6 @@
 
 import { showConfirmation, showError, TOAST_DEFAULT_TIMEOUT } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
-import DOMPurify from 'dompurify'
 import escapeRegExp from 'lodash/fp/escapeRegExp.js'
 import flatMapDeep from 'lodash/fp/flatMapDeep.js'
 import isEqual from 'lodash/fp/isEqual.js'
@@ -128,12 +127,14 @@ import {
 	priorityImportantQuery,
 	priorityOtherQuery,
 } from '../../util/priorityInbox.js'
+import { sanitizeQuotedHtml } from '../../util/sanitizeQuotedHtml.js'
 import { isExposedTag } from '../../util/tag.js'
 import { wait } from '../../util/wait.js'
 import {
 	FOLLOW_UP_MAILBOX_ID,
 	FOLLOW_UP_TAG_LABEL,
 	PAGE_SIZE,
+	PRIORITY_INBOX_ID,
 	UNIFIED_ACCOUNT_ID,
 	UNIFIED_INBOX_ID,
 } from '../constants.js'
@@ -240,6 +241,24 @@ export default function mainStoreActions() {
 					value: newValue.value,
 				})
 			})
+		},
+		/**
+		 * Switch the composer size and save it on the server.
+		 * The new size is stored right away. If saving fails, the previous size is
+		 * restored. Callers must not start a second save while one is running.
+		 *
+		 * @param {'normal'|'large'} size the composer size to switch to
+		 */
+		async saveModalSize(size) {
+			const key = 'modal-size'
+			const previous = this.getPreference(key)
+			this.savePreferenceMutation({ key, value: size })
+			try {
+				await handleHttpAuthErrors(() => savePreference(key, size))
+			} catch (error) {
+				this.savePreferenceMutation({ key, value: previous })
+				throw error
+			}
 		},
 		async fetchAccounts() {
 			return handleHttpAuthErrors(async () => {
@@ -721,6 +740,9 @@ export default function mainStoreActions() {
 						message,
 						isAiGenerated: data.isAiGenerated ?? message.hasAiGeneratedHeader ?? false,
 						attachments: this.prepareAttachments(message, true),
+					}
+					if (data.draftId !== undefined && data.inReplyTo) {
+						data.inReplyToMessageId = data.inReplyTo
 					}
 					if (data.draftId !== undefined && message.governanceDraftLabel) {
 						data.governanceLabelId = message.governanceDraftLabel.id
@@ -2722,6 +2744,19 @@ export default function mainStoreActions() {
 		getPreference(key, def) {
 			return defaultTo(def, this.preferences[key])
 		},
+		isPriorityInboxShown() {
+			return this.getPreference('priority-inbox', 'true') !== 'false'
+		},
+		getDefaultMailboxId() {
+			if (this.isPriorityInboxShown()) {
+				return PRIORITY_INBOX_ID
+			}
+			const accounts = this.getAccounts.filter((account) => account.id !== UNIFIED_ACCOUNT_ID)
+			if (accounts.length !== 1) {
+				return UNIFIED_INBOX_ID
+			}
+			return this.getInbox(accounts[0].id)?.databaseId ?? UNIFIED_INBOX_ID
+		},
 		getAccount(id) {
 			return this.accountsUnmapped[id]
 		},
@@ -2729,7 +2764,11 @@ export default function mainStoreActions() {
 			return this.mailboxes[id]
 		},
 		getMailboxes(accountId) {
-			return this.accountsUnmapped[accountId].mailboxes.map((id) => this.mailboxes[id])
+			const ids = this.accountsUnmapped[accountId].mailboxes
+			const shownIds = accountId === UNIFIED_ACCOUNT_ID && !this.isPriorityInboxShown()
+				? ids.filter((id) => id !== PRIORITY_INBOX_ID)
+				: ids
+			return shownIds.map((id) => this.mailboxes[id])
 		},
 		* getRecursiveMailboxIterator(accountId) {
 			const iterate = function* (store, mailboxes) {
@@ -2857,9 +2896,7 @@ export default function mainStoreActions() {
 				const body = await handleHttpAuthErrors(async () => {
 					return await fetchMessageHtmlBody(id)
 				})
-				return DOMPurify.sanitize(body, {
-					FORBID_TAGS: ['style'],
-				})
+				return sanitizeQuotedHtml(body)
 			} catch (error) {
 				if (error.response?.status === 404) {
 					showError(t('mail', 'Sorry, the message could not be loaded. The draft may no longer exist. Please refresh the page and try again.'), { timeout: TOAST_DEFAULT_TIMEOUT * 2 })

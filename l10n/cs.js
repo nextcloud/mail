@@ -716,6 +716,7 @@ OC.L10N.register(
     "Enter sender" : "Zadejte odesilatele",
     "Enter recipient" : "Zadejte příjemce",
     "is exactly" : "je přesně",
+    "is not" : "není",
     "does not contain" : "neobsahuje",
     "does not match" : "neodpovídá",
     "Conditions" : "Podmínky",
