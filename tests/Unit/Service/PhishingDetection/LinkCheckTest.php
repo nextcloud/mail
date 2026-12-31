@@ -88,4 +88,36 @@ final class LinkCheckTest extends TestCase {
 
 		$this->assertFalse($result->isPhishing());
 	}
+
+	public function testLinkTextWithoutWwwReturnsSafe(): void {
+		$html = '<html><body><a href="https://www.example.com/">example.com</a></body></html>';
+
+		$result = $this->check->run($html);
+
+		$this->assertFalse($result->isPhishing());
+	}
+
+	public function testHrefWithoutWwwReturnsSafe(): void {
+		$html = '<html><body><a href="https://example.com/">www.example.com</a></body></html>';
+
+		$result = $this->check->run($html);
+
+		$this->assertFalse($result->isPhishing());
+	}
+
+	public function testOtherSubdomainReturnsWarning(): void {
+		$html = '<html><body><a href="https://login.example.com/">example.com</a></body></html>';
+
+		$result = $this->check->run($html);
+
+		$this->assertTrue($result->isPhishing());
+	}
+
+	public function testWwwOfAnotherDomainReturnsWarning(): void {
+		$html = '<html><body><a href="https://www.malicious.com/">example.com</a></body></html>';
+
+		$result = $this->check->run($html);
+
+		$this->assertTrue($result->isPhishing());
+	}
 }
