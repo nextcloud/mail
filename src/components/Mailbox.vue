@@ -34,6 +34,7 @@
 			:skipTransition="skipListTransition"
 			:groupByDate="groupByDate"
 			@delete="onDelete"
+			@archive="onArchive"
 			@move="onMove"
 			@loadMore="loadMore" />
 	</div>

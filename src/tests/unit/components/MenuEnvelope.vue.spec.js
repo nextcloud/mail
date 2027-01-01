@@ -7,6 +7,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import MenuEnvelope from '../../../components/MenuEnvelope.vue'
 import useMainStore from '../../../store/mainStore.js'
 
+vi.mock('@nextcloud/dialogs')
+
 describe('MenuEnvelope', () => {
 	let store
 
@@ -19,6 +21,19 @@ describe('MenuEnvelope', () => {
 	})
 
 	const isJunk = (envelope) => MenuEnvelope.computed.isJunk.call({ mainStore: store, envelope })
+
+	it('requests navigation when snoozing a message', async () => {
+		const context = {
+			mainStore: { snoozeMessage: vi.fn() },
+			account: { snoozeMailboxId: 5 },
+			envelope: { databaseId: 3 },
+			$emit: vi.fn(),
+		}
+
+		await MenuEnvelope.methods.onSnooze.call(context, 1692200926180)
+
+		expect(context.$emit).toHaveBeenCalledWith('delete', 3)
+	})
 
 	it('treats an unflagged message in the junk mailbox as junk', () => {
 		const envelope = { accountId: 42, mailboxId: 5, flags: { $junk: false } }

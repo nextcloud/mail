@@ -1423,6 +1423,8 @@ export default {
 				await this.mainStore.createAndSetSnoozeMailbox(this.account)
 			}
 
+			this.$emit('delete', this.data.databaseId)
+
 			try {
 				if (this.layoutMessageViewThreaded) {
 					await this.mainStore.snoozeThread({

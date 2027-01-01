@@ -5,6 +5,7 @@
 
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import Envelope from '../../../components/Envelope.vue'
 import ErrorMessage from '../../../components/Error.vue'
 import Mailbox from '../../../components/Mailbox.vue'
 import MailboxLockedError from '../../../errors/MailboxLockedError.js'
@@ -48,7 +49,7 @@ describe('Mailbox', () => {
 		vi.restoreAllMocks()
 	})
 
-	function mountMailbox({ threadId, envelopeList, bus, ...props } = {}) {
+	function mountMailbox({ threadId, envelopeList, bus, stubs, ...props } = {}) {
 		if (envelopeList) {
 			store.getEnvelopes = vi.fn().mockReturnValue(envelopeList)
 		}
@@ -63,6 +64,7 @@ describe('Mailbox', () => {
 			},
 			global: {
 				mixins: [Nextcloud],
+				stubs,
 				mocks: {
 					// Route params are strings in the real app
 					$route: { params: { mailboxId: 22, threadId } },
@@ -705,6 +707,18 @@ describe('Mailbox', () => {
 			}))
 			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
 				params: expect.objectContaining({ threadId: 4 }),
+			}))
+		})
+	})
+
+	describe('onArchive', () => {
+		it('navigates to the envelope below', () => {
+			const view = mountMailbox({ threadId: '1', envelopeList: envelopes, stubs: { EnvelopeList: false } })
+
+			view.findComponent(Envelope).vm.$emit('archive', 1)
+
+			expect(view.vm.$router.push).toHaveBeenCalledWith(expect.objectContaining({
+				params: expect.objectContaining({ threadId: 2 }),
 			}))
 		})
 	})
