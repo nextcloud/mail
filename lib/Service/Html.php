@@ -10,6 +10,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Service;
 
+use Art4\UrlLinker\UrlLinker;
 use HTMLPurifier;
 use HTMLPurifier_Config;
 use HTMLPurifier_HTMLDefinition;
@@ -35,7 +36,6 @@ use Sabberworm\CSS\Parser;
 use Sabberworm\CSS\Parsing\SourceException;
 use Sabberworm\CSS\Value\CSSString;
 use Sabberworm\CSS\Value\URL;
-use Youthweb\UrlLinker\UrlLinker;
 
 require_once __DIR__ . '/../../vendor/cerdic/css-tidy/class.csstidy.php';
 
