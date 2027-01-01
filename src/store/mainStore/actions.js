@@ -720,6 +720,9 @@ export default function mainStoreActions() {
 						isAiGenerated: data.isAiGenerated ?? message.hasAiGeneratedHeader ?? false,
 						attachments: this.prepareAttachments(message, true),
 					}
+					if (data.draftId !== undefined && data.inReplyTo) {
+						data.inReplyToMessageId = data.inReplyTo
+					}
 
 					// Fetch and transform the body into a rich text object
 					if (message.hasHtmlBody) {
