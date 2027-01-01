@@ -64,17 +64,19 @@
 				type="error"
 				:text="errorMessage" />
 
-			<NcButton
-				variant="primary"
-				type="submit"
-				:aria-label="t('mail', 'Save autoresponder')"
-				:disabled="loading || !valid">
-				<template #icon>
-					<NcLoadingIcon v-if="loading" />
-					<CheckIcon v-else :size="20" />
-				</template>
-				{{ t('mail', 'Save autoresponder') }}
-			</NcButton>
+			<div class="mail-button-row">
+				<NcButton
+					variant="primary"
+					type="submit"
+					:aria-label="t('mail', 'Save autoresponder')"
+					:disabled="loading || !valid">
+					<template #icon>
+						<NcLoadingIcon v-if="loading" />
+						<CheckIcon v-else :size="20" />
+					</template>
+					{{ t('mail', 'Save autoresponder') }}
+				</NcButton>
+			</div>
 		</NcFormGroup>
 	</form>
 </template>

@@ -13,105 +13,122 @@
 		@update:open="onClose">
 		<NcAppSettingsSection
 			id="alias-settings"
-			key="alias-settings"
 			:name="t('mail', 'Aliases')">
 			<AliasSettings :account="account" @renamePrimaryAlias="scrollToAccountSettings" />
 		</NcAppSettingsSection>
+
 		<NcAppSettingsSection
 			id="certificate-settings"
-			key="certificate-settings"
 			:name="t('mail', 'Alias to S/MIME certificate mapping')">
 			<CertificateSettings :account="account" />
 		</NcAppSettingsSection>
-		<NcAppSettingsSection id="writing-mode" key="writing-mode" :name="t('mail', 'Writing mode')">
-			<p class="settings-hint">
-				{{ t('mail', 'Preferred writing mode for new messages and replies.') }}
-			</p>
-			<EditorSettings :account="account" />
+
+		<NcAppSettingsSection
+			id="writing-mode"
+			:name="t('mail', 'Writing mode')"
+			:description="t('mail', 'Preferred writing mode for new messages and replies.')">
+			<NcRadioGroup
+				:label="t('mail', 'Writing mode')"
+				:hideLabel="true"
+				:modelValue="account.editorMode"
+				@update:modelValue="(value) => onToggleSetting('editorMode', value)">
+				<NcRadioGroupButton
+					:label="t('mail', 'Plain text')"
+					value="plaintext"
+					:disabled="loadingToggle.editorMode" />
+				<NcRadioGroupButton
+					:label="t('mail', 'Rich text')"
+					value="richtext"
+					:disabled="loadingToggle.editorMode" />
+			</NcRadioGroup>
 		</NcAppSettingsSection>
-		<NcAppSettingsSection id="signature" key="signature" :name="t('mail', 'Signature')">
-			<p class="settings-hint">
-				{{ t('mail', 'A signature is added to the text of new messages and replies.') }}
-			</p>
+
+		<NcAppSettingsSection
+			id="signature"
+			:name="t('mail', 'Signature')"
+			:description="t('mail', 'A signature is added to the text of new messages and replies.')">
 			<SignatureSettings :account="account" />
 		</NcAppSettingsSection>
-		<NcAppSettingsSection id="default-folders" key="default-folders" :name=" t('mail', 'Default folders')">
-			<p class="settings-hint">
-				{{
-					t('mail', 'The folders to use for drafts, sent messages, deleted messages, archived messages and junk messages.')
-				}}
-			</p>
+
+		<NcAppSettingsSection
+			id="default-folders"
+			:name=" t('mail', 'Default folders')"
+			:description="t('mail', 'The folders to use for drafts, sent messages, deleted messages, archived messages and junk messages.')">
 			<AccountDefaultsSettings :account="account" />
 		</NcAppSettingsSection>
-		<NcAppSettingsSection id="trash-retention" key="trash-retention" :name=" t('mail', 'Automatic trash deletion')">
-			<p class="settings-hint">
-				{{ t('mail', 'Days after which messages in Trash will automatically be deleted:') }}
-			</p>
+
+		<NcAppSettingsSection
+			id="trash-retention"
+			:name=" t('mail', 'Automatic trash deletion')">
 			<TrashRetentionSettings :account="account" />
 		</NcAppSettingsSection>
+
 		<NcAppSettingsSection
 			v-if="account && !account.error"
 			id="out-of-office-replies"
-			key="out-of-office-replies"
 			:order="7"
-			:name="t('mail', 'Autoresponder')">
-			<p class="settings-hint">
-				{{ t('mail', 'Automated reply to incoming messages. If someone sends you several messages, this automated reply will be sent at most once every 4 days.') }}
-			</p>
+			:name="t('mail', 'Autoresponder')"
+			:description="t('mail', 'Automated reply to incoming messages. If someone sends you several messages, this automated reply will be sent at most once every 4 days.')">
 			<OutOfOfficeForm v-if="account.sieveEnabled" :account="account" />
 			<SieveDisabledHint v-else />
 		</NcAppSettingsSection>
+
 		<NcAppSettingsSection
 			v-if="account"
 			id="calendar-settings"
-			key="calendar-settings"
 			:order="8"
 			:name="t('mail', 'Calendar settings')">
 			<CalendarSettings :account="account" />
 		</NcAppSettingsSection>
+
 		<NcAppSettingsSection
 			v-if="account"
 			id="classification"
-			key="classification"
 			:name="t('mail', 'Classification settings')">
-			<NcCheckboxRadioSwitch
-				id="auto-classification-enabled"
-				:modelValue="account.classificationEnabled"
-				:disabled="loadingClassificationToggle"
-				@update:modelValue="onToggleClassification">
-				{{ t('mail', 'Enable mark as important classification') }}
-			</NcCheckboxRadioSwitch>
+			<NcFormBox>
+				<NcFormBoxSwitch
+					:label="t('mail', 'Enable mark as important classification')"
+					:modelValue="account.classificationEnabled"
+					:disabled="loadingToggle.classificationEnabled"
+					@update:modelValue="(toggle) => onToggleSetting('classificationEnabled', toggle)" />
+			</NcFormBox>
 		</NcAppSettingsSection>
+
 		<!-- TRANSLATORS: Settings for searching in a folder -->
-		<NcAppSettingsSection id="mailbox_search" key="mailbox_search" :name="t('mail', 'Folder search')">
-			<SearchSettings :account="account" />
+		<NcAppSettingsSection
+			id="mailbox_search"
+			:name="t('mail', 'Folder search')">
+			<NcFormBox>
+				<NcFormBoxSwitch
+					:label="t('mail', 'Enable mail body search')"
+					:modelValue="account.searchBody"
+					:disabled="loadingToggle.searchBody"
+					@update:modelValue="(toggle) => onToggleSetting('searchBody', toggle)" />
+			</NcFormBox>
 		</NcAppSettingsSection>
+
 		<NcAppSettingsSection
 			v-if="account"
 			id="quick-actions-settings"
-			key="quick-actions-settings"
 			:name="t('mail', 'Quick actions')">
 			<Settings :key="account.accountId" ref="quickActions" :account="account" />
 		</NcAppSettingsSection>
+
 		<NcAppSettingsSection
 			v-if="account && !account.error"
 			id="mail-filters"
-			key="mail-filters"
 			:order="12"
-			:name="t('mail', 'Filters')">
-			<p class="settings-hint">
-				{{ t('mail', 'Rules that are applied to incoming messages, for example to move them into a folder or flag them.') }}
-			</p>
+			:name="t('mail', 'Filters')"
+			:description="t('mail', 'Rules that are applied to incoming messages, for example to move them into a folder or flag them.')">
 			<div v-if="account.sieveEnabled" id="mail-filters">
 				<MailFilters :key="account.accountId" ref="mailFilters" :account="account" />
 			</div>
 			<SieveDisabledHint v-else />
 		</NcAppSettingsSection>
+
 		<NcAppSettingsSection
 			v-if="showServerSettings"
 			id="mail-server"
-			key="mail-server"
-			ref="mail-server"
 			:order="13"
 			:name="t('mail', 'Mail server')">
 			<div id="mail-settings">
@@ -123,10 +140,10 @@
 					:account="account" />
 			</div>
 		</NcAppSettingsSection>
+
 		<NcAppSettingsSection
 			v-if="account && !account.provisioningId"
 			id="sieve-settings"
-			key="sieve-settings"
 			:name="t('mail', 'Sieve server')">
 			<div id="sieve-settings">
 				<SieveAccountForm
@@ -135,10 +152,10 @@
 					:account="account" />
 			</div>
 		</NcAppSettingsSection>
+
 		<NcAppSettingsSection
 			v-if="canUseSieve"
 			id="sieve-filter"
-			key="sieve-filter"
 			:name="t('mail', 'Sieve script editor')">
 			<div id="sieve-filter">
 				<SieveFilterForm
@@ -154,19 +171,19 @@
 import { mapStores } from 'pinia'
 import NcAppSettingsDialog from '@nextcloud/vue/components/NcAppSettingsDialog'
 import NcAppSettingsSection from '@nextcloud/vue/components/NcAppSettingsSection'
-import NcButton from '@nextcloud/vue/components/NcButton'
-import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
+import NcFormBox from '@nextcloud/vue/components/NcFormBox'
+import NcFormBoxSwitch from '@nextcloud/vue/components/NcFormBoxSwitch'
+import NcRadioGroup from '@nextcloud/vue/components/NcRadioGroup'
+import NcRadioGroupButton from '@nextcloud/vue/components/NcRadioGroupButton'
 import AccountDefaultsSettings from '../components/AccountDefaultsSettings.vue'
 import AccountForm from '../components/AccountForm.vue'
 import AliasSettings from '../components/AliasSettings.vue'
-import EditorSettings from '../components/EditorSettings.vue'
 import SignatureSettings from '../components/SignatureSettings.vue'
 import CalendarSettings from './CalendarSettings.vue'
 import CertificateSettings from './CertificateSettings.vue'
 import MailFilters from './mailFilter/MailFilters.vue'
 import OutOfOfficeForm from './OutOfOfficeForm.vue'
 import Settings from './quickActions/Settings.vue'
-import SearchSettings from './SearchSettings.vue'
 import SieveAccountForm from './SieveAccountForm.vue'
 import SieveDisabledHint from './SieveDisabledHint.vue'
 import SieveFilterForm from './SieveFilterForm.vue'
@@ -183,19 +200,20 @@ export default {
 		SieveFilterForm,
 		AccountForm,
 		AliasSettings,
-		EditorSettings,
 		SignatureSettings,
 		NcAppSettingsDialog,
 		NcAppSettingsSection,
+		NcFormBox,
+		NcFormBoxSwitch,
+		NcRadioGroup,
+		NcRadioGroupButton,
 		AccountDefaultsSettings,
 		CalendarSettings,
 		OutOfOfficeForm,
 		CertificateSettings,
 		TrashRetentionSettings,
-		SearchSettings,
 		MailFilters,
 		Settings,
-		NcCheckboxRadioSwitch,
 	},
 
 	provide() {
@@ -226,7 +244,11 @@ export default {
 	data() {
 		return {
 			trapElements: [],
-			loadingClassificationToggle: false,
+			loadingToggle: {
+				editorMode: false,
+				classificationEnabled: false,
+				searchBody: false,
+			},
 		}
 	},
 
@@ -295,23 +317,16 @@ export default {
 			this.$emit('close')
 		},
 
-		async onToggleClassification(classificationEnabled) {
-			this.loadingClassificationToggle = true
-			await this.mainStore.patchAccount({ account: this.account, data: { classificationEnabled } })
-			this.loadingClassificationToggle = false
+		async onToggleSetting(setting, newValue) {
+			try {
+				this.loadingToggle[setting] = true
+				await this.mainStore.patchAccount({ account: this.account, data: { [setting]: newValue } })
+			} catch (error) {
+				logger.error('failed to update setting', { error })
+			} finally {
+				this.loadingToggle[setting] = false
+			}
 		},
 	},
 }
 </script>
-
-<style lang="scss" scoped>
-.settings-hint {
-	margin-top: calc(var(--default-grid-baseline) * -3);
-	margin-bottom: calc(var(--default-grid-baseline) * 2);
-	color: var(--color-text-maxcontrast);
-}
-
-.app-settings-section {
-	margin-bottom: calc(var(--default-grid-baseline) * 12);
-}
-</style>

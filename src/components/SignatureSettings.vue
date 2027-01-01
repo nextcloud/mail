@@ -4,10 +4,15 @@
 -->
 
 <template>
+	<NcFormBox>
+		<NcFormBoxSwitch
+			:label="t('mail', 'Place signature above quoted text')"
+			:modelValue="account.signatureAboveQuote"
+			:disabled="savingSignatureAbove"
+			@update:modelValue="onToggleSignatureAbove" />
+	</NcFormBox>
+
 	<div>
-		<NcCheckboxRadioSwitch v-model="signatureAboveQuote">
-			{{ t("mail", "Place signature above quoted text") }}
-		</NcCheckboxRadioSwitch>
 		<NcSelect
 			v-if="identities.length > 1"
 			:allowEmpty="false"
@@ -18,21 +23,21 @@
 			label="label"
 			trackBy="id"
 			@option:selected="changeIdentity" />
-		<!-- Added wrapper to give the signature editor a clear input-style border -->
-		<div class="signature-editor-wrapper">
-			<!-- Plugins are picked when the editor is created, so re-create it whenever html changes -->
-			<TextEditor
-				:key="allowHtml"
-				v-model="signature"
-				:html="allowHtml"
-				:placeholder="t('mail', 'Signature …')"
-				:bus="bus"
-				class="signature-editor-wrapper__editor" />
-		</div>
+
+		<!-- Plugins are picked when the editor is created, so re-create it whenever html changes -->
+		<TextEditor
+			:key="allowHtml"
+			v-model="signature"
+			:html="allowHtml"
+			:isBordered="true"
+			:placeholder="t('mail', 'Signature …')"
+			:bus="bus" />
+
 		<NcNoteCard v-if="isLargeSignature" type="warning">
 			<!-- TRANSLATORS: "It is added to every message" refers to the signature, not to the image -->
 			<p>{{ t('mail', 'This signature is larger than 2 MB, usually because an image is embedded in it. It is added to every message you send and may slow down the editor.') }}</p>
 		</NcNoteCard>
+
 		<NcNoteCard v-if="overridesPlainText" type="warning">
 			<!-- TRANSLATORS: "writing mode", "rich text" and "plain text" are labels of the Writing mode setting -->
 			<p>{{ t('mail', 'This signature contains images. New messages will use rich text, even though your writing mode is set to plain text.') }}</p>
@@ -65,7 +70,8 @@
 import mitt from 'mitt'
 import { mapStores } from 'pinia'
 import NcButton from '@nextcloud/vue/components/NcButton'
-import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
+import NcFormBox from '@nextcloud/vue/components/NcFormBox'
+import NcFormBoxSwitch from '@nextcloud/vue/components/NcFormBoxSwitch'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
@@ -83,7 +89,8 @@ export default {
 		NcNoteCard,
 		NcSelect,
 		NcButton,
-		NcCheckboxRadioSwitch,
+		NcFormBox,
+		NcFormBoxSwitch,
 		NcLoadingIcon,
 		IconCheck,
 	},
@@ -104,7 +111,7 @@ export default {
 			// Snapshot from the loaded signature: deleting the image while editing must
 			// not swap the editor under the cursor
 			signatureEnforcesHtml: false,
-			signatureAboveQuote: this.account.signatureAboveQuote,
+			savingSignatureAbove: false,
 		}
 	},
 
@@ -157,9 +164,15 @@ export default {
 		},
 	},
 
-	watch: {
-		async signatureAboveQuote(val, oldVal) {
+	beforeMount() {
+		this.changeIdentity(this.identities[0])
+	},
+
+	methods: {
+		async onToggleSignatureAbove(val) {
 			try {
+				this.savingSignatureAbove = true
+
 				await this.mainStore.patchAccount({
 					account: this.account,
 					data: {
@@ -169,16 +182,11 @@ export default {
 				logger.debug('signature above quoted updated to ' + val)
 			} catch (e) {
 				logger.error('could not update signature above quote', { e })
-				this.signatureAboveQuote = oldVal
+			} finally {
+				this.savingSignatureAbove = false
 			}
 		},
-	},
 
-	beforeMount() {
-		this.changeIdentity(this.identities[0])
-	},
-
-	methods: {
 		changeIdentity(identity) {
 			logger.debug('select identity', { identity })
 			this.identity = identity
@@ -224,44 +232,6 @@ export default {
 					throw error
 				})
 		},
-
 	},
 }
 </script>
-
-<style lang="scss" scoped>
-/* Wrapper to visually delimit the signature editor area from surrounding settings */
-.signature-editor-wrapper {
-	margin-top: 8px;
-	padding: 4px; /* room for focus ring */
-	border: 1px solid var(--color-border);
-	border-radius: var(--border-radius);
-	background: var(--color-main-background);
-	transition: border-color 120ms ease, box-shadow 120ms ease;
-
-	&:focus-within {
-		border-color: var(--color-primary-element);
-		box-shadow: 0 0 0 2px var(--color-primary-element-light);
-	}
-
-	&__editor {
-		/* remove internal border since wrapper provides it */
-		:deep(.ck.ck-editor__editable_inline) {
-			border: none !important;
-			box-shadow: none !important;
-			min-height: 120px;
-		}
-	}
-}
-
-/* it's a bit hard to make it work without this max-width in the modal because it overlaps with the sidebar of the modal */
-:deep(.ck.ck-toolbar-dropdown>.ck-dropdown__panel) {
-	max-width: 19vw;
-}
-@media only screen and (max-width: 580px) {
-	:deep(.ck.ck-toolbar-dropdown>.ck-dropdown__panel) {
-		max-width: 70vw;
-	}
-}
-
-</style>
