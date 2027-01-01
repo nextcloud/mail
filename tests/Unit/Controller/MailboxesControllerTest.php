@@ -23,10 +23,12 @@ use OCA\Mail\Folder;
 use OCA\Mail\Http\JsonResponse as MailJsonResponse;
 use OCA\Mail\IMAP\MailboxStats;
 use OCA\Mail\IMAP\Sync\Response;
+use OCA\Mail\Service\AccessibleMailbox;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\Sync\SyncService;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -72,7 +74,6 @@ final class MailboxesControllerTest extends TestCase {
 		$this->delegationService = $this->createMock(DelegationService::class);
 		$this->auditLogger = $this->createMock(AuditLogger::class);
 		$this->delegationService->method('resolveAccountUserId')->willReturn($this->userId);
-		$this->delegationService->method('resolveMailboxUserId')->willReturn($this->userId);
 		$this->mailboxMapper = $this->createMock(MailboxMapper::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
 
@@ -139,8 +140,7 @@ final class MailboxesControllerTest extends TestCase {
 		$account = $this->createStub(Account::class);
 		$mailbox = new Mailbox();
 		$mailbox->setAccountId(28);
-		$this->mailManager->method('getMailbox')->willReturn($mailbox);
-		$this->accountService->method('find')->willReturn($account);
+		$this->mockMailboxAccess(99, $mailbox, $account);
 		$this->syncService->expects($this->once())
 			->method('syncMailbox')
 			->with($account, $mailbox, $this->anything(), true, null, [1], IMailSearch::ORDER_NEWEST_FIRST, 'is:unread', $threaded)
@@ -184,14 +184,7 @@ final class MailboxesControllerTest extends TestCase {
 		$mailbox->setId($mailboxId);
 		$mailbox->setAccountId(28);
 		$account = $this->createStub(Account::class);
-		$this->mailManager->expects($this->once())
-			->method('getMailbox')
-			->with($this->userId, $mailboxId)
-			->willReturn($mailbox);
-		$this->accountService->expects($this->once())
-			->method('find')
-			->with($this->userId, 28)
-			->willReturn($account);
+		$this->mockMailboxAccess($mailboxId, $mailbox, $account);
 		$this->mailManager->expects($this->once())
 			->method('renameMailbox')
 			->with($account, $mailbox, 'renamed')
@@ -211,12 +204,7 @@ final class MailboxesControllerTest extends TestCase {
 		$mailbox->setId($mailboxId);
 		$mailbox->setAccountId(28);
 		$account = $this->createStub(Account::class);
-		$this->mailManager->expects($this->once())
-			->method('getMailbox')
-			->willReturn($mailbox);
-		$this->accountService->expects($this->once())
-			->method('find')
-			->willReturn($account);
+		$this->mockMailboxAccess($mailboxId, $mailbox, $account);
 		$this->mailManager->expects($this->once())
 			->method('updateSubscription')
 			->with($account, $mailbox, true)
@@ -234,12 +222,7 @@ final class MailboxesControllerTest extends TestCase {
 		$mailbox->setId($mailboxId);
 		$mailbox->setAccountId(28);
 		$account = $this->createStub(Account::class);
-		$this->mailManager->expects($this->once())
-			->method('getMailbox')
-			->willReturn($mailbox);
-		$this->accountService->expects($this->once())
-			->method('find')
-			->willReturn($account);
+		$this->mockMailboxAccess($mailboxId, $mailbox, $account);
 		$this->mailManager->expects($this->once())
 			->method('updateSubscription')
 			->with($account, $mailbox, false)
@@ -257,12 +240,7 @@ final class MailboxesControllerTest extends TestCase {
 		$mailbox->setId($mailboxId);
 		$mailbox->setAccountId(28);
 		$account = $this->createStub(Account::class);
-		$this->mailManager->expects($this->once())
-			->method('getMailbox')
-			->willReturn($mailbox);
-		$this->accountService->expects($this->once())
-			->method('find')
-			->willReturn($account);
+		$this->mockMailboxAccess($mailboxId, $mailbox, $account);
 		$this->mailboxMapper->expects($this->once())
 			->method('update')
 			->with($mailbox)
@@ -280,12 +258,7 @@ final class MailboxesControllerTest extends TestCase {
 		$mailbox->setId($mailboxId);
 		$mailbox->setAccountId(28);
 		$account = $this->createStub(Account::class);
-		$this->mailManager->expects($this->once())
-			->method('getMailbox')
-			->willReturn($mailbox);
-		$this->accountService->expects($this->once())
-			->method('find')
-			->willReturn($account);
+		$this->mockMailboxAccess($mailboxId, $mailbox, $account);
 		$this->mailManager->expects($this->once())
 			->method('markFolderAsRead')
 			->with($account, $mailbox);
@@ -302,12 +275,7 @@ final class MailboxesControllerTest extends TestCase {
 		$mailbox->setId($mailboxId);
 		$mailbox->setAccountId(28);
 		$account = $this->createStub(Account::class);
-		$this->mailManager->expects($this->once())
-			->method('getMailbox')
-			->willReturn($mailbox);
-		$this->accountService->expects($this->once())
-			->method('find')
-			->willReturn($account);
+		$this->mockMailboxAccess($mailboxId, $mailbox, $account);
 		$this->mailManager->expects($this->once())
 			->method('deleteMailbox')
 			->with($account, $mailbox);
@@ -323,12 +291,7 @@ final class MailboxesControllerTest extends TestCase {
 		$mailbox->setId($mailboxId);
 		$mailbox->setAccountId(28);
 		$account = $this->createStub(Account::class);
-		$this->mailManager->expects($this->once())
-			->method('getMailbox')
-			->willReturn($mailbox);
-		$this->accountService->expects($this->once())
-			->method('find')
-			->willReturn($account);
+		$this->mockMailboxAccess($mailboxId, $mailbox, $account);
 		$this->mailManager->expects($this->once())
 			->method('clearMailbox')
 			->with($account, $mailbox);
@@ -344,12 +307,7 @@ final class MailboxesControllerTest extends TestCase {
 		$mailbox->setId($mailboxId);
 		$mailbox->setAccountId(28);
 		$account = $this->createStub(Account::class);
-		$this->mailManager->expects($this->once())
-			->method('getMailbox')
-			->willReturn($mailbox);
-		$this->accountService->expects($this->once())
-			->method('find')
-			->willReturn($account);
+		$this->mockMailboxAccess($mailboxId, $mailbox, $account);
 		$this->syncService->expects($this->once())
 			->method('repairSync')
 			->with($account, $mailbox);
@@ -365,10 +323,7 @@ final class MailboxesControllerTest extends TestCase {
 		$mailbox->setUnseen(10);
 		$mailbox->setMessages(42);
 		$mailbox->setMyAcls(null);
-		$this->mailManager->expects($this->once())
-			->method('getMailbox')
-			->with('john', 13)
-			->willReturn($mailbox);
+		$this->mockMailboxAccess(13, $mailbox, $this->createStub(Account::class));
 
 		$response = $this->controller->stats(13);
 
@@ -380,14 +335,9 @@ final class MailboxesControllerTest extends TestCase {
 	public function testSyncReportsThatTheAccountCannotConnect(): void {
 		$mailbox = new Mailbox();
 		$mailbox->setAccountId(28);
-		$this->mailManager->method('getMailbox')
-			->with($this->userId, 13)
-			->willReturn($mailbox);
 		$account = $this->createStub(Account::class);
 		$account->method('getId')->willReturn(28);
-		$this->accountService->method('find')
-			->with($this->userId, 28)
-			->willReturn($account);
+		$this->mockMailboxAccess(13, $mailbox, $account);
 		$exception = new CouldNotConnectException(
 			new Horde_Imap_Client_Exception('Authentication failed.', Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED),
 			'IMAP',
@@ -416,5 +366,33 @@ final class MailboxesControllerTest extends TestCase {
 		$this->expectException(NotImplemented::class);
 
 		$this->controller->update();
+	}
+
+	public function testStatsOfAnUnknownMailbox(): void {
+		$this->delegationService->method('findMailbox')
+			->with(13, $this->userId)
+			->willThrowException(new DoesNotExistException(''));
+
+		$response = $this->controller->stats(13);
+
+		$this->assertEquals(new JSONResponse([], Http::STATUS_FORBIDDEN), $response);
+	}
+
+	public function testDelegatedActionsAreLoggedWithTheOwner(): void {
+		$account = $this->createStub(Account::class);
+		$mailbox = new Mailbox();
+		$this->mockMailboxAccess(13, $mailbox, $account, 'owner');
+		$this->auditLogger->expects($this->once())
+			->method('delegatedMailboxMarkedRead')
+			->with($this->userId, 'owner', 13);
+
+		$this->controller->markAllAsRead(13);
+	}
+
+	private function mockMailboxAccess(int $mailboxId, Mailbox $mailbox, Account $account, ?string $effectiveUserId = null): void {
+		$this->delegationService->expects($this->once())
+			->method('findMailbox')
+			->with($mailboxId, $this->userId)
+			->willReturn(new AccessibleMailbox($mailbox, $account, $effectiveUserId ?? $this->userId));
 	}
 }

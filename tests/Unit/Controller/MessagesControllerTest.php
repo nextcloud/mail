@@ -34,6 +34,7 @@ use OCA\Mail\Http\AttachmentDownloadResponse;
 use OCA\Mail\Http\HtmlResponse;
 use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Protocol\ProtocolFactory;
+use OCA\Mail\Service\AccessibleMailbox;
 use OCA\Mail\Service\AccountService;
 use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\DelegationService;
@@ -158,7 +159,6 @@ final class MessagesControllerTest extends TestCase {
 		$this->delegationService = $this->createMock(DelegationService::class);
 		$this->auditLogger = $this->createMock(AuditLogger::class);
 		$this->delegationService->method('resolveMessageUserId')->willReturn($this->userId);
-		$this->delegationService->method('resolveMailboxUserId')->willReturn($this->userId);
 
 		$this->appManager = $this->createMock(IAppManager::class);
 		$this->governanceLabelService = $this->createMock(GovernanceLabelService::class);
@@ -1533,17 +1533,11 @@ final class MessagesControllerTest extends TestCase {
 	/** @dataProvider provideCacheBusterData */
 	public function testIndexCacheBuster(?string $cacheBuster, bool $expectCaching): void {
 		$mailbox = new Mailbox();
-		$mailbox->setAccountId(100);
-		$this->mailManager->expects(self::once())
-			->method('getMailbox')
-			->with($this->userId, 100)
-			->willReturn($mailbox);
-		$mailAccount = new MailAccount();
-		$account = new Account($mailAccount);
-		$this->accountService->expects(self::once())
-			->method('find')
-			->with($this->userId, 100)
-			->willReturn($account);
+		$account = new Account(new MailAccount());
+		$this->delegationService->expects(self::once())
+			->method('findMailbox')
+			->with(100, $this->userId)
+			->willReturn(new AccessibleMailbox($mailbox, $account, $this->userId));
 
 		$this->userPreferences->expects(self::once())
 			->method('getPreference')
@@ -1587,17 +1581,11 @@ final class MessagesControllerTest extends TestCase {
 	/** @dataProvider provideLimitData */
 	public function testRestrictLimit(?int $limit, int $expectedLimit): void {
 		$mailbox = new Mailbox();
-		$mailbox->setAccountId(100);
-		$this->mailManager->expects(self::once())
-			->method('getMailbox')
-			->with($this->userId, 100)
-			->willReturn($mailbox);
-		$mailAccount = new MailAccount();
-		$account = new Account($mailAccount);
-		$this->accountService->expects(self::once())
-			->method('find')
-			->with($this->userId, 100)
-			->willReturn($account);
+		$account = new Account(new MailAccount());
+		$this->delegationService->expects(self::once())
+			->method('findMailbox')
+			->with(100, $this->userId)
+			->willReturn(new AccessibleMailbox($mailbox, $account, $this->userId));
 		$this->userPreferences->expects(self::once())
 			->method('getPreference')
 			->with($this->userId, 'sort-order', 'newest')

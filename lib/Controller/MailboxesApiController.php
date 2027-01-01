@@ -99,9 +99,7 @@ class MailboxesApiController extends OCSController {
 			return new DataResponse([], Http::STATUS_NOT_FOUND);
 		}
 		try {
-			$effectiveUserId = $this->delegationService->resolveMailboxUserId($mailboxId, $userId);
-			$mailbox = $this->mailManager->getMailbox($effectiveUserId, $mailboxId);
-			$account = $this->accountService->find($effectiveUserId, $mailbox->getAccountId());
+			$access = $this->delegationService->findMailbox($mailboxId, $userId);
 		} catch (DoesNotExistException $e) {
 			return new DataResponse([], Http::STATUS_FORBIDDEN);
 		}
@@ -111,8 +109,8 @@ class MailboxesApiController extends OCSController {
 		$view = $view === 'singleton' ? IMailSearch::VIEW_SINGLETON : IMailSearch::VIEW_THREADED;
 
 		$messages = $this->mailSearch->findMessages(
-			$account,
-			$mailbox,
+			$access->account,
+			$access->mailbox,
 			$sort,
 			$filter === '' ? null : $filter,
 			$cursor,

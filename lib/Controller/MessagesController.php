@@ -128,9 +128,7 @@ class MessagesController extends Controller {
 		$limit = min(100, max(1, $limit));
 
 		try {
-			$effectiveUserId = $this->delegationService->resolveMailboxUserId($mailboxId, $this->userId);
-			$mailbox = $this->mailManager->getMailbox($effectiveUserId, $mailboxId);
-			$account = $this->accountService->find($effectiveUserId, $mailbox->getAccountId());
+			$access = $this->delegationService->findMailbox($mailboxId, $this->userId);
 		} catch (DoesNotExistException $e) {
 			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
@@ -141,13 +139,13 @@ class MessagesController extends Controller {
 		$view = $view === 'singleton' ? IMailSearch::VIEW_SINGLETON : IMailSearch::VIEW_THREADED;
 
 		$messages = $this->mailSearch->findMessages(
-			$account,
-			$mailbox,
+			$access->account,
+			$access->mailbox,
 			$sort,
 			$filter === '' ? null : $filter,
 			$cursor,
 			$limit,
-			$effectiveUserId,
+			$access->effectiveUserId,
 			$view,
 			true
 		);

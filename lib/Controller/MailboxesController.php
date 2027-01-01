@@ -106,12 +106,12 @@ class MailboxesController extends Controller {
 		}
 
 		try {
-			$effectiveUserId = $this->delegationService->resolveMailboxUserId($id, $this->userId);
+			$access = $this->delegationService->findMailbox($id, $this->userId);
 		} catch (DoesNotExistException $e) {
 			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
-		$mailbox = $this->mailManager->getMailbox($effectiveUserId, $id);
-		$account = $this->accountService->find($effectiveUserId, $mailbox->getAccountId());
+		$mailbox = $access->mailbox;
+		$account = $access->account;
 
 		if ($name !== null) {
 			$mailbox = $this->mailManager->renameMailbox(
@@ -119,7 +119,7 @@ class MailboxesController extends Controller {
 				$mailbox,
 				$name
 			);
-			$this->auditLogger->delegatedMailboxRenamed($this->userId, $effectiveUserId, $id, $name);
+			$this->auditLogger->delegatedMailboxRenamed($this->userId, $access->effectiveUserId, $id, $name);
 		}
 		if ($subscribed !== null) {
 			$mailbox = $this->mailManager->updateSubscription(
@@ -127,13 +127,13 @@ class MailboxesController extends Controller {
 				$mailbox,
 				$subscribed
 			);
-			$this->auditLogger->delegatedMailboxSubscriptionUpdated($this->userId, $effectiveUserId, $id, $subscribed);
+			$this->auditLogger->delegatedMailboxSubscriptionUpdated($this->userId, $access->effectiveUserId, $id, $subscribed);
 
 		}
 		if ($syncInBackground !== null) {
 			$mailbox->setSyncInBackground($syncInBackground);
 			$this->mailboxMapper->update($mailbox);
-			$this->auditLogger->delegatedMailboxSyncUpdated($this->userId, $effectiveUserId, $id, $syncInBackground);
+			$this->auditLogger->delegatedMailboxSyncUpdated($this->userId, $access->effectiveUserId, $id, $syncInBackground);
 		}
 		return new JSONResponse($mailbox);
 	}
@@ -158,12 +158,12 @@ class MailboxesController extends Controller {
 		}
 
 		try {
-			$effectiveUserId = $this->delegationService->resolveMailboxUserId($id, $this->userId);
+			$access = $this->delegationService->findMailbox($id, $this->userId);
 		} catch (DoesNotExistException $e) {
 			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
-		$mailbox = $this->mailManager->getMailbox($effectiveUserId, $id);
-		$account = $this->accountService->find($effectiveUserId, $mailbox->getAccountId());
+		$mailbox = $access->mailbox;
+		$account = $access->account;
 		$order = $sortOrder === 'newest' ? IMailSearch::ORDER_NEWEST_FIRST: IMailSearch::ORDER_OLDEST_FIRST;
 
 		$this->config->setUserValue(
@@ -219,12 +219,12 @@ class MailboxesController extends Controller {
 		}
 
 		try {
-			$effectiveUserId = $this->delegationService->resolveMailboxUserId($id, $this->userId);
+			$access = $this->delegationService->findMailbox($id, $this->userId);
 		} catch (DoesNotExistException $e) {
 			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
-		$mailbox = $this->mailManager->getMailbox($effectiveUserId, $id);
-		$account = $this->accountService->find($effectiveUserId, $mailbox->getAccountId());
+		$mailbox = $access->mailbox;
+		$account = $access->account;
 
 		$this->syncService->clearCache($account, $mailbox);
 		return new JSONResponse([]);
@@ -245,16 +245,16 @@ class MailboxesController extends Controller {
 		}
 
 		try {
-			$effectiveUserId = $this->delegationService->resolveMailboxUserId($id, $this->userId);
+			$access = $this->delegationService->findMailbox($id, $this->userId);
 		} catch (DoesNotExistException $e) {
 			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
-		$mailbox = $this->mailManager->getMailbox($effectiveUserId, $id);
-		$account = $this->accountService->find($effectiveUserId, $mailbox->getAccountId());
+		$mailbox = $access->mailbox;
+		$account = $access->account;
 
 		$this->mailManager->markFolderAsRead($account, $mailbox);
 
-		$this->auditLogger->delegatedMailboxMarkedRead($this->userId, $effectiveUserId, $id);
+		$this->auditLogger->delegatedMailboxMarkedRead($this->userId, $access->effectiveUserId, $id);
 
 		return new JSONResponse([]);
 	}
@@ -275,12 +275,11 @@ class MailboxesController extends Controller {
 		}
 
 		try {
-			$effectiveUserId = $this->delegationService->resolveMailboxUserId($id, $this->userId);
+			$access = $this->delegationService->findMailbox($id, $this->userId);
 		} catch (DoesNotExistException $e) {
 			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
-		$mailbox = $this->mailManager->getMailbox($effectiveUserId, $id);
-		return new JSONResponse($mailbox->getStats());
+		return new JSONResponse($access->mailbox->getStats());
 	}
 
 	/**
@@ -340,12 +339,12 @@ class MailboxesController extends Controller {
 		}
 
 		try {
-			$effectiveUserId = $this->delegationService->resolveMailboxUserId($id, $this->userId);
+			$access = $this->delegationService->findMailbox($id, $this->userId);
 		} catch (DoesNotExistException $e) {
 			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
-		$mailbox = $this->mailManager->getMailbox($effectiveUserId, $id);
-		$account = $this->accountService->find($effectiveUserId, $mailbox->getAccountId());
+		$mailbox = $access->mailbox;
+		$account = $access->account;
 
 		$this->mailManager->deleteMailbox($account, $mailbox);
 
@@ -368,12 +367,12 @@ class MailboxesController extends Controller {
 		}
 
 		try {
-			$effectiveUserId = $this->delegationService->resolveMailboxUserId($id, $this->userId);
+			$access = $this->delegationService->findMailbox($id, $this->userId);
 		} catch (DoesNotExistException $e) {
 			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
-		$mailbox = $this->mailManager->getMailbox($effectiveUserId, $id);
-		$account = $this->accountService->find($effectiveUserId, $mailbox->getAccountId());
+		$mailbox = $access->mailbox;
+		$account = $access->account;
 
 		$this->mailManager->clearMailbox($account, $mailbox);
 		return new JSONResponse();
@@ -391,15 +390,15 @@ class MailboxesController extends Controller {
 		}
 
 		try {
-			$effectiveUserId = $this->delegationService->resolveMailboxUserId($id, $this->userId);
+			$access = $this->delegationService->findMailbox($id, $this->userId);
 		} catch (DoesNotExistException $e) {
 			return new JSONResponse([], Http::STATUS_FORBIDDEN);
 		}
-		$mailbox = $this->mailManager->getMailbox($effectiveUserId, $id);
-		$account = $this->accountService->find($effectiveUserId, $mailbox->getAccountId());
+		$mailbox = $access->mailbox;
+		$account = $access->account;
 
 		$this->syncService->repairSync($account, $mailbox);
-		$this->auditLogger->delegatedMailboxRepaired($this->userId, $effectiveUserId, $id);
+		$this->auditLogger->delegatedMailboxRepaired($this->userId, $access->effectiveUserId, $id);
 
 		return new JsonResponse();
 	}
