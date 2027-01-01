@@ -12,8 +12,8 @@ namespace OCA\Mail\Controller;
 use OCA\Mail\AppInfo\Application;
 use OCA\Mail\Http\TrapError;
 use OCA\Mail\Service\AccountService;
+use OCA\Mail\Service\AutomationService;
 use OCA\Mail\Service\DelegationService;
-use OCA\Mail\Service\FilterService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
@@ -25,7 +25,7 @@ class FilterController extends Controller {
 	public function __construct(
 		IRequest $request,
 		private string $userId,
-		private FilterService $mailFilterService,
+		private AutomationService $automationService,
 		private AccountService $accountService,
 		private DelegationService $delegationService,
 	) {
@@ -44,9 +44,7 @@ class FilterController extends Controller {
 		if ($account->getUserId() !== $effectiveUserId) {
 			return new JSONResponse([], Http::STATUS_NOT_FOUND);
 		}
-		$result = $this->mailFilterService->parse($account->getMailAccount());
-
-		return new JSONResponse($result->getFilters());
+		return new JSONResponse($this->automationService->fetchFilters($account));
 	}
 
 	/**
@@ -63,7 +61,7 @@ class FilterController extends Controller {
 			return new JSONResponse([], Http::STATUS_NOT_FOUND);
 		}
 
-		$this->mailFilterService->update($account->getMailAccount(), $filters);
+		$this->automationService->saveFilters($account, $filters);
 
 		return new JSONResponse([]);
 	}

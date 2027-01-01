@@ -15,10 +15,13 @@ use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Db\MailAccountMapper;
 use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\CouldNotConnectException;
+use OCA\Mail\Exception\ScriptRejectedException;
+use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Http\JsonResponse as MailJsonResponse;
 use OCA\Mail\Http\TrapError;
+use OCA\Mail\Service\AccountService;
+use OCA\Mail\Service\AutomationService;
 use OCA\Mail\Service\DelegationService;
-use OCA\Mail\Service\SieveService;
 use OCA\Mail\Sieve\SieveClientFactory;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -44,7 +47,8 @@ class SieveController extends Controller {
 		ICrypto $crypto,
 		IRemoteHostValidator $hostValidator,
 		private LoggerInterface $logger,
-		private SieveService $sieveService,
+		private AccountService $accountService,
+		private AutomationService $automationService,
 		private DelegationService $delegationService,
 		private AuditLogger $auditLogger,
 	) {
@@ -58,15 +62,14 @@ class SieveController extends Controller {
 	 *
 	 * @return JSONResponse
 	 *
-	 * @throws CouldNotConnectException
 	 * @throws ClientException
-	 * @throws ManagesieveException
+	 * @throws ServiceException
 	 */
 	#[NoAdminRequired]
 	#[TrapError]
 	public function getActiveScript(int $id): JSONResponse {
 		$effectiveUserId = $this->delegationService->resolveAccountUserId($id, $this->userId);
-		$activeScript = $this->sieveService->getActiveScript($effectiveUserId, $id);
+		$activeScript = $this->automationService->fetchScript($this->accountService->find($effectiveUserId, $id));
 		return new JSONResponse([
 			'scriptName' => $activeScript->getName(),
 			'script' => $activeScript->getScript(),
@@ -80,19 +83,19 @@ class SieveController extends Controller {
 	 * @return JSONResponse
 	 *
 	 * @throws ClientException
-	 * @throws CouldNotConnectException
+	 * @throws ServiceException
 	 */
 	#[NoAdminRequired]
 	#[TrapError]
 	public function updateActiveScript(int $id, string $script): JSONResponse {
 		$effectiveUserId = $this->delegationService->resolveAccountUserId($id, $this->userId);
+		$account = $this->accountService->find($effectiveUserId, $id);
 		try {
-			$this->sieveService->updateActiveScript($effectiveUserId, $id, $script);
-		} catch (ManagesieveException $e) {
+			$this->automationService->saveScript($account, $script);
+		} catch (ScriptRejectedException $e) {
 			$this->logger->error('Installing sieve script failed: ' . $e->getMessage(), ['app' => 'mail', 'exception' => $e]);
 			return new JSONResponse(data: ['message' => $e->getMessage()], statusCode: Http::STATUS_UNPROCESSABLE_ENTITY);
 		}
-		$this->auditLogger->sieveScriptUpdated($id, $effectiveUserId);
 
 		return new JSONResponse();
 	}

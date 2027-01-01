@@ -9,8 +9,9 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Command;
 
+use OCA\Mail\Account;
 use OCA\Mail\Db\MailAccountMapper;
-use OCA\Mail\Service\OutOfOfficeService;
+use OCA\Mail\Service\AutomationService;
 use OCP\IUserManager;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -20,7 +21,7 @@ final class UpdateSystemAutoresponders extends Command {
 	public function __construct(
 		private MailAccountMapper $mailAccountMapper,
 		private IUserManager $userManager,
-		private OutOfOfficeService $outOfOfficeService,
+		private AutomationService $automationService,
 	) {
 		parent::__construct();
 	}
@@ -43,7 +44,7 @@ final class UpdateSystemAutoresponders extends Command {
 				continue;
 			}
 
-			$state = $this->outOfOfficeService->updateFromSystem($mailAccount, $user);
+			$state = $this->automationService->saveOutOfOfficeFromSystem(new Account($mailAccount), $user);
 			if ($state === null) {
 				$output->writeln(
 					"Disabled autoresponder of account $accountId",

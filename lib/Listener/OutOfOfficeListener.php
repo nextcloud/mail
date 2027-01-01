@@ -12,8 +12,8 @@ namespace OCA\Mail\Listener;
 use DateTimeImmutable;
 use Exception;
 use OCA\Mail\Service\AccountService;
+use OCA\Mail\Service\AutomationService;
 use OCA\Mail\Service\OutOfOffice\OutOfOfficeState;
-use OCA\Mail\Service\OutOfOfficeService;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\EventDispatcher\Event;
 use OCP\EventDispatcher\IEventListener;
@@ -30,7 +30,7 @@ use Psr\Log\LoggerInterface;
 class OutOfOfficeListener implements IEventListener {
 	public function __construct(
 		private AccountService $accountService,
-		private OutOfOfficeService $outOfOfficeService,
+		private AutomationService $automationService,
 		private LoggerInterface $logger,
 		private ITimeFactory $timeFactory,
 	) {
@@ -70,11 +70,11 @@ class OutOfOfficeListener implements IEventListener {
 				$enabled,
 				new DateTimeImmutable('@' . (string)$eventData->getStartDate()),
 				new DateTimeImmutable('@' . (string)$eventData->getEndDate()),
-				'Re: ${subject}',
+				OutOfOfficeState::DEFAULT_SUBJECT,
 				$eventData->getMessage(),
 			);
 			try {
-				$this->outOfOfficeService->update($account->getMailAccount(), $state);
+				$this->automationService->saveOutOfOffice($account, $state);
 			} catch (Exception $e) {
 				$this->logger->error('Failed to apply out-of-office sieve script: ' . $e->getMessage(), [
 					'exception' => $e,

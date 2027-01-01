@@ -15,8 +15,8 @@ use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Http\JsonResponse;
 use OCA\Mail\Http\TrapError;
 use OCA\Mail\Service\AccountService;
+use OCA\Mail\Service\AutomationService;
 use OCA\Mail\Service\OutOfOffice\OutOfOfficeState;
-use OCA\Mail\Service\OutOfOfficeService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
@@ -34,7 +34,7 @@ class OutOfOfficeController extends Controller {
 		private ContainerInterface $container,
 		private IUserSession $userSession,
 		private AccountService $accountService,
-		private OutOfOfficeService $outOfOfficeService,
+		private AutomationService $automationService,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -53,8 +53,7 @@ class OutOfOfficeController extends Controller {
 			return JsonResponse::fail([], Http::STATUS_NOT_FOUND);
 		}
 
-		$state = $this->outOfOfficeService->parseState($account->getMailAccount());
-		return JsonResponse::success($state);
+		return JsonResponse::success(['state' => $this->automationService->fetchOutOfOffice($account)]);
 	}
 
 	#[NoAdminRequired]
@@ -80,7 +79,7 @@ class OutOfOfficeController extends Controller {
 			$this->accountService->update($mailAccount);
 		}
 
-		$state = $this->outOfOfficeService->updateFromSystem($mailAccount, $user);
+		$state = $this->automationService->saveOutOfOfficeFromSystem($account, $user);
 		return JsonResponse::success($state);
 	}
 
@@ -121,9 +120,8 @@ class OutOfOfficeController extends Controller {
 			$subject,
 			$message,
 		);
-		$this->outOfOfficeService->update($mailAccount, $state);
+		$this->automationService->saveOutOfOffice($account, $state);
 
-		$newState = $this->outOfOfficeService->parseState($mailAccount);
-		return JsonResponse::success($newState);
+		return JsonResponse::success(['state' => $this->automationService->fetchOutOfOffice($account)]);
 	}
 }
