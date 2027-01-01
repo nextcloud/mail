@@ -4,7 +4,7 @@
  */
 
 import Axios from '@nextcloud/axios'
-import { generateUrl } from '@nextcloud/router'
+import { generateUrl, getBaseUrl } from '@nextcloud/router'
 import memoize from 'lodash/fp/memoize.js'
 
 export function fetchAvatarUrl(email) {
@@ -23,9 +23,10 @@ export function fetchAvatarUrl(email) {
 			}
 
 			if (res.data.isExternal) {
+				// Make it an absolute URL because the user bubble component doesn't work with relative URLs
 				return generateUrl('/apps/mail/api/avatars/image/{email}', {
 					email,
-				})
+				}, { baseURL: getBaseUrl() })
 			}
 
 			return res.data.url
