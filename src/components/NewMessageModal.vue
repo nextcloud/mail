@@ -347,6 +347,17 @@ export default {
 			}
 		},
 
+		isEmptyNewMessage(data) {
+			return !this.composerData.draftId
+				&& data?.subject === ''
+				&& data.bodyIsEmpty
+				&& data.cc.length === 0
+				&& data.bcc.length === 0
+				&& data.to.length === 0
+				&& data.attachments.length === 0
+				&& data.sendAt === undefined
+		},
+
 		/**
 		 * @param {object} data Message data
 		 * @param {object=} opts Options
@@ -359,15 +370,7 @@ export default {
 				logger.info('Ignoring draft because there is no message anymore', { data })
 				return this.draftsPromise
 			}
-			if (!this.composerData.id
-				&& !this.composerData.draftId
-				&& data.subject === ''
-				&& data.bodyIsEmpty
-				&& data.cc.length === 0
-				&& data.bcc.length === 0
-				&& data.to.length === 0
-				&& data.attachments.length === 0
-				&& data.sendAt === undefined) {
+			if (!this.composerData.id && this.isEmptyNewMessage(data)) {
 				logger.debug('Nothing substantial to save, ignoring draft save')
 				this.changed = false
 				this.canSaveDraft = true
@@ -692,11 +695,23 @@ export default {
 
 		async onClose() {
 			const isOutbox = this.composerMessage.type === 'outbox'
-			const savingToast = this.changed
+			const isEmpty = !isOutbox && this.isEmptyNewMessage(this.cookedComposerData)
+			const savingToast = this.changed && !isEmpty
 				? showLoading(isOutbox ? t('mail', 'Saving message…') : t('mail', 'Saving draft…'))
 				: undefined
 			this.mainStore.setComposerIndicatorDisabledMutation(true)
 			try {
+				if (isEmpty) {
+					this.mainStore.hideMessageComposerMutation()
+					const id = await this.draftsPromise
+					if (id) {
+						await deleteDraft(id)
+					}
+					this.mainStore.setComposerMessageSavedMutation(true)
+					await this.mainStore.stopComposerSession({ moveToImap: false })
+					return
+				}
+
 				await this.onMinimize({ showToast: false })
 
 				// End the session only if all unsaved changes have been saved
@@ -720,7 +735,8 @@ export default {
 
 			this.mainStore.setComposerIndicatorDisabledMutation(false)
 			this.mainStore.showMessageComposerMutation()
-			showError(isOutbox ? t('mail', 'Failed to save message') : t('mail', 'Failed to save draft'), { timeout: TOAST_DEFAULT_TIMEOUT * 4 })
+			const errorMessage = isOutbox ? t('mail', 'Failed to save message') : t('mail', 'Failed to save draft')
+			showError(isEmpty ? t('mail', 'Could not discard message') : errorMessage, { timeout: TOAST_DEFAULT_TIMEOUT * 4 })
 		},
 	},
 }

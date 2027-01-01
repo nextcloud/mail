@@ -8,7 +8,7 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import NewMessageModal from '../../../components/NewMessageModal.vue'
-import { saveDraft, updateDraft } from '../../../service/DraftService.js'
+import { deleteDraft, saveDraft, updateDraft } from '../../../service/DraftService.js'
 import { savePreference } from '../../../service/PreferenceService.js'
 import useMainStore from '../../../store/mainStore.js'
 
@@ -141,9 +141,37 @@ describe('NewMessageModal', () => {
 			await view.vm.onClose()
 
 			expect(saveDraft).not.toHaveBeenCalled()
+			expect(deleteDraft).not.toHaveBeenCalled()
 			expect(view.vm.mainStore.composerMessageIsSaved).toBe(true)
 			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: false }))
 			expect(showSuccess).not.toHaveBeenCalled()
+		})
+
+		it('deletes the cleared draft once the autosave finishes', async () => {
+			saveDraft.mockResolvedValueOnce({ id: 7 })
+			view.findComponent({ name: 'Composer' }).vm.$emit('draft', message)
+			view.vm.cookedComposerData = emptyMessage
+
+			await view.vm.onClose()
+
+			expect(deleteDraft).toHaveBeenCalledWith(7)
+			expect(updateDraft).not.toHaveBeenCalled()
+			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: false }))
+			expect(showSuccess).not.toHaveBeenCalled()
+		})
+
+		it('reopens the composer when deletion fails', async () => {
+			vi.spyOn(view.vm.mainStore, 'showMessageComposerMutation')
+			saveDraft.mockResolvedValueOnce({ id: 7 })
+			await view.vm.onDraft(message)
+			view.vm.cookedComposerData = emptyMessage
+			deleteDraft.mockRejectedValueOnce(new Error('Database unavailable'))
+
+			await view.vm.onClose()
+
+			expect(view.vm.mainStore.stopComposerSession).not.toHaveBeenCalled()
+			expect(view.vm.mainStore.showMessageComposerMutation).toHaveBeenCalled()
+			expect(showError).toHaveBeenCalledWith('Could not discard message', { timeout: TOAST_DEFAULT_TIMEOUT * 4 })
 		})
 
 		it('closes after the user clears a message that failed to save', async () => {
@@ -260,6 +288,7 @@ describe('NewMessageModal', () => {
 			await view.vm.onClose()
 
 			expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({ draftId: 5, subject: '', bodyPlain: '' }))
+			expect(deleteDraft).not.toHaveBeenCalled()
 			expect(view.vm.mainStore.stopComposerSession).toHaveBeenCalledWith(expect.objectContaining({ moveToImap: true }))
 		})
 
