@@ -50,6 +50,7 @@ use function array_chunk;
 use function array_diff;
 use function array_filter;
 use function array_map;
+use function array_values;
 use function register_shutdown_function;
 use function sort;
 use function sprintf;
@@ -526,6 +527,7 @@ class ImapToDbSynchronizer {
 				if ($dbMessages === []) {
 					continue;
 				}
+				$this->useStoredMessageIds($mailbox, $dbMessages);
 				$this->dbMapper->updateBulk($account, $permflagsEnabled, ...$dbMessages);
 			}
 			$perf->step('persist changed messages');
@@ -589,6 +591,31 @@ class ImapToDbSynchronizer {
 		$message->setGovernanceRef($governance['ref'] ?? null);
 		$message->setGovernanceSender($governance['sender'] ?? null);
 		return $message;
+	}
+
+	/**
+	 * Give changed messages the Message-ID that is stored for their UID
+	 *
+	 * Tags are stored per Message-ID. A message without a Message-ID header
+	 * gets a new generated one each time it is fetched, so the tags of the
+	 * fetched copy must be compared with those of the stored ID.
+	 *
+	 * @param Message[] $messages
+	 */
+	private function useStoredMessageIds(Mailbox $mailbox, array $messages): void {
+		$uids = array_filter(array_map(static fn (Message $message): ?int => $message->getUid(), $messages));
+		if ($uids === []) {
+			return;
+		}
+
+		$storedIds = $this->dbMapper->findMessageIdsByUids($mailbox, array_values($uids));
+		foreach ($messages as $message) {
+			$uid = $message->getUid();
+			$storedId = $uid === null ? null : ($storedIds[$uid] ?? null);
+			if ($storedId !== null && $storedId !== $message->getMessageId()) {
+				$message->setMessageId($storedId);
+			}
+		}
 	}
 
 	/**
