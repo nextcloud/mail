@@ -422,8 +422,12 @@ class ImapToDbSynchronizer {
 			$logger
 		);
 
-		$uids = $knownUids ?? $this->dbMapper->findAllUids($mailbox);
+		// With QRESYNC the server knows the changes since the token without a list of UIDs
+		$uids = $knownUids ?? ($hasQresync ? [] : $this->dbMapper->findAllUids($mailbox));
 		$perf->step('get all known UIDs');
+
+		// Counted first, because selecting the mailbox already deletes vanished messages
+		$storedBeforeSync = $this->dbMapper->countMessages($mailbox);
 
 		$requestId = base64_encode(random_bytes(16));
 		$syncsChanges = ($criteria & Horde_Imap_Client::SYNC_FLAGSUIDS) !== 0;
@@ -545,13 +549,15 @@ class ImapToDbSynchronizer {
 			);
 			$perf->step('get vanished message UIDs via Horde');
 
-			foreach (array_chunk($vanishedUids, self::PARTIAL_SYNC_CHUNK_SIZE) as $chunk) {
+			$storedUids = $vanishedUids === [] ? [] : $this->dbMapper->findStoredUids($mailbox, $vanishedUids);
+			foreach (array_chunk($storedUids, self::PARTIAL_SYNC_CHUNK_SIZE) as $chunk) {
 				$this->refreshLocks($criteria, $mailbox);
 				$this->dbMapper->deleteByUid($mailbox, ...$chunk);
 			}
 			$perf->step('delete vanished messages');
 
-			$newOrVanished = $newOrVanished || $vanishedUids !== [];
+			// The server also reports messages that were never stored or that the app deleted itself
+			$newOrVanished = $newOrVanished || ($vanishedUids !== [] && $this->dbMapper->countMessages($mailbox) < $storedBeforeSync);
 		}
 
 		$this->refreshLocks($criteria, $mailbox);

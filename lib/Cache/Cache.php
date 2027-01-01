@@ -46,12 +46,16 @@ class Cache extends Horde_Imap_Client_Cache_Backend {
 
 	#[\Override]
 	public function getCachedUids($mailbox, $uidvalid) {
+		// Horde only omits the UIDVALIDITY to send the UIDs along with a QRESYNC SELECT, where RFC 7162 makes them optional
+		if ($uidvalid === null) {
+			return [];
+		}
+
 		$cachedMailbox = $this->getOrInsertCachedMailbox($mailbox);
 
 		// Delete cached data of mailbox if uidvalid has changed
 		$cachedUidvalid = $cachedMailbox->getUidValidity();
-		if ($uidvalid !== null
-			&& $cachedUidvalid !== null
+		if ($cachedUidvalid !== null
 			&& $cachedUidvalid !== (int)$uidvalid
 		) {
 			$this->deleteMailbox($mailbox);
@@ -126,7 +130,9 @@ class Cache extends Horde_Imap_Client_Cache_Backend {
 	#[\Override]
 	public function deleteMsgs($mailbox, $uids) {
 		$mailboxEntity = $this->mailboxMapper->find($this->account, $mailbox);
-		$this->dbMessageMapper->deleteByUid($mailboxEntity, ...$uids);
+		// A server that lost its history of deletions reports every unused UID
+		$storedUids = $this->dbMessageMapper->findStoredUids($mailboxEntity, $uids);
+		$this->dbMessageMapper->deleteByUid($mailboxEntity, ...$storedUids);
 
 		if (!isset($this->cachedMailboxes[$mailbox])) {
 			return;

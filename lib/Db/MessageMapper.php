@@ -222,6 +222,41 @@ class MessageMapper extends QBMapper {
 		return $this->findUids($query);
 	}
 
+	public function countMessages(Mailbox $mailbox): int {
+		$query = $this->db->getQueryBuilder();
+		$query->select($query->func()->count('*'))
+			->from($this->getTableName())
+			->where($query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT));
+
+		$result = $query->executeQuery();
+		$count = (int)$result->fetchOne();
+		$result->closeCursor();
+
+		return $count;
+	}
+
+	/**
+	 * @param int[] $uids can be far more than the mailbox has messages, e.g. every unused UID
+	 *
+	 * @return int[] those of the given UIDs that are stored
+	 */
+	public function findStoredUids(Mailbox $mailbox, array $uids): array {
+		if (count($uids) > 1000) {
+			$givenUids = array_flip($uids);
+			return array_values(array_filter($this->findAllUids($mailbox), static fn (int $uid): bool => isset($givenUids[$uid])));
+		}
+
+		$query = $this->db->getQueryBuilder();
+		$query->select('uid')
+			->from($this->getTableName())
+			->where(
+				$query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
+				$query->expr()->in('uid', $query->createNamedParameter($uids, IQueryBuilder::PARAM_INT_ARRAY), IQueryBuilder::PARAM_INT_ARRAY),
+			);
+
+		return $this->findUids($query);
+	}
+
 	public function findAllIds(Mailbox $mailbox): array {
 		$query = $this->db->getQueryBuilder();
 

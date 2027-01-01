@@ -1002,6 +1002,41 @@ final class MessageMapperTest extends TestCase {
 		self::assertCount(8, $messages);
 	}
 
+	public function testCountMessages(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$this->insertMessage(2, 1);
+		$this->insertMessage(4, 1);
+		$this->insertMessage(3, 2);
+
+		$count = $this->mapper->countMessages($mailbox);
+
+		self::assertSame(2, $count);
+	}
+
+	/**
+	 * @dataProvider givenUidsProvider
+	 */
+	public function testFindStoredUids(array $givenUids): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$this->insertMessage(2, 1);
+		$this->insertMessage(4, 1);
+		$this->insertMessage(5000, 1);
+		$this->insertMessage(3, 2);
+
+		$storedUids = $this->mapper->findStoredUids($mailbox, $givenUids);
+
+		self::assertEqualsCanonicalizing([2, 4], $storedUids);
+	}
+
+	public static function givenUidsProvider(): array {
+		return [
+			'few' => [[1, 2, 3, 4]],
+			'far more than stored' => [range(1, 4000)],
+		];
+	}
+
 	public function testUpdateBulkWritesTheChangedFlags(): void {
 		$mailbox = new Mailbox();
 		$mailbox->setId(1);
