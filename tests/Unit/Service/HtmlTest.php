@@ -52,6 +52,10 @@ final class HtmlTest extends TestCase {
 		yield ['foo&amp;bar', 'foo&bar'];
 		yield ['<a href="http://google.com" rel="noreferrer noopener" target="_blank">http://google.com</a>', 'http://google.com'];
 		yield ['<a href="https://google.com" rel="noreferrer noopener" target="_blank">https://google.com</a>', 'https://google.com'];
+		yield ['<a href="https://example.org/" rel="noreferrer noopener" target="_blank">https://example.org/</a>' . "\u{00A0}", "https://example.org/\u{00A0}"];
+		yield ['<a href="https://example.org/" rel="noreferrer noopener" target="_blank">https://example.org/</a>' . "\u{00A0}\u{00A0}more", "https://example.org/\u{00A0}\u{00A0}more"];
+		yield ['<a href="https://example.org/" rel="noreferrer noopener" target="_blank">https://example.org/</a>.' . "\u{00A0}Next", "https://example.org/.\u{00A0}Next"];
+		yield ['<a href="https://example.org/part%C2%A0" rel="noreferrer noopener" target="_blank">https://example.org/part%C2%A0</a>' . "\u{00A0}", "https://example.org/part%C2%A0\u{00A0}"];
 		yield ['<a href="ftp://google.com" rel="noreferrer noopener" target="_blank">ftp://google.com</a>', 'ftp://google.com'];
 		yield ['<a href="http://www.themukt.com/2014/07/23/take-control-cloud-owncloud-7/" rel="noreferrer noopener" target="_blank">http://www.themukt.com/2014/07/23/take-control-cloud-owncloud-7/</a>', 'http://www.themukt.com/2014/07/23/take-control-cloud-owncloud-7/'];
 		yield ['<a href="https://travis-ci.org/owncloud/music/builds/22037091" rel="noreferrer noopener" target="_blank">https://travis-ci.org/owncloud/music/builds/22037091</a>', 'https://travis-ci.org/owncloud/music/builds/22037091'];
