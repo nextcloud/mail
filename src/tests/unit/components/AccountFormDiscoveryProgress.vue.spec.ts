@@ -132,4 +132,32 @@ describe('AccountFormDiscoveryProgress', () => {
 			expect(view.findComponent({ name: 'NcButton' }).exists()).toBe(false)
 		})
 	})
+
+	describe('sign-in', () => {
+		const progress = [
+			{ protocol: 'jmap' as const, source: 'well-known' as const, complete: true, found: false },
+			{ protocol: 'imap' as const, source: 'autoconfig' as const, complete: true, found: true },
+		]
+
+		it('emits signIn from the sign-in button', async () => {
+			const view = shallowMount(AccountFormDiscoveryProgress, {
+				props: { progress, signInLabel: 'Sign in with Microsoft' },
+			})
+
+			const button = view.findComponent({ name: 'NcButton' })
+			await button.vm.$emit('click')
+
+			expect(button.text()).toBe('Sign in with Microsoft')
+			expect(view.emitted('signIn')).toEqual([[]])
+			expect(view.emitted('choose')).toBeUndefined()
+		})
+
+		it('has no sign-in button without a label', () => {
+			const view = shallowMount(AccountFormDiscoveryProgress, {
+				props: { progress },
+			})
+
+			expect(view.findComponent({ name: 'NcButton' }).exists()).toBe(false)
+		})
+	})
 })

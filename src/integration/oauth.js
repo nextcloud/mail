@@ -13,14 +13,26 @@ export const CONSENT_FAILED = 'OAUTH_CONSENT_FAILED'
 export const POPUP_MESSAGE_DONE = 'DONE'
 export const POPUP_MESSAGE_FAILED = 'FAILED'
 
-export async function getUserConsent(redirectUrl) {
+export function openConsentWindow(url = '') {
 	const ssoWindow = window.open(
-		redirectUrl,
+		url,
 		t('mail', 'Connect OAUTH2 account'),
 		'toolbar=no, menubar=no, width=600, height=700',
 	)
 	if (!ssoWindow) {
 		throw new Error(CONSENT_BLOCKED)
+	}
+	return ssoWindow
+}
+
+export async function getUserConsent(redirectUrl, openedWindow = null) {
+	let ssoWindow = openedWindow
+	if (!ssoWindow) {
+		ssoWindow = openConsentWindow(redirectUrl)
+	} else if (ssoWindow.closed) {
+		throw new Error(CONSENT_ABORTED)
+	} else {
+		ssoWindow.location.href = redirectUrl
 	}
 	ssoWindow.focus()
 	await new Promise((resolve, reject) => {
