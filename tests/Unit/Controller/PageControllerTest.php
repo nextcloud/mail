@@ -29,6 +29,7 @@ use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\Classification\ClassificationSettingsService;
 use OCA\Mail\Service\ContextChat\ContextChatSettingsService;
+use OCA\Mail\Service\DelegationService;
 use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\InternalAddressService;
 use OCA\Mail\Service\MailManager;
@@ -74,6 +75,8 @@ final class PageControllerTest extends TestCase {
 	private AiIntegrationsService&MockObject $aiIntegrationsService;
 
 	private AliasesService&MockObject $aliasesService;
+
+	private DelegationService&MockObject $delegationService;
 
 	private IUserSession&MockObject $userSession;
 
@@ -126,6 +129,7 @@ final class PageControllerTest extends TestCase {
 		$this->accountService = $this->createMock(AccountService::class);
 		$this->aiIntegrationsService = $this->createMock(AiIntegrationsService::class);
 		$this->aliasesService = $this->createMock(AliasesService::class);
+		$this->delegationService = $this->createMock(DelegationService::class);
 		$this->userSession = $this->createMock(IUserSession::class);
 		$this->preferences = $this->createMock(IUserPreferences::class);
 		$this->mailManager = $this->createMock(MailManager::class);
@@ -155,6 +159,7 @@ final class PageControllerTest extends TestCase {
 			$this->config,
 			$this->accountService,
 			$this->aliasesService,
+			$this->delegationService,
 			$this->userId,
 			$this->userSession,
 			$this->preferences,

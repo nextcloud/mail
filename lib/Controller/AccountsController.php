@@ -92,7 +92,9 @@ class AccountsController extends Controller {
 		foreach ($delegatedAccounts as $delegatedAccount) {
 			$conf = $delegatedAccount->jsonSerialize();
 			$conf['isDelegated'] = true;
-			$conf['aliases'] = $this->aliasesService->findAll($conf['accountId'], $delegatedAccount->getUserId());
+			$conf['signature'] = $this->delegationService->getEffectiveSignature($delegatedAccount, $this->userId);
+			$aliases = $this->aliasesService->findAll($delegatedAccount->getId(), $delegatedAccount->getUserId());
+			$conf['aliases'] = $this->delegationService->withEffectiveAliasSignatures($aliases, $delegatedAccount->getId(), $this->userId, $delegatedAccount->getUserId());
 			$json[] = $conf;
 		}
 		return new JSONResponse($json);
@@ -108,8 +110,15 @@ class AccountsController extends Controller {
 	#[TrapError]
 	public function show(int $id): JSONResponse {
 		$effectiveUserId = $this->delegationService->resolveAccountUserId($id, $this->userId);
+		$account = $this->accountService->find($effectiveUserId, $id);
 
-		return new JSONResponse($this->accountService->find($effectiveUserId, $id));
+		if ($effectiveUserId !== $this->userId) {
+			$conf = $account->jsonSerialize();
+			$conf['signature'] = $this->delegationService->getEffectiveSignature($account, $this->userId);
+			return new JSONResponse($conf);
+		}
+
+		return new JSONResponse($account);
 	}
 
 	/**
@@ -292,8 +301,7 @@ class AccountsController extends Controller {
 	#[TrapError]
 	#[UserRateLimit(limit: 30, period: 60)]
 	public function updateSignature(int $id, ?string $signature = null): JSONResponse {
-		$effectiveUserId = $this->delegationService->resolveAccountUserId($id, $this->userId);
-		$this->accountService->updateSignature($id, $effectiveUserId, $signature);
+		$effectiveUserId = $this->delegationService->updateSignature($id, $this->userId, $signature);
 		$this->auditLogger->delegatedAccountSignatureUpdated($this->userId, $effectiveUserId, $id);
 		return new JSONResponse();
 	}
