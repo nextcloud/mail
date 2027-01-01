@@ -291,6 +291,7 @@
     "Collapse folders" : "Compactar carpetas",
     "_{total} message_::_{total} messages_" : ["{total} mensaje","{total} mensajes","{total} mensajes"],
     "_{unread} unread of {total}_::_{unread} unread of {total}_" : ["{unread} sin leer de {total}","{unread} sin leer de {total}","{unread} sin leer de {total}"],
+    "Loading …" : "Cargando …",
     "Clear mailbox {name}" : "Limpiar buzón {name}",
     "All messages in mailbox will be deleted." : "Se eliminarán todos los mensajes del buzón.",
     "An error occurred, unable to rename the mailbox." : "Se produjo un error, no se puede cambiar el nombre del buzón.",
