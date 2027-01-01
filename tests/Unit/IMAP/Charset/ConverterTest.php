@@ -11,9 +11,11 @@ namespace OCA\Mail\Tests\Unit\IMAP\Charset;
 
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use Horde_Mime_Part;
+use Iterator;
 use OCA\Mail\IMAP\Charset\Converter;
 use function fopen;
 use function fwrite;
+use function iconv;
 use function mb_convert_encoding;
 
 final class ConverterTest extends TestCase {
@@ -98,6 +100,47 @@ final class ConverterTest extends TestCase {
 		], $koreanCases, [
 			[$windowsMimePart, 'قام زهاء أوراقهم ما,'],
 		]);
+	}
+
+	/**
+	 * IMAP servers report charset=us-ascii in the body structure when the
+	 * Content-Type header has no charset parameter.
+	 *
+	 * @dataProvider dataProviderHtmlParts
+	 */
+	public function testConvertHtmlWithCharsetInMeta(string $type, ?string $charset, string $body, string $expected): void {
+		$mimePart = new Horde_Mime_Part();
+		$mimePart->setType($type);
+		if ($charset !== null) {
+			$mimePart->setCharset($charset);
+		}
+		$mimePart->setContents($body);
+
+		$this->assertSame($expected, $this->converter->convert($mimePart));
+	}
+
+	public function dataProviderHtmlParts(): Iterator {
+		$czech = '<html><head><meta http-equiv="Content-Type" content="text/html; charset=windows-1250"></head><body><p>Příliš žluťoučký kůň</p></body></html>';
+		$czechBytes = iconv('UTF-8', 'Windows-1250', $czech);
+		$czechKoi8Meta = '<meta charset="koi8-r"><p>Příliš žluťoučký kůň</p>';
+		$japanese = '<meta charset="shift_jis"><p>日本語のテキストです。</p>';
+		$japaneseWindows = '<meta charset="shift_jis"><p>①㈱のテキストです。</p>';
+		$chineseWindows = '<meta charset="gb2312"><p>朱镕基</p>';
+		$wrongMeta = '<meta charset="windows-1250"><p>Žluťoučký kůň</p>';
+		$utf8Meta = '<meta charset="utf-8"><p>Ümlaut</p>';
+		$noMeta = '<p>Ümlaut</p>';
+
+		yield 'meta charset without MIME charset' => ['text/html', null, $czechBytes, $czech];
+		yield 'meta charset with MIME us-ascii' => ['text/html', 'us-ascii', $czechBytes, $czech];
+		yield 'multibyte meta charset' => ['text/html', 'us-ascii', mb_convert_encoding($japanese, 'SJIS', 'UTF-8'), $japanese];
+		yield 'Shift_JIS meta with Windows characters' => ['text/html', 'us-ascii', mb_convert_encoding($japaneseWindows, 'CP932', 'UTF-8'), $japaneseWindows];
+		yield 'GB2312 meta with Windows characters' => ['text/html', 'us-ascii', mb_convert_encoding($chineseWindows, 'CP936', 'UTF-8'), $chineseWindows];
+		yield 'unknown meta charset is ignored' => ['text/html', 'us-ascii', mb_convert_encoding('<meta charset="utf-7">' . $noMeta, 'ISO-8859-1', 'UTF-8'), '<meta charset="utf-7">' . $noMeta];
+		yield 'MIME charset wins over meta' => ['text/html', 'windows-1250', iconv('UTF-8', 'Windows-1250', $czechKoi8Meta), $czechKoi8Meta];
+		yield 'valid UTF-8 wins over meta' => ['text/html', 'us-ascii', $wrongMeta, $wrongMeta];
+		yield 'invalid UTF-8 with UTF-8 meta' => ['text/html', 'us-ascii', mb_convert_encoding($utf8Meta, 'ISO-8859-1', 'UTF-8'), $utf8Meta];
+		yield 'HTML without meta' => ['text/html', 'us-ascii', mb_convert_encoding($noMeta, 'ISO-8859-1', 'UTF-8'), $noMeta];
+		yield 'plain text ignores meta' => ['text/plain', 'us-ascii', $czechBytes, mb_convert_encoding($czechBytes, 'UTF-8', 'ISO-8859-1')];
 	}
 
 	/**
