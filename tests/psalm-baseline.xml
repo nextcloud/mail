@@ -227,12 +227,6 @@
       <code><![CDATA[static]]></code>
     </MoreSpecificReturnType>
   </file>
-  <file src="lib/Service/SieveService.php">
-    <PossiblyNullArgument>
-      <code><![CDATA[$account->getMailAccount()->getSieveHost()]]></code>
-      <code><![CDATA[$account->getMailAccount()->getSievePort()]]></code>
-    </PossiblyNullArgument>
-  </file>
   <file src="lib/Service/SmimeService.php">
     <ArgumentTypeCoercion>
       <code><![CDATA[$decryptedCertificates]]></code>

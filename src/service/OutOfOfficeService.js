@@ -11,7 +11,7 @@ import { generateUrl } from '@nextcloud/router'
  */
 
 /**
- * @typedef {{ state: OutOfOfficeState, script: string, untouchedScript: string }} OutOfOfficeStateResponse
+ * @typedef {{ state: ?OutOfOfficeState }} OutOfOfficeStateResponse
  */
 
 /**

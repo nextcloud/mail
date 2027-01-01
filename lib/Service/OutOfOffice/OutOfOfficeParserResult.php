@@ -9,10 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Mail\Service\OutOfOffice;
 
-use JsonSerializable;
-use ReturnTypeWillChange;
-
-class OutOfOfficeParserResult implements JsonSerializable {
+class OutOfOfficeParserResult {
 	public function __construct(
 		private ?OutOfOfficeState $state,
 		private string $sieveScript,
@@ -30,15 +27,5 @@ class OutOfOfficeParserResult implements JsonSerializable {
 
 	public function getUntouchedSieveScript(): string {
 		return $this->untouchedSieveScript;
-	}
-
-	#[\Override]
-	#[ReturnTypeWillChange]
-	public function jsonSerialize() {
-		return [
-			'state' => $this->getState()?->jsonSerialize(),
-			'script' => $this->getSieveScript(),
-			'untouchedScript' => $this->getUntouchedSieveScript(),
-		];
 	}
 }

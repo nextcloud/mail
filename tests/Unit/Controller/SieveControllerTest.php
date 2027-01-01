@@ -11,9 +11,12 @@ namespace OCA\Mail\Tests\Unit\Controller;
 
 use ChristophWurst\Nextcloud\Testing\ServiceMockObject;
 use Horde\ManageSieve\Exception;
+use OCA\Mail\Account;
 use OCA\Mail\Controller\SieveController;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Exception\CouldNotConnectException;
+use OCA\Mail\Exception\ScriptRejectedException;
+use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Sieve\NamedSieveScript;
 use OCA\Mail\Tests\Integration\TestCase;
 use OCP\Security\IRemoteHostValidator;
@@ -126,11 +129,21 @@ final class SieveControllerTest extends TestCase {
 		$response = $this->sieveController->updateAccount(2, true, 'localhost', 4190, 'user', 'password', '');
 	}
 
-	public function testGetActiveScript(): void {
-		$sieveService = $this->serviceMock->getParameter('sieveService');
-		$sieveService->expects($this->once())
-			->method('getActiveScript')
+	private function accountExists(): Account {
+		$account = new Account(new MailAccount());
+		$this->serviceMock->getParameter('accountService')
+			->method('find')
 			->with($this->userId, 2)
+			->willReturn($account);
+
+		return $account;
+	}
+
+	public function testGetActiveScript(): void {
+		$this->serviceMock->getParameter('automationService')
+			->expects($this->once())
+			->method('fetchScript')
+			->with($this->accountExists())
 			->willReturn(new NamedSieveScript('nextcloud', '# foo bar'));
 
 		$response = $this->sieveController->getActiveScript(2);
@@ -140,14 +153,10 @@ final class SieveControllerTest extends TestCase {
 	}
 
 	public function testUpdateActiveScript(): void {
-		$sieveService = $this->serviceMock->getParameter('sieveService');
-		$sieveService->expects($this->once())
-			->method('updateActiveScript')
-			->with($this->userId, 2, 'sieve script');
-		$this->serviceMock->getParameter('auditLogger')
+		$this->serviceMock->getParameter('automationService')
 			->expects($this->once())
-			->method('sieveScriptUpdated')
-			->with(2, $this->userId);
+			->method('saveScript')
+			->with($this->accountExists(), 'sieve script');
 
 		$response = $this->sieveController->updateActiveScript(2, 'sieve script');
 
@@ -156,17 +165,24 @@ final class SieveControllerTest extends TestCase {
 	}
 
 	public function testUpdateActiveScriptRejected(): void {
-		$this->serviceMock->getParameter('sieveService')
-			->expects($this->once())
-			->method('updateActiveScript')
-			->willThrowException(new Exception('syntax error'));
-		$this->serviceMock->getParameter('auditLogger')
-			->expects($this->never())
-			->method('sieveScriptUpdated');
+		$this->accountExists();
+		$this->serviceMock->getParameter('automationService')
+			->method('saveScript')
+			->willThrowException(new ScriptRejectedException('syntax error'));
 
 		$response = $this->sieveController->updateActiveScript(2, 'sieve script');
 
 		$this->assertEquals(422, $response->getStatus());
 		$this->assertEquals(['message' => 'syntax error'], $response->getData());
+	}
+
+	public function testUpdateActiveScriptFailureIsNoSyntaxError(): void {
+		$this->accountExists();
+		$this->serviceMock->getParameter('automationService')
+			->method('saveScript')
+			->willThrowException(new ServiceException('connection lost'));
+
+		$this->expectException(ServiceException::class);
+		$this->sieveController->updateActiveScript(2, 'sieve script');
 	}
 }
