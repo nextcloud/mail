@@ -44,6 +44,8 @@ final class OptionalIndicesListenerTest extends TestCase {
 		$this->config->method('getSystemValue')
 			->with('version', '0.0.0')
 			->willReturn('34.0.0');
+		$this->connection->method('getDatabaseProvider')
+			->willReturn(IDBConnection::PLATFORM_MYSQL);
 		$this->connection->method('getDatabasePlatform')
 			->willReturn($this->createMock(AbstractPlatform::class));
 		$event = new AddMissingIndicesEvent();
@@ -54,5 +56,29 @@ final class OptionalIndicesListenerTest extends TestCase {
 		self::assertContains('mail_msg_mb_del_snt_idx', $indexNames);
 		self::assertContains('mail_msg_imip_idx', $indexNames);
 		self::assertContains('mail_msg_tags_tag_id_idx', $indexNames);
+
+		$replacementIndexNames = array_column($event->getIndicesToReplace(), 'newIndexName');
+		self::assertContains('mail_messages_msgid2_idx', $replacementIndexNames);
+		self::assertContains('mail_msg_imap_id2_idx', $replacementIndexNames);
+	}
+
+	public function testHandleKeepsMessageIdIndicesOnPostgres(): void {
+		$this->config->method('getSystemValue')
+			->with('version', '0.0.0')
+			->willReturn('34.0.0');
+		$this->connection->method('getDatabaseProvider')
+			->willReturn(IDBConnection::PLATFORM_POSTGRES);
+		$this->connection->method('getDatabasePlatform')
+			->willReturn($this->createMock(AbstractPlatform::class));
+		$event = new AddMissingIndicesEvent();
+
+		$this->listener->handle($event);
+
+		$indexNames = array_column($event->getMissingIndices(), 'indexName');
+		self::assertContains('mail_messages_msgid_idx', $indexNames);
+
+		$replacementIndexNames = array_column($event->getIndicesToReplace(), 'newIndexName');
+		self::assertNotContains('mail_messages_msgid2_idx', $replacementIndexNames);
+		self::assertNotContains('mail_msg_imap_id2_idx', $replacementIndexNames);
 	}
 }
