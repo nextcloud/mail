@@ -666,14 +666,6 @@ export default {
 	}
 }
 
-@media only screen and (width < #{variables.$breakpoint-mobile}) {
-    #mail-thread-header {
-        position: sticky !important;
-        // NcAppContent's back button takes this much space above the details
-        top: var(--default-clickable-area) !important;
-    }
-}
-
 .mail-thread-header__close {
 	flex: 0 0 auto;
 	margin-inline-end: calc(var(--default-grid-baseline) * 2);
@@ -697,26 +689,8 @@ export default {
 	}
 }
 
-@media only screen and (width < #{variables.$breakpoint-mobile}) {
-    #mail-thread-header-fields {
-        padding-inline-start: 48px;
-    }
-}
-
-@media only screen and (width < #{variables.$breakpoint-mobile}) {
-	#mail-thread-header-fields {
-		margin-top: calc(-1 * var(--default-clickable-area));
-	}
-}
-
 #mail-message :deep(#mail-content) {
 	margin: calc(var(--default-grid-baseline) * 2) calc(var(--default-grid-baseline) * 10) 0 calc(var(--default-grid-baseline) * 14);
-}
-
-@media only screen and (width < #{variables.$breakpoint-mobile}) {
-    #mail-message :deep(#mail-content) {
-        margin: calc(var(--default-grid-baseline) * 2) calc(var(--default-grid-baseline) * 3) 0 calc(var(--default-grid-baseline) * 3);
-    }
 }
 
 #mail-message :deep(#mail-content iframe) {
@@ -728,5 +702,22 @@ export default {
 	border-bottom: var(--border-width-input) dotted #07d;
 	text-decoration: none;
 	overflow-wrap: break-word;
+}
+
+@media only screen and (max-width: #{variables.$breakpoint-mobile}) {
+    #mail-thread-header {
+        position: sticky !important;
+        // NcAppContent's back button takes this much space above the details
+        top: var(--default-clickable-area) !important;
+    }
+
+	#mail-thread-header-fields {
+        padding-inline-start: 48px;
+		margin-top: calc(-1 * var(--default-clickable-area));
+    }
+
+	#mail-message :deep(#mail-content) {
+        margin: calc(var(--default-grid-baseline) * 2) calc(var(--default-grid-baseline) * 3) 0 calc(var(--default-grid-baseline) * 3);
+    }
 }
 </style>
