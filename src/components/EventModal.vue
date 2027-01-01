@@ -38,6 +38,9 @@
 					:showTimezoneSelect="true"
 					:timezoneId="endTimezoneId" />
 			</div>
+			<p v-if="!isDateRangeValid" class="date-error" role="alert">
+				{{ t('mail', 'The end must be after the start') }}
+			</p>
 			<div class="all-day">
 				<input
 					id="allDay"
@@ -110,7 +113,7 @@
 				class="modal-content__description-input"
 				rows="7" />
 			<br>
-			<button class="primary" @click="onSave">
+			<button class="primary" :disabled="!isDateRangeValid" @click="onSave">
 				{{ t('mail', 'Create') }}
 			</button>
 		</div>
@@ -158,11 +161,17 @@ export default {
 		const defaultTimezone = jstz.determine()
 		const defaultTimezoneId = defaultTimezone ? defaultTimezone.name() : 'UTC'
 
+		// Default to a one hour event starting on the next full hour
+		const startDate = new Date()
+		startDate.setHours(startDate.getHours() + 1, 0, 0, 0)
+		const endDate = new Date(startDate)
+		endDate.setHours(endDate.getHours() + 1)
+
 		return {
 			calendars: [],
 			eventTitle: this.envelope.subject,
-			startDate: new Date(),
-			endDate: new Date(),
+			startDate,
+			endDate,
 			isAllDay: false,
 			startTimezoneId: defaultTimezoneId,
 			endTimezoneId: defaultTimezoneId,
@@ -190,6 +199,14 @@ export default {
 			return this.isAllDay ? 'date' : 'datetime'
 		},
 
+		isDateRangeValid() {
+			if (this.isAllDay) {
+				// Only the days matter, and the end day is part of the event
+				return new Date(this.endDate).setHours(0, 0, 0, 0) >= new Date(this.startDate).setHours(0, 0, 0, 0)
+			}
+			return this.endDate > this.startDate
+		},
+
 		prefilledAttendees() {
 			const attendees = []
 			if (this.envelope.from) {
@@ -209,6 +226,21 @@ export default {
 				})
 			}
 			return attendees
+		},
+	},
+
+	watch: {
+		startDate(startDate, previousStartDate) {
+			// Move the end along with the start so the duration stays the same
+			if (this.isAllDay) {
+				// Count whole days, the time of day is not shown and may have changed
+				const days = Math.round((new Date(startDate).setHours(0, 0, 0, 0) - new Date(previousStartDate).setHours(0, 0, 0, 0)) / 86400000)
+				const endDate = new Date(this.endDate)
+				endDate.setDate(endDate.getDate() + days)
+				this.endDate = endDate
+				return
+			}
+			this.endDate = new Date(this.endDate.getTime() + (startDate - previousStartDate))
 		},
 	},
 
@@ -278,6 +310,9 @@ export default {
 		},
 
 		async onSave() {
+			if (!this.isDateRangeValid) {
+				return
+			}
 			this.saving = true
 
 			try {
@@ -298,8 +333,13 @@ export default {
 					.fromJSDate(this.startDate, true)
 					.getInTimezone(startTimezone)
 				const endTimezone = timezoneManager.getTimezoneForId(this.endTimezoneId)
+				// The end of an all-day event is exclusive (RFC 5545, DTEND)
+				const endDate = new Date(this.endDate)
+				if (this.isAllDay) {
+					endDate.setDate(endDate.getDate() + 1)
+				}
 				const endDateTime = DateTimeValue
-					.fromJSDate(this.endDate, true)
+					.fromJSDate(endDate, true)
 					.getInTimezone(endTimezone)
 				if (this.isAllDay) {
 					startDateTime.isDate = true
@@ -372,6 +412,10 @@ export default {
 
 input {
 	width: 100%;
+}
+
+.date-error {
+	color: var(--color-error-text);
 }
 
 .all-day {
