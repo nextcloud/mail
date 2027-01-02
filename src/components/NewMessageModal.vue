@@ -4,7 +4,7 @@
 -->
 <template>
 	<div
-		v-if="showMessageComposer"
+		v-show="showMessageComposer"
 		ref="floatingPanel"
 		class="floating-composer"
 		:class="{
@@ -158,7 +158,7 @@
 						@update:smartReply="patchComposerData({ smartReply: $event }, { edited: false })"
 						@update:governanceLabelId="patchComposerData({ governanceLabelId: $event })"
 						@update:governanceLabelReason="patchComposerData({ governanceLabelReason: $event })"
-						@draft="onDraft"
+						@draft="onAutosave"
 						@discardDraft="discardDraft"
 						@send="onSend" />
 				</KeepAlive>
@@ -305,6 +305,14 @@ export default {
 				this.recipientPaneOpen = true
 			}
 		},
+
+		async showMessageComposer(visible) {
+			if (!visible) {
+				return
+			}
+			await this.$nextTick()
+			this.$refs.composer?.onExpand()
+		},
 	},
 
 	created() {
@@ -345,6 +353,14 @@ export default {
 			if (!this.mainStore.composerMessageIsSaved && this.changed) {
 				await this.onDraft(this.cookedComposerData, { showToast })
 			}
+		},
+
+		onAutosave(data) {
+			// The hidden composer must not save again while its message is being sent or closed
+			if (this.composerMessage?.indicatorDisabled) {
+				return
+			}
+			this.onDraft(data)
 		},
 
 		/**
@@ -698,6 +714,7 @@ export default {
 			this.mainStore.setComposerIndicatorDisabledMutation(true)
 			try {
 				await this.onMinimize({ showToast: false })
+				await this.draftsPromise
 
 				// End the session only if all unsaved changes have been saved
 				if (this.canSaveDraft && (!this.changed || this.draftSaved)) {
