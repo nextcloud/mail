@@ -29,7 +29,7 @@ use Psr\Log\LoggerInterface;
  * Keeps the automation in the active script of the account's ManageSieve server
  */
 class ImapAutomationConnector implements IAutomationConnector {
-	private const DEFAULT_SCRIPT_NAME = 'nextcloud';
+	public const DEFAULT_SCRIPT_NAME = 'nextcloud';
 
 	/** Code of the Horde exception for a NO response, there is no class for it */
 	private const HORDE_CODE_NO_RESPONSE = 3;
