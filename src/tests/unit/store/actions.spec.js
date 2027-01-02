@@ -16,6 +16,7 @@ import * as MessageService from '../../../service/MessageService.js'
 import * as NotificationService from '../../../service/NotificationService.js'
 import * as OutboxService from '../../../service/OutboxService.js'
 import * as PreferenceService from '../../../service/PreferenceService.js'
+import * as TrustedSenderService from '../../../service/TrustedSenderService.js'
 import { PAGE_SIZE, PRIORITY_INBOX_ID, UNIFIED_ACCOUNT_ID, UNIFIED_INBOX_ID } from '../../../store/constants.js'
 import useMainStore from '../../../store/mainStore.js'
 import useOutboxStore from '../../../store/outboxStore.js'
@@ -36,6 +37,7 @@ vi.mock('../../../service/MessageService.js')
 vi.mock('../../../service/NotificationService.js')
 vi.mock('../../../service/OutboxService.js')
 vi.mock('../../../service/PreferenceService.js')
+vi.mock('../../../service/TrustedSenderService.js')
 vi.mock('../../../util/normalization.js', () => ({
 	__esModule: true,
 	// Supply a default list id ('') to prevent annoying errors
@@ -2966,6 +2968,62 @@ describe('Vuex store actions', () => {
 			const body = await store.processHtmlBody(1)
 
 			expect(body).not.toContain('://')
+		})
+
+		describe('with an external image', () => {
+			const image = '<img src="/apps-shared/mail/img/blocked-image.png" data-original-src="/index.php/apps/mail/proxy?src=https%3A%2F%2Fexample.com%2Flogo.png" style="display: none !important;">'
+
+			beforeEach(() => {
+				store.addAccountMutation({ id: 13, personalNamespace: '', draftsMailboxId: 21, sentMailboxId: 22, mailboxes: [] })
+				MessageService.fetchMessageHtmlBody.mockResolvedValue(`<p>Hi</p>${image}`)
+				TrustedSenderService.fetchSenderTrust.mockResolvedValue(false)
+			})
+
+			it.each([21, 22])('loads the images of a message in mailbox %i', async (mailboxId) => {
+				store.envelopes[1] = { databaseId: 1, accountId: 13, mailboxId }
+
+				const body = await store.processHtmlBody(1)
+
+				expect(body).toContain('src="https://example.com/logo.png"')
+				expect(body).not.toContain('blocked-image.png')
+				expect(TrustedSenderService.fetchSenderTrust).not.toHaveBeenCalled()
+			})
+
+			it('loads the images of a trusted sender', async () => {
+				store.envelopes[1] = { databaseId: 1, accountId: 13, mailboxId: 20 }
+				TrustedSenderService.fetchSenderTrust.mockResolvedValue(true)
+
+				const body = await store.processHtmlBody(1)
+
+				expect(TrustedSenderService.fetchSenderTrust).toHaveBeenCalledWith(1)
+				expect(body).toContain('src="https://example.com/logo.png"')
+			})
+
+			it('leaves out the images of a sender that is not trusted', async () => {
+				store.envelopes[1] = { databaseId: 1, accountId: 13, mailboxId: 20 }
+
+				const body = await store.processHtmlBody(1)
+
+				expect(body).toContain('<p>Hi</p>')
+				expect(body).not.toContain('<img')
+			})
+
+			it('does not check the trust of a message without external images', async () => {
+				MessageService.fetchMessageHtmlBody.mockResolvedValue('<p>Hi</p>')
+
+				const body = await store.processHtmlBody(1)
+
+				expect(body).toBe('<p>Hi</p>')
+				expect(TrustedSenderService.fetchSenderTrust).not.toHaveBeenCalled()
+			})
+
+			it('leaves out the images when the trust cannot be checked', async () => {
+				TrustedSenderService.fetchSenderTrust.mockRejectedValue(new Error('timeout'))
+
+				const body = await store.processHtmlBody(1)
+
+				expect(body).not.toContain('<img')
+			})
 		})
 	})
 })

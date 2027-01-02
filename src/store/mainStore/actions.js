@@ -119,7 +119,9 @@ import {
 	updateTextBlock,
 } from '../../service/TextBlockService.js'
 import * as ThreadService from '../../service/ThreadService.js'
+import { fetchSenderTrust } from '../../service/TrustedSenderService.js'
 import { mailboxHasRights } from '../../util/acl.js'
+import { restoreBlockedImages } from '../../util/blockedImages.js'
 import { sortAliases } from '../../util/emailAddress.js'
 import { normalizedEnvelopeListId } from '../../util/normalization.js'
 import {
@@ -2896,12 +2898,44 @@ export default function mainStoreActions() {
 				const body = await handleHttpAuthErrors(async () => {
 					return await fetchMessageHtmlBody(id)
 				})
-				return sanitizeQuotedHtml(body)
+				const sanitized = sanitizeQuotedHtml(body)
+				const trusted = sanitized.includes('data-original-src') && await this.isImageSourceTrusted(id)
+				return restoreBlockedImages(sanitized, trusted)
 			} catch (error) {
 				if (error.response?.status === 404) {
 					showError(t('mail', 'Sorry, the message could not be loaded. The draft may no longer exist. Please refresh the page and try again.'), { timeout: TOAST_DEFAULT_TIMEOUT * 2 })
 				}
 				throw error
+			}
+		},
+		/**
+		 * Whether the external images of a message may be loaded into the composer
+		 *
+		 * The user's own drafts and sent messages are trusted, other messages
+		 * follow the same rules as when the message is read.
+		 *
+		 * @param {number} id the database id of the message
+		 * @return {Promise<boolean>}
+		 */
+		async isImageSourceTrusted(id) {
+			const envelope = this.getEnvelope(id)
+			const account = envelope ? this.getAccount(envelope.accountId) : undefined
+			if (envelope && account) {
+				const role = this.getMailbox(envelope.mailboxId)?.specialRole
+				if (role === 'drafts' || role === 'sent'
+					|| (envelope.mailboxId !== undefined
+						&& (envelope.mailboxId === account.draftsMailboxId || envelope.mailboxId === account.sentMailboxId))) {
+					return true
+				}
+			}
+			if (this.getPreference('always-show-external-images', 'false') === 'true') {
+				return true
+			}
+			try {
+				return await fetchSenderTrust(id)
+			} catch (error) {
+				logger.warn('Could not check whether the sender is trusted', { error })
+				return false
 			}
 		},
 	}
