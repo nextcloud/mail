@@ -660,6 +660,7 @@ OC.L10N.register(
     "New message" : "Nová správa",
     "Edit message" : "Upraviť správu",
     "Draft" : "Koncept",
+    "Could not save the composer size" : "Veľkosť okna na písanie sa nepodarilo uložiť",
     "Message saved" : "Správa uložená",
     "Failed to save message" : "Správu sa nepodarilo uložiť",
     "Failed to save draft" : "Nepodarilo sa uložiť koncept.",

@@ -660,6 +660,7 @@ OC.L10N.register(
     "New message" : "Neue Nachricht",
     "Edit message" : "Nachricht bearbeiten",
     "Draft" : "Entwurf",
+    "Could not save the composer size" : "Die Größe des Erstellungsbereichs konnte nicht gespeichert werden",
     "Message saved" : "Nachricht gespeichert",
     "Failed to save message" : "Nachricht konnte nicht gespeichert werden",
     "Failed to save draft" : "Entwurf konnte nicht gespeichert werden",

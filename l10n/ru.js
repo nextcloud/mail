@@ -660,6 +660,7 @@ OC.L10N.register(
     "New message" : "Создать сообщение",
     "Edit message" : "Редактировать сообщение",
     "Draft" : "Черновик",
+    "Could not save the composer size" : "Не удалось сохранить размер окна сообщения",
     "Message saved" : "Сообщение сохранено",
     "Failed to save message" : "Не удалось сохранить сообщение",
     "Failed to save draft" : "Не удалось сохранить черновик",

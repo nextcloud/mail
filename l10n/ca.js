@@ -660,6 +660,7 @@ OC.L10N.register(
     "New message" : "Escriu un missatge",
     "Edit message" : "Edició del missatge",
     "Draft" : "Esborrany",
+    "Could not save the composer size" : "No s’ha pogut desar la mida de la finestra de redacció",
     "Message saved" : "Missatge desat",
     "Failed to save message" : "No s'ha pogut desar el missatge",
     "Failed to save draft" : "No s'ha pogut desar l'esborrany",

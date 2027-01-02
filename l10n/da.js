@@ -660,6 +660,7 @@ OC.L10N.register(
     "New message" : "Ny besked",
     "Edit message" : "Rediger besked",
     "Draft" : "Kladde",
+    "Could not save the composer size" : "Skrivevinduets størrelse kunne ikke gemmes",
     "Message saved" : "Besked gemt",
     "Failed to save message" : "Beskeden kunne ikke gemmes",
     "Failed to save draft" : "Kladden kunne ikke gemmes",

@@ -660,6 +660,7 @@ OC.L10N.register(
     "New message" : "Nytt meddelande",
     "Edit message" : "Redigera meddelande",
     "Draft" : "Utkast",
+    "Could not save the composer size" : "Det gick inte att spara skrivrutans storlek",
     "Message saved" : "Meddelande sparat",
     "Failed to save message" : "Det gick inte att spara meddelandet",
     "Failed to save draft" : "Det gick inte att spara utkastet",
