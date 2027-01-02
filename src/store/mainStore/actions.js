@@ -33,6 +33,7 @@ import {
 } from 'ramda'
 import CouldNotConnectError from '../../errors/CouldNotConnectError.js'
 import MailboxLockedError from '../../errors/MailboxLockedError.js'
+import MailboxNotCachedError from '../../errors/MailboxNotCachedError.js'
 import { matchError } from '../../errors/match.js'
 import SyncIncompleteError from '../../errors/SyncIncompleteError.js'
 import { handleHttpAuthErrors } from '../../http/sessionExpiryHandler.js'
@@ -508,10 +509,17 @@ export default function mainStoreActions() {
 					mailbox: updated,
 				})
 
-				await this.syncEnvelopes({
-					accountId,
-					mailboxId,
-				})
+				try {
+					await this.syncEnvelopes({
+						accountId,
+						mailboxId,
+					})
+				} catch (error) {
+					if (!(error instanceof MailboxNotCachedError)) {
+						throw error
+					}
+					logger.debug(`mailbox ${mailboxId} is not cached, nothing to sync after marking it as read`)
+				}
 			})
 		},
 		async changeMailboxSubscription({
@@ -1178,6 +1186,10 @@ export default function mainStoreActions() {
 									query,
 									init,
 								}))
+							},
+							[MailboxNotCachedError.getName()]: (error) => {
+								logger.info(`Sync failed because mailbox ${mailboxId} is not cached`, { error })
+								throw error
 							},
 							default(error) {
 								logger.error('Could not sync envelopes: ' + error.message, { error })

@@ -5,6 +5,7 @@
 
 import { convertAxiosError } from '../../../errors/convert.js'
 import CouldNotConnectError from '../../../errors/CouldNotConnectError.js'
+import MailboxNotCachedError from '../../../errors/MailboxNotCachedError.js'
 
 describe('convert error', () => {
 	it('ignores errors without a response', () => {
@@ -50,6 +51,28 @@ describe('convert error', () => {
 		const result = convertAxiosError(error)
 
 		expect(result instanceof Error).toEqual(true)
+	})
+
+	it('converts a mailbox that is not cached', () => {
+		const error = {
+			response: {
+				headers: {
+					'x-mail-response': '1',
+				},
+				status: 428,
+				data: {
+					status: 'fail',
+					data: {
+						message: '13 is not cached',
+						type: 'OCA\\Mail\\Exception\\MailboxNotCachedException',
+					},
+				},
+			},
+		}
+
+		const result = convertAxiosError(error)
+
+		expect(result instanceof MailboxNotCachedError).toEqual(true)
 	})
 
 	it('keeps the reason why an account could not connect', () => {
