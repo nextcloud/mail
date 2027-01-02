@@ -660,6 +660,7 @@ OC.L10N.register(
     "New message" : "New message",
     "Edit message" : "Edit message",
     "Draft" : "Draft",
+    "Could not save the composer size" : "Could not save the composer size",
     "Message saved" : "Message saved",
     "Failed to save message" : "Failed to save message",
     "Failed to save draft" : "Failed to save draft",
