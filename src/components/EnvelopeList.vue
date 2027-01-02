@@ -132,6 +132,7 @@
 						:compactMode="compactMode"
 						:dateGrouped="true"
 						@delete="$emit('delete', env.databaseId)"
+						@archive="$emit('archive', env.databaseId)"
 						@move="(ids) => $emit('move', ids)"
 						@update:selected="onEnvelopeSelectToggle(env, $event)"
 						@selectMultiple="onEnvelopeSelectMultiple(env)"
@@ -150,6 +151,7 @@
 					:selectedEnvelopes="selectedEnvelopes"
 					:compactMode="compactMode"
 					@delete="$emit('delete', env.databaseId)"
+					@archive="$emit('archive', env.databaseId)"
 					@move="(ids) => $emit('move', ids)"
 					@update:selected="onEnvelopeSelectToggle(env, $event)"
 					@selectMultiple="onEnvelopeSelectMultiple(env)"
@@ -307,7 +309,7 @@ export default {
 		},
 	},
 
-	emits: ['delete', 'loadMore', 'move'],
+	emits: ['delete', 'archive', 'loadMore', 'move'],
 
 	data() {
 		return {

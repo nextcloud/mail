@@ -589,6 +589,8 @@ export default {
 				await this.mainStore.createAndSetSnoozeMailbox(this.account)
 			}
 
+			this.$emit('delete', this.envelope.databaseId)
+
 			try {
 				await this.mainStore.snoozeMessage({
 					id: this.envelope.databaseId,

@@ -604,6 +604,16 @@ describe('Envelope', () => {
 			expect(store.setThreadSeen).toHaveBeenCalledWith({ envelope: view.vm.data })
 		})
 
+		it('requests navigation when snoozing a thread', async () => {
+			store.accountsUnmapped[123].snoozeMailboxId = 5
+			store.snoozeThread = vi.fn()
+			const view = mountRow({})
+
+			await view.vm.onSnooze(1692200926180)
+
+			expect(view.emitted('delete')).toEqual([[3]])
+		})
+
 		const quickAction = (...names) => ({ actionSteps: names.map((name) => ({ name })) })
 
 		it('passes an explicit target state for the quick actions', async () => {
