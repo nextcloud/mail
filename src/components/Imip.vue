@@ -4,7 +4,12 @@
 -->
 
 <template>
-	<div class="imip">
+	<div v-if="!attachedVEvent" class="imip">
+		<div class="imip__type">
+			{{ t('mail', 'This message has an attached invitation that cannot be read') }}
+		</div>
+	</div>
+	<div v-else class="imip">
 		<div
 			v-if="isRequest"
 			class="imip__type">
@@ -281,7 +286,12 @@ export default {
 		attachedVCalendar() {
 			const parserManager = getParserManager()
 			const parser = parserManager.getParserForFileType('text/calendar')
-			parser.parse(this.scheduling.contents)
+			try {
+				parser.parse(this.scheduling.contents)
+			} catch (error) {
+				logger.warn('Could not parse the attached invitation', { error })
+				return undefined
+			}
 
 			const vCalendar = parser.getItemIterator().next().value
 			return vCalendar ?? undefined
@@ -470,6 +480,10 @@ export default {
 		attachedVEvent: {
 			immediate: true,
 			async handler() {
+				if (!this.attachedVEvent) {
+					return
+				}
+
 				await this.fetchExistingEvent(this.attachedVEvent.uid)
 			},
 		},
