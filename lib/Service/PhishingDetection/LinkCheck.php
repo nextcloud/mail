@@ -47,6 +47,20 @@ class LinkCheck {
 		return strtolower($url);
 	}
 
+	/**
+	 * Host of a URL or of a link text, without a leading "www."
+	 *
+	 * "example.com" and "www.example.com" are the same site for a reader,
+	 * and link texts commonly leave the "www." out.
+	 */
+	private function host(string $url): ?string {
+		$host = parse_url($this->parse($url), PHP_URL_HOST);
+		if (!is_string($host)) {
+			return null;
+		}
+		return str_starts_with($host, 'www.') ? substr($host, 4) : $host;
+	}
+
 	public function run(string $htmlMessage) : PhishingDetectionResult {
 		$results = [];
 		$zippedArray = [];
@@ -79,7 +93,7 @@ class LinkCheck {
 			$un = new Normalizer($zipped['href']);
 			$url = $un->normalize();
 			if ($this->textLooksLikeALink($zipped['linkText'])) {
-				if (parse_url($this->parse($url), PHP_URL_HOST) !== parse_url($this->parse($zipped['linkText']), PHP_URL_HOST)) {
+				if ($this->host($url) !== $this->host($zipped['linkText'])) {
 					$results[] = [
 						'href' => $url,
 						'linkText' => $zipped['linkText'],
