@@ -126,4 +126,50 @@ final class SieveScriptEditorTest extends TestCase {
 
 		$this->editor->saveFilters($script, [], self::RECIPIENTS);
 	}
+
+	private const INCLUDE_REQUIRE = "### Nextcloud Mail: Server Script ### DON'T EDIT ###\r\nrequire \"include\";\r\n### Nextcloud Mail: Server Script ### DON'T EDIT ###";
+	private const INCLUDE_COMMAND = "### Nextcloud Mail: Server Script ### DON'T EDIT ###\r\ninclude :personal :optional \"managed\";\r\n### Nextcloud Mail: Server Script ### DON'T EDIT ###";
+
+	public function testSaveInclude(): void {
+		$script = $this->editor->saveInclude("require \"fileinto\";\r\nkeep;", 'managed');
+
+		self::assertSame(self::INCLUDE_REQUIRE . "\r\nrequire \"fileinto\";\r\nkeep;\r\n" . self::INCLUDE_COMMAND, $script);
+	}
+
+	public function testSaveIncludeReplacesInclude(): void {
+		$script = $this->editor->saveInclude($this->editor->saveInclude('keep;', 'old "name"'), 'managed');
+
+		self::assertSame($this->editor->saveInclude('keep;', 'managed'), $script);
+	}
+
+	public function testSaveIncludeInEmptyScript(): void {
+		self::assertSame(self::INCLUDE_REQUIRE . "\r\n" . self::INCLUDE_COMMAND, $this->editor->saveInclude('', 'managed'));
+	}
+
+	public function testSaveFiltersKeepsIncludeAtTheEnd(): void {
+		$filters = json_decode($this->read('service1.json'), true);
+		$script = $this->editor->saveInclude('keep;', 'managed');
+
+		$first = $this->editor->saveFilters($script, $filters, self::RECIPIENTS);
+		$second = $this->editor->saveFilters($first, $filters, self::RECIPIENTS);
+
+		self::assertStringStartsWith(self::INCLUDE_REQUIRE, $first);
+		self::assertStringEndsWith(self::INCLUDE_COMMAND, $first);
+		self::assertSame($filters, $this->editor->fetchFilters($first));
+		self::assertSame($first, $second);
+	}
+
+	public function testRemoveOutOfOffice(): void {
+		$script = $this->editor->saveOutOfOffice('keep;', $this->state(true, '2026-12-01'), self::RECIPIENTS);
+
+		$newScript = $this->editor->removeOutOfOffice($script);
+
+		self::assertSame('keep;', $newScript);
+		self::assertSame("keep;\nstop;", $this->editor->removeOutOfOffice("keep;\nstop;"));
+	}
+
+	public function testRemoveOutOfOfficeFromBrokenScript(): void {
+		$this->expectException(ServiceException::class);
+		$this->editor->removeOutOfOffice(self::BROKEN_OUT_OF_OFFICE);
+	}
 }

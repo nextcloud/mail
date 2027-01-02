@@ -107,7 +107,7 @@ class AutomationService {
 			true,
 			new DateTimeImmutable('@' . $absence->getStartDate()),
 			new DateTimeImmutable('@' . $absence->getEndDate()),
-			'Re: ${subject}',
+			OutOfOfficeState::DEFAULT_SUBJECT,
 			$absence->getMessage(),
 		);
 		$this->saveOutOfOffice($account, $state);

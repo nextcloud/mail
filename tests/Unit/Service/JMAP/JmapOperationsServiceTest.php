@@ -1124,21 +1124,23 @@ final class JmapOperationsServiceTest extends TestCase {
 			});
 	}
 
-	public function testScriptSupportedFollowsConnectedAccount(): void {
+	public function testCapabilitiesFollowConnectedAccount(): void {
 		$accountA = $this->account(1);
 		$accountB = $this->account(2);
 		$clientA = $this->client(true, 'jmap-a');
-		$clientA->method('sessionCapable')->with('sieve')->willReturn(true);
+		$clientA->method('sessionCapable')->willReturnCallback(static fn (string $value): bool => $value === 'sieve');
 		$clientB = $this->client(true, 'jmap-b');
-		$clientB->method('sessionCapable')->with('sieve')->willReturn(false);
+		$clientB->method('sessionCapable')->willReturnCallback(static fn (string $value): bool => $value === 'vacationresponse');
 		$this->protocolFactory->method('jmapClient')
 			->willReturnCallback(static fn (Account $account): Client => $account === $accountA ? $clientA : $clientB);
 
 		$this->service->connect($accountA);
 		self::assertTrue($this->service->scriptSupported());
+		self::assertFalse($this->service->vacationSupported());
 
 		$this->service->connect($accountB);
 		self::assertFalse($this->service->scriptSupported());
+		self::assertTrue($this->service->vacationSupported());
 	}
 
 	public function testScriptList(): void {
@@ -1225,5 +1227,71 @@ final class JmapOperationsServiceTest extends TestCase {
 			self::assertSame('forbidden', $e->getType());
 			self::assertSame('forbidden', $e->getMessage());
 		}
+	}
+
+	private function respondWith(array $result): void {
+		$this->dataStore->expects(self::once())
+			->method('perform')
+			->willReturnCallback(function (array $requests) use ($result): ResponseBundle {
+				$this->sentRequest = json_decode(json_encode($requests[0]), true);
+				return new ResponseBundle(['methodResponses' => [$result]]);
+			});
+	}
+
+	public function provideScriptWritable(): \Iterator {
+		yield 'own script' => [['updated' => ['s1' => null]], true];
+		yield 'script of the server' => [['notUpdated' => ['s1' => ['type' => 'forbidden']]], false];
+		yield 'other error' => [['notUpdated' => ['s1' => ['type' => 'rateLimit']]], true];
+	}
+
+	/**
+	 * @dataProvider provideScriptWritable
+	 */
+	public function testScriptWritable(array $response, bool $expected): void {
+		$this->respondWith(['SieveScript/set', $response, 'c0']);
+
+		self::assertSame($expected, $this->service->scriptWritable('s1', 'blob1'));
+		self::assertSame(['accountId' => 'account1', 'update' => ['s1' => ['blobId' => 'blob1']]], $this->sentRequest[1]);
+	}
+
+	public function testVacationFetch(): void {
+		$this->respondWith(['VacationResponse/get', ['list' => [['id' => 'singleton', 'isEnabled' => true, 'subject' => 'Away']]], 'c0']);
+
+		$vacation = $this->service->vacationFetch();
+
+		self::assertSame('account1', $this->sentRequest[1]['accountId']);
+		self::assertTrue($vacation?->enabled());
+		self::assertSame('Away', $vacation->subject());
+	}
+
+	public function testVacationFetchMethodError(): void {
+		$this->respondWith(['error', ['type' => 'serverFail', 'description' => 'Broken'], 'c0']);
+
+		$this->expectException(ServiceException::class);
+		$this->expectExceptionMessage('serverFail');
+		$this->service->vacationFetch();
+	}
+
+	public function testVacationModifySendsEveryProperty(): void {
+		$this->respondWith(['VacationResponse/set', ['updated' => ['singleton' => null]], 'c0']);
+
+		$this->service->vacationModify(true, new \DateTimeImmutable('2026-12-01T01:00:00+01:00'), null, null, 'Back soon');
+
+		self::assertSame(['singleton' => [
+			'isEnabled' => true,
+			'fromDate' => '2026-12-01T00:00:00Z',
+			'toDate' => null,
+			'subject' => null,
+			'textBody' => 'Back soon',
+			'htmlBody' => null,
+		]], $this->sentRequest[1]['update']);
+	}
+
+	public function testVacationModifyRefused(): void {
+		$this->respondWith(['VacationResponse/set', ['notUpdated' => ['singleton' => ['type' => 'invalidProperties', 'description' => 'Too long']]], 'c0']);
+
+		$this->expectException(JmapException::class);
+		$this->expectExceptionMessage('Too long');
+		$this->service->vacationModify(true, null, null, null, 'Back soon');
 	}
 }
